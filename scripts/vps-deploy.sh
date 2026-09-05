@@ -19,7 +19,7 @@ GIT_SSH_COMMAND='ssh -i /root/.ssh/laam_github_deploy -o IdentitiesOnly=yes -o S
   git fetch origin main
 git checkout main
 git reset --hard origin/main
-git clean -fd -e .env -e uploads -e node_modules -e apps/web/.next -e apps/api/dist
+git clean -fd -e .env -e uploads -e node_modules -e apps/web/.next -e apps/api/dist -e ecosystem.config.cjs
 
 echo '=== after pull ==='
 git rev-parse HEAD
@@ -54,8 +54,32 @@ test -f "$APP/apps/api/dist/main.js"
 test -f "$APP/apps/web/.next/BUILD_ID"
 
 if [ ! -f "$APP/ecosystem.config.cjs" ]; then
-  echo "missing ecosystem.config.cjs" >&2
-  exit 1
+cat > "$APP/ecosystem.config.cjs" <<'EOF'
+const fs = require('fs');
+function loadEnv(filePath) {
+  const env = {};
+  for (const line of fs.readFileSync(filePath, 'utf8').split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const i = trimmed.indexOf('=');
+    if (i < 0) continue;
+    const key = trimmed.slice(0, i);
+    let value = trimmed.slice(i + 1);
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    env[key] = value;
+  }
+  return env;
+}
+const env = { ...loadEnv('/opt/laam-crm/.env'), NODE_ENV: 'production' };
+module.exports = {
+  apps: [
+    { name: 'laam-api', cwd: '/opt/laam-crm', script: 'apps/api/dist/main.js', interpreter: 'node', env: { ...env, PORT: '3333' } },
+    { name: 'laam-web', cwd: '/opt/laam-crm', script: 'pnpm', args: '--filter @laam/web exec next start -p 3000', interpreter: 'none', env: { ...env, PORT: '3000' } },
+  ],
+};
+EOF
 fi
 
 pm2 describe laam-api >/dev/null 2>&1 && pm2 describe laam-web >/dev/null 2>&1 \
