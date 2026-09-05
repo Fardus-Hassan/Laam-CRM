@@ -58,7 +58,9 @@ if [ ! -f "$APP/ecosystem.config.cjs" ]; then
   exit 1
 fi
 
-pm2 restart ecosystem.config.cjs --update-env || pm2 start "$APP/ecosystem.config.cjs"
+pm2 describe laam-api >/dev/null 2>&1 && pm2 describe laam-web >/dev/null 2>&1 \
+  && pm2 restart laam-api laam-web --update-env \
+  || pm2 start "$APP/ecosystem.config.cjs"
 pm2 save
 
 sleep 5
