@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import type { CSSProperties } from 'react';
-import { useWindowVirtualizer } from '@tanstack/react-virtual';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import { flexRender, type Cell, type Row, type Table as TanStackTable } from '@tanstack/react-table';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
@@ -42,9 +42,18 @@ function getColumnSizeStyle(column: {
   };
 }
 
-function documentOffsetTop(el: HTMLElement | null): number {
-  if (!el) return 0;
-  return el.getBoundingClientRect().top + window.scrollY;
+/** Dashboard shell marks the sole vertical scrollport. */
+function getDashboardScrollport(): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  return document.querySelector<HTMLElement>('[data-dashboard-scrollport]');
+}
+
+/** Offset of `el` from the top of `scrollParent`'s scrollable content. */
+function offsetInScrollParent(el: HTMLElement | null, scrollParent: HTMLElement | null): number {
+  if (!el || !scrollParent) return 0;
+  const elRect = el.getBoundingClientRect();
+  const parentRect = scrollParent.getBoundingClientRect();
+  return elRect.top - parentRect.top + scrollParent.scrollTop;
 }
 
 type CrmDataTableDesktopProps<T> = {
@@ -66,10 +75,10 @@ type CrmDataTableDesktopProps<T> = {
 };
 
 /**
- * Full-height table (no max-height). Vertical scroll = dashboard page.
+ * Full-height table (no max-height). Vertical scroll = dashboard scrollport.
  * Sticky header shell (meta + column headers). Horizontal strips stay in sync;
  * drag thead left/right like before.
- * Large row counts use window virtualization (same look, fewer DOM nodes).
+ * Large row counts use element virtualization against the dashboard scrollport.
  */
 export function CrmDataTableDesktop<T>({
   table,
@@ -90,6 +99,7 @@ export function CrmDataTableDesktop<T>({
   const bodyScrollRef = React.useRef<HTMLDivElement>(null);
   const tbodyRef = React.useRef<HTMLTableSectionElement>(null);
   const syncing = React.useRef(false);
+  const [scrollParent, setScrollParent] = React.useState<HTMLElement | null>(null);
   const [scrollMargin, setScrollMargin] = React.useState(0);
 
   const rows = table.getRowModel().rows;
@@ -98,21 +108,28 @@ export function CrmDataTableDesktop<T>({
   const colCount = table.getVisibleLeafColumns().length;
 
   React.useLayoutEffect(() => {
-    if (!useVirtual) return;
-    setScrollMargin(documentOffsetTop(tbodyRef.current));
+    if (!useVirtual) {
+      setScrollParent(null);
+      setScrollMargin(0);
+      return;
+    }
+    const parent = getDashboardScrollport();
+    setScrollParent(parent);
+    setScrollMargin(offsetInScrollParent(tbodyRef.current, parent));
   }, [useVirtual, rows.length, stickyTopSlot]);
 
-  const virtualizer = useWindowVirtualizer({
+  const virtualizer = useVirtualizer({
     count: useVirtual ? rows.length : 0,
+    getScrollElement: () => scrollParent,
     estimateSize: () => estimateSize,
-    overscan: 10,
+    overscan: 12,
     scrollMargin,
   });
 
   React.useEffect(() => {
     if (!useVirtual) return;
     virtualizer.measure();
-  }, [useVirtual, expandedRows, virtualizer]);
+  }, [useVirtual, expandedRows, scrollParent, scrollMargin, virtualizer]);
 
   function syncScroll(source: 'header' | 'body') {
     if (syncing.current) return;
@@ -155,7 +172,7 @@ export function CrmDataTableDesktop<T>({
     className,
   );
 
-  const virtualItems = useVirtual ? virtualizer.getVirtualItems() : [];
+  const virtualItems = useVirtual && scrollParent ? virtualizer.getVirtualItems() : [];
   const paddingTop =
     virtualItems.length > 0 ? Math.max(0, virtualItems[0]!.start - scrollMargin) : 0;
   const paddingBottom =
@@ -236,7 +253,7 @@ export function CrmDataTableDesktop<T>({
         <table className={sharedTableClass} style={tableStyle}>
           {colgroup}
           <tbody ref={tbodyRef} className="select-text">
-            {useVirtual ? (
+            {useVirtual && scrollParent ? (
               <>
                 {paddingTop > 0 ? (
                   <tr aria-hidden>
