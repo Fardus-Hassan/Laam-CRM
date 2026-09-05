@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import type { CSSProperties } from 'react';
+import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import { flexRender, type Cell, type Row, type Table as TanStackTable } from '@tanstack/react-table';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
@@ -23,6 +24,9 @@ const TABLE_OUTER_BORDER = 'border-l border-t border-border';
 const HIDE_SCROLLBAR =
   '[scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden';
 
+/** Below this, render every row (virtual overhead not worth it). */
+const VIRTUALIZE_FROM = 80;
+
 function getColumnSizeStyle(column: {
   getSize: () => number;
   columnDef: { minSize?: number; maxSize?: number };
@@ -36,6 +40,11 @@ function getColumnSizeStyle(column: {
     minWidth: minSize,
     ...(isFixed ? { maxWidth: maxSize } : null),
   };
+}
+
+function documentOffsetTop(el: HTMLElement | null): number {
+  if (!el) return 0;
+  return el.getBoundingClientRect().top + window.scrollY;
 }
 
 type CrmDataTableDesktopProps<T> = {
@@ -60,6 +69,7 @@ type CrmDataTableDesktopProps<T> = {
  * Full-height table (no max-height). Vertical scroll = dashboard page.
  * Sticky header shell (meta + column headers). Horizontal strips stay in sync;
  * drag thead left/right like before.
+ * Large row counts use window virtualization (same look, fewer DOM nodes).
  */
 export function CrmDataTableDesktop<T>({
   table,
@@ -78,7 +88,31 @@ export function CrmDataTableDesktop<T>({
   const showExpand = Boolean(isTablet && hiddenOnTablet.length > 0);
   const headerScrollRef = useDragToScroll<HTMLDivElement>({ handleSelector: 'thead' });
   const bodyScrollRef = React.useRef<HTMLDivElement>(null);
+  const tbodyRef = React.useRef<HTMLTableSectionElement>(null);
   const syncing = React.useRef(false);
+  const [scrollMargin, setScrollMargin] = React.useState(0);
+
+  const rows = table.getRowModel().rows;
+  const useVirtual = rows.length >= VIRTUALIZE_FROM;
+  const estimateSize = density === 'compact' ? 72 : 96;
+  const colCount = table.getVisibleLeafColumns().length;
+
+  React.useLayoutEffect(() => {
+    if (!useVirtual) return;
+    setScrollMargin(documentOffsetTop(tbodyRef.current));
+  }, [useVirtual, rows.length, stickyTopSlot]);
+
+  const virtualizer = useWindowVirtualizer({
+    count: useVirtual ? rows.length : 0,
+    estimateSize: () => estimateSize,
+    overscan: 10,
+    scrollMargin,
+  });
+
+  React.useEffect(() => {
+    if (!useVirtual) return;
+    virtualizer.measure();
+  }, [useVirtual, expandedRows, virtualizer]);
 
   function syncScroll(source: 'header' | 'body') {
     if (syncing.current) return;
@@ -120,6 +154,18 @@ export function CrmDataTableDesktop<T>({
     TABLE_OUTER_BORDER,
     className,
   );
+
+  const virtualItems = useVirtual ? virtualizer.getVirtualItems() : [];
+  const paddingTop =
+    virtualItems.length > 0 ? Math.max(0, virtualItems[0]!.start - scrollMargin) : 0;
+  const paddingBottom =
+    virtualItems.length > 0
+      ? Math.max(
+          0,
+          virtualizer.getTotalSize() -
+            (virtualItems[virtualItems.length - 1]!.end - scrollMargin),
+        )
+      : 0;
 
   return (
     <div className="min-w-0">
@@ -189,21 +235,62 @@ export function CrmDataTableDesktop<T>({
       >
         <table className={sharedTableClass} style={tableStyle}>
           {colgroup}
-          <tbody className="select-text">
-            {table.getRowModel().rows.map((row) => (
-              <DesktopRow
-                key={row.id}
-                row={row}
-                table={table}
-                cellPadding={cellPadding}
-                showExpand={showExpand}
-                hiddenOnTablet={hiddenOnTablet}
-                expanded={expandedRows?.[row.id] ?? false}
-                onToggleExpanded={onToggleExpanded}
-                rowClassName={getRowClassName?.(row.original)}
-                rowTitle={getRowTitle?.(row.original)}
-              />
-            ))}
+          <tbody ref={tbodyRef} className="select-text">
+            {useVirtual ? (
+              <>
+                {paddingTop > 0 ? (
+                  <tr aria-hidden>
+                    <td
+                      colSpan={colCount}
+                      style={{ height: paddingTop, padding: 0, border: 'none' }}
+                    />
+                  </tr>
+                ) : null}
+                {virtualItems.map((item) => {
+                  const row = rows[item.index];
+                  if (!row) return null;
+                  return (
+                    <DesktopRow
+                      key={row.id}
+                      row={row}
+                      table={table}
+                      cellPadding={cellPadding}
+                      showExpand={showExpand}
+                      hiddenOnTablet={hiddenOnTablet}
+                      expanded={expandedRows?.[row.id] ?? false}
+                      onToggleExpanded={onToggleExpanded}
+                      rowClassName={getRowClassName?.(row.original)}
+                      rowTitle={getRowTitle?.(row.original)}
+                      virtualIndex={item.index}
+                      measureRef={virtualizer.measureElement}
+                    />
+                  );
+                })}
+                {paddingBottom > 0 ? (
+                  <tr aria-hidden>
+                    <td
+                      colSpan={colCount}
+                      style={{ height: paddingBottom, padding: 0, border: 'none' }}
+                    />
+                  </tr>
+                ) : null}
+              </>
+            ) : (
+              rows.map((row) => (
+                <DesktopRow
+                  key={row.id}
+                  row={row}
+                  table={table}
+                  cellPadding={cellPadding}
+                  showExpand={showExpand}
+                  hiddenOnTablet={hiddenOnTablet}
+                  expanded={expandedRows?.[row.id] ?? false}
+                  onToggleExpanded={onToggleExpanded}
+                  rowClassName={getRowClassName?.(row.original)}
+                  rowTitle={getRowTitle?.(row.original)}
+                />
+              ))
+            )}
           </tbody>
         </table>
       </div>
@@ -221,6 +308,8 @@ function DesktopRow<T>({
   onToggleExpanded,
   rowClassName,
   rowTitle,
+  virtualIndex,
+  measureRef,
 }: {
   row: Row<T>;
   table: TanStackTable<T>;
@@ -231,6 +320,8 @@ function DesktopRow<T>({
   onToggleExpanded?: (rowId: string) => void;
   rowClassName?: string;
   rowTitle?: string;
+  virtualIndex?: number;
+  measureRef?: (node: HTMLTableRowElement | null) => void;
 }) {
   const isSelected = row.getIsSelected();
   const colSpan = table.getVisibleLeafColumns().length;
@@ -239,6 +330,8 @@ function DesktopRow<T>({
     <>
       <tr
         data-state={isSelected ? 'selected' : undefined}
+        data-index={virtualIndex}
+        ref={measureRef}
         title={rowTitle}
         className={cn(
           'transition-colors',

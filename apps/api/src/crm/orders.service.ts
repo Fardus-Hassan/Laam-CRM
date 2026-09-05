@@ -24,6 +24,7 @@ import type {
 } from '@laam/types';
 
 import type { ActorLabel } from '../common/actor.util';
+import { clampPageSize } from '../common/pagination';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CarrybeeCourierService } from './carrybee-courier.service';
@@ -1697,7 +1698,7 @@ export class OrdersService {
     },
   ): Promise<OrderListResponse> {
     const page = query.page ?? 1;
-    const pageSize = Math.min(1000, Math.max(1, query.pageSize ?? 20));
+    const pageSize = clampPageSize(query.pageSize, 20);
     const where: Record<string, unknown> = { organizationId, deletedAt: null };
     const andFilters: Record<string, unknown>[] = [];
 

@@ -1,17 +1,18 @@
 /**
- * Shared CRM table page-size choices (5–1000).
- * Keep in sync across list shells + pagination controls
- * and apps/api CRM_MAX_PAGE_SIZE.
+ * Shared CRM table page-size choices.
+ * Custom input allows up to {@link CRM_MAX_PAGE_SIZE} (1 lakh).
+ * Keep in sync with apps/api/src/common/pagination.ts.
  */
-export const CRM_MAX_PAGE_SIZE = 1000;
+export const CRM_MAX_PAGE_SIZE = 100_000;
 
+/** Preset chips in the Rows dropdown (custom can go higher). */
 export const CRM_PAGE_SIZE_OPTIONS = [
   5, 10, 25, 50, 75, 100, 150, 200, 250, 500, 750, 1000,
 ] as const;
 
 export type CrmPageSizeOption = (typeof CRM_PAGE_SIZE_OPTIONS)[number];
 
-/** Clamp a user/API page size into the safe 1–1000 range. */
+/** Clamp a user/API page size into the safe 1–CRM_MAX_PAGE_SIZE range. */
 export function clampCrmPageSize(value: number, fallback = 10): number {
   if (!Number.isFinite(value)) return fallback;
   return Math.min(CRM_MAX_PAGE_SIZE, Math.max(1, Math.floor(value)));
