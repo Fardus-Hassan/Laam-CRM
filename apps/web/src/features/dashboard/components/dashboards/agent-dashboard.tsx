@@ -28,6 +28,7 @@ import {
   IncentiveHistoryTable,
 } from '@/features/dashboard/components/tables/agent-tables';
 import { LowStockBanner } from '@/features/dashboard/components/low-stock-banner';
+import { DashboardLayoutBody } from '@/features/dashboard/components/dashboard-layout-body';
 import { DashboardWidget } from '@/features/dashboard/hooks/use-dashboard-widget';
 import { DASHBOARD_GRID_LG_12 } from '@/features/dashboard/lib/dashboard-grid';
 
@@ -75,32 +76,15 @@ export function AgentDashboardView({ data }: AgentDashboardViewProps) {
       ? data.orderStatus.totalOrders
       : orderStatusSegments.reduce((sum, segment) => sum + segment.value, 0);
 
-  return (
-    <div className="flex min-w-0 flex-1 flex-col gap-3 p-3 sm:gap-4 sm:p-4">
-      <LowStockBanner />
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold text-foreground sm:text-lg">
-            {data.title}
-          </h2>
-          {data.subtitle ? (
-            <p className="mt-0.5 text-sm text-muted-foreground">{data.subtitle}</p>
-          ) : null}
-        </div>
-        <DateRangePicker
-          value={range}
-          onChange={setRange}
-          align="end"
-          className="w-full sm:w-auto"
-        />
-      </div>
-
-      <DashboardWidget widget="kpis">
-        <KpiStatGrid metrics={data.kpis} columns={6} />
-      </DashboardWidget>
-
-      <div className={DASHBOARD_GRID_LG_12}>
-        <DashboardWidget widget="orders" className="min-w-0 lg:col-span-2 2xl:col-span-6">
+  const slots = React.useMemo(
+    () => ({
+      kpis: (
+        <DashboardWidget widget="kpis">
+          <KpiStatGrid metrics={data.kpis} columns={6} />
+        </DashboardWidget>
+      ),
+      'my-orders': (
+        <DashboardWidget widget="orders">
           <DashboardCard
             title={data.myOrders.title}
             action={
@@ -115,27 +99,25 @@ export function AgentDashboardView({ data }: AgentDashboardViewProps) {
             </div>
           </DashboardCard>
         </DashboardWidget>
-
-        <DashboardCard
-          title={data.scoreBoard.title}
-          className="min-w-0 lg:col-span-1 2xl:col-span-3"
-        >
+      ),
+      'score-board': (
+        <DashboardCard title={data.scoreBoard.title} className="min-w-0">
           <ScoreBoardCard data={data.scoreBoard.data} />
         </DashboardCard>
-
+      ),
+      'incentive-summary': (
         <DashboardCard
           title={data.incentive.title}
           action={
             <CardLinkAction href="/dashboard/incentive" label="View my KPI" />
           }
-          className="min-w-0 lg:col-span-1 2xl:col-span-3"
+          className="min-w-0"
         >
           <IncentiveSummaryCard data={data.incentive.data} />
         </DashboardCard>
-      </div>
-
-      <div className={DASHBOARD_GRID_LG_12}>
-        <DashboardWidget widget="orders" className="min-w-0 lg:col-span-1 2xl:col-span-4">
+      ),
+      'order-status': (
+        <DashboardWidget widget="orders">
           <DashboardCard
             title={data.orderStatus.title}
             action={
@@ -155,8 +137,9 @@ export function AgentDashboardView({ data }: AgentDashboardViewProps) {
             />
           </DashboardCard>
         </DashboardWidget>
-
-        <DashboardWidget widget="orders" className="min-w-0 lg:col-span-1 2xl:col-span-4">
+      ),
+      'orders-trend': (
+        <DashboardWidget widget="orders">
           <DashboardCard
             title={`${data.ordersTrend.title} (${data.ordersTrend.periodLabel})`}
             action={
@@ -171,8 +154,9 @@ export function AgentDashboardView({ data }: AgentDashboardViewProps) {
             <SimpleBarChart data={ordersTrendData} />
           </DashboardCard>
         </DashboardWidget>
-
-        <DashboardWidget widget="team" className="min-w-0 lg:col-span-2 2xl:col-span-4">
+      ),
+      leaderboard: (
+        <DashboardWidget widget="team">
           <DashboardCard
             title={data.leaderboard.title}
             action={
@@ -193,12 +177,11 @@ export function AgentDashboardView({ data }: AgentDashboardViewProps) {
             <LeaderboardList rows={leaderboardRows} />
           </DashboardCard>
         </DashboardWidget>
-      </div>
-
-      <div className={DASHBOARD_GRID_LG_12}>
+      ),
+      'follow-ups': (
         <DashboardCard
           title={data.followUps.title}
-          className="min-w-0 lg:col-span-2 2xl:col-span-5"
+          className="min-w-0"
           contentClassName="pt-0"
           footer={followUpsViewMore.footer}
         >
@@ -206,10 +189,11 @@ export function AgentDashboardView({ data }: AgentDashboardViewProps) {
             <FollowUpsTable rows={followUpsViewMore.visibleItems} />
           </div>
         </DashboardCard>
-
+      ),
+      'incentive-history': (
         <DashboardCard
           title={data.incentiveHistory.title}
-          className="min-w-0 lg:col-span-1 2xl:col-span-4"
+          className="min-w-0"
           contentClassName="pt-0"
           footer={incentiveHistoryViewMore.footer}
         >
@@ -217,18 +201,66 @@ export function AgentDashboardView({ data }: AgentDashboardViewProps) {
             <IncentiveHistoryTable rows={incentiveHistoryViewMore.visibleItems} />
           </div>
         </DashboardCard>
-
+      ),
+      notifications: (
         <DashboardCard
           title={data.notifications.title}
           action={
             <CardLinkAction href="/dashboard/notifications" label="View All" />
           }
-          className="min-w-0 lg:col-span-1 2xl:col-span-3"
+          className="min-w-0"
           footer={notificationsViewMore.footer}
         >
           <AlertFeed items={notificationsViewMore.visibleItems} />
         </DashboardCard>
+      ),
+    }),
+    [
+      data,
+      followUpsViewMore.footer,
+      followUpsViewMore.visibleItems,
+      incentiveHistoryViewMore.footer,
+      incentiveHistoryViewMore.visibleItems,
+      leaderboardPeriod,
+      leaderboardRows,
+      leaderboardViewMore.footer,
+      notificationsViewMore.footer,
+      notificationsViewMore.visibleItems,
+      orderStatusPeriod,
+      orderStatusSegments,
+      ordersTrendData,
+      ordersTrendPeriod,
+      ordersViewMore.footer,
+      ordersViewMore.visibleItems,
+      totalOrders,
+    ],
+  );
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-3 p-3 sm:gap-4 sm:p-4">
+      <LowStockBanner />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold text-foreground sm:text-lg">
+            {data.title}
+          </h2>
+          {data.subtitle ? (
+            <p className="mt-0.5 text-sm text-muted-foreground">{data.subtitle}</p>
+          ) : null}
+        </div>
+        <DateRangePicker
+          value={range}
+          onChange={setRange}
+          align="end"
+          className="w-full sm:w-auto"
+        />
       </div>
+
+      <DashboardLayoutBody
+        template="agent"
+        slots={slots}
+        gridClassName={DASHBOARD_GRID_LG_12}
+      />
     </div>
   );
 }

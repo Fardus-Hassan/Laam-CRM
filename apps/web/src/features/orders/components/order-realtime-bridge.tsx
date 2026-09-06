@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { usePathname } from 'next/navigation';
 
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { requestOrderNavCountsRefresh } from '@/features/orders/data/order-status-counts-store';
@@ -15,12 +16,16 @@ import { openOrderRealtimeStream } from '@/features/orders/lib/order-realtime-st
  * On events: refresh sidebar counts + notify list/detail pages.
  */
 export function OrderRealtimeBridge() {
+  const pathname = usePathname();
   const { permissions } = usePermissions();
   const canView = permissions.includes('orders.view');
+  // Free an API connection on layout editor (browser caps ~6 per host).
+  const pauseForLayoutEditor = pathname?.includes('/settings/dashboard-layout');
 
   React.useEffect(() => {
     if (process.env.NEXT_PUBLIC_USE_API !== 'true') return;
     if (!canView) return;
+    if (pauseForLayoutEditor) return;
 
     const ac = new AbortController();
     let retryTimer = 0;
@@ -66,7 +71,7 @@ export function OrderRealtimeBridge() {
       window.clearTimeout(debounceTimer);
       setOrderRealtimeConnected(false);
     };
-  }, [canView]);
+  }, [canView, pauseForLayoutEditor]);
 
   return null;
 }

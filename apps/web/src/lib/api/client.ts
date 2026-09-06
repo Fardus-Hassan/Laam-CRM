@@ -6,6 +6,13 @@ import { getTenantSlugFromHost } from '@/lib/tenant';
 export type ApiRequestOptions = RequestInit & {
   /** Skip JSON Content-Type for FormData uploads. */
   json?: boolean;
+  /** Abort / fail the request after this many ms (client-side). */
+  timeoutMs?: number;
+  /**
+   * Hit same-origin Next BFF (`/api/bff/...`) instead of Nest directly.
+   * Use when browser connections to the API host are saturated (SSE/polls).
+   */
+  sameOrigin?: boolean;
 };
 
 type TokenGetter = () => string | null | Promise<string | null>;
@@ -90,46 +97,84 @@ export async function apiRequest<T>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<T> {
-  const { json: _json, ...fetchOptions } = options;
+  const {
+    json: _json,
+    timeoutMs,
+    signal: outerSignal,
+    sameOrigin: _sameOrigin,
+    ...fetchOptions
+  } = options;
   const hadToken = Boolean(await getAccessToken());
-  const response = await fetch(`${env.apiUrl}${path}`, {
-    ...fetchOptions,
-    headers: await buildHeaders(options),
-    credentials: 'include',
-  });
+  const url = options.sameOrigin ? path : `${env.apiUrl}${path}`;
 
-  if (!response.ok) {
-    let body: unknown;
-
-    try {
-      body = await response.json();
-    } catch {
-      body = await response.text();
+  const controller = new AbortController();
+  const onOuterAbort = () => controller.abort();
+  if (outerSignal) {
+    if (outerSignal.aborted) {
+      controller.abort();
+    } else {
+      outerSignal.addEventListener('abort', onOuterAbort, { once: true });
     }
+  }
+  const timeoutId =
+    typeof timeoutMs === 'number' && timeoutMs > 0
+      ? setTimeout(() => controller.abort(), timeoutMs)
+      : null;
 
-    const code = readErrorCode(body);
-    const message = readErrorMessage(
-      body,
-      `API request failed: ${response.status} ${response.statusText}`,
-    );
+  try {
+    const response = await fetch(url, {
+      ...fetchOptions,
+      signal: controller.signal,
+      headers: await buildHeaders(options),
+      credentials: 'include',
+    });
 
-    if (response.status === 401 && hadToken) {
-      setStoredAccessToken(null);
-      const isAuthProbe =
-        path.includes('/auth/session') ||
-        path.includes('/auth/login') ||
-        path.includes('/auth/logout');
-      if (!isAuthProbe) {
-        onSessionInvalidated?.({ status: response.status, code, message });
+    if (!response.ok) {
+      let body: unknown;
+
+      try {
+        body = await response.json();
+      } catch {
+        body = await response.text();
       }
+
+      const code = readErrorCode(body);
+      const message = readErrorMessage(
+        body,
+        `API request failed: ${response.status} ${response.statusText}`,
+      );
+
+      if (response.status === 401 && hadToken) {
+        setStoredAccessToken(null);
+        const isAuthProbe =
+          path.includes('/auth/session') ||
+          path.includes('/auth/login') ||
+          path.includes('/auth/logout');
+        if (!isAuthProbe) {
+          onSessionInvalidated?.({ status: response.status, code, message });
+        }
+      }
+
+      throw new ApiError(response.status, message, body);
     }
 
-    throw new ApiError(response.status, message, body);
-  }
+    if (response.status === 204) {
+      return undefined as T;
+    }
 
-  if (response.status === 204) {
-    return undefined as T;
+    return response.json() as Promise<T>;
+  } catch (error) {
+    if (
+      error instanceof DOMException &&
+      error.name === 'AbortError'
+    ) {
+      throw new ApiError(408, 'Request timed out', { code: 'TIMEOUT' });
+    }
+    throw error;
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+    if (outerSignal) {
+      outerSignal.removeEventListener('abort', onOuterAbort);
+    }
   }
-
-  return response.json() as Promise<T>;
 }

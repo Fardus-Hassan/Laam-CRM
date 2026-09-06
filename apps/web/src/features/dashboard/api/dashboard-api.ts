@@ -12,6 +12,8 @@ export type DashboardQuery = {
   to: string;
 };
 
+const DASHBOARD_FETCH_TIMEOUT_MS = 8_000;
+
 function buildDashboardUrl(role: UserRole, query?: DashboardQuery): string {
   const params = new URLSearchParams({ role });
   if (query) {
@@ -39,24 +41,49 @@ function applyMockDateRange(
   };
 }
 
+export function getDashboardFallback(
+  role: UserRole,
+  query?: DashboardQuery,
+): DashboardResponse {
+  return applyMockDateRange(getMockDashboardForRole(role), query);
+}
+
 /**
  * Fetches role-scoped dashboard payload.
- * API contract: GET /crm/dashboard?role={role}&from={iso}&to={iso} → DashboardResponse
+ * Times out → mock fallback so the UI never stays on skeleton forever.
  */
 export async function fetchDashboard(
   role: UserRole,
   query?: DashboardQuery,
+  options?: { signal?: AbortSignal },
 ): Promise<DashboardResponse> {
   const useHttpApi = process.env.NEXT_PUBLIC_USE_API === 'true';
   if (!useHttpApi) {
-    return applyMockDateRange(getMockDashboardForRole(role), query);
+    return getDashboardFallback(role, query);
   }
   try {
-    const data = await apiRequest<unknown>(buildDashboardUrl(role, query));
-    return dashboardResponseSchema.parse(data);
+    const data = await apiRequest<unknown>(buildDashboardUrl(role, query), {
+      signal: options?.signal,
+      timeoutMs: DASHBOARD_FETCH_TIMEOUT_MS,
+    });
+    const parsed = dashboardResponseSchema.safeParse(data);
+    if (!parsed.success) {
+      return getDashboardFallback(role, query);
+    }
+    return parsed.data;
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
-      return applyMockDateRange(getMockDashboardForRole(role), query);
+      return getDashboardFallback(role, query);
+    }
+    // Timeout / network / 5xx → still show dashboard
+    if (
+      error instanceof ApiError &&
+      (error.status === 408 || error.status >= 500)
+    ) {
+      return getDashboardFallback(role, query);
+    }
+    if (error instanceof TypeError) {
+      return getDashboardFallback(role, query);
     }
     throw error;
   }

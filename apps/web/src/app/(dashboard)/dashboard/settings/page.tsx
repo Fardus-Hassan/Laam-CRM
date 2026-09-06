@@ -5,6 +5,7 @@ import {
   BookOpen,
   FileUp,
   GitBranch,
+  LayoutDashboard,
   LockKeyhole,
   MessageSquare,
   Palette,
@@ -25,6 +26,12 @@ const SETTINGS_LINKS = [
     description: 'Company profile, order prefix, courier defaults, and timezone.',
     href: '/dashboard/settings/organization',
     icon: Settings2,
+  },
+  {
+    title: 'Dashboard layout',
+    description: 'Show, hide, and reorder widgets per role dashboard template.',
+    href: '/dashboard/settings/dashboard-layout',
+    icon: LayoutDashboard,
   },
   {
     title: 'Brand',

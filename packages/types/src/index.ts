@@ -5,6 +5,7 @@ export * from './lib/otp.js';
 export * from './lib/permissions.js';
 export * from './lib/rbac.js';
 export * from './lib/dashboard-template.js';
+export * from './lib/dashboard-layout.js';
 export * from './lib/navigation.js';
 export * from './lib/dashboard.js';
 export * from './lib/dashboard-mocks/index.js';

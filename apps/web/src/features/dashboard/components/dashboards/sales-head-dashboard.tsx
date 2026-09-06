@@ -35,6 +35,7 @@ import {
   TeamPerformanceTable,
 } from '@/features/dashboard/components/tables/dashboard-tables';
 import { LowStockBanner } from '@/features/dashboard/components/low-stock-banner';
+import { DashboardLayoutBody } from '@/features/dashboard/components/dashboard-layout-body';
 import { DASHBOARD_GRID_LG_12 } from '@/features/dashboard/lib/dashboard-grid';
 import { DashboardWidget } from '@/features/dashboard/hooks/use-dashboard-widget';
 
@@ -124,6 +125,239 @@ export function SalesHeadDashboardView({ data }: SalesHeadDashboardViewProps) {
     }));
   }, [deptViewMore.visibleItems, deptPeriod]);
 
+  const slots = React.useMemo(
+    () => ({
+      kpis: (
+        <DashboardWidget widget="kpis">
+          <KpiStatGrid metrics={data.kpis} />
+        </DashboardWidget>
+      ),
+      'sales-trend': (
+        <DashboardCard
+          title={data.salesTrend.title}
+          action={
+            <PeriodFilter
+              value={salesTrendPeriod}
+              onChange={setSalesTrendPeriod}
+            />
+          }
+          className="min-w-0"
+          contentClassName="min-w-0 pt-1 sm:pt-2"
+        >
+          <MultiLineChart series={salesTrendSeries} />
+        </DashboardCard>
+      ),
+      'revenue-target': (
+        <DashboardWidget widget="revenue">
+          <DashboardCard title={data.revenueTarget.title} className="min-w-0">
+            <div className="space-y-4">
+              <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-stretch">
+                <div className="h-[140px] w-[140px] shrink-0 sm:h-[148px] sm:w-[148px]">
+                  <DonutChart
+                    segments={[
+                      {
+                        id: 'achieved',
+                        label: 'Achieved',
+                        value: summary.achieved,
+                        percent: summary.achievementPercent,
+                        color: CHART_COLORS.primary,
+                      },
+                      {
+                        id: 'remaining',
+                        label: 'Remaining',
+                        value: summary.remaining,
+                        percent: 100 - summary.achievementPercent,
+                        color: chartTheme.donutTrack,
+                      },
+                    ]}
+                    centerValue={`${summary.achievementPercent}%`}
+                    centerLabel="Achievement"
+                    height={148}
+                    showLegend={false}
+                    showTooltip={false}
+                    className="h-full"
+                  />
+                </div>
+
+                <div
+                  className="hidden w-px shrink-0 bg-border/70 sm:block"
+                  aria-hidden
+                />
+
+                <dl className="flex w-full min-w-0 flex-col justify-center divide-y divide-border/70 sm:flex-1">
+                  <div className="flex items-center justify-between gap-3 py-2.5">
+                    <dt className="text-xs text-muted-foreground">Target</dt>
+                    <dd className="text-right text-sm font-semibold">
+                      {formatCurrency(summary.target)}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 py-2.5">
+                    <dt className="text-xs text-muted-foreground">Achieved</dt>
+                    <dd className="text-right text-sm font-semibold text-primary">
+                      {formatCurrency(summary.achieved)}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 py-2.5">
+                    <dt className="text-xs text-muted-foreground">Remaining</dt>
+                    <dd className="text-right text-sm font-semibold">
+                      {formatCurrency(summary.remaining)}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+
+              <div className="border-t border-border/70 pt-4">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    Daily Achievement Trend
+                  </p>
+                  <PeriodFilter
+                    value={achievementPeriod}
+                    onChange={setAchievementPeriod}
+                  />
+                </div>
+                <SimpleBarChart
+                  data={achievementData}
+                  size="sm"
+                  valueFormatter={(value) => `${value}%`}
+                  color={CHART_COLORS.secondary}
+                />
+              </div>
+            </div>
+          </DashboardCard>
+        </DashboardWidget>
+      ),
+      'overall-performance': (
+        <DashboardCard title={data.overallPerformance.title} className="min-w-0">
+          <MetricRowList metrics={data.overallPerformance.metrics} />
+        </DashboardCard>
+      ),
+      'team-performance': (
+        <DashboardWidget widget="team">
+          <DashboardCard
+            title={data.teamPerformance.title}
+            action={
+              <PeriodFilter
+                value={teamPeriod}
+                onChange={(period) => setTeamPeriod(period as MonthYearPeriod)}
+                options={['month', 'year']}
+              />
+            }
+            className="min-w-0"
+            contentClassName={TABLE_SCROLL_CLASS}
+            footer={teamViewMore.footer}
+          >
+            <TeamPerformanceTable rows={teamRows} />
+          </DashboardCard>
+        </DashboardWidget>
+      ),
+      'top-agents': (
+        <DashboardWidget widget="team">
+          <DashboardCard
+            title={data.topAgents.title}
+            action={
+              <PeriodFilter value={agentsPeriod} onChange={setAgentsPeriod} />
+            }
+            className="min-w-0"
+            footer={agentsViewMore.footer}
+          >
+            <AgentRankList rows={agentRows} />
+          </DashboardCard>
+        </DashboardWidget>
+      ),
+      'order-status': (
+        <DashboardWidget widget="orders">
+          <DashboardCard
+            title={data.orderStatus.title}
+            action={
+              <PeriodFilter
+                value={orderStatusPeriod}
+                onChange={setOrderStatusPeriod}
+              />
+            }
+            className="min-w-0"
+          >
+            <DonutChart
+              segments={orderStatusSegments}
+              centerValue={totalSales.toLocaleString('en-BD')}
+              centerLabel="Total Sales"
+              height={180}
+              legendPosition="responsive"
+            />
+          </DashboardCard>
+        </DashboardWidget>
+      ),
+      'department-targets': (
+        <DashboardCard
+          title={data.departmentTargets.title}
+          action={
+            <PeriodFilter
+              value={deptPeriod}
+              onChange={(period) => setDeptPeriod(period as MonthYearPeriod)}
+              options={['month', 'year']}
+            />
+          }
+          className="min-w-0"
+          contentClassName={TABLE_SCROLL_CLASS}
+          footer={deptViewMore.footer}
+        >
+          <DepartmentTargetsTable rows={deptRows} />
+        </DashboardCard>
+      ),
+      'monthly-revenue': (
+        <DashboardWidget widget="revenue">
+          <DashboardCard
+            title={data.monthlyRevenue.title}
+            action={
+              <PeriodFilter
+                value={revenuePeriod}
+                onChange={(period) => setRevenuePeriod(period as MonthYearPeriod)}
+                options={['month', 'year']}
+              />
+            }
+            className="min-w-0"
+          >
+            <SimpleBarChart data={monthlyRevenueData} size="lg" />
+          </DashboardCard>
+        </DashboardWidget>
+      ),
+      alerts: (
+        <DashboardCard
+          title={data.alerts.title}
+          className="min-w-0"
+          footer={alertsViewMore.footer}
+        >
+          <AlertFeed items={alertsViewMore.visibleItems} />
+        </DashboardCard>
+      ),
+    }),
+    [
+      achievementData,
+      achievementPeriod,
+      agentRows,
+      agentsPeriod,
+      agentsViewMore.footer,
+      alertsViewMore.footer,
+      alertsViewMore.visibleItems,
+      chartTheme.donutTrack,
+      data,
+      deptPeriod,
+      deptRows,
+      deptViewMore.footer,
+      monthlyRevenueData,
+      orderStatusPeriod,
+      orderStatusSegments,
+      revenuePeriod,
+      salesTrendPeriod,
+      salesTrendSeries,
+      summary,
+      teamPeriod,
+      teamRows,
+      teamViewMore.footer,
+      totalSales,
+    ],
+  );
+
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-3 p-3 sm:gap-4 sm:p-4">
       <LowStockBanner />
@@ -150,210 +384,11 @@ export function SalesHeadDashboardView({ data }: SalesHeadDashboardViewProps) {
         />
       </div>
 
-      <DashboardWidget widget="kpis">
-        <KpiStatGrid metrics={data.kpis} />
-      </DashboardWidget>
-
-      <div className={DASHBOARD_GRID_LG_12}>
-        <DashboardCard
-          title={data.salesTrend.title}
-          action={
-            <PeriodFilter
-              value={salesTrendPeriod}
-              onChange={setSalesTrendPeriod}
-            />
-          }
-          className="min-w-0 lg:col-span-2 2xl:col-span-5"
-          contentClassName="min-w-0 pt-1 sm:pt-2"
-        >
-          <MultiLineChart series={salesTrendSeries} />
-        </DashboardCard>
-
-        <DashboardWidget widget="revenue" className="min-w-0 lg:col-span-1 2xl:col-span-4">
-          <DashboardCard
-            title={data.revenueTarget.title}
-            className="min-w-0"
-          >
-          <div className="space-y-4">
-            <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-stretch">
-              <div className="h-[140px] w-[140px] shrink-0 sm:h-[148px] sm:w-[148px]">
-                <DonutChart
-                  segments={[
-                    {
-                      id: 'achieved',
-                      label: 'Achieved',
-                      value: summary.achieved,
-                      percent: summary.achievementPercent,
-                      color: CHART_COLORS.primary,
-                    },
-                    {
-                      id: 'remaining',
-                      label: 'Remaining',
-                      value: summary.remaining,
-                      percent: 100 - summary.achievementPercent,
-                      color: chartTheme.donutTrack,
-                    },
-                  ]}
-                  centerValue={`${summary.achievementPercent}%`}
-                  centerLabel="Achievement"
-                  height={148}
-                  showLegend={false}
-                  showTooltip={false}
-                  className="h-full"
-                />
-              </div>
-
-              <div
-                className="hidden w-px shrink-0 bg-border/70 sm:block"
-                aria-hidden
-              />
-
-              <dl className="flex w-full min-w-0 flex-col justify-center divide-y divide-border/70 sm:flex-1">
-                <div className="flex items-center justify-between gap-3 py-2.5">
-                  <dt className="text-xs text-muted-foreground">Target</dt>
-                  <dd className="text-right text-sm font-semibold">
-                    {formatCurrency(summary.target)}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-3 py-2.5">
-                  <dt className="text-xs text-muted-foreground">Achieved</dt>
-                  <dd className="text-right text-sm font-semibold text-primary">
-                    {formatCurrency(summary.achieved)}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-3 py-2.5">
-                  <dt className="text-xs text-muted-foreground">Remaining</dt>
-                  <dd className="text-right text-sm font-semibold">
-                    {formatCurrency(summary.remaining)}
-                  </dd>
-                </div>
-              </dl>
-            </div>
-
-            <div className="border-t border-border/70 pt-4">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <p className="text-xs font-medium text-muted-foreground">
-                  Daily Achievement Trend
-                </p>
-                <PeriodFilter
-                  value={achievementPeriod}
-                  onChange={setAchievementPeriod}
-                />
-              </div>
-              <SimpleBarChart
-                data={achievementData}
-                size="sm"
-                valueFormatter={(value) => `${value}%`}
-                color={CHART_COLORS.secondary}
-              />
-            </div>
-          </div>
-        </DashboardCard>
-        </DashboardWidget>
-
-        <DashboardCard
-          title={data.overallPerformance.title}
-          className="min-w-0 lg:col-span-1 2xl:col-span-3"
-        >
-          <MetricRowList metrics={data.overallPerformance.metrics} />
-        </DashboardCard>
-      </div>
-
-      <div className={DASHBOARD_GRID_LG_12}>
-        <DashboardWidget widget="team" className="min-w-0 lg:col-span-2 2xl:col-span-6">
-          <DashboardCard
-            title={data.teamPerformance.title}
-          action={
-            <PeriodFilter
-              value={teamPeriod}
-              onChange={(period) => setTeamPeriod(period as MonthYearPeriod)}
-              options={['month', 'year']}
-            />
-          }
-          className="min-w-0"
-          contentClassName={TABLE_SCROLL_CLASS}
-          footer={teamViewMore.footer}
-        >
-          <TeamPerformanceTable rows={teamRows} />
-        </DashboardCard>
-        </DashboardWidget>
-
-        <DashboardWidget widget="team" className="min-w-0 lg:col-span-1 2xl:col-span-3">
-          <DashboardCard
-            title={data.topAgents.title}
-          action={
-            <PeriodFilter value={agentsPeriod} onChange={setAgentsPeriod} />
-          }
-          className="min-w-0"
-          footer={agentsViewMore.footer}
-        >
-          <AgentRankList rows={agentRows} />
-        </DashboardCard>
-        </DashboardWidget>
-
-        <DashboardWidget widget="orders" className="min-w-0 lg:col-span-1 2xl:col-span-3">
-          <DashboardCard
-            title={data.orderStatus.title}
-          action={
-            <PeriodFilter
-              value={orderStatusPeriod}
-              onChange={setOrderStatusPeriod}
-            />
-          }
-          className="min-w-0"
-        >
-          <DonutChart
-            segments={orderStatusSegments}
-            centerValue={totalSales.toLocaleString('en-BD')}
-            centerLabel="Total Sales"
-            height={180}
-            legendPosition="responsive"
-          />
-        </DashboardCard>
-        </DashboardWidget>
-      </div>
-
-      <div className={DASHBOARD_GRID_LG_12}>
-        <DashboardCard
-          title={data.departmentTargets.title}
-          action={
-            <PeriodFilter
-              value={deptPeriod}
-              onChange={(period) => setDeptPeriod(period as MonthYearPeriod)}
-              options={['month', 'year']}
-            />
-          }
-          className="min-w-0 lg:col-span-2 2xl:col-span-5"
-          contentClassName={TABLE_SCROLL_CLASS}
-          footer={deptViewMore.footer}
-        >
-          <DepartmentTargetsTable rows={deptRows} />
-        </DashboardCard>
-
-        <DashboardWidget widget="revenue" className="min-w-0 lg:col-span-1 2xl:col-span-4">
-          <DashboardCard
-            title={data.monthlyRevenue.title}
-          action={
-            <PeriodFilter
-              value={revenuePeriod}
-              onChange={(period) => setRevenuePeriod(period as MonthYearPeriod)}
-              options={['month', 'year']}
-            />
-          }
-          className="min-w-0"
-        >
-          <SimpleBarChart data={monthlyRevenueData} size="lg" />
-        </DashboardCard>
-        </DashboardWidget>
-
-        <DashboardCard
-          title={data.alerts.title}
-          className="min-w-0 lg:col-span-1 2xl:col-span-3"
-          footer={alertsViewMore.footer}
-        >
-          <AlertFeed items={alertsViewMore.visibleItems} />
-        </DashboardCard>
-      </div>
+      <DashboardLayoutBody
+        template="sales_head"
+        slots={slots}
+        gridClassName={DASHBOARD_GRID_LG_12}
+      />
     </div>
   );
 }

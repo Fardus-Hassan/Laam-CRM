@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { usePathname } from 'next/navigation';
 import { useAuth } from '@/features/auth/hooks/use-auth';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { filterNavigation } from '@/features/navigation/lib/filter-navigation';
@@ -67,8 +68,10 @@ function cancelIdle(id: number) {
 }
 
 export function useNavigation() {
+  const pathname = usePathname();
   const { user } = useAuth();
   const { permissions } = usePermissions();
+  const pauseMetaPolls = pathname?.includes('/settings/dashboard-layout');
   const [navVersion, setNavVersion] = React.useState(0);
 
   React.useEffect(() => {
@@ -129,6 +132,7 @@ export function useNavigation() {
   React.useEffect(() => {
     if (process.env.NEXT_PUBLIC_USE_API !== 'true') return;
     if (!permissions.includes('orders.view')) return;
+    if (pauseMetaPolls) return;
 
     let intervalId = 0;
 
@@ -176,11 +180,12 @@ export function useNavigation() {
       document.removeEventListener('visibilitychange', onVisibleOrFocus);
       window.removeEventListener(ORDERS_REALTIME_CONNECTION, onRealtimeConnection);
     };
-  }, [permissions, user?.organizationId]);
+  }, [permissions, user?.organizationId, pauseMetaPolls]);
 
   // Non-order badges (tasks, courier, …) — stagger after status-counts so orders list isn't starved.
   React.useEffect(() => {
     if (process.env.NEXT_PUBLIC_USE_API !== 'true') return;
+    if (pauseMetaPolls) return;
     if (
       !permissions.includes('orders.view') &&
       !permissions.includes('courier.view') &&
@@ -235,7 +240,7 @@ export function useNavigation() {
       document.removeEventListener('visibilitychange', onVisibleOrFocus);
       window.removeEventListener(ORDERS_REALTIME_CONNECTION, onRealtimeConnection);
     };
-  }, [permissions, user?.organizationId]);
+  }, [permissions, user?.organizationId, pauseMetaPolls]);
 
   React.useEffect(() => {
     if (process.env.NEXT_PUBLIC_USE_API !== 'true') return;

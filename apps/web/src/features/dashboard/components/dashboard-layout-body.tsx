@@ -1,0 +1,59 @@
+'use client';
+
+import type { DashboardTemplate } from '@laam/types';
+
+import { DashboardSkeleton } from '@/features/dashboard/components/dashboard-skeleton';
+import { spanClassForWidget } from '@/features/dashboard/config/dashboard-widget-spans';
+import {
+  useDashboardLayoutGate,
+  useDashboardLayoutOrder,
+} from '@/features/dashboard/providers/dashboard-layout-provider';
+import { DASHBOARD_GRID_LG_12 } from '@/features/dashboard/lib/dashboard-grid';
+import { cn } from '@/lib/utils';
+
+type DashboardLayoutBodyProps = {
+  template: DashboardTemplate;
+  /** Prebuilt widget nodes keyed by catalog widget id. */
+  slots: Record<string, React.ReactNode>;
+  className?: string;
+  /** Outer grid; default matches most role dashboards. */
+  gridClassName?: string;
+};
+
+/**
+ * Renders visible widgets in saved/draft order so drag-reorder is visible
+ * in live dashboards and the layout settings preview.
+ */
+export function DashboardLayoutBody({
+  template,
+  slots,
+  className,
+  gridClassName = DASHBOARD_GRID_LG_12,
+}: DashboardLayoutBodyProps) {
+  const { ready } = useDashboardLayoutGate(template);
+  const widgets = useDashboardLayoutOrder(template);
+
+  if (!ready) {
+    return <DashboardSkeleton />;
+  }
+
+  return (
+    <div className={cn(gridClassName, className)}>
+      {widgets.map((item) => {
+        const node = slots[item.id];
+        if (node == null) return null;
+        return (
+          <div
+            key={item.id}
+            className={cn(
+              'min-w-0',
+              spanClassForWidget(template, item.id, item.w),
+            )}
+          >
+            {node}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
