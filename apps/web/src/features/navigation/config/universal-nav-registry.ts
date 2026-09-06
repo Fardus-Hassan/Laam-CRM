@@ -453,6 +453,12 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
               permissions: pv('settings.view'),
             },
             {
+              id: 'settings-dashboard-layout',
+              title: 'Dashboard layout',
+              url: '/dashboard/settings/dashboard-layout',
+              permissions: pv('settings.manage'),
+            },
+            {
               id: 'settings-brand',
               title: 'Brand',
               url: '/dashboard/settings/brand',

@@ -11,6 +11,8 @@ import { ContactsService } from './contacts.service';
 import { CustomersController } from './customers.controller';
 import { CustomersService } from './customers.service';
 import { DashboardController } from './dashboard.controller';
+import { DashboardLayoutsController } from './dashboard-layouts.controller';
+import { DashboardLayoutService } from './dashboard-layout.service';
 import { DealsController, PipelineController } from './deals.controller';
 import { InventoryAdvancedController } from './inventory-advanced.controller';
 import { InventoryAdvancedService } from './inventory-advanced.service';
@@ -91,6 +93,7 @@ import { SecurityBlocksService } from './security-blocks.service';
   imports: [AuthModule],
   controllers: [
     DashboardController,
+    DashboardLayoutsController,
     LeadsController,
     CustomersController,
     ContactsController,
@@ -139,6 +142,7 @@ import { SecurityBlocksService } from './security-blocks.service';
     RbacService,
     BrandingService,
     OrgSettingsService,
+    DashboardLayoutService,
     LeadsService,
     CustomersService,
     ContactsService,

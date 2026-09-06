@@ -18,6 +18,7 @@ export const authEndpoints = {
 export const crmEndpoints = {
   dashboard: '/crm/dashboard',
   dashboardStats: '/crm/dashboard/stats',
+  dashboardLayouts: '/crm/dashboard-layouts',
   contacts: '/crm/contacts',
   customers: '/crm/customers',
   companies: '/crm/companies',

@@ -19,6 +19,7 @@ import { MonthlyLeadsChart } from '@/components/charts/monthly-leads-chart';
 import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
 import { useViewMore } from '@/features/dashboard/hooks/use-view-more';
+import { DashboardLayoutBody } from '@/features/dashboard/components/dashboard-layout-body';
 import { DashboardWidget } from '@/features/dashboard/hooks/use-dashboard-widget';
 import {
   transformChartSeries,
@@ -87,6 +88,162 @@ export function MarketingHeadDashboardView({
     };
   }, [data.budget.summary, budgetPeriod]);
 
+  const slots = React.useMemo(
+    () => ({
+      kpis: (
+        <DashboardWidget widget="kpis">
+          <KpiStatGrid metrics={data.kpis} columns={7} />
+        </DashboardWidget>
+      ),
+      'leads-trend': (
+        <DashboardWidget widget="leads">
+          <DashboardCard
+            title={data.leadsTrend.title}
+            action={
+              <PeriodFilter
+                value={leadsTrendPeriod}
+                onChange={setLeadsTrendPeriod}
+              />
+            }
+            className="min-w-0"
+            contentClassName="min-w-0 pt-1 sm:pt-2"
+          >
+            <MultiLineChart series={leadsTrendSeries} />
+          </DashboardCard>
+        </DashboardWidget>
+      ),
+      'leads-funnel': (
+        <DashboardWidget widget="leads">
+          <DashboardCard
+            title={data.leadsFunnel.title}
+            className="min-w-0"
+            contentClassName="min-w-0"
+          >
+            <FunnelChart stages={data.leadsFunnel.stages} />
+          </DashboardCard>
+        </DashboardWidget>
+      ),
+      'lead-sources': (
+        <DashboardWidget widget="leads">
+          <DashboardCard title={data.leadSources.title} className="min-w-0">
+            <DonutChart
+              segments={leadSourceSegments}
+              centerValue={leadSourceTotal.toLocaleString('en-BD')}
+              centerLabel="Total Leads"
+              height={180}
+              legendPosition="responsive"
+              legendVariant="value-percent"
+            />
+          </DashboardCard>
+        </DashboardWidget>
+      ),
+      campaigns: (
+        <DashboardWidget widget="marketing">
+          <DashboardCard
+            title={data.campaigns.title}
+            action={
+              <CardLinkAction href="/dashboard/campaigns" label="View All Campaigns" />
+            }
+            className="min-w-0"
+            contentClassName="pt-0"
+            footer={campaignsViewMore.footer}
+          >
+            <div className={TABLE_SCROLL_CLASS}>
+              <CampaignPerformanceTable rows={campaignsViewMore.visibleItems} />
+            </div>
+          </DashboardCard>
+        </DashboardWidget>
+      ),
+      'channel-performance': (
+        <DashboardWidget widget="marketing">
+          <DashboardCard
+            title={data.channelPerformance.title}
+            className="min-w-0"
+            contentClassName="min-w-0"
+          >
+            <ComboBarLineChart data={data.channelPerformance.data} />
+          </DashboardCard>
+        </DashboardWidget>
+      ),
+      budget: (
+        <DashboardWidget widget="marketing">
+          <DashboardCard
+            title={data.budget.title}
+            action={
+              <PeriodFilter
+                value={budgetPeriod}
+                onChange={setBudgetPeriod}
+                options={['week', 'month', 'year']}
+              />
+            }
+            className="min-w-0"
+            contentClassName="min-w-0"
+          >
+            <BudgetOverviewChart summary={budgetSummary} />
+          </DashboardCard>
+        </DashboardWidget>
+      ),
+      'lead-quality': (
+        <DashboardWidget widget="leads">
+          <DashboardCard title={data.leadQuality.title} className="min-w-0">
+            <LeadQualityList rows={data.leadQuality.rows} />
+          </DashboardCard>
+        </DashboardWidget>
+      ),
+      'monthly-overview': (
+        <DashboardWidget widget="leads">
+          <DashboardCard
+            title={data.monthlyOverview.title}
+            className="min-w-0"
+            contentClassName="min-w-0"
+          >
+            <MonthlyLeadsChart data={data.monthlyOverview.data} />
+          </DashboardCard>
+        </DashboardWidget>
+      ),
+      activities: (
+        <DashboardWidget widget="leads">
+          <DashboardCard
+            title={data.activities.title}
+            className="min-w-0"
+            footer={activitiesViewMore.footer}
+          >
+            <AlertFeed items={activitiesViewMore.visibleItems} />
+          </DashboardCard>
+        </DashboardWidget>
+      ),
+      insights: (
+        <DashboardWidget widget="leads">
+          <DashboardCard
+            title={data.insights.title}
+            action={
+              <CardLinkAction href="/dashboard/insights" label="View Detailed Insights" />
+            }
+            className="min-w-0"
+            footer={insightsViewMore.footer}
+          >
+            <InsightList items={insightsViewMore.visibleItems} />
+          </DashboardCard>
+        </DashboardWidget>
+      ),
+    }),
+    [
+      activitiesViewMore.footer,
+      activitiesViewMore.visibleItems,
+      budgetPeriod,
+      budgetSummary,
+      campaignsViewMore.footer,
+      campaignsViewMore.visibleItems,
+      data,
+      insightsViewMore.footer,
+      insightsViewMore.visibleItems,
+      leadSourceSegments,
+      leadSourceTotal,
+      leadsTrendPeriod,
+      leadsTrendSeries,
+    ],
+  );
+
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-3 p-3 sm:gap-4 sm:p-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -113,128 +270,11 @@ export function MarketingHeadDashboardView({
         />
       </div>
 
-      <DashboardWidget widget="kpis">
-        <KpiStatGrid metrics={data.kpis} columns={7} />
-      </DashboardWidget>
-
-      <DashboardWidget widget="leads">
-      <div className={DASHBOARD_GRID_LG_12}>
-        <DashboardCard
-          title={data.leadsTrend.title}
-          action={
-            <PeriodFilter
-              value={leadsTrendPeriod}
-              onChange={setLeadsTrendPeriod}
-            />
-          }
-          className="min-w-0 lg:col-span-2 2xl:col-span-6"
-          contentClassName="min-w-0 pt-1 sm:pt-2"
-        >
-          <MultiLineChart series={leadsTrendSeries} />
-        </DashboardCard>
-
-        <DashboardCard
-          title={data.leadsFunnel.title}
-          className="min-w-0 lg:col-span-1 2xl:col-span-3"
-          contentClassName="min-w-0"
-        >
-          <FunnelChart stages={data.leadsFunnel.stages} />
-        </DashboardCard>
-
-        <DashboardCard
-          title={data.leadSources.title}
-          className="min-w-0 lg:col-span-1 2xl:col-span-3"
-        >
-          <DonutChart
-            segments={leadSourceSegments}
-            centerValue={leadSourceTotal.toLocaleString('en-BD')}
-            centerLabel="Total Leads"
-            height={180}
-            legendPosition="responsive"
-            legendVariant="value-percent"
-          />
-        </DashboardCard>
-      </div>
-      </DashboardWidget>
-
-      <DashboardWidget widget="marketing">
-      <div className={DASHBOARD_GRID_LG_12}>
-        <DashboardCard
-          title={data.campaigns.title}
-          action={
-            <CardLinkAction href="/dashboard/campaigns" label="View All Campaigns" />
-          }
-          className="min-w-0 lg:col-span-2 2xl:col-span-6"
-          contentClassName="pt-0"
-          footer={campaignsViewMore.footer}
-        >
-          <div className={TABLE_SCROLL_CLASS}>
-            <CampaignPerformanceTable rows={campaignsViewMore.visibleItems} />
-          </div>
-        </DashboardCard>
-
-        <DashboardCard
-          title={data.channelPerformance.title}
-          className="min-w-0 lg:col-span-1 2xl:col-span-3"
-          contentClassName="min-w-0"
-        >
-          <ComboBarLineChart data={data.channelPerformance.data} />
-        </DashboardCard>
-
-        <DashboardCard
-          title={data.budget.title}
-          action={
-            <PeriodFilter
-              value={budgetPeriod}
-              onChange={setBudgetPeriod}
-              options={['week', 'month', 'year']}
-            />
-          }
-          className="min-w-0 lg:col-span-1 2xl:col-span-3"
-          contentClassName="min-w-0"
-        >
-          <BudgetOverviewChart summary={budgetSummary} />
-        </DashboardCard>
-      </div>
-      </DashboardWidget>
-
-      <DashboardWidget widget="leads">
-      <div className={DASHBOARD_GRID_LG_12}>
-        <DashboardCard
-          title={data.leadQuality.title}
-          className="min-w-0 lg:col-span-1 2xl:col-span-3"
-        >
-          <LeadQualityList rows={data.leadQuality.rows} />
-        </DashboardCard>
-
-        <DashboardCard
-          title={data.monthlyOverview.title}
-          className="min-w-0 lg:col-span-1 2xl:col-span-3"
-          contentClassName="min-w-0"
-        >
-          <MonthlyLeadsChart data={data.monthlyOverview.data} />
-        </DashboardCard>
-
-        <DashboardCard
-          title={data.activities.title}
-          className="min-w-0 lg:col-span-1 2xl:col-span-3"
-          footer={activitiesViewMore.footer}
-        >
-          <AlertFeed items={activitiesViewMore.visibleItems} />
-        </DashboardCard>
-
-        <DashboardCard
-          title={data.insights.title}
-          action={
-            <CardLinkAction href="/dashboard/insights" label="View Detailed Insights" />
-          }
-          className="min-w-0 lg:col-span-1 2xl:col-span-3"
-          footer={insightsViewMore.footer}
-        >
-          <InsightList items={insightsViewMore.visibleItems} />
-        </DashboardCard>
-      </div>
-      </DashboardWidget>
+      <DashboardLayoutBody
+        template="marketing"
+        slots={slots}
+        gridClassName={DASHBOARD_GRID_LG_12}
+      />
     </div>
   );
 }

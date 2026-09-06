@@ -22,8 +22,9 @@ import {
 } from '@/features/dashboard/lib/period-data';
 import type { DashboardPeriod } from '@/features/dashboard/types/period';
 import { formatCurrency } from '@/lib/format';
+import { DashboardLayoutBody } from '@/features/dashboard/components/dashboard-layout-body';
 import { DashboardWidget } from '@/features/dashboard/hooks/use-dashboard-widget';
-import { DASHBOARD_GRID_LG_12, DASHBOARD_GRID_LG_12_SM2 } from '@/features/dashboard/lib/dashboard-grid';
+import { DASHBOARD_GRID_LG_12 } from '@/features/dashboard/lib/dashboard-grid';
 import {
   RecentUsersTable,
   TopAgentsTable,
@@ -84,31 +85,15 @@ export function SuperAdminDashboardView({ data }: SuperAdminDashboardViewProps) 
     [data.leadSources.totalLeads, leadSourcesPeriod],
   );
 
-  return (
-    <div className="flex min-w-0 flex-1 flex-col gap-3 p-3 sm:gap-4 sm:p-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold text-foreground sm:text-lg">
-            {data.title}
-          </h2>
-          {data.subtitle ? (
-            <p className="mt-0.5 text-sm text-muted-foreground">{data.subtitle}</p>
-          ) : null}
-        </div>
-        <DateRangePicker
-          value={range}
-          onChange={setRange}
-          align="end"
-          className="w-full sm:w-auto"
-        />
-      </div>
-
-      <DashboardWidget widget="platform">
-        <KpiStatGrid metrics={data.kpis} columns={6} />
-      </DashboardWidget>
-
-      <div className={DASHBOARD_GRID_LG_12}>
-        <DashboardWidget widget="revenue" className="min-w-0 lg:col-span-2 2xl:col-span-6">
+  const slots = React.useMemo(
+    () => ({
+      'platform-kpis': (
+        <DashboardWidget widget="platform">
+          <KpiStatGrid metrics={data.kpis} columns={6} />
+        </DashboardWidget>
+      ),
+      'sales-overview': (
+        <DashboardWidget widget="revenue">
           <DashboardCard
             title={data.salesOverview.title}
             action={
@@ -126,8 +111,9 @@ export function SuperAdminDashboardView({ data }: SuperAdminDashboardViewProps) 
             />
           </DashboardCard>
         </DashboardWidget>
-
-        <DashboardWidget widget="orders" className="min-w-0 lg:col-span-1 2xl:col-span-3">
+      ),
+      'order-status': (
+        <DashboardWidget widget="orders">
           <DashboardCard
             title={data.ordersStatus.title}
             action={
@@ -148,8 +134,9 @@ export function SuperAdminDashboardView({ data }: SuperAdminDashboardViewProps) 
             />
           </DashboardCard>
         </DashboardWidget>
-
-        <DashboardWidget widget="platform" className="min-w-0 lg:col-span-1 2xl:col-span-3">
+      ),
+      'role-distribution': (
+        <DashboardWidget widget="platform">
           <DashboardCard
             title={data.roleDistribution.title}
             action={<PeriodFilter value={rolePeriod} onChange={setRolePeriod} />}
@@ -165,10 +152,9 @@ export function SuperAdminDashboardView({ data }: SuperAdminDashboardViewProps) 
             />
           </DashboardCard>
         </DashboardWidget>
-      </div>
-
-      <div className={DASHBOARD_GRID_LG_12}>
-        <DashboardWidget widget="revenue" className="min-w-0 lg:col-span-1 2xl:col-span-4">
+      ),
+      'monthly-revenue': (
+        <DashboardWidget widget="revenue">
           <DashboardCard title={data.monthlyRevenue.title} className="min-w-0">
             <SimpleBarChart
               data={data.monthlyRevenue.data}
@@ -179,8 +165,9 @@ export function SuperAdminDashboardView({ data }: SuperAdminDashboardViewProps) 
             />
           </DashboardCard>
         </DashboardWidget>
-
-        <DashboardWidget widget="platform" className="min-w-0 lg:col-span-2 2xl:col-span-5">
+      ),
+      'recent-users': (
+        <DashboardWidget widget="platform">
           <DashboardCard
             title={data.recentUsers.title}
             action={
@@ -195,16 +182,16 @@ export function SuperAdminDashboardView({ data }: SuperAdminDashboardViewProps) 
             </div>
           </DashboardCard>
         </DashboardWidget>
-
-        <DashboardWidget widget="platform" className="min-w-0 lg:col-span-1 2xl:col-span-3">
+      ),
+      'system-health': (
+        <DashboardWidget widget="platform">
           <DashboardCard title={data.systemHealth.title} className="min-w-0">
             <SystemHealthList items={data.systemHealth.items} />
           </DashboardCard>
         </DashboardWidget>
-      </div>
-
-      <div className={DASHBOARD_GRID_LG_12_SM2}>
-        <DashboardWidget widget="team" className="min-w-0 sm:col-span-2 2xl:col-span-4">
+      ),
+      'top-agents': (
+        <DashboardWidget widget="team">
           <DashboardCard
             title={data.topAgents.title}
             action={
@@ -219,18 +206,18 @@ export function SuperAdminDashboardView({ data }: SuperAdminDashboardViewProps) 
             </div>
           </DashboardCard>
         </DashboardWidget>
-
-        <div className="min-w-0 2xl:col-span-3">
-          <DashboardCard
-            title={data.recentActivities.title}
-            className="min-w-0"
-            footer={activitiesViewMore.footer}
-          >
-            <AgentActivityFeed items={activitiesViewMore.visibleItems} />
-          </DashboardCard>
-        </div>
-
-        <DashboardWidget widget="leads" className="min-w-0 2xl:col-span-3">
+      ),
+      'recent-activities': (
+        <DashboardCard
+          title={data.recentActivities.title}
+          className="min-w-0"
+          footer={activitiesViewMore.footer}
+        >
+          <AgentActivityFeed items={activitiesViewMore.visibleItems} />
+        </DashboardCard>
+      ),
+      'lead-sources': (
+        <DashboardWidget widget="leads">
           <DashboardCard
             title={data.leadSources.title}
             action={
@@ -251,13 +238,60 @@ export function SuperAdminDashboardView({ data }: SuperAdminDashboardViewProps) 
             />
           </DashboardCard>
         </DashboardWidget>
-
-        <DashboardWidget widget="platform" className="min-w-0 2xl:col-span-2">
+      ),
+      'storage-usage': (
+        <DashboardWidget widget="platform">
           <DashboardCard title={data.storageUsage.title} className="min-w-0">
             <StorageUsageChart usage={data.storageUsage.usage} />
           </DashboardCard>
         </DashboardWidget>
+      ),
+    }),
+    [
+      activitiesViewMore.footer,
+      activitiesViewMore.visibleItems,
+      agentsViewMore.footer,
+      agentsViewMore.visibleItems,
+      data,
+      leadSourceSegments,
+      leadSourcesPeriod,
+      orderStatusSegments,
+      ordersStatusPeriod,
+      rolePeriod,
+      roleSegments,
+      salesPeriod,
+      totalLeads,
+      totalOrders,
+      totalUsers,
+      usersViewMore.footer,
+      usersViewMore.visibleItems,
+    ],
+  );
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-3 p-3 sm:gap-4 sm:p-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold text-foreground sm:text-lg">
+            {data.title}
+          </h2>
+          {data.subtitle ? (
+            <p className="mt-0.5 text-sm text-muted-foreground">{data.subtitle}</p>
+          ) : null}
+        </div>
+        <DateRangePicker
+          value={range}
+          onChange={setRange}
+          align="end"
+          className="w-full sm:w-auto"
+        />
       </div>
+
+      <DashboardLayoutBody
+        template="platform"
+        slots={slots}
+        gridClassName={DASHBOARD_GRID_LG_12}
+      />
     </div>
   );
 }

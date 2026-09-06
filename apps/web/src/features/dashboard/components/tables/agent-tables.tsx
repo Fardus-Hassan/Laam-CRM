@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import type {
   AgentOrderRow,
   FollowUpRow,
@@ -12,6 +11,7 @@ import { formatCurrency } from '@/lib/format';
 import { DataTable, type DataTableColumn } from '@/components/dashboard/data-table';
 import { StatusBadge } from '@/components/dashboard/status-badge';
 import { Button } from '@/components/ui/button';
+import { PreviewSafeLink } from '@/features/dashboard/components/preview-safe-link';
 
 const ORDER_COLUMNS: DataTableColumn<AgentOrderRow>[] = [
   {
@@ -19,12 +19,12 @@ const ORDER_COLUMNS: DataTableColumn<AgentOrderRow>[] = [
     header: 'Order ID',
     className: 'min-w-[100px]',
     cell: (row) => (
-      <Link
+      <PreviewSafeLink
         href={`/dashboard/orders/${row.orderId}`}
         className="font-medium text-primary hover:underline"
       >
         {row.orderId}
-      </Link>
+      </PreviewSafeLink>
     ),
   },
   {
@@ -54,9 +54,12 @@ const ORDER_COLUMNS: DataTableColumn<AgentOrderRow>[] = [
     className: 'w-10',
     cell: (row) => (
       <Button variant="ghost" size="icon-sm" className="size-8" asChild>
-        <Link href={`/dashboard/orders/${row.orderId}`} aria-label={`View ${row.orderId}`}>
+        <PreviewSafeLink
+          href={`/dashboard/orders/${row.orderId}`}
+          aria-label={`View ${row.orderId}`}
+        >
           <Eye className="size-4" />
-        </Link>
+        </PreviewSafeLink>
       </Button>
     ),
   },

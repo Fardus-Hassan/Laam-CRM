@@ -59,12 +59,17 @@ export class DashboardController {
 
     let summary = emptyIncentiveOverlay();
     try {
-      summary = await this.incentive.mySummary(user.organizationId, {
-        userId: user.userId,
-        name: user.name,
-      });
+      summary = await Promise.race([
+        this.incentive.mySummary(user.organizationId, {
+          userId: user.userId,
+          name: user.name,
+        }),
+        new Promise<ReturnType<typeof emptyIncentiveOverlay>>((resolve) => {
+          setTimeout(() => resolve(emptyIncentiveOverlay()), 2500);
+        }),
+      ]);
     } catch {
-      // Honest empty — never keep mock finance numbers.
+      // Honest empty — never keep mock finance numbers / never hang the page.
     }
 
     if (payload.incentive && typeof payload.incentive === 'object') {
