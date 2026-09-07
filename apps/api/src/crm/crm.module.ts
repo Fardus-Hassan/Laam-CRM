@@ -88,6 +88,9 @@ import { IncentiveController } from './incentive.controller';
 import { IncentiveService } from './incentive.service';
 import { SecurityBlocksController } from './security-blocks.controller';
 import { SecurityBlocksService } from './security-blocks.service';
+import { AttendanceController } from './attendance.controller';
+import { AttendanceService } from './attendance.service';
+import { ZktecoAdmsController } from './zkteco-adms.controller';
 
 @Module({
   imports: [AuthModule],
@@ -137,6 +140,8 @@ import { SecurityBlocksService } from './security-blocks.service';
     SupportController,
     BillingController,
     IncentiveController,
+    AttendanceController,
+    ZktecoAdmsController,
   ],
   providers: [
     RbacService,
@@ -155,6 +160,7 @@ import { SecurityBlocksService } from './security-blocks.service';
     SupportService,
     BillingService,
     IncentiveService,
+    AttendanceService,
     OrdersService,
     OrderRealtimeService,
     OrderHoldWorkflowService,
