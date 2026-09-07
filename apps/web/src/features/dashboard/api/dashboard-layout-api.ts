@@ -14,6 +14,7 @@ import {
 import type { SessionUser } from '@laam/types';
 
 import { apiRequest } from '@/lib/api/client';
+import { crmEndpoints } from '@/lib/api/endpoints';
 import { ApiError } from '@/lib/api/errors';
 import { env } from '@/config/env';
 import {
@@ -21,9 +22,6 @@ import {
   writeDashboardLayoutCache,
 } from '@/features/dashboard/data/dashboard-layout-cache';
 import { getStoredAccessToken } from '@/lib/auth-token';
-
-/** Same-origin BFF — bypasses browser 6-connection limit on the Nest host. */
-const LAYOUT_BFF = '/api/bff/crm/dashboard-layouts';
 
 /** Layout key for the signed-in user: custom role id, or Org Admin. */
 export function resolveLayoutRoleId(
@@ -107,8 +105,8 @@ export async function fetchDashboardLayout(options: {
 
   try {
     const response = await apiRequest<DashboardLayoutResponse>(
-      `${LAYOUT_BFF}?${params.toString()}`,
-      { timeoutMs: 12_000, sameOrigin: true },
+      `${crmEndpoints.dashboardLayouts}?${params.toString()}`,
+      { timeoutMs: 12_000 },
     );
     cacheLayoutResponse({
       ...response,
@@ -142,12 +140,14 @@ export async function saveDashboardLayout(
 
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      const response = await apiRequest<DashboardLayoutResponse>(LAYOUT_BFF, {
-        method: 'PUT',
-        body: JSON.stringify(payload),
-        timeoutMs: 15_000,
-        sameOrigin: true,
-      });
+      const response = await apiRequest<DashboardLayoutResponse>(
+        crmEndpoints.dashboardLayouts,
+        {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+          timeoutMs: 15_000,
+        },
+      );
       if (!response.updatedAt) {
         throw new ApiError(502, 'Save did not persist on server', {
           code: 'SAVE_NOT_PERSISTED',
@@ -190,8 +190,8 @@ export async function resetDashboardLayout(options: {
   else params.set('template', template);
 
   const response = await apiRequest<DashboardLayoutResponse>(
-    `${LAYOUT_BFF}?${params.toString()}`,
-    { method: 'DELETE', timeoutMs: 15_000, sameOrigin: true },
+    `${crmEndpoints.dashboardLayouts}?${params.toString()}`,
+    { method: 'DELETE', timeoutMs: 15_000 },
   );
   cacheLayoutResponse({
     ...response,

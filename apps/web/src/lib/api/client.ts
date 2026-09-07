@@ -8,11 +8,6 @@ export type ApiRequestOptions = RequestInit & {
   json?: boolean;
   /** Abort / fail the request after this many ms (client-side). */
   timeoutMs?: number;
-  /**
-   * Hit same-origin Next BFF (`/api/bff/...`) instead of Nest directly.
-   * Use when browser connections to the API host are saturated (SSE/polls).
-   */
-  sameOrigin?: boolean;
 };
 
 type TokenGetter = () => string | null | Promise<string | null>;
@@ -97,15 +92,9 @@ export async function apiRequest<T>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<T> {
-  const {
-    json: _json,
-    timeoutMs,
-    signal: outerSignal,
-    sameOrigin: _sameOrigin,
-    ...fetchOptions
-  } = options;
+  const { json: _json, timeoutMs, signal: outerSignal, ...fetchOptions } = options;
   const hadToken = Boolean(await getAccessToken());
-  const url = options.sameOrigin ? path : `${env.apiUrl}${path}`;
+  const url = `${env.apiUrl}${path}`;
 
   const controller = new AbortController();
   const onOuterAbort = () => controller.abort();
