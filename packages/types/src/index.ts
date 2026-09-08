@@ -46,3 +46,4 @@ export * from './lib/org-customer-purchase-segments.js';
 export * from './lib/product-brands.js';
 export * from './lib/website-integration.js';
 export * from './lib/incentive.js';
+export * from './lib/attendance.js';

@@ -21,6 +21,7 @@ import { carrybeeSettingsApi } from '@/features/settings/api/carrybee-settings-a
 import { pathaoSettingsApi } from '@/features/settings/api/pathao-settings-api';
 import { smsSettingsApi } from '@/features/settings/api/sms-settings-api';
 import { websiteSettingsApi } from '@/features/settings/api/website-settings-api';
+import { attendanceApi } from '@/features/settings/api/attendance-api';
 import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
@@ -78,17 +79,22 @@ export function IntegrationsSettingsPage() {
   const [websiteStatus, setWebsiteStatus] = React.useState<
     'connected' | 'error' | 'disconnected'
   >('disconnected');
+  const [attendanceStatus, setAttendanceStatus] = React.useState<
+    'connected' | 'error' | 'disconnected'
+  >('disconnected');
+  const [attendanceEnabled, setAttendanceEnabled] = React.useState(0);
   const [loading, setLoading] = React.useState(true);
 
   const refresh = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [p, c, b, s, websites] = await Promise.all([
+      const [p, c, b, s, websites, attendance] = await Promise.all([
         pathaoSettingsApi.get().catch(() => null),
         carrybeeSettingsApi.get().catch(() => null),
         bdCourierSettingsApi.get().catch(() => null),
         smsSettingsApi.get().catch(() => null),
         websiteSettingsApi.list().catch(() => null),
+        attendanceApi.connection().catch(() => null),
       ]);
       setPathao(p);
       setCarrybee(c);
@@ -96,7 +102,15 @@ export function IntegrationsSettingsPage() {
       setSms(s);
       setWebsitesConnected(websites?.filter((w) => w.enabled).length ?? 0);
       setWebsiteStatus(websiteHubStatus(websites));
-      if (!p && !c && !b && !s && !websites) toast.error('Failed to load integrations');
+      setAttendanceEnabled(attendance?.enabledDeviceCount ?? 0);
+      setAttendanceStatus(
+        attendance && attendance.enabledDeviceCount > 0
+          ? 'connected'
+          : attendance
+            ? 'disconnected'
+            : 'error',
+      );
+      if (!p && !c && !b && !s && !websites && !attendance) toast.error('Failed to load integrations');
     } finally {
       setLoading(false);
     }
@@ -263,6 +277,36 @@ export function IntegrationsSettingsPage() {
                     <Link href="/dashboard/settings/integrations/websites">
                       <Plug className="size-3.5" />
                       Configure websites
+                    </Link>
+                  </Button>
+                </Can>
+              </CardContent>
+            </Card>
+
+            <Card className={ORDER_CARD_CLASS}>
+              <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-lg">🕒</span>
+                    <CardTitle className="text-sm">Attendance devices (ZKTeco)</CardTitle>
+                  </div>
+                  <StatusBadge status={attendanceStatus} />
+                </div>
+              </CardHeader>
+              <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
+                <p className="text-xs text-muted-foreground">
+                  Add devices in CRM, point ZKTeco ADMS to Laam, receive punches for payroll later.
+                </p>
+                {attendanceEnabled > 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    {attendanceEnabled} enabled device{attendanceEnabled === 1 ? '' : 's'}
+                  </p>
+                ) : null}
+                <Can permission="settings.manage">
+                  <Button type="button" size="sm" asChild>
+                    <Link href="/dashboard/settings/integrations/attendance-devices">
+                      <Plug className="size-3.5" />
+                      Configure devices
                     </Link>
                   </Button>
                 </Can>

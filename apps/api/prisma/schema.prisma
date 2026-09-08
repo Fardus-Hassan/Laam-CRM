@@ -83,6 +83,9 @@ model Organization {
   incentiveSurveyLogs      IncentiveSurveyLog[]
   incentiveChannelLogs     IncentiveChannelLog[]
   incentiveSpecialBonuses  IncentiveSpecialBonus[]
+  attendanceDevices        AttendanceDevice[]
+  attendanceEmployees      AttendanceEmployee[]
+  attendancePunches        AttendancePunch[]
 }
 
 /// Per-tenant courier credentials (Pathao, etc.). Secrets stored encrypted.
@@ -226,6 +229,7 @@ model User {
   trustedDevices      TrustedDevice[]
   notifications       Notification[]
   loginAudits         LoginAudit[]
+  attendanceEmployees AttendanceEmployee[]
 
   @@index([organizationId])
   @@index([teamId])
@@ -1896,6 +1900,81 @@ model IncentiveOrgSettings {
   updatedAt        DateTime     @updatedAt
 
   @@map("IncentiveOrgSettings")
+}
+
+/// ZKTeco (ADMS) attendance device registered per org. Serial is globally unique.
+model AttendanceDevice {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  shortName      String?
+  /// Device serial number (SN) — used by ADMS to identify the device
+  serialNumber   String       @unique
+  brandName      String       @default("ZKTeco")
+  deviceModel    String?
+  locationName   String?
+  enabled        Boolean      @default(true)
+  lastSeenAt     DateTime?
+  lastError      String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  punches        AttendancePunch[]
+
+  @@index([organizationId, enabled])
+  @@map("AttendanceDevices")
+}
+
+/// Maps device PIN → employee for an org (HR staff, not CRM User by default).
+/// HR staff for attendance — optional link to CRM/system User (login account).
+model AttendanceEmployee {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// PIN / user id enrolled on the biometric device
+  devicePin      String
+  name           String
+  employeeCode   String?
+  phone          String?
+  department     String?
+  /// Optional link to org User (agents/admins who also punch attendance)
+  userId         String?
+  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  punches        AttendancePunch[]
+
+  @@unique([organizationId, devicePin])
+  @@unique([organizationId, userId])
+  @@index([organizationId, isActive])
+  @@index([userId])
+  @@map("AttendanceEmployees")
+}
+
+/// Raw punch / check events from devices (append-mostly; unique for idempotency).
+model AttendancePunch {
+  id             String              @id @default(cuid())
+  organizationId String
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  deviceId       String?
+  device         AttendanceDevice?   @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  serialNumber   String
+  devicePin      String
+  employeeId     String?
+  employee       AttendanceEmployee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  punchedAt      DateTime
+  /// Device status / punch type code when provided
+  statusCode     Int?
+  verifyType     Int?
+  rawLine        String?
+  createdAt      DateTime            @default(now())
+
+  @@unique([organizationId, serialNumber, devicePin, punchedAt])
+  @@index([organizationId, punchedAt])
+  @@index([organizationId, devicePin, punchedAt])
+  @@index([deviceId, punchedAt])
+  @@map("AttendancePunches")
 }
 
 /// Login success/failure audit for security reports.

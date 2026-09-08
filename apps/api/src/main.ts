@@ -1,7 +1,8 @@
-import { Logger, ValidationPipe } from '@nestjs/common';
+import { Logger, RequestMethod, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { text } from 'express';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import * as classTransformer from 'class-transformer';
@@ -28,7 +29,16 @@ async function bootstrap() {
     rawBody: true,
   });
   const globalPrefix = 'api';
-  app.setGlobalPrefix(globalPrefix);
+  // ZKTeco ADMS devices call /iclock/* (not /api/iclock/*)
+  app.setGlobalPrefix(globalPrefix, {
+    exclude: [
+      { path: 'iclock', method: RequestMethod.ALL },
+      { path: 'iclock/(.*)', method: RequestMethod.ALL },
+    ],
+  });
+
+  // ADMS posts text/plain ATTLOG bodies
+  app.use('/iclock', text({ type: () => true, limit: '2mb' }));
 
   // Honor X-Forwarded-For from reverse proxy / CDN (set hop count via TRUST_PROXY)
   const trustProxy = process.env['TRUST_PROXY'];
