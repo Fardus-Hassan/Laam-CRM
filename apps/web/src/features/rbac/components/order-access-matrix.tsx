@@ -18,6 +18,13 @@ type OrderAccessMatrixProps = {
 
 type AccessOption = { slug: string; label: string };
 
+function withPendingAliases(slugs: string[]): string[] {
+  const next = new Set(slugs);
+  if (next.has('pendings')) next.add('pending');
+  if (next.has('pending')) next.add('pendings');
+  return [...next];
+}
+
 export function OrderAccessMatrix({
   value,
   onChange,
@@ -36,7 +43,14 @@ export function OrderAccessMatrix({
         if (cancelled) return;
         const statusOpts: AccessOption[] = (statuses as OrderStatusConfig[])
           .filter((s) => s.slug)
-          .map((s) => ({ slug: s.slug, label: s.label || s.slug }));
+          .map((s) => ({
+            slug: s.slug,
+            label: s.label || s.slug,
+          }));
+        // Ensure classic Pending status is always toggleable (Brand sidebar leaf)
+        if (!statusOpts.some((o) => o.slug === 'pending')) {
+          statusOpts.push({ slug: 'pending', label: 'Pending' });
+        }
         const queueOpts: AccessOption[] = getOrderQueuePages()
           .filter((q) => q.showInNav !== false && q.slug && q.slug !== 'more_statuses')
           .map((q) => ({ slug: q.slug, label: `${q.label || q.slug} (page)` }));
@@ -58,12 +72,16 @@ export function OrderAccessMatrix({
   }, []);
 
   const unrestricted = !value.restricted;
-  const selected = new Set(value.restricted ? value.allowedSlugs : options.map((o) => o.slug));
+  const selected = new Set(
+    value.restricted
+      ? withPendingAliases(value.allowedSlugs)
+      : options.map((o) => o.slug),
+  );
 
   const emitRestricted = (slugs: string[]) => {
     const allSlugs = options.map((o) => o.slug);
-    const unique = [...new Set(slugs)];
-    if (allSlugs.length > 0 && unique.length >= allSlugs.length) {
+    const unique = withPendingAliases(slugs);
+    if (allSlugs.length > 0 && allSlugs.every((s) => unique.includes(s))) {
       onChange({ ...UNRESTRICTED_ORDER_ACCESS });
       return;
     }
@@ -77,8 +95,15 @@ export function OrderAccessMatrix({
 
   const toggle = (slug: string, checked: boolean) => {
     const next = new Set(selected);
-    if (checked) next.add(slug);
-    else next.delete(slug);
+    if (checked) {
+      next.add(slug);
+      if (slug === 'pendings') next.add('pending');
+      if (slug === 'pending') next.add('pendings');
+    } else {
+      next.delete(slug);
+      if (slug === 'pendings') next.delete('pending');
+      if (slug === 'pending') next.delete('pendings');
+    }
     emitRestricted([...next]);
   };
 
@@ -88,6 +113,7 @@ export function OrderAccessMatrix({
         <p className="text-sm font-semibold">Order statuses & queues</p>
         <p className="text-xs text-muted-foreground mt-0.5">
           Tick which order statuses / queue pages this role can open. Still needs View orders.
+          Pending and Call confirm stay linked.
         </p>
       </div>
 
@@ -96,18 +122,18 @@ export function OrderAccessMatrix({
           id="order-access-all"
           type="checkbox"
           className="size-4 rounded border-border"
-          checked={unrestricted || (options.length > 0 && selected.size === options.length)}
+          checked={unrestricted}
           ref={(el) => {
             if (el) {
-              const some = selected.size > 0 && selected.size < options.length;
-              el.indeterminate = !unrestricted && some;
+              const some = !unrestricted && selected.size > 0;
+              el.indeterminate = some && selected.size < options.length;
             }
           }}
           disabled={disabled || loading}
           onChange={(e) => toggleAll(e.target.checked)}
         />
         <Label htmlFor="order-access-all" className="text-sm font-medium">
-          All order statuses
+          All order statuses (no restriction)
         </Label>
       </div>
 
@@ -123,7 +149,7 @@ export function OrderAccessMatrix({
                 id={`order-access-${opt.slug}`}
                 type="checkbox"
                 className="size-4 rounded border-border"
-                checked={selected.has(opt.slug)}
+                checked={unrestricted || selected.has(opt.slug)}
                 disabled={disabled}
                 onChange={(e) => toggle(opt.slug, e.target.checked)}
               />

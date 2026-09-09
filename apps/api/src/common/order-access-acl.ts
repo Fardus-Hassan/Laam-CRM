@@ -19,6 +19,13 @@ export function normalizeOrderAccess(input?: {
         .filter(Boolean),
     ),
   ];
+  // Keep Call confirm ↔ Pending in sync when saving ACL
+  if (allowedSlugs.includes('pendings') && !allowedSlugs.includes('pending')) {
+    allowedSlugs.push('pending');
+  }
+  if (allowedSlugs.includes('pending') && !allowedSlugs.includes('pendings')) {
+    allowedSlugs.push('pendings');
+  }
   return { restricted: true, allowedSlugs };
 }
 
@@ -41,5 +48,9 @@ export function canAccessOrderSlug(
 ): boolean {
   if (!slug) return true;
   if (!acl || !acl.restricted) return true;
-  return acl.allowedSlugs.includes(slug);
+  if (acl.allowedSlugs.includes(slug)) return true;
+  // Call confirm queue (pendings) ↔ Pending status
+  if (slug === 'pending' && acl.allowedSlugs.includes('pendings')) return true;
+  if (slug === 'pendings' && acl.allowedSlugs.includes('pending')) return true;
+  return false;
 }
