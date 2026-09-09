@@ -271,14 +271,15 @@ export function useNavigation() {
 
   return React.useMemo(() => {
     const includePlatform = user?.role === 'super_admin' && isPlatformHost();
-    const filtered = filterNavigationByOrderAccess(
-      filterNavigation(permissions, { includePlatform }),
-      orderAccess,
-    );
+    // Permission filter first (module access). Brand layout uses this registry so
+    // every role with orders.view resolves the same placed leaves (e.g. Pending).
+    const filtered = filterNavigation(permissions, { includePlatform });
     const defaults = buildDefaultSidebarNavLayout(getUniversalNavRegistry());
     const savedLayout = getLiveSidebarNavLayout();
     const layout = normalizeSidebarNavLayout(savedLayout, defaults);
-    const groups = applySidebarNavLayout(filtered, layout);
+    const laidOut = applySidebarNavLayout(filtered, layout);
+    // Role order-status ACL only hides leaves after Brand placement — structure stays shared.
+    const groups = filterNavigationByOrderAccess(laidOut, orderAccess);
     const ordered =
       savedLayout == null && getLiveSidebarNavOrder()
         ? applySidebarNavOrder(groups, getLiveSidebarNavOrder())
