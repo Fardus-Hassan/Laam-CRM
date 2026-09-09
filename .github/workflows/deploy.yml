@@ -15,27 +15,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - name: Setup SSH key
-        env:
-          SSH_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          # Write key exactly; strip Windows CR if present
-          printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/vps_deploy
-          chmod 600 ~/.ssh/vps_deploy
-          ssh-keygen -y -f ~/.ssh/vps_deploy >/dev/null
-          ssh-keyscan -H -T 10 "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
-          chmod 644 ~/.ssh/known_hosts
-          echo "SSH key file OK"
-
       - name: Deploy over SSH
-        run: |
-          set -euo pipefail
-          ssh -i ~/.ssh/vps_deploy \
-            -o IdentitiesOnly=yes \
-            -o StrictHostKeyChecking=yes \
-            -o ConnectTimeout=20 \
-            "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
-            'bash /usr/local/bin/laam-deploy.sh'
+        uses: appleboy/ssh-action@v1.2.2
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+          port: 22
+          command_timeout: 40m
+          script: |
+            set -euo pipefail
+            bash /usr/local/bin/laam-deploy.sh
