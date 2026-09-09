@@ -423,6 +423,7 @@ export function createRole(
     permissions: Permission[];
     dashboardTemplate?: CustomRole['dashboardTemplate'];
     presetId?: string;
+    orderAccess?: CustomRole['orderAccess'];
   },
 ): CustomRole {
   const store = orgStores.get(organizationId);
@@ -438,6 +439,7 @@ export function createRole(
     description: input.description ?? preset?.description,
     permissions: input.permissions.length ? input.permissions : [...(preset?.permissions ?? [])],
     dashboardTemplate: input.dashboardTemplate ?? preset?.dashboardTemplate,
+    orderAccess: input.orderAccess ?? { restricted: false, allowedSlugs: [] },
     isSystem: false,
   };
 
@@ -449,7 +451,12 @@ export function createRole(
 export function updateRole(
   organizationId: string,
   roleId: string,
-  patch: Partial<Pick<CustomRole, 'name' | 'description' | 'permissions' | 'dashboardTemplate'>>,
+  patch: Partial<
+    Pick<
+      CustomRole,
+      'name' | 'description' | 'permissions' | 'dashboardTemplate' | 'orderAccess'
+    >
+  >,
 ): CustomRole | undefined {
   const store = orgStores.get(organizationId);
   if (!store) {

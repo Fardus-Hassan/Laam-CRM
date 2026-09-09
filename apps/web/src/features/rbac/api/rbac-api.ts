@@ -46,12 +46,18 @@ export type RbacApi = {
       permissions: Permission[];
       presetId?: string;
       dashboardTemplate?: CustomRole['dashboardTemplate'];
+      orderAccess?: CustomRole['orderAccess'];
     },
   ) => Promise<CustomRole>;
   updateRole: (
     organizationId: string,
     roleId: string,
-    patch: Partial<Pick<CustomRole, 'name' | 'description' | 'permissions' | 'dashboardTemplate'>>,
+    patch: Partial<
+      Pick<
+        CustomRole,
+        'name' | 'description' | 'permissions' | 'dashboardTemplate' | 'orderAccess'
+      >
+    >,
   ) => Promise<CustomRole | null>;
   deleteRole: (organizationId: string, roleId: string) => Promise<boolean>;
   listCustomPresets: (organizationId: string) => Promise<PermissionPreset[]>;
@@ -116,6 +122,7 @@ export function createHttpRbacApi(): RbacApi {
           description: input.description,
           permissions: input.permissions,
           dashboardTemplate: input.dashboardTemplate,
+          orderAccess: input.orderAccess,
         }),
       });
     },

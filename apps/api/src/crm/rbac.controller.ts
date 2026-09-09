@@ -11,6 +11,7 @@ import {
   IsArray,
   IsEmail,
   IsIn,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -167,6 +168,13 @@ class CreateRoleDto {
     'default',
   ])
   dashboardTemplate?: string;
+
+  @IsOptional()
+  @IsObject()
+  orderAccess?: {
+    restricted?: boolean;
+    allowedSlugs?: string[];
+  };
 }
 
 class UpdateRoleDto {
@@ -197,6 +205,13 @@ class UpdateRoleDto {
     'default',
   ])
   dashboardTemplate?: string | null;
+
+  @IsOptional()
+  @IsObject()
+  orderAccess?: {
+    restricted?: boolean;
+    allowedSlugs?: string[];
+  };
 }
 
 class CreatePresetDto {

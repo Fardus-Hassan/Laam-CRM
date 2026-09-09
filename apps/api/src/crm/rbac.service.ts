@@ -22,6 +22,10 @@ import type {
 } from '@laam/types';
 
 import { isValidPermission } from '../common/effective-permissions';
+import {
+  normalizeOrderAccess,
+  orderAccessFromRoleRow,
+} from '../common/order-access-acl';
 import { EmailService } from '../email/email.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { tenantWebUrl } from '../common/tenant.util';
@@ -470,6 +474,7 @@ export class RbacService {
       description?: string;
       permissions: string[];
       dashboardTemplate?: string;
+      orderAccess?: { restricted?: boolean; allowedSlugs?: string[] };
     },
   ): Promise<CustomRole> {
     const name = input.name.trim();
@@ -484,6 +489,7 @@ export class RbacService {
       throw new BadRequestException('A role with this name already exists');
     }
 
+    const orderAccess = normalizeOrderAccess(input.orderAccess);
     const row = await this.prisma.customRole.create({
       data: {
         organizationId,
@@ -491,6 +497,8 @@ export class RbacService {
         description: input.description?.trim() || null,
         permissions: normalizePermissions(input.permissions),
         dashboardTemplate: normalizeDashboardTemplate(input.dashboardTemplate) ?? null,
+        restrictOrderAccess: orderAccess.restricted,
+        allowedOrderAccessSlugs: orderAccess.allowedSlugs,
       },
     });
 
@@ -505,6 +513,7 @@ export class RbacService {
       description?: string;
       permissions?: string[];
       dashboardTemplate?: string | null;
+      orderAccess?: { restricted?: boolean; allowedSlugs?: string[] };
     },
   ): Promise<CustomRole> {
     if (roleId.startsWith('system:')) {
@@ -527,6 +536,11 @@ export class RbacService {
       }
     }
 
+    const orderAccess =
+      patch.orderAccess === undefined
+        ? null
+        : normalizeOrderAccess(patch.orderAccess);
+
     const updated = await this.prisma.customRole.update({
       where: { id: roleId },
       data: {
@@ -541,6 +555,12 @@ export class RbacService {
           patch.dashboardTemplate === undefined
             ? undefined
             : normalizeDashboardTemplate(patch.dashboardTemplate) ?? null,
+        ...(orderAccess
+          ? {
+              restrictOrderAccess: orderAccess.restricted,
+              allowedOrderAccessSlugs: orderAccess.allowedSlugs,
+            }
+          : {}),
       },
     });
 
@@ -874,6 +894,8 @@ export class RbacService {
     description: string | null;
     permissions: string[];
     dashboardTemplate?: string | null;
+    restrictOrderAccess?: boolean | null;
+    allowedOrderAccessSlugs?: string[] | null;
     createdAt: Date;
     updatedAt: Date;
   }): CustomRole {
@@ -884,6 +906,7 @@ export class RbacService {
       description: row.description ?? undefined,
       permissions: normalizePermissions(row.permissions),
       dashboardTemplate: normalizeDashboardTemplate(row.dashboardTemplate),
+      orderAccess: orderAccessFromRoleRow(row),
       isSystem: false,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),

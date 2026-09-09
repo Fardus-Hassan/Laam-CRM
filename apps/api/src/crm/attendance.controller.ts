@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -15,6 +16,7 @@ import {
   simulateAttendancePunchPayloadSchema,
   updateAttendanceDevicePayloadSchema,
   updateAttendanceEmployeePayloadSchema,
+  updateAttendancePolicyPayloadSchema,
 } from '@laam/types';
 
 import {
@@ -28,13 +30,149 @@ function parseBody<T>(schema: { parse: (data: unknown) => T }, body: unknown): T
   return schema.parse(body);
 }
 
+function requireDateRange(from?: string, to?: string) {
+  if (!from?.trim() || !to?.trim()) {
+    throw new BadRequestException('from and to query params are required (YYYY-MM-DD)');
+  }
+  return { from: from.trim(), to: to.trim() };
+}
+
 @ApiTags('CRM — Attendance')
 @Controller('crm/attendance')
 export class AttendanceController {
   constructor(private readonly attendance: AttendanceService) {}
 
+  @Get('policy')
+  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  getPolicy(@CurrentUser() user: AuthUserPayload) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.attendance.getPolicy(user.organizationId!);
+  }
+
+  @Put('policy')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  upsertPolicy(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+    this.attendance.requireOrg(user.organizationId);
+    const payload = parseBody(updateAttendancePolicyPayloadSchema, body);
+    return this.attendance.upsertPolicy(user.organizationId!, payload);
+  }
+
+  @Get('daily')
+  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  @ApiOperation({ summary: 'Daily attendance rows for HR (computed from punches)' })
+  listDaily(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('employeeId') employeeId?: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const range = requireDateRange(from, to);
+    return this.attendance.listDaily(user.organizationId!, {
+      ...range,
+      employeeId: employeeId || undefined,
+    });
+  }
+
+  @Get('summary')
+  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  periodSummary(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('employeeId') employeeId?: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const range = requireDateRange(from, to);
+    return this.attendance.getPeriodSummary(user.organizationId!, {
+      ...range,
+      employeeId: employeeId || undefined,
+    });
+  }
+
+  @Get('me/daily')
+  @RequirePermissions(
+    'attendance.view',
+    'attendance.manage',
+    'dashboard.view',
+    'settings.manage',
+  )
+  async myDaily(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const range = requireDateRange(from, to);
+    const emp = await this.attendance.getEmployeeByUserId(
+      user.organizationId!,
+      user.userId,
+    );
+    if (!emp) return [];
+    return this.attendance.listDaily(user.organizationId!, {
+      ...range,
+      employeeId: emp.id,
+    });
+  }
+
+  @Get('me/summary')
+  @RequirePermissions(
+    'attendance.view',
+    'attendance.manage',
+    'dashboard.view',
+    'settings.manage',
+  )
+  async mySummary(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const range = requireDateRange(from, to);
+    const emp = await this.attendance.getEmployeeByUserId(
+      user.organizationId!,
+      user.userId,
+    );
+    if (!emp) {
+      return {
+        ...range,
+        employeeId: null,
+        presentDays: 0,
+        absentDays: 0,
+        weekendDays: 0,
+        lateCheckIns: 0,
+        earlyCheckOuts: 0,
+        totalWorkedMinutes: 0,
+        workingDays: 0,
+      };
+    }
+    return this.attendance.getPeriodSummary(user.organizationId!, {
+      ...range,
+      employeeId: emp.id,
+    });
+  }
+
+  @Get('me/profile')
+  @RequirePermissions(
+    'attendance.view',
+    'attendance.manage',
+    'dashboard.view',
+    'settings.manage',
+  )
+  async myProfile(@CurrentUser() user: AuthUserPayload) {
+    this.attendance.requireOrg(user.organizationId);
+    const emp = await this.attendance.getEmployeeByUserId(
+      user.organizationId!,
+      user.userId,
+    );
+    if (!emp) return { linked: false as const, employee: null };
+    const list = await this.attendance.listEmployees(user.organizationId!);
+    const employee = list.find((e) => e.id === emp.id) ?? null;
+    return { linked: Boolean(employee), employee };
+  }
+
   @Get('connection')
-  @RequirePermissions('settings.manage')
+  @RequirePermissions('settings.manage', 'attendance.manage')
   @ApiOperation({ summary: 'ADMS connection instructions for ZKTeco devices' })
   connection(@CurrentUser() user: AuthUserPayload) {
     this.attendance.requireOrg(user.organizationId);
@@ -90,7 +228,7 @@ export class AttendanceController {
   }
 
   @Get('employees')
-  @RequirePermissions('settings.manage')
+  @RequirePermissions('settings.manage', 'attendance.view', 'attendance.manage')
   listEmployees(@CurrentUser() user: AuthUserPayload) {
     this.attendance.requireOrg(user.organizationId);
     return this.attendance.listEmployees(user.organizationId!);

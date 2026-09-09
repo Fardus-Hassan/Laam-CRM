@@ -1,0 +1,193 @@
+import type {
+  AttendanceDailyRow,
+  AttendanceDayStatus,
+  AttendancePeriodSummary,
+  AttendancePolicy,
+} from '@laam/types';
+
+export const FALLBACK_ATTENDANCE_POLICY: AttendancePolicy = {
+  workStartTime: '10:00',
+  workEndTime: '19:00',
+  lateGraceMinutes: 10,
+  earlyLeaveGraceMinutes: 10,
+  weekendDays: [5, 6],
+  timezone: 'Asia/Dhaka',
+};
+
+function pad2(n: number) {
+  return String(n).padStart(2, '0');
+}
+
+/** Format a Date as YYYY-MM-DD in a given IANA timezone. */
+export function formatDateInTimeZone(date: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const y = parts.find((p) => p.type === 'year')?.value;
+  const m = parts.find((p) => p.type === 'month')?.value;
+  const d = parts.find((p) => p.type === 'day')?.value;
+  return `${y}-${m}-${d}`;
+}
+
+export function weekdayInTimeZone(dateYmd: string, timeZone: string): number {
+  // Noon UTC-ish via local construction: use Date with TZ noon to avoid DST edge
+  const probe = new Date(`${dateYmd}T12:00:00`);
+  const weekday = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    weekday: 'short',
+  }).format(probe);
+  const map: Record<string, number> = {
+    Sun: 0,
+    Mon: 1,
+    Tue: 2,
+    Wed: 3,
+    Thu: 4,
+    Fri: 5,
+    Sat: 6,
+  };
+  return map[weekday] ?? probe.getUTCDay();
+}
+
+export function eachDateInclusive(fromYmd: string, toYmd: string): string[] {
+  const out: string[] = [];
+  const start = new Date(`${fromYmd}T00:00:00.000Z`);
+  const end = new Date(`${toYmd}T00:00:00.000Z`);
+  for (let t = start.getTime(); t <= end.getTime(); t += 86_400_000) {
+    const d = new Date(t);
+    out.push(
+      `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`,
+    );
+  }
+  return out;
+}
+
+function parseHmToMinutes(hm: string): number {
+  const [h, m] = hm.split(':').map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
+}
+
+/** Minutes from local midnight for a Date in timezone. */
+export function localMinutesOfDay(date: Date, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? '0');
+  const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+  // en-GB can return 24 for midnight in some engines
+  const h = hour === 24 ? 0 : hour;
+  return h * 60 + minute;
+}
+
+export function buildDailyRow(input: {
+  date: string;
+  employeeId: string;
+  employeeName: string;
+  devicePin: string;
+  department?: string | null;
+  punches: Date[];
+  policy: AttendancePolicy;
+}): AttendanceDailyRow {
+  const policy = { ...FALLBACK_ATTENDANCE_POLICY, ...input.policy };
+  const scheduleLabel = `${policy.workStartTime} – ${policy.workEndTime}`;
+  const weekend = policy.weekendDays.includes(
+    weekdayInTimeZone(input.date, policy.timezone),
+  );
+
+  const sorted = [...input.punches].sort((a, b) => a.getTime() - b.getTime());
+  const checkIn = sorted[0] ?? null;
+  const checkOut = sorted.length > 1 ? sorted[sorted.length - 1]! : null;
+
+  let status: AttendanceDayStatus;
+  if (weekend && sorted.length === 0) {
+    status = 'weekend';
+  } else if (sorted.length === 0) {
+    status = 'absent';
+  } else {
+    status = 'present';
+  }
+
+  let lateMinutes = 0;
+  let earlyLeaveMinutes = 0;
+  let workedMinutes = 0;
+
+  if (checkIn) {
+    const inMin = localMinutesOfDay(checkIn, policy.timezone);
+    const start = parseHmToMinutes(policy.workStartTime) + policy.lateGraceMinutes;
+    lateMinutes = Math.max(0, inMin - start);
+  }
+  if (checkOut) {
+    const outMin = localMinutesOfDay(checkOut, policy.timezone);
+    const end =
+      parseHmToMinutes(policy.workEndTime) - policy.earlyLeaveGraceMinutes;
+    earlyLeaveMinutes = Math.max(0, end - outMin);
+    if (checkIn) {
+      workedMinutes = Math.max(
+        0,
+        Math.round((checkOut.getTime() - checkIn.getTime()) / 60_000),
+      );
+    }
+  } else if (checkIn && sorted.length === 1) {
+    // Single punch: count as check-in only
+    workedMinutes = 0;
+  }
+
+  return {
+    date: input.date,
+    employeeId: input.employeeId,
+    employeeName: input.employeeName,
+    devicePin: input.devicePin,
+    department: input.department ?? null,
+    scheduleLabel,
+    status,
+    checkInAt: checkIn?.toISOString() ?? null,
+    checkOutAt: checkOut?.toISOString() ?? null,
+    workedMinutes,
+    lateMinutes,
+    earlyLeaveMinutes,
+    isLate: status === 'present' && lateMinutes > 0,
+    isEarlyLeave: status === 'present' && earlyLeaveMinutes > 0 && !!checkOut,
+    punchCount: sorted.length,
+  };
+}
+
+export function summarizeDailyRows(
+  rows: AttendanceDailyRow[],
+  from: string,
+  to: string,
+  employeeId?: string | null,
+): AttendancePeriodSummary {
+  let presentDays = 0;
+  let absentDays = 0;
+  let weekendDays = 0;
+  let lateCheckIns = 0;
+  let earlyCheckOuts = 0;
+  let totalWorkedMinutes = 0;
+
+  for (const row of rows) {
+    if (row.status === 'present') presentDays += 1;
+    if (row.status === 'absent') absentDays += 1;
+    if (row.status === 'weekend') weekendDays += 1;
+    if (row.isLate) lateCheckIns += 1;
+    if (row.isEarlyLeave) earlyCheckOuts += 1;
+    totalWorkedMinutes += row.workedMinutes;
+  }
+
+  return {
+    from,
+    to,
+    employeeId: employeeId ?? null,
+    presentDays,
+    absentDays,
+    weekendDays,
+    lateCheckIns,
+    earlyCheckOuts,
+    totalWorkedMinutes,
+    workingDays: presentDays + absentDays,
+  };
+}

@@ -86,6 +86,7 @@ model Organization {
   attendanceDevices        AttendanceDevice[]
   attendanceEmployees      AttendanceEmployee[]
   attendancePunches        AttendancePunch[]
+  attendancePolicy         AttendancePolicy?
 }
 
 /// Per-tenant courier credentials (Pathao, etc.). Secrets stored encrypted.
@@ -245,6 +246,10 @@ model CustomRole {
   description       String?
   permissions       String[]     @default([])
   dashboardTemplate String?
+  /// When true, only `allowedOrderAccessSlugs` (status + queue slugs) are visible.
+  /// When false, all order statuses/queues are allowed (default — backward compatible).
+  restrictOrderAccess       Boolean  @default(false)
+  allowedOrderAccessSlugs   String[] @default([])
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
   users             User[]
@@ -1900,6 +1905,26 @@ model IncentiveOrgSettings {
   updatedAt        DateTime     @updatedAt
 
   @@map("IncentiveOrgSettings")
+}
+
+/// Org default office hours for late / early / absent calculation.
+model AttendancePolicy {
+  id                     String       @id @default(cuid())
+  organizationId         String       @unique
+  organization           Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// HH:mm local (e.g. 10:00)
+  workStartTime          String       @default("10:00")
+  /// HH:mm local (e.g. 19:00)
+  workEndTime            String       @default("19:00")
+  lateGraceMinutes       Int          @default(10)
+  earlyLeaveGraceMinutes Int          @default(10)
+  /// JS weekday numbers: 0=Sun … 6=Sat. Default Fri+Sat (BD).
+  weekendDays            Int[]        @default([5, 6])
+  timezone               String       @default("Asia/Dhaka")
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+
+  @@map("AttendancePolicies")
 }
 
 /// ZKTeco (ADMS) attendance device registered per org. Serial is globally unique.

@@ -29,6 +29,16 @@ export const sessionUserSchema = z.object({
   permissionDenies: z.array(permissionSchema).optional(),
   /** @deprecated Use permissionGrants */
   permissions: z.array(z.string()).optional(),
+  /**
+   * Effective order status/queue ACL from the user's custom role.
+   * Missing / unrestricted = see all statuses (subject to `orders.view`).
+   */
+  orderAccess: z
+    .object({
+      restricted: z.boolean(),
+      allowedSlugs: z.array(z.string()),
+    })
+    .optional(),
 });
 
 export type SessionUser = z.infer<typeof sessionUserSchema>;
