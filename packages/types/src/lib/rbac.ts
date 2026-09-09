@@ -16,13 +16,25 @@ export const UNRESTRICTED_ORDER_ACCESS: OrderAccessAcl = {
   allowedSlugs: [],
 };
 
+/**
+ * Queue pages (e.g. pendings / Call confirm) and their child status slugs
+ * (e.g. pending) are treated as the same inbox for ACL checks.
+ */
+const ORDER_ACCESS_ALIASES: Record<string, string[]> = {
+  pendings: ['pending'],
+  pending: ['pendings'],
+};
+
 export function canAccessOrderSlug(
   acl: OrderAccessAcl | null | undefined,
   slug: string | null | undefined,
 ): boolean {
   if (!slug) return true;
   if (!acl || !acl.restricted) return true;
-  return acl.allowedSlugs.includes(slug);
+  if (acl.allowedSlugs.includes(slug)) return true;
+  const aliases = ORDER_ACCESS_ALIASES[slug];
+  if (!aliases?.length) return false;
+  return aliases.some((alias) => acl.allowedSlugs.includes(alias));
 }
 
 export const customRoleSchema = z.object({
