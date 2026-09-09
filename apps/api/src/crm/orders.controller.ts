@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   MaxFileSizeValidator,
@@ -27,6 +28,8 @@ import {
   type AuthUserPayload,
 } from '../common/decorators';
 import { actorFromUser } from '../common/actor.util';
+import { PermissionResolverService } from '../common/permission-resolver.service';
+import { canAccessOrderSlug } from '../common/order-access-acl';
 import { ObjectStorageService } from './object-storage.service';
 import { OrderPaymentsService } from './order-payments.service';
 import { FailedOrdersService } from './failed-orders.service';
@@ -568,6 +571,7 @@ export class OrdersController {
     private readonly failedOrders: FailedOrdersService,
     private readonly storage: ObjectStorageService,
     private readonly orderRealtime: OrderRealtimeService,
+    private readonly permissions: PermissionResolverService,
   ) {}
 
   private actor(user: AuthUserPayload) {
@@ -643,9 +647,16 @@ export class OrdersController {
   @Get('meta/status-counts')
   @RequirePermissions('orders.view')
   @ApiOperation({ summary: 'Order counts by status for sidebar nav badges' })
-  statusCounts(@CurrentUser() user: AuthUserPayload) {
+  async statusCounts(@CurrentUser() user: AuthUserPayload) {
     this.orders.requireOrg(user.organizationId);
-    return this.orders.getNavStatusCounts(user.organizationId!);
+    const counts = await this.orders.getNavStatusCounts(user.organizationId!);
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    if (!acl.restricted) return counts;
+    const byStatus: Record<string, number> = {};
+    for (const [slug, count] of Object.entries(counts.byStatus)) {
+      if (canAccessOrderSlug(acl, slug)) byStatus[slug] = count;
+    }
+    return { ...counts, byStatus };
   }
 
   @Sse('meta/realtime')
@@ -878,7 +889,7 @@ export class OrdersController {
   @Get()
   @RequirePermissions('orders.view')
   @ApiOperation({ summary: 'List orders' })
-  list(
+  async list(
     @CurrentUser() user: AuthUserPayload,
     @Query('status') status?: string,
     @Query('source') source?: string,
@@ -912,6 +923,10 @@ export class OrdersController {
     @Query('pageSize') pageSize = '20',
   ) {
     this.orders.requireOrg(user.organizationId);
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    if (status && !canAccessOrderSlug(acl, status)) {
+      throw new ForbiddenException('You do not have access to this order status');
+    }
     return this.orders.list(user.organizationId!, {
       status: status as never,
       source: source as never,
@@ -938,16 +953,12 @@ export class OrdersController {
       courierDateRange: courierDateRange as never,
       courierDateFrom,
       courierDateTo,
-      followUpDue:
-        followUpDue === 'true' || followUpDue === '1'
-          ? true
-          : followUpDue === 'false' || followUpDue === '0'
-            ? false
-            : undefined,
-      sortBy,
-      sortDir: sortDir === 'asc' || sortDir === 'desc' ? sortDir : undefined,
+      followUpDue: parseBoolQuery(followUpDue),
+      sortBy: sortBy as never,
+      sortDir: sortDir as never,
       page: Number(page) || 1,
       pageSize: Number(pageSize) || 20,
+      allowedStatusSlugs: acl.restricted ? acl.allowedSlugs : undefined,
     });
   }
 

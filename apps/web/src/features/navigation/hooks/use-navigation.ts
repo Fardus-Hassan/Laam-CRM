@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useAuth } from '@/features/auth/hooks/use-auth';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { filterNavigation } from '@/features/navigation/lib/filter-navigation';
+import { filterNavigationByOrderAccess } from '@/features/navigation/lib/filter-navigation-order-access';
 import {
   loadOrderQueueFavorites,
   ORDER_QUEUE_FAVORITES_CHANGED,
@@ -70,7 +71,7 @@ function cancelIdle(id: number) {
 export function useNavigation() {
   const pathname = usePathname();
   const { user } = useAuth();
-  const { permissions } = usePermissions();
+  const { permissions, orderAccess } = usePermissions();
   const pauseMetaPolls = pathname?.includes('/settings/dashboard-layout');
   const [navVersion, setNavVersion] = React.useState(0);
 
@@ -270,7 +271,10 @@ export function useNavigation() {
 
   return React.useMemo(() => {
     const includePlatform = user?.role === 'super_admin' && isPlatformHost();
-    const filtered = filterNavigation(permissions, { includePlatform });
+    const filtered = filterNavigationByOrderAccess(
+      filterNavigation(permissions, { includePlatform }),
+      orderAccess,
+    );
     const defaults = buildDefaultSidebarNavLayout(getUniversalNavRegistry());
     const savedLayout = getLiveSidebarNavLayout();
     const layout = normalizeSidebarNavLayout(savedLayout, defaults);
@@ -303,5 +307,5 @@ export function useNavigation() {
         };
       }),
     }));
-  }, [permissions, navVersion, user?.role, user?.organizationId]);
+  }, [permissions, orderAccess, navVersion, user?.role, user?.organizationId]);
 }

@@ -151,7 +151,18 @@ export async function apiRequest<T>(
       return undefined as T;
     }
 
-    return response.json() as Promise<T>;
+    const text = await response.text();
+    if (!text) {
+      return undefined as T;
+    }
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      throw new ApiError(502, 'Invalid JSON response from API', {
+        code: 'INVALID_JSON',
+        preview: text.slice(0, 200),
+      });
+    }
   } catch (error) {
     if (
       error instanceof DOMException &&

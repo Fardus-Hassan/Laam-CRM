@@ -168,6 +168,8 @@ export function buildDefaultSidebarNavLayout(
 
   const pendingChildren = takeMany(index, used, [
     ['create_new', 'create', 'create_order', 'new'],
+    // Call-confirm queue + Pending status (confirmation team primary inbox)
+    ['pendings', 'pending'],
     ['processing'],
     ['incomplete', 'incomplete_orders', 'pending_incomplete'],
     ['good_but_no_response', 'good-but-no-response'],
@@ -680,6 +682,44 @@ export function normalizeSidebarNavLayout(
       : migratedAllId
         ? [migratedAllId]
         : [...(defaults.childrenByFolderId['folder:all-orders'] ?? ['all'])];
+  }
+
+  // Ensure confirmation inbox (Call confirm / Pending) sits under Pending Orders
+  // even when an older Brand layout omitted it from the folder.
+  const pendingFolderIds = [
+    ...(childrenByFolderId['folder:pending-orders'] ?? []),
+  ];
+  const hasPendingInbox = pendingFolderIds.some(
+    (id) =>
+      id === 'pendings' ||
+      id === 'pending' ||
+      id === 'orders-pendings' ||
+      id === 'orders-status-pending',
+  );
+  if (!hasPendingInbox) {
+    const defaultPending = (
+      defaults.childrenByFolderId['folder:pending-orders'] ?? []
+    ).find(
+      (id) =>
+        id === 'pendings' ||
+        id === 'pending' ||
+        id === 'orders-pendings' ||
+        id === 'orders-status-pending',
+    );
+    const insertId = defaultPending ?? 'orders-pendings';
+    const createIdx = pendingFolderIds.findIndex(
+      (id) =>
+        id === 'create_new' ||
+        id === 'orders-create_new' ||
+        id === 'create' ||
+        id === 'orders-create',
+    );
+    if (createIdx >= 0) {
+      pendingFolderIds.splice(createIdx + 1, 0, insertId);
+    } else {
+      pendingFolderIds.unshift(insertId);
+    }
+    childrenByFolderId['folder:pending-orders'] = pendingFolderIds;
   }
 
   return {

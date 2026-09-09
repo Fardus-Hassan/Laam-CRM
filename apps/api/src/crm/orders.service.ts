@@ -1695,6 +1695,8 @@ export class OrdersService {
       pageSize?: number;
       dateFrom?: string;
       dateTo?: string;
+      /** When set, narrow results to these status slugs (role ACL). */
+      allowedStatusSlugs?: string[];
     },
   ): Promise<OrderListResponse> {
     const page = query.page ?? 1;
@@ -1708,6 +1710,11 @@ export class OrdersService {
       } else {
         where.status = query.status;
       }
+    } else if (query.allowedStatusSlugs?.length) {
+      where.status = { in: query.allowedStatusSlugs };
+    } else if (query.allowedStatusSlugs && query.allowedStatusSlugs.length === 0) {
+      // Restricted role with empty allow-list → no rows
+      where.status = { in: ['__none__'] };
     }
     if (query.source) {
       if (query.excludeSource) {

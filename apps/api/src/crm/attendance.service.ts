@@ -6,17 +6,28 @@ import {
 } from '@nestjs/common';
 import type {
   AttendanceConnectionInfo,
+  AttendanceDailyRow,
   AttendanceDevice,
   AttendanceEmployee,
+  AttendancePeriodSummary,
+  AttendancePolicy,
   AttendancePunch,
   CreateAttendanceDevicePayload,
   CreateAttendanceEmployeePayload,
   SimulateAttendancePunchPayload,
   UpdateAttendanceDevicePayload,
   UpdateAttendanceEmployeePayload,
+  UpdateAttendancePolicyPayload,
 } from '@laam/types';
 
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  buildDailyRow,
+  eachDateInclusive,
+  FALLBACK_ATTENDANCE_POLICY,
+  formatDateInTimeZone,
+  summarizeDailyRows,
+} from './attendance-daily.util';
 import { parseAttLogBody } from './zkteco-adms.util';
 
 @Injectable()
@@ -451,53 +462,195 @@ export class AttendanceService {
     if (!device.enabled) throw new BadRequestException('Device is disabled');
 
     const punchedAt = payload.punchedAt ? new Date(payload.punchedAt) : new Date();
+    // Keep explicit Z so ATTLOG parse does not reinterpret UTC digits as Asia/Dhaka local.
+    const stamp = `${punchedAt.toISOString().slice(0, 19).replace('T', ' ')}Z`;
     const body = [
       payload.devicePin.trim(),
-      punchedAt.toISOString().replace('T', ' ').slice(0, 19),
+      stamp,
       String(payload.statusCode ?? 0),
       String(payload.verifyType ?? 1),
     ].join('\t');
 
+    const parsed = parseAttLogBody(body);
+    const normalizedAt = parsed[0]?.punchedAt ?? punchedAt;
+
     const result = await this.ingestAttLog(device.serialNumber, body);
-    if (!result.accepted) {
-      // may be duplicate — fetch existing
-      const existing = await this.prisma.attendancePunch.findFirst({
-        where: {
-          organizationId,
-          serialNumber: device.serialNumber,
-          devicePin: payload.devicePin.trim(),
-          punchedAt,
-        },
-        include: {
-          device: { select: { name: true, locationName: true } },
-          employee: { select: { name: true } },
-        },
-      });
-      if (existing) {
-        return {
-          id: existing.id,
-          serialNumber: existing.serialNumber,
-          devicePin: existing.devicePin,
-          deviceId: existing.deviceId,
-          deviceName: existing.device?.name ?? null,
-          locationName: existing.device?.locationName ?? null,
-          employeeId: existing.employeeId,
-          employeeName: existing.employee?.name ?? null,
-          punchedAt: existing.punchedAt.toISOString(),
-          statusCode: existing.statusCode,
-          verifyType: existing.verifyType,
-          createdAt: existing.createdAt.toISOString(),
-        };
+    const existing = await this.prisma.attendancePunch.findFirst({
+      where: {
+        organizationId,
+        serialNumber: device.serialNumber,
+        devicePin: payload.devicePin.trim(),
+        punchedAt: normalizedAt,
+      },
+      include: {
+        device: { select: { name: true, locationName: true } },
+        employee: { select: { name: true } },
+      },
+    });
+    if (!existing) {
+      throw new BadRequestException(
+        result.accepted
+          ? 'Punch saved but could not be loaded'
+          : 'Simulate punch was not accepted',
+      );
+    }
+    return {
+      id: existing.id,
+      serialNumber: existing.serialNumber,
+      devicePin: existing.devicePin,
+      deviceId: existing.deviceId,
+      deviceName: existing.device?.name ?? null,
+      locationName: existing.device?.locationName ?? null,
+      employeeId: existing.employeeId,
+      employeeName: existing.employee?.name ?? null,
+      punchedAt: existing.punchedAt.toISOString(),
+      statusCode: existing.statusCode,
+      verifyType: existing.verifyType,
+      createdAt: existing.createdAt.toISOString(),
+    };
+  }
+
+  private mapPolicy(row: {
+    workStartTime: string;
+    workEndTime: string;
+    lateGraceMinutes: number;
+    earlyLeaveGraceMinutes: number;
+    weekendDays: number[];
+    timezone: string;
+    updatedAt?: Date;
+  }): AttendancePolicy {
+    return {
+      workStartTime: row.workStartTime,
+      workEndTime: row.workEndTime,
+      lateGraceMinutes: row.lateGraceMinutes,
+      earlyLeaveGraceMinutes: row.earlyLeaveGraceMinutes,
+      weekendDays: row.weekendDays,
+      timezone: row.timezone,
+      updatedAt: row.updatedAt?.toISOString(),
+    };
+  }
+
+  async getPolicy(organizationId: string): Promise<AttendancePolicy> {
+    const row = await this.prisma.attendancePolicy.findUnique({
+      where: { organizationId },
+    });
+    if (!row) return { ...FALLBACK_ATTENDANCE_POLICY };
+    return this.mapPolicy(row);
+  }
+
+  async upsertPolicy(
+    organizationId: string,
+    payload: UpdateAttendancePolicyPayload,
+  ): Promise<AttendancePolicy> {
+    const current = await this.getPolicy(organizationId);
+    const next = {
+      workStartTime: payload.workStartTime ?? current.workStartTime,
+      workEndTime: payload.workEndTime ?? current.workEndTime,
+      lateGraceMinutes: payload.lateGraceMinutes ?? current.lateGraceMinutes,
+      earlyLeaveGraceMinutes:
+        payload.earlyLeaveGraceMinutes ?? current.earlyLeaveGraceMinutes,
+      weekendDays: payload.weekendDays ?? current.weekendDays,
+      timezone: payload.timezone ?? current.timezone,
+    };
+    if (parseHm(next.workStartTime) >= parseHm(next.workEndTime)) {
+      throw new BadRequestException('Work end time must be after start time');
+    }
+    const row = await this.prisma.attendancePolicy.upsert({
+      where: { organizationId },
+      create: { organizationId, ...next },
+      update: next,
+    });
+    return this.mapPolicy(row);
+  }
+
+  async getEmployeeByUserId(organizationId: string, userId: string) {
+    return this.prisma.attendanceEmployee.findFirst({
+      where: { organizationId, userId, isActive: true },
+    });
+  }
+
+  async listDaily(
+    organizationId: string,
+    options: { from: string; to: string; employeeId?: string },
+  ): Promise<AttendanceDailyRow[]> {
+    const from = options.from.trim();
+    const to = options.to.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      throw new BadRequestException('from/to must be YYYY-MM-DD');
+    }
+    if (from > to) throw new BadRequestException('from must be <= to');
+
+    const policy = await this.getPolicy(organizationId);
+    const employees = await this.prisma.attendanceEmployee.findMany({
+      where: {
+        organizationId,
+        isActive: true,
+        ...(options.employeeId ? { id: options.employeeId } : {}),
+      },
+      orderBy: { name: 'asc' },
+    });
+    if (!employees.length) return [];
+
+    const rangeStart = new Date(`${from}T00:00:00.000Z`);
+    // pad end by 1 day for timezone overflow
+    const rangeEnd = new Date(`${to}T23:59:59.999Z`);
+    rangeEnd.setUTCDate(rangeEnd.getUTCDate() + 1);
+
+    const punches = await this.prisma.attendancePunch.findMany({
+      where: {
+        organizationId,
+        punchedAt: { gte: rangeStart, lte: rangeEnd },
+        ...(options.employeeId
+          ? { employeeId: options.employeeId }
+          : {
+              OR: [
+                { employeeId: { in: employees.map((e) => e.id) } },
+                { devicePin: { in: employees.map((e) => e.devicePin) } },
+              ],
+            }),
+      },
+      orderBy: { punchedAt: 'asc' },
+    });
+
+    const dates = eachDateInclusive(from, to);
+    const rows: AttendanceDailyRow[] = [];
+
+    for (const emp of employees) {
+      for (const date of dates) {
+        const dayPunches = punches.filter((p) => {
+          const matchesEmp =
+            p.employeeId === emp.id ||
+            (!p.employeeId && p.devicePin === emp.devicePin);
+          if (!matchesEmp) return false;
+          return formatDateInTimeZone(p.punchedAt, policy.timezone) === date;
+        });
+        rows.push(
+          buildDailyRow({
+            date,
+            employeeId: emp.id,
+            employeeName: emp.name,
+            devicePin: emp.devicePin,
+            department: emp.department,
+            punches: dayPunches.map((p) => p.punchedAt),
+            policy,
+          }),
+        );
       }
-      throw new BadRequestException('Simulate punch was not accepted');
     }
 
-    const [latest] = await this.listPunches(organizationId, {
-      limit: 1,
-      deviceId: device.id,
-      devicePin: payload.devicePin.trim(),
-    });
-    if (!latest) throw new BadRequestException('Punch saved but could not be loaded');
-    return latest;
+    return rows;
   }
+
+  async getPeriodSummary(
+    organizationId: string,
+    options: { from: string; to: string; employeeId?: string },
+  ): Promise<AttendancePeriodSummary> {
+    const rows = await this.listDaily(organizationId, options);
+    return summarizeDailyRows(rows, options.from, options.to, options.employeeId);
+  }
+}
+
+function parseHm(hm: string): number {
+  const [h, m] = hm.split(':').map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
 }

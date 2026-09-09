@@ -297,6 +297,8 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
             'coupons.view',
             'notifications.view',
             'incentive.view',
+            'attendance.view',
+            'attendance.manage',
           ],
           children: [
             {
@@ -318,6 +320,23 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
               url: '/dashboard/tasks',
               permissions: pv('tasks.view'),
               badge: badges.tasks,
+            },
+            {
+              id: 'hr-attendance',
+              title: 'Attendance',
+              url: '/dashboard/hr/attendance',
+              permissions: ['attendance.view', 'attendance.manage', 'settings.manage'],
+            },
+            {
+              id: 'my-attendance',
+              title: 'My attendance',
+              url: '/dashboard/hr/my-attendance',
+              permissions: [
+                'dashboard.view',
+                'attendance.view',
+                'attendance.manage',
+                'settings.manage',
+              ],
             },
             {
               id: 'incentive',

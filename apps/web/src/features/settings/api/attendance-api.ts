@@ -1,21 +1,55 @@
 import type {
   AttendanceConnectionInfo,
+  AttendanceDailyRow,
   AttendanceDevice,
   AttendanceEmployee,
+  AttendancePeriodSummary,
+  AttendancePolicy,
   AttendancePunch,
   CreateAttendanceDevicePayload,
   CreateAttendanceEmployeePayload,
   SimulateAttendancePunchPayload,
   UpdateAttendanceDevicePayload,
   UpdateAttendanceEmployeePayload,
+  UpdateAttendancePolicyPayload,
 } from '@laam/types';
 
 import { apiRequest } from '@/lib/api/client';
 
 const base = '/crm/attendance';
 
+function rangeQuery(from: string, to: string, employeeId?: string) {
+  const q = new URLSearchParams({ from, to });
+  if (employeeId) q.set('employeeId', employeeId);
+  return `?${q.toString()}`;
+}
+
 export const attendanceApi = {
   connection: () => apiRequest<AttendanceConnectionInfo>(`${base}/connection`),
+  getPolicy: () => apiRequest<AttendancePolicy>(`${base}/policy`),
+  savePolicy: (payload: UpdateAttendancePolicyPayload) =>
+    apiRequest<AttendancePolicy>(`${base}/policy`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  listDaily: (from: string, to: string, employeeId?: string) =>
+    apiRequest<AttendanceDailyRow[]>(
+      `${base}/daily${rangeQuery(from, to, employeeId)}`,
+    ),
+  summary: (from: string, to: string, employeeId?: string) =>
+    apiRequest<AttendancePeriodSummary>(
+      `${base}/summary${rangeQuery(from, to, employeeId)}`,
+    ),
+  myDaily: (from: string, to: string) =>
+    apiRequest<AttendanceDailyRow[]>(`${base}/me/daily${rangeQuery(from, to)}`),
+  mySummary: (from: string, to: string) =>
+    apiRequest<AttendancePeriodSummary>(
+      `${base}/me/summary${rangeQuery(from, to)}`,
+    ),
+  myProfile: () =>
+    apiRequest<{ linked: boolean; employee: AttendanceEmployee | null }>(
+      `${base}/me/profile`,
+    ),
   listDevices: () => apiRequest<AttendanceDevice[]>(`${base}/devices`),
   createDevice: (payload: CreateAttendanceDevicePayload) =>
     apiRequest<AttendanceDevice>(`${base}/devices`, {

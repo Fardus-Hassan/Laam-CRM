@@ -12,6 +12,7 @@ import type { AuthSession, DashboardTemplate, OtpChallengeResponse } from '@laam
 import { ROLE_DASHBOARD_TEMPLATE } from '@laam/types';
 
 import { PermissionResolverService } from '../common/permission-resolver.service';
+import { orderAccessFromRoleRow } from '../common/order-access-acl';
 import { NotificationsService } from '../crm/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { OtpChallengeResult } from './otp.service';
@@ -33,6 +34,8 @@ type UserWithOrg = {
     permissions: string[];
     name: string;
     dashboardTemplate: string | null;
+    restrictOrderAccess?: boolean;
+    allowedOrderAccessSlugs?: string[];
   } | null;
   organization: {
     id: string;
@@ -567,6 +570,10 @@ export class AuthService {
 
     const permissions = await this.permissionResolver.resolveFromUserRow(user);
     const systemRole = user.systemRole as AuthSession['user']['role'];
+    const orderAccess =
+      systemRole === 'org_admin' || systemRole === 'super_admin'
+        ? { restricted: false, allowedSlugs: [] as string[] }
+        : orderAccessFromRoleRow(user.customRole ?? null);
     const customTemplate = user.customRole?.dashboardTemplate;
     const knownTemplates = new Set<string>([
       'platform',
@@ -597,6 +604,7 @@ export class AuthService {
         permissionGrants: user.permissionGrants as AuthSession['user']['permissionGrants'],
         permissionDenies: user.permissionDenies as AuthSession['user']['permissionDenies'],
         permissions,
+        orderAccess,
       },
       organization: {
         id: organization.id,
