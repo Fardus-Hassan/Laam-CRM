@@ -72,7 +72,11 @@ export class BrandingController {
   }
 
   @Get('crm/settings/branding')
-  @RequirePermissions('brand.view', 'brand.manage')
+  @RequirePermissions('brand.view', 'brand.manage', 'dashboard.view', 'orders.view')
+  @ApiOperation({
+    summary:
+      'Org branding + sidebar layout (any staff with dashboard/orders can read layout; manage still needs brand.manage)',
+  })
   getMine(@CurrentUser() user: AuthUserPayload) {
     if (!user.organizationId) {
       return this.branding.getPlatformBrand();
