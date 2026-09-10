@@ -366,7 +366,10 @@ describe('AttendanceService', () => {
             isActive: true,
           }),
         },
-        attendancePunch: { create: punchCreate },
+        attendancePunch: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          create: punchCreate,
+        },
       },
       {
         wasRecentlyNotified: jest.fn(),

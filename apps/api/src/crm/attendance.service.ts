@@ -641,6 +641,58 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /**
+   * Like createManualPunch, but if an active MANUAL punch already exists at that
+   * exact time, treat as already applied (correction approve idempotency).
+   */
+  private async createManualPunchIfAbsent(
+    organizationId: string,
+    actorUserId: string,
+    payload: CreateManualAttendancePunchPayload,
+  ): Promise<AttendancePunch | null> {
+    const employee = await this.prisma.attendanceEmployee.findFirst({
+      where: { id: payload.employeeId, organizationId, isActive: true },
+    });
+    if (!employee) throw new NotFoundException('Employee not found');
+
+    const punchedAt = new Date(`${payload.date}T${payload.time}:00+06:00`);
+    if (Number.isNaN(punchedAt.getTime())) {
+      throw new BadRequestException('Invalid date/time');
+    }
+
+    const existing = await this.prisma.attendancePunch.findFirst({
+      where: {
+        organizationId,
+        serialNumber: 'MANUAL',
+        devicePin: employee.devicePin,
+        punchedAt,
+        deletedAt: null,
+      },
+      include: {
+        device: { select: { name: true, locationName: true } },
+        employee: { select: { name: true } },
+      },
+    });
+    if (existing) {
+      return {
+        id: existing.id,
+        serialNumber: existing.serialNumber,
+        devicePin: existing.devicePin,
+        deviceId: existing.deviceId,
+        deviceName: existing.device?.name ?? 'Manual',
+        locationName: existing.device?.locationName ?? null,
+        employeeId: existing.employeeId,
+        employeeName: existing.employee?.name ?? employee.name,
+        punchedAt: existing.punchedAt.toISOString(),
+        statusCode: existing.statusCode,
+        verifyType: existing.verifyType,
+        createdAt: existing.createdAt.toISOString(),
+      };
+    }
+
+    return this.createManualPunch(organizationId, actorUserId, payload);
+  }
+
   private mapCorrectionRequest(row: {
     id: string;
     employeeId: string;
@@ -800,7 +852,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     if (decision === 'approved') {
       try {
         if (current.checkInTime) {
-          const punch = await this.createManualPunch(
+          const punch = await this.createManualPunchIfAbsent(
             organizationId,
             reviewerUserId,
             {
@@ -810,10 +862,10 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
               note: `Approved correction: ${current.reason}`,
             },
           );
-          createdPunchIds.push(punch.id);
+          if (punch) createdPunchIds.push(punch.id);
         }
         if (current.checkOutTime) {
-          const punch = await this.createManualPunch(
+          const punch = await this.createManualPunchIfAbsent(
             organizationId,
             reviewerUserId,
             {
@@ -823,7 +875,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
               note: `Approved correction: ${current.reason}`,
             },
           );
-          createdPunchIds.push(punch.id);
+          if (punch) createdPunchIds.push(punch.id);
         }
       } catch (err) {
         for (const punchId of createdPunchIds) {
