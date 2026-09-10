@@ -21,6 +21,7 @@ const TYPE_PERMISSION: Record<NotificationType, Permission> = {
   courier_update: 'notifications.courier_update',
   ticket: 'notifications.ticket',
   payment_due: 'notifications.payment_due',
+  attendance_alert: 'notifications.attendance',
 };
 
 const ALL_TYPES = Object.keys(TYPE_PERMISSION) as NotificationType[];

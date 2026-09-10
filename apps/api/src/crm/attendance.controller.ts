@@ -11,8 +11,11 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  createAttendanceCorrectionRequestPayloadSchema,
   createAttendanceDevicePayloadSchema,
   createAttendanceEmployeePayloadSchema,
+  createManualAttendancePunchPayloadSchema,
+  reviewAttendanceCorrectionRequestPayloadSchema,
   simulateAttendancePunchPayloadSchema,
   updateAttendanceDevicePayloadSchema,
   updateAttendanceEmployeePayloadSchema,
@@ -65,12 +68,16 @@ export class AttendanceController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('employeeId') employeeId?: string,
+    @Query('teamId') teamId?: string,
+    @Query('customRoleId') customRoleId?: string,
   ) {
     this.attendance.requireOrg(user.organizationId);
     const range = requireDateRange(from, to);
     return this.attendance.listDaily(user.organizationId!, {
       ...range,
       employeeId: employeeId || undefined,
+      teamId: teamId || undefined,
+      customRoleId: customRoleId || undefined,
     });
   }
 
@@ -81,13 +88,25 @@ export class AttendanceController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('employeeId') employeeId?: string,
+    @Query('teamId') teamId?: string,
+    @Query('customRoleId') customRoleId?: string,
   ) {
     this.attendance.requireOrg(user.organizationId);
     const range = requireDateRange(from, to);
     return this.attendance.getPeriodSummary(user.organizationId!, {
       ...range,
       employeeId: employeeId || undefined,
+      teamId: teamId || undefined,
+      customRoleId: customRoleId || undefined,
     });
+  }
+
+  @Get('alerts/today')
+  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  @ApiOperation({ summary: 'Today late/absent attendance alerts for HR' })
+  todayAlerts(@CurrentUser() user: AuthUserPayload) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.attendance.getTodayAlerts(user.organizationId!);
   }
 
   @Get('me/daily')
@@ -227,6 +246,117 @@ export class AttendanceController {
     return this.attendance.simulatePunch(user.organizationId!, id, payload);
   }
 
+  @Post('punches/manual')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  @ApiOperation({ summary: 'Add a manual correction punch (Bangladesh local time)' })
+  createManualPunch(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+    this.attendance.requireOrg(user.organizationId);
+    const payload = parseBody(createManualAttendancePunchPayloadSchema, body);
+    return this.attendance.createManualPunch(
+      user.organizationId!,
+      user.userId,
+      payload,
+    );
+  }
+
+  @Delete('punches/:id')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  @ApiOperation({ summary: 'Delete a punch (correction undo)' })
+  async deletePunch(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
+    this.attendance.requireOrg(user.organizationId);
+    await this.attendance.deletePunch(user.organizationId!, id, user.userId);
+    return { ok: true };
+  }
+
+  @Get('me/correction-requests')
+  @RequirePermissions(
+    'attendance.view',
+    'attendance.manage',
+    'dashboard.view',
+    'settings.manage',
+  )
+  listMyCorrectionRequests(@CurrentUser() user: AuthUserPayload) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.attendance.listMyCorrectionRequests(
+      user.organizationId!,
+      user.userId,
+    );
+  }
+
+  @Post('me/correction-requests')
+  @RequirePermissions(
+    'attendance.view',
+    'attendance.manage',
+    'dashboard.view',
+    'settings.manage',
+  )
+  createMyCorrectionRequest(
+    @CurrentUser() user: AuthUserPayload,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const payload = parseBody(createAttendanceCorrectionRequestPayloadSchema, body);
+    return this.attendance.createCorrectionRequest(
+      user.organizationId!,
+      user.userId,
+      payload,
+    );
+  }
+
+  @Get('correction-requests')
+  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  listCorrectionRequests(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('status') status?: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.attendance.listCorrectionRequests(user.organizationId!, {
+      status: status || undefined,
+    });
+  }
+
+  @Post('correction-requests/:id/approve')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  approveCorrectionRequest(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const payload = parseBody(
+      reviewAttendanceCorrectionRequestPayloadSchema,
+      body ?? {},
+    );
+    return this.attendance.reviewCorrectionRequest(
+      user.organizationId!,
+      id,
+      user.userId,
+      'approved',
+      payload,
+    );
+  }
+
+  @Post('correction-requests/:id/reject')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  rejectCorrectionRequest(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const payload = parseBody(
+      reviewAttendanceCorrectionRequestPayloadSchema,
+      body ?? {},
+    );
+    return this.attendance.reviewCorrectionRequest(
+      user.organizationId!,
+      id,
+      user.userId,
+      'rejected',
+      payload,
+    );
+  }
+
   @Get('employees')
   @RequirePermissions('settings.manage', 'attendance.view', 'attendance.manage')
   listEmployees(@CurrentUser() user: AuthUserPayload) {
@@ -263,18 +393,20 @@ export class AttendanceController {
   }
 
   @Get('punches')
-  @RequirePermissions('settings.manage')
+  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
   listPunches(
     @CurrentUser() user: AuthUserPayload,
     @Query('limit') limit?: string,
     @Query('deviceId') deviceId?: string,
     @Query('devicePin') devicePin?: string,
+    @Query('manualOnly') manualOnly?: string,
   ) {
     this.attendance.requireOrg(user.organizationId);
     return this.attendance.listPunches(user.organizationId!, {
       limit: limit ? Number(limit) : undefined,
       deviceId,
       devicePin,
+      manualOnly: manualOnly === '1' || manualOnly === 'true',
     });
   }
 }

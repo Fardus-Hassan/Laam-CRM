@@ -16,6 +16,7 @@ export type NavBadges = {
   courier: number;
   support: number;
   lowStock: number;
+  attendance: number;
 };
 
 export type NavBadgesApi = {
@@ -34,6 +35,7 @@ function readBadgesSync(): NavBadges {
     courier: live.courier ?? getUnreadCourierCount(),
     support: live.support ?? getOpenTicketCount(),
     lowStock: live.lowStock ?? getLowStockCount(),
+    attendance: live.attendance ?? 0,
   };
 }
 

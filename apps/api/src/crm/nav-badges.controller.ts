@@ -7,6 +7,7 @@ import {
   type AuthUserPayload,
 } from '../common/decorators';
 import { AccountingService } from './accounting.service';
+import { AttendanceService } from './attendance.service';
 import { CourierHubService } from './courier-hub.service';
 import { FollowupsService } from './followups.service';
 import { InventoryCatalogService } from './inventory-catalog.service';
@@ -25,6 +26,7 @@ export class NavBadgesController {
     private readonly inventory: InventoryCatalogService,
     private readonly support: SupportService,
     private readonly securityBlocks: SecurityBlocksService,
+    private readonly attendance: AttendanceService,
   ) {}
 
   @Get('badges')
@@ -41,6 +43,7 @@ export class NavBadgesController {
         courier: 0,
         support: 0,
         lowStock: 0,
+        attendance: 0,
       };
     }
 
@@ -52,6 +55,7 @@ export class NavBadgesController {
       courier,
       support,
       lowStock,
+      attendance,
     ] = await Promise.all([
       this.followups.todayDueCount(orgId).catch(() => 0),
       this.tasks.todayOpenCount(orgId).catch(() => 0),
@@ -60,6 +64,7 @@ export class NavBadgesController {
       this.courierHub.readyCount(orgId).catch(() => 0),
       this.support.openCount(orgId).catch(() => 0),
       this.inventory.lowStockCount(orgId).catch(() => 0),
+      this.attendance.todayNavBadgeCount(orgId).catch(() => 0),
     ]);
 
     return {
@@ -70,6 +75,7 @@ export class NavBadgesController {
       courier,
       support,
       lowStock,
+      attendance,
     };
   }
 }

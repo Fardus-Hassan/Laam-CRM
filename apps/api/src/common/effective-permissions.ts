@@ -98,6 +98,7 @@ const PERMISSION_CATALOG = [
   'notifications.courier_update',
   'notifications.ticket',
   'notifications.payment_due',
+  'notifications.attendance',
   'platform.view',
   'platform.manage',
   'permissions.manage',
@@ -145,6 +146,8 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'campaigns.view',
     'incentive.view',
     'incentive.manage',
+    'attendance.view',
+    'attendance.manage',
     'tasks.view',
     'activities.view',
     'inventory.view',
@@ -194,6 +197,7 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'notifications.courier_update',
     'notifications.ticket',
     'notifications.payment_due',
+    'notifications.attendance',
   ],
   team_leader: [
     'dashboard.view',
@@ -220,6 +224,8 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'notifications.view',
     'notifications.system',
     'notifications.overdue_followup',
+    'attendance.view',
+    'notifications.attendance',
   ],
   sales_manager: [
     'dashboard.view',
@@ -279,6 +285,9 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'notifications.overdue_followup',
     'notifications.courier_update',
     'notifications.ticket',
+    'attendance.view',
+    'attendance.manage',
+    'notifications.attendance',
   ],
   sales_rep: [
     'dashboard.view',
@@ -369,6 +378,8 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'notifications.view',
     'notifications.system',
     'notifications.payment_due',
+    'attendance.view',
+    'notifications.attendance',
   ],
   viewer: ['dashboard.view', 'reports.view', 'notifications.view', 'notifications.system'],
 };
@@ -423,6 +434,16 @@ export function resolveUserPermissions(user: {
   // Stale custom roles/presets must not hide KPI self-view for roles that include it.
   if (roleBase.includes('incentive.view')) {
     effective.add('incentive.view');
+  }
+  // Same for attendance — roles that should see HR attendance keep it after custom-role override.
+  if (roleBase.includes('attendance.view')) {
+    effective.add('attendance.view');
+  }
+  if (roleBase.includes('attendance.manage')) {
+    effective.add('attendance.manage');
+  }
+  if (roleBase.includes('notifications.attendance')) {
+    effective.add('notifications.attendance');
   }
   for (const deny of denies) {
     effective.delete(deny);

@@ -3,6 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import type {
+  AttendanceCorrectionRequest,
   AttendanceDailyRow,
   AttendanceEmployee,
   AttendancePeriodSummary,
@@ -11,13 +12,22 @@ import { RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { PageShell } from '@/components/layout/page-shell';
+import { FormField } from '@/components/form/form-field';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
+  CorrectionRequestDialog,
+  MyCorrectionRequestsCard,
+} from '@/features/attendance/components/attendance-correction-ui';
+import {
   AttendanceDailyTable,
+  AttendanceMonthPicker,
+  AttendanceMyTodayCard,
   AttendanceSummaryCards,
+  ATTENDANCE_TIMEZONE,
   currentYearMonth,
   monthRange,
+  todayInTimeZone,
 } from '@/features/attendance/components/attendance-shared';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
 import {
@@ -34,20 +44,30 @@ export function MyAttendancePage() {
   const [profile, setProfile] = React.useState<AttendanceEmployee | null>(null);
   const [summary, setSummary] = React.useState<AttendancePeriodSummary | null>(null);
   const [rows, setRows] = React.useState<AttendanceDailyRow[]>([]);
+  const [todayRow, setTodayRow] = React.useState<AttendanceDailyRow | null>(null);
+  const [corrections, setCorrections] = React.useState<
+    AttendanceCorrectionRequest[]
+  >([]);
   const [loading, setLoading] = React.useState(true);
+  const [requestOpen, setRequestOpen] = React.useState(false);
 
   const refresh = React.useCallback(async () => {
     setLoading(true);
     const { from, to } = monthRange(yearMonth);
+    const today = todayInTimeZone(ATTENDANCE_TIMEZONE);
     try {
-      const [meRes, sum, daily] = await Promise.all([
+      const [meRes, sum, daily, todayDaily, reqs] = await Promise.all([
         attendanceApi.myProfile(),
         attendanceApi.mySummary(from, to),
         attendanceApi.myDaily(from, to),
+        attendanceApi.myDaily(today, today),
+        attendanceApi.myCorrectionRequests(),
       ]);
       setProfile(meRes.employee);
       setSummary(sum);
       setRows(daily);
+      setTodayRow(todayDaily[0] ?? null);
+      setCorrections(reqs);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to load');
     } finally {
@@ -70,15 +90,9 @@ export function MyAttendancePage() {
     >
       <div className={ORDER_PAGE_GAP}>
         <div className="flex flex-wrap items-end gap-2">
-          <label className="space-y-1 text-xs">
-            <span className="text-muted-foreground">Month</span>
-            <input
-              type="month"
-              className="flex h-9 rounded-md border bg-background px-2 text-sm"
-              value={yearMonth}
-              onChange={(e) => setYearMonth(e.target.value)}
-            />
-          </label>
+          <FormField label="Month" className="w-auto">
+            <AttendanceMonthPicker value={yearMonth} onChange={setYearMonth} />
+          </FormField>
           <Button type="button" size="sm" variant="outline" onClick={() => void refresh()}>
             <RefreshCw className="size-3.5" />
             Refresh
@@ -96,15 +110,9 @@ export function MyAttendancePage() {
           <Card className={ORDER_CARD_CLASS}>
             <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'py-6')}>
               <p className="text-sm text-muted-foreground">
-                Your CRM login is not linked to an attendance employee yet.
-                Ask HR to map your Device PIN and link your user under{' '}
-                <Link
-                  className="underline"
-                  href="/dashboard/settings/integrations/attendance-devices"
-                >
-                  Attendance devices
-                </Link>
-                .
+                Your CRM login is not linked to an attendance employee yet. Ask
+                HR to map your Device PIN and link your user in Attendance
+                devices.
               </p>
             </CardContent>
           </Card>
@@ -117,25 +125,37 @@ export function MyAttendancePage() {
               <CardContent className={ORDER_SECTION_BODY_CLASS}>
                 <p className="text-xs text-muted-foreground">
                   PIN {profile.devicePin}
-                  {profile.department ? ` · ${profile.department}` : ''}
                   {profile.employeeCode ? ` · ${profile.employeeCode}` : ''}
                 </p>
               </CardContent>
             </Card>
 
+            <AttendanceMyTodayCard row={todayRow} timezone={ATTENDANCE_TIMEZONE} />
+
             <AttendanceSummaryCards summary={summary} />
+
+            <MyCorrectionRequestsCard
+              requests={corrections}
+              onRequest={() => setRequestOpen(true)}
+            />
 
             <Card className={ORDER_CARD_CLASS}>
               <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
                 <CardTitle className="text-sm">Daily log</CardTitle>
               </CardHeader>
               <CardContent className={ORDER_SECTION_BODY_CLASS}>
-                <AttendanceDailyTable rows={rows} />
+                <AttendanceDailyTable rows={rows} timezone={ATTENDANCE_TIMEZONE} />
               </CardContent>
             </Card>
           </>
         )}
       </div>
+
+      <CorrectionRequestDialog
+        open={requestOpen}
+        onOpenChange={setRequestOpen}
+        onSaved={refresh}
+      />
     </PageShell>
   );
 }

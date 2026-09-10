@@ -124,6 +124,78 @@ export type SimulateAttendancePunchPayload = z.infer<
   typeof simulateAttendancePunchPayloadSchema
 >;
 
+export const createManualAttendancePunchPayloadSchema = z.object({
+  employeeId: z.string().min(1),
+  /** Bangladesh local calendar date YYYY-MM-DD */
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD'),
+  /** Bangladesh local time HH:mm (24h storage) */
+  time: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'time must be HH:mm'),
+  note: z.string().trim().min(3).max(300),
+});
+export type CreateManualAttendancePunchPayload = z.infer<
+  typeof createManualAttendancePunchPayloadSchema
+>;
+
+const hhMmOptional = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'time must be HH:mm')
+  .optional()
+  .nullable();
+
+export const attendanceCorrectionRequestSchema = z.object({
+  id: z.string(),
+  employeeId: z.string(),
+  employeeName: z.string(),
+  devicePin: z.string(),
+  requestedByUserId: z.string(),
+  date: z.string(),
+  checkInTime: z.string().nullable(),
+  checkOutTime: z.string().nullable(),
+  reason: z.string(),
+  status: z.enum(['pending', 'approved', 'rejected']),
+  reviewNote: z.string().nullable().optional(),
+  reviewedByUserId: z.string().nullable().optional(),
+  reviewedAt: z.string().nullable().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type AttendanceCorrectionRequest = z.infer<
+  typeof attendanceCorrectionRequestSchema
+>;
+
+export const createAttendanceCorrectionRequestPayloadSchema = z
+  .object({
+    date: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD'),
+    checkInTime: hhMmOptional,
+    checkOutTime: hhMmOptional,
+    reason: z.string().trim().min(3).max(300),
+  })
+  .superRefine((value, ctx) => {
+    if (!value.checkInTime && !value.checkOutTime) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Provide check-in and/or check-out time',
+        path: ['checkInTime'],
+      });
+    }
+  });
+export type CreateAttendanceCorrectionRequestPayload = z.infer<
+  typeof createAttendanceCorrectionRequestPayloadSchema
+>;
+
+export const reviewAttendanceCorrectionRequestPayloadSchema = z.object({
+  reviewNote: z.string().trim().max(300).optional().nullable(),
+});
+export type ReviewAttendanceCorrectionRequestPayload = z.infer<
+  typeof reviewAttendanceCorrectionRequestPayloadSchema
+>;
+
 const hhMm = z
   .string()
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:mm (24h)');
@@ -190,6 +262,44 @@ export const attendancePeriodSummarySchema = z.object({
 export type AttendancePeriodSummary = z.infer<
   typeof attendancePeriodSummarySchema
 >;
+
+export const attendanceAlertKindSchema = z.enum([
+  'late',
+  'absent',
+  'early_leave',
+]);
+export type AttendanceAlertKind = z.infer<typeof attendanceAlertKindSchema>;
+
+export const attendanceAlertItemSchema = z.object({
+  employeeId: z.string(),
+  employeeName: z.string(),
+  devicePin: z.string(),
+  kind: attendanceAlertKindSchema,
+  lateMinutes: z.number().int().nonnegative().optional(),
+  earlyLeaveMinutes: z.number().int().nonnegative().optional(),
+  checkInAt: z.string().nullable().optional(),
+  checkOutAt: z.string().nullable().optional(),
+});
+export type AttendanceAlertItem = z.infer<typeof attendanceAlertItemSchema>;
+
+/** Today’s late / absent / early-leave snapshot for HR alerts + notify. */
+export const attendanceTodayAlertsSchema = z.object({
+  date: z.string(),
+  lateCount: z.number().int().nonnegative(),
+  absentCount: z.number().int().nonnegative(),
+  earlyLeaveCount: z.number().int().nonnegative(),
+  /** All listed items (includes late/absent preview before grace). */
+  total: z.number().int().nonnegative(),
+  /**
+   * Confirmed alerts for nav badge / inbox notify:
+   * late+absent only after start+grace; early-leave as soon as punched out early.
+   */
+  badgeCount: z.number().int().nonnegative(),
+  /** True once Bangladesh local time is past work-start + late grace. */
+  alertWindowOpen: z.boolean(),
+  items: z.array(attendanceAlertItemSchema),
+});
+export type AttendanceTodayAlerts = z.infer<typeof attendanceTodayAlertsSchema>;
 
 export const DEFAULT_ATTENDANCE_POLICY: AttendancePolicy = {
   workStartTime: '10:00',

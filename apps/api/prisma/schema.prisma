@@ -87,6 +87,7 @@ model Organization {
   attendanceEmployees      AttendanceEmployee[]
   attendancePunches        AttendancePunch[]
   attendancePolicy         AttendancePolicy?
+  attendanceCorrectionRequests AttendanceCorrectionRequest[]
 }
 
 /// Per-tenant courier credentials (Pathao, etc.). Secrets stored encrypted.
@@ -1969,6 +1970,7 @@ model AttendanceEmployee {
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   punches        AttendancePunch[]
+  correctionRequests AttendanceCorrectionRequest[]
 
   @@unique([organizationId, devicePin])
   @@unique([organizationId, userId])
@@ -1994,12 +1996,43 @@ model AttendancePunch {
   verifyType     Int?
   rawLine        String?
   createdAt      DateTime            @default(now())
+  /// Soft-delete for MANUAL corrections only (device punches never soft-deleted).
+  deletedAt      DateTime?
+  deletedByUserId String?
 
-  @@unique([organizationId, serialNumber, devicePin, punchedAt])
   @@index([organizationId, punchedAt])
   @@index([organizationId, devicePin, punchedAt])
   @@index([deviceId, punchedAt])
+  @@index([organizationId, deletedAt])
   @@map("AttendancePunches")
+}
+
+/// Employee asks HR to add missing check-in/out; approve creates MANUAL punches.
+model AttendanceCorrectionRequest {
+  id                String              @id @default(cuid())
+  organizationId    String
+  organization      Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employeeId        String
+  employee          AttendanceEmployee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  requestedByUserId String
+  /// Bangladesh local date YYYY-MM-DD
+  date              String
+  /// Optional HH:mm Bangladesh local
+  checkInTime       String?
+  /// Optional HH:mm Bangladesh local
+  checkOutTime      String?
+  reason            String
+  /// pending | approved | rejected
+  status            String              @default("pending")
+  reviewNote        String?
+  reviewedByUserId  String?
+  reviewedAt        DateTime?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  @@index([organizationId, status, createdAt])
+  @@index([organizationId, employeeId, date])
+  @@map("AttendanceCorrectionRequests")
 }
 
 /// Login success/failure audit for security reports.

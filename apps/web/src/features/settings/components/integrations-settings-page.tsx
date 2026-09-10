@@ -303,12 +303,17 @@ export function IntegrationsSettingsPage() {
                   </p>
                 ) : null}
                 <Can permission="settings.manage">
-                  <Button type="button" size="sm" asChild>
-                    <Link href="/dashboard/settings/integrations/attendance-devices">
-                      <Plug className="size-3.5" />
-                      Configure devices
-                    </Link>
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" size="sm" asChild>
+                      <Link href="/dashboard/settings/integrations/attendance-devices">
+                        <Plug className="size-3.5" />
+                        Configure devices
+                      </Link>
+                    </Button>
+                    <Button type="button" size="sm" variant="outline" asChild>
+                      <Link href="/dashboard/settings/attendance">Shift policy</Link>
+                    </Button>
+                  </div>
                 </Can>
               </CardContent>
             </Card>

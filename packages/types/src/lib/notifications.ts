@@ -10,6 +10,7 @@ export const notificationTypeSchema = z.enum([
   'courier_update',
   'ticket',
   'payment_due',
+  'attendance_alert',
 ]);
 export type NotificationType = z.infer<typeof notificationTypeSchema>;
 
@@ -21,6 +22,7 @@ export const NOTIFICATION_TYPES: NotificationType[] = [
   'courier_update',
   'ticket',
   'payment_due',
+  'attendance_alert',
 ];
 
 export const appNotificationSchema = z.object({
@@ -49,6 +51,7 @@ export const NOTIFICATION_TYPE_PERMISSION: Record<NotificationType, Permission> 
   courier_update: 'notifications.courier_update',
   ticket: 'notifications.ticket',
   payment_due: 'notifications.payment_due',
+  attendance_alert: 'notifications.attendance',
 };
 
 export function permissionForNotificationType(type: NotificationType): Permission {

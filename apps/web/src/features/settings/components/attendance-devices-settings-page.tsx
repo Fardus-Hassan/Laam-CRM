@@ -14,12 +14,14 @@ import { toast } from 'sonner';
 import { Can } from '@/components/auth/can';
 import { FormField } from '@/components/form/form-field';
 import { FormInput } from '@/components/form/form-input';
+import { FormSelect } from '@/components/form/form-select';
 import { PageShell } from '@/components/layout/page-shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
 import { rbacApi } from '@/features/rbac/api/rbac-api';
+import { formatAttendanceDateTime } from '@/features/attendance/components/attendance-shared';
 import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
@@ -29,12 +31,7 @@ import {
 import { cn } from '@/lib/utils';
 
 function formatWhen(iso: string | null | undefined) {
-  if (!iso) return '—';
-  try {
-    return new Date(iso).toLocaleString();
-  } catch {
-    return iso;
-  }
+  return formatAttendanceDateTime(iso);
 }
 
 export function AttendanceDevicesSettingsPage() {
@@ -55,7 +52,6 @@ export function AttendanceDevicesSettingsPage() {
   const [empPin, setEmpPin] = React.useState('');
   const [empName, setEmpName] = React.useState('');
   const [empCode, setEmpCode] = React.useState('');
-  const [empDept, setEmpDept] = React.useState('');
   const [empUserId, setEmpUserId] = React.useState('');
   const [crmUsers, setCrmUsers] = React.useState<
     Array<{ id: string; name: string; email: string; status: string }>
@@ -64,6 +60,7 @@ export function AttendanceDevicesSettingsPage() {
   const [simDeviceId, setSimDeviceId] = React.useState('');
   const [simPin, setSimPin] = React.useState('');
   const [simulating, setSimulating] = React.useState(false);
+  const [deletingPunchId, setDeletingPunchId] = React.useState<string | null>(null);
 
   const refresh = React.useCallback(async () => {
     setLoading(true);
@@ -132,14 +129,12 @@ export function AttendanceDevicesSettingsPage() {
         devicePin: empPin.trim(),
         name: empName.trim() || linked?.name || null,
         employeeCode: empCode.trim() || null,
-        department: empDept.trim() || null,
         userId: empUserId || null,
       });
       toast.success('Employee mapped');
       setEmpPin('');
       setEmpName('');
       setEmpCode('');
-      setEmpDept('');
       setEmpUserId('');
       await refresh();
     } catch (error) {
@@ -188,6 +183,30 @@ export function AttendanceDevicesSettingsPage() {
     }
   }
 
+  async function handleDeletePunch(punch: AttendancePunch) {
+    if (punch.serialNumber !== 'MANUAL') {
+      toast.error('Only manual correction punches can be deleted');
+      return;
+    }
+    if (
+      !window.confirm(
+        `Delete manual punch for ${punch.employeeName ?? punch.devicePin} at ${formatWhen(punch.punchedAt)}?`,
+      )
+    ) {
+      return;
+    }
+    setDeletingPunchId(punch.id);
+    try {
+      await attendanceApi.deletePunch(punch.id);
+      toast.success('Manual punch undone');
+      await refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Delete failed');
+    } finally {
+      setDeletingPunchId(null);
+    }
+  }
+
   return (
     <PageShell
       title="Attendance devices"
@@ -205,6 +224,9 @@ export function AttendanceDevicesSettingsPage() {
               <ArrowLeft className="size-3.5" />
               Integrations
             </Link>
+          </Button>
+          <Button type="button" variant="outline" size="sm" asChild>
+            <Link href="/dashboard/settings/attendance">Attendance setup</Link>
           </Button>
           <Button type="button" variant="outline" size="sm" onClick={() => void refresh()}>
             <RefreshCw className="size-3.5" />
@@ -312,23 +334,25 @@ export function AttendanceDevicesSettingsPage() {
                         label="Link CRM user (optional)"
                         hint="Who has a login in Users — leave empty for staff without CRM access"
                       >
-                        <select
-                          className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                        <FormSelect
                           value={empUserId}
-                          onChange={(e) => {
-                            const id = e.target.value;
+                          onChange={(id) => {
                             setEmpUserId(id);
                             const linked = crmUsers.find((u) => u.id === id);
                             if (linked && !empName.trim()) setEmpName(linked.name);
                           }}
-                        >
-                          <option value="">No CRM user — attendance only</option>
-                          {crmUsers.map((u) => (
-                            <option key={u.id} value={u.id}>
-                              {u.name} ({u.email})
-                            </option>
-                          ))}
-                        </select>
+                          placeholder="No CRM user — attendance only"
+                          searchPlaceholder="Search users…"
+                          options={[
+                            { value: '', label: 'No CRM user — attendance only' },
+                            ...crmUsers.map((u) => ({
+                              value: u.id,
+                              label: u.name,
+                              description: u.email,
+                            })),
+                          ]}
+                          portal
+                        />
                       </FormField>
                       <FormField
                         label="Name"
@@ -347,13 +371,6 @@ export function AttendanceDevicesSettingsPage() {
                           value={empCode}
                           onChange={(e) => setEmpCode(e.target.value)}
                           placeholder="EMP-101"
-                        />
-                      </FormField>
-                      <FormField label="Department">
-                        <FormInput
-                          value={empDept}
-                          onChange={(e) => setEmpDept(e.target.value)}
-                          placeholder="Sales"
                         />
                       </FormField>
                       <Button type="submit" size="sm" disabled={savingEmployee}>
@@ -437,7 +454,6 @@ export function AttendanceDevicesSettingsPage() {
                           <th className="py-2 pr-2 font-medium">Name</th>
                           <th className="py-2 pr-2 font-medium">CRM user</th>
                           <th className="py-2 pr-2 font-medium">Code</th>
-                          <th className="py-2 pr-2 font-medium">Dept</th>
                           <th className="py-2 font-medium" />
                         </tr>
                       </thead>
@@ -457,7 +473,6 @@ export function AttendanceDevicesSettingsPage() {
                               )}
                             </td>
                             <td className="py-2 pr-2">{emp.employeeCode ?? '—'}</td>
-                            <td className="py-2 pr-2">{emp.department ?? '—'}</td>
                             <td className="py-2">
                               <Button
                                 type="button"
@@ -483,19 +498,22 @@ export function AttendanceDevicesSettingsPage() {
               </CardHeader>
               <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
                 <div className="flex flex-wrap items-end gap-2">
-                  <FormField label="Device" className="min-w-[180px]">
-                    <select
-                      className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                  <FormField label="Device" className="min-w-[220px]">
+                    <FormSelect
                       value={simDeviceId}
-                      onChange={(e) => setSimDeviceId(e.target.value)}
-                    >
-                      <option value="">Select…</option>
-                      {devices.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.name} ({d.serialNumber})
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setSimDeviceId}
+                      placeholder="Select device…"
+                      searchPlaceholder="Search devices…"
+                      options={[
+                        { value: '', label: 'Select device…' },
+                        ...devices.map((d) => ({
+                          value: d.id,
+                          label: d.name,
+                          description: d.serialNumber,
+                        })),
+                      ]}
+                      portal
+                    />
                   </FormField>
                   <FormField label="PIN" className="w-32">
                     <FormInput
@@ -522,32 +540,67 @@ export function AttendanceDevicesSettingsPage() {
                 <CardTitle className="text-sm">Recent punches</CardTitle>
               </CardHeader>
               <CardContent className={ORDER_SECTION_BODY_CLASS}>
+                <p className="mb-3 text-xs text-muted-foreground">
+                  Manual corrections can be undone (soft-delete, kept for audit).
+                  Device punches stay forever.
+                </p>
                 {punches.length === 0 ? (
                   <p className="text-xs text-muted-foreground">
-                    No punches yet. Use Simulate or connect a device.
+                    No punches yet. Use Simulate, Add punch (HR), or connect a device.
                   </p>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[640px] text-left text-xs">
+                    <table className="w-full min-w-[720px] text-left text-xs">
                       <thead className="text-muted-foreground">
                         <tr className="border-b">
                           <th className="py-2 pr-2 font-medium">When</th>
                           <th className="py-2 pr-2 font-medium">PIN</th>
                           <th className="py-2 pr-2 font-medium">Employee</th>
+                          <th className="py-2 pr-2 font-medium">Source</th>
                           <th className="py-2 pr-2 font-medium">Device</th>
-                          <th className="py-2 pr-2 font-medium">Location</th>
+                          <th className="py-2 font-medium" />
                         </tr>
                       </thead>
                       <tbody>
-                        {punches.map((punch) => (
-                          <tr key={punch.id} className="border-b border-border/60">
-                            <td className="py-2 pr-2">{formatWhen(punch.punchedAt)}</td>
-                            <td className="py-2 pr-2 font-mono">{punch.devicePin}</td>
-                            <td className="py-2 pr-2">{punch.employeeName ?? '—'}</td>
-                            <td className="py-2 pr-2">{punch.deviceName ?? punch.serialNumber}</td>
-                            <td className="py-2 pr-2">{punch.locationName ?? '—'}</td>
-                          </tr>
-                        ))}
+                        {punches.map((punch) => {
+                          const isManual = punch.serialNumber === 'MANUAL';
+                          return (
+                            <tr key={punch.id} className="border-b border-border/60">
+                              <td className="py-2 pr-2">{formatWhen(punch.punchedAt)}</td>
+                              <td className="py-2 pr-2 font-mono">{punch.devicePin}</td>
+                              <td className="py-2 pr-2">{punch.employeeName ?? '—'}</td>
+                              <td className="py-2 pr-2">
+                                <Badge
+                                  variant={isManual ? 'secondary' : 'success'}
+                                  className="text-[10px]"
+                                >
+                                  {isManual ? 'Manual' : 'Device'}
+                                </Badge>
+                              </td>
+                              <td className="py-2 pr-2">
+                                {isManual
+                                  ? 'Correction'
+                                  : (punch.deviceName ?? punch.serialNumber)}
+                              </td>
+                              <td className="py-2">
+                                {isManual ? (
+                                  <Can permission={['attendance.manage', 'settings.manage']}>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      disabled={deletingPunchId === punch.id}
+                                      onClick={() => void handleDeletePunch(punch)}
+                                      aria-label="Delete manual punch"
+                                    >
+                                      <Trash2 className="size-3.5" />
+                                    </Button>
+                                  </Can>
+                                ) : null}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

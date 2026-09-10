@@ -326,6 +326,7 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
               title: 'Attendance',
               url: '/dashboard/hr/attendance',
               permissions: ['attendance.view', 'attendance.manage', 'settings.manage'],
+              badge: badges.attendance,
             },
             {
               id: 'my-attendance',
@@ -488,6 +489,12 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
               title: 'Integrations',
               url: '/dashboard/settings/integrations',
               permissions: pv('settings.manage'),
+            },
+            {
+              id: 'settings-attendance',
+              title: 'Attendance setup',
+              url: '/dashboard/settings/attendance',
+              permissions: ['attendance.manage', 'settings.manage'],
             },
             {
               id: 'settings-categories',
