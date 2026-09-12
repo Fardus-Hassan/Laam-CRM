@@ -43,6 +43,10 @@ const PERMISSION_CATALOG = [
   'campaigns.manage_budget',
   'incentive.view',
   'incentive.manage',
+  'attendance.view',
+  'attendance.manage',
+  'leave.view',
+  'leave.manage',
   'tasks.view',
   'tasks.create',
   'tasks.edit',
@@ -148,6 +152,8 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'incentive.manage',
     'attendance.view',
     'attendance.manage',
+    'leave.view',
+    'leave.manage',
     'tasks.view',
     'activities.view',
     'inventory.view',
@@ -225,6 +231,7 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'notifications.system',
     'notifications.overdue_followup',
     'attendance.view',
+    'leave.view',
     'notifications.attendance',
   ],
   sales_manager: [
@@ -287,6 +294,8 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'notifications.ticket',
     'attendance.view',
     'attendance.manage',
+    'leave.view',
+    'leave.manage',
     'notifications.attendance',
   ],
   sales_rep: [
@@ -379,6 +388,7 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'notifications.system',
     'notifications.payment_due',
     'attendance.view',
+    'leave.view',
     'notifications.attendance',
   ],
   viewer: ['dashboard.view', 'reports.view', 'notifications.view', 'notifications.system'],
@@ -441,6 +451,19 @@ export function resolveUserPermissions(user: {
   }
   if (roleBase.includes('attendance.manage')) {
     effective.add('attendance.manage');
+  }
+  if (roleBase.includes('leave.view')) {
+    effective.add('leave.view');
+  }
+  if (roleBase.includes('leave.manage')) {
+    effective.add('leave.manage');
+  }
+  // Stale custom roles with attendance should also get leave (same HR module).
+  if (effective.has('attendance.view')) {
+    effective.add('leave.view');
+  }
+  if (effective.has('attendance.manage')) {
+    effective.add('leave.manage');
   }
   if (roleBase.includes('notifications.attendance')) {
     effective.add('notifications.attendance');

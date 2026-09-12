@@ -48,8 +48,8 @@ export function formatDateInTimeZone(date: Date, timeZone: string): string {
 }
 
 export function weekdayInTimeZone(dateYmd: string, timeZone: string): number {
-  // Noon UTC-ish via local construction: use Date with TZ noon to avoid DST edge
-  const probe = new Date(`${dateYmd}T12:00:00`);
+  // Noon UTC keeps the calendar date stable across host timezones for most zones.
+  const probe = new Date(`${dateYmd}T12:00:00.000Z`);
   const weekday = new Intl.DateTimeFormat('en-US', {
     timeZone,
     weekday: 'short',
@@ -123,6 +123,10 @@ export function buildDailyRow(input: {
   department?: string | null;
   punches: Date[];
   policy: AttendancePolicy;
+  /** Org holiday on this date */
+  isHoliday?: boolean;
+  /** Approved leave on this date for this employee */
+  isOnLeave?: boolean;
 }): AttendanceDailyRow {
   const policy = {
     ...FALLBACK_ATTENDANCE_POLICY,
@@ -139,12 +143,16 @@ export function buildDailyRow(input: {
   const checkOut = sorted.length > 1 ? sorted[sorted.length - 1]! : null;
 
   let status: AttendanceDayStatus;
-  if (weekend && sorted.length === 0) {
-    status = 'weekend';
-  } else if (sorted.length === 0) {
-    status = 'absent';
-  } else {
+  if (sorted.length > 0) {
     status = 'present';
+  } else if (input.isHoliday) {
+    status = 'holiday';
+  } else if (input.isOnLeave) {
+    status = 'leave';
+  } else if (weekend) {
+    status = 'weekend';
+  } else {
+    status = 'absent';
   }
 
   let lateMinutes = 0;

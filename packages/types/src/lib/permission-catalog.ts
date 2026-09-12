@@ -42,6 +42,8 @@ export const PERMISSION_CATALOG = [
   'incentive.manage',
   'attendance.view',
   'attendance.manage',
+  'leave.view',
+  'leave.manage',
   'tasks.view',
   'tasks.create',
   'tasks.edit',
@@ -181,7 +183,12 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
   {
     id: 'attendance',
     label: 'Attendance / HR',
-    permissions: ['attendance.view', 'attendance.manage'],
+    permissions: [
+      'attendance.view',
+      'attendance.manage',
+      'leave.view',
+      'leave.manage',
+    ],
   },
   {
     id: 'contacts',
@@ -347,6 +354,8 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   'incentive.manage': 'Manage incentive plans & assignments',
   'attendance.view': 'View attendance (HR)',
   'attendance.manage': 'Manage attendance policy & HR records',
+  'leave.view': 'View leave balances & requests',
+  'leave.manage': 'Manage leave types, holidays & approvals',
   'tasks.view': 'View tasks',
   'tasks.create': 'Create tasks',
   'tasks.edit': 'Edit tasks',

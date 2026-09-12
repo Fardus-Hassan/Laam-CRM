@@ -1,0 +1,350 @@
+'use client';
+
+import * as React from 'react';
+import type { LeaveBalance, LeaveCalendarItem, LeaveRequest } from '@laam/types';
+import { CalendarDays, Inbox, PlaneTakeoff, Scale } from 'lucide-react';
+
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+
+export function LeaveStatusBadge({ status }: { status: LeaveRequest['status'] }) {
+  if (status === 'approved')
+    return (
+      <Badge variant="success" className="text-[10px]">
+        Approved
+      </Badge>
+    );
+  if (status === 'rejected')
+    return (
+      <Badge variant="destructive" className="text-[10px]">
+        Rejected
+      </Badge>
+    );
+  if (status === 'cancelled')
+    return (
+      <Badge variant="secondary" className="text-[10px]">
+        Cancelled
+      </Badge>
+    );
+  if (status === 'pending_manager')
+    return (
+      <Badge
+        variant="secondary"
+        className="bg-sky-500/15 text-[10px] text-sky-700 dark:text-sky-400"
+      >
+        Awaiting manager
+      </Badge>
+    );
+  return (
+    <Badge
+      variant="secondary"
+      className="bg-amber-500/15 text-[10px] text-amber-700 dark:text-amber-400"
+    >
+      {status === 'pending' ? 'Awaiting HR' : 'Pending'}
+    </Badge>
+  );
+}
+
+export function LeaveSegmentedControl<T extends string>({
+  value,
+  onChange,
+  options,
+}: {
+  value: T;
+  onChange: (next: T) => void;
+  options: Array<{ value: T; label: string; count?: number }>;
+}) {
+  return (
+    <div className="inline-flex flex-wrap gap-1 rounded-lg border bg-muted/40 p-1">
+      {options.map((opt) => {
+        const active = value === opt.value;
+        return (
+          <Button
+            key={opt.value}
+            type="button"
+            size="sm"
+            variant={active ? 'default' : 'ghost'}
+            className={cn(
+              'h-8 gap-1.5 px-3 text-xs',
+              !active && 'text-muted-foreground',
+            )}
+            onClick={() => onChange(opt.value)}
+          >
+            {opt.label}
+            {typeof opt.count === 'number' ? (
+              <span
+                className={cn(
+                  'rounded-full px-1.5 py-0.5 text-[10px] tabular-nums',
+                  active ? 'bg-background/25' : 'bg-background/80',
+                )}
+              >
+                {opt.count}
+              </span>
+            ) : null}
+          </Button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function LeaveKpiStrip({
+  pending,
+  onLeave,
+  remainingTotal,
+}: {
+  pending: number;
+  onLeave: number;
+  remainingTotal: number;
+}) {
+  const items = [
+    {
+      label: 'Pending review',
+      value: pending,
+      hint: 'Needs action',
+      icon: Inbox,
+      tone: 'bg-amber-500/10 text-amber-800 dark:text-amber-300',
+    },
+    {
+      label: 'Approved (visible)',
+      value: onLeave,
+      hint: 'Active requests',
+      icon: PlaneTakeoff,
+      tone: 'bg-[color-mix(in_oklab,var(--brand-primary,#127a3b)_12%,transparent)] text-[var(--brand-primary-dark,#0b4d2a)]',
+    },
+    {
+      label: 'Team days left',
+      value: remainingTotal,
+      hint: 'Remaining balances',
+      icon: Scale,
+      tone: 'bg-sky-500/10 text-sky-800 dark:text-sky-300',
+    },
+  ] as const;
+
+  return (
+    <div className="grid gap-3 sm:grid-cols-3">
+      {items.map((item) => (
+        <div
+          key={item.label}
+          className={cn(
+            'flex min-h-[108px] flex-col justify-between rounded-xl p-4',
+            item.tone,
+          )}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-medium opacity-80">{item.label}</p>
+            <item.icon className="size-4 opacity-70" />
+          </div>
+          <div>
+            <p className="text-3xl font-semibold tracking-tight tabular-nums">
+              {item.value}
+            </p>
+            <p className="text-xs opacity-70">{item.hint}</p>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function LeaveBalanceCards({ balances }: { balances: LeaveBalance[] }) {
+  if (balances.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        No leave balances yet. Ask HR to set leave types.
+      </p>
+    );
+  }
+
+  return (
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      {balances.map((b) => {
+        const usedPct =
+          b.entitledDays > 0
+            ? Math.min(100, Math.round((b.usedDays / b.entitledDays) * 100))
+            : 0;
+        const pendingPct =
+          b.entitledDays > 0
+            ? Math.min(
+                100 - usedPct,
+                Math.round((b.pendingDays / b.entitledDays) * 100),
+              )
+            : 0;
+        return (
+          <div
+            key={b.id}
+            className="rounded-xl border bg-card p-4 shadow-none"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-sm font-medium">{b.leaveTypeName}</p>
+                <p className="text-[11px] text-muted-foreground">{b.year}</p>
+              </div>
+              <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
+                {b.leaveTypeCode}
+              </span>
+            </div>
+            <p className="mt-3 text-3xl font-semibold tracking-tight tabular-nums">
+              {b.remainingDays}
+              <span className="ml-1 text-sm font-normal text-muted-foreground">
+                left
+              </span>
+            </p>
+            <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted">
+              <div className="flex h-full w-full">
+                <div
+                  className="h-full bg-[var(--brand-primary,#127a3b)]"
+                  style={{ width: `${usedPct}%` }}
+                />
+                <div
+                  className="h-full bg-amber-400/80"
+                  style={{ width: `${pendingPct}%` }}
+                />
+              </div>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+              <span>{b.usedDays} used</span>
+              {b.pendingDays > 0 ? <span>{b.pendingDays} pending</span> : null}
+              <span>{b.entitledDays} entitled</span>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function daysInMonth(yearMonth: string): string[] {
+  const [y, m] = yearMonth.split('-').map(Number);
+  const out: string[] = [];
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  for (let d = 1; d <= last; d++) {
+    out.push(
+      `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`,
+    );
+  }
+  return out;
+}
+
+function weekdaySun0(ymd: string): number {
+  return new Date(`${ymd}T12:00:00+06:00`).getDay();
+}
+
+export function LeaveMonthCalendar({
+  yearMonth,
+  items,
+  compactEmployee = false,
+}: {
+  yearMonth: string;
+  items: LeaveCalendarItem[];
+  compactEmployee?: boolean;
+}) {
+  const byDate = React.useMemo(() => {
+    const map = new Map<string, LeaveCalendarItem[]>();
+    for (const item of items) {
+      const list = map.get(item.date) ?? [];
+      list.push(item);
+      map.set(item.date, list);
+    }
+    return map;
+  }, [items]);
+
+  const days = daysInMonth(yearMonth);
+  const lead = days[0] ? weekdaySun0(days[0]) : 0;
+  const cells: Array<string | null> = [
+    ...Array.from({ length: lead }, () => null),
+    ...days,
+  ];
+  while (cells.length % 7 !== 0) cells.push(null);
+
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+        {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
+          <div key={d} className="py-1">
+            {d}
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-7 gap-1">
+        {cells.map((date, idx) => {
+          if (!date) {
+            return <div key={`e-${idx}`} className="min-h-[72px] rounded-md" />;
+          }
+          const dayItems = byDate.get(date) ?? [];
+          const hasLeave = dayItems.some((i) => i.kind === 'leave');
+          const hasHoliday = dayItems.some((i) => i.kind === 'holiday');
+          return (
+            <div
+              key={date}
+              className={cn(
+                'min-h-[72px] rounded-md border p-1.5',
+                hasHoliday && 'border-sky-300/60 bg-sky-500/5',
+                hasLeave && !hasHoliday && 'border-emerald-300/60 bg-emerald-500/5',
+              )}
+            >
+              <p className="text-[11px] font-medium tabular-nums text-muted-foreground">
+                {Number(date.slice(8))}
+              </p>
+              <div className="mt-1 space-y-0.5">
+                {dayItems.slice(0, 2).map((item, i) => (
+                  <p
+                    key={`${item.kind}-${i}`}
+                    className={cn(
+                      'truncate rounded px-1 py-0.5 text-[10px] leading-tight',
+                      item.kind === 'holiday'
+                        ? 'bg-sky-500/15 text-sky-800 dark:text-sky-300'
+                        : 'bg-[color-mix(in_oklab,var(--brand-primary,#127a3b)_18%,transparent)] text-[var(--brand-primary-dark,#0b4d2a)]',
+                    )}
+                    title={
+                      item.employeeName
+                        ? `${item.label} · ${item.employeeName}`
+                        : item.label
+                    }
+                  >
+                    {item.kind === 'holiday'
+                      ? item.label
+                      : compactEmployee
+                        ? item.label
+                        : item.employeeName
+                          ? `${item.employeeName.split(' ')[0]} · ${item.label}`
+                          : item.label}
+                  </p>
+                ))}
+                {dayItems.length > 2 ? (
+                  <p className="text-[10px] text-muted-foreground">
+                    +{dayItems.length - 2} more
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {items.length === 0 ? (
+        <p className="flex items-center gap-2 pt-2 text-sm text-muted-foreground">
+          <CalendarDays className="size-3.5" />
+          No leave or holidays this month.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export function LeaveEmptyState({
+  title,
+  description,
+}: {
+  title: string;
+  description?: string;
+}) {
+  return (
+    <div className="rounded-lg border border-dashed px-4 py-8 text-center">
+      <p className="text-sm font-medium">{title}</p>
+      {description ? (
+        <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+      ) : null}
+    </div>
+  );
+}

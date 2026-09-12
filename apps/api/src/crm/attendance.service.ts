@@ -41,6 +41,7 @@ import {
   summarizeDailyRows,
 } from './attendance-daily.util';
 import { NotificationsService } from './notifications.service';
+import { LeaveService } from './leave.service';
 import { parseAttLogBody } from './zkteco-adms.util';
 
 const ALERT_SCAN_MS = 15 * 60 * 1000;
@@ -54,6 +55,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly leave: LeaveService,
   ) {}
 
   onModuleInit() {
@@ -159,10 +161,12 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     phone: string | null;
     department: string | null;
     userId: string | null;
+    managerUserId?: string | null;
     isActive: boolean;
     createdAt: Date;
     updatedAt: Date;
     user?: { name: string; email: string } | null;
+    manager?: { name: string; email: string } | null;
   }): AttendanceEmployee {
     return {
       id: row.id,
@@ -174,6 +178,9 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       userId: row.userId,
       userName: row.user?.name ?? null,
       userEmail: row.user?.email ?? null,
+      managerUserId: row.managerUserId ?? null,
+      managerName: row.manager?.name ?? null,
+      managerEmail: row.manager?.email ?? null,
       isActive: row.isActive,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
@@ -285,10 +292,15 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     await this.prisma.attendanceDevice.delete({ where: { id } });
   }
 
+  private readonly employeeInclude = {
+    user: { select: { name: true, email: true } },
+    manager: { select: { name: true, email: true } },
+  } as const;
+
   async listEmployees(organizationId: string): Promise<AttendanceEmployee[]> {
     const rows = await this.prisma.attendanceEmployee.findMany({
       where: { organizationId },
-      include: { user: { select: { name: true, email: true } } },
+      include: this.employeeInclude,
       orderBy: [{ name: 'asc' }],
     });
     return rows.map((row) => this.mapEmployee(row));
@@ -300,6 +312,17 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
   ): Promise<AttendanceEmployee> {
     const devicePin = payload.devicePin.trim();
     const linkedUser = await this.resolveLinkedUser(organizationId, payload.userId);
+    const managerUser = await this.resolveLinkedUser(
+      organizationId,
+      payload.managerUserId,
+    );
+    if (
+      linkedUser &&
+      managerUser &&
+      linkedUser.id === managerUser.id
+    ) {
+      throw new BadRequestException('Employee cannot be their own manager');
+    }
     const name = payload.name?.trim() || linkedUser?.name;
     if (!name) throw new BadRequestException('Name is required when no CRM user is linked');
 
@@ -313,9 +336,10 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           phone: payload.phone?.trim() || null,
           department: null,
           userId: linkedUser?.id ?? null,
+          managerUserId: managerUser?.id ?? null,
           isActive: payload.isActive ?? true,
         },
-        include: { user: { select: { name: true, email: true } } },
+        include: this.employeeInclude,
       });
       return this.mapEmployee(row);
     } catch {
@@ -339,6 +363,20 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       payload.userId === undefined
         ? undefined
         : await this.resolveLinkedUser(organizationId, payload.userId);
+    const managerUser =
+      payload.managerUserId === undefined
+        ? undefined
+        : await this.resolveLinkedUser(organizationId, payload.managerUserId);
+
+    const nextUserId =
+      linkedUser === undefined ? current.userId : linkedUser?.id ?? null;
+    const nextManagerId =
+      managerUser === undefined
+        ? current.managerUserId
+        : managerUser?.id ?? null;
+    if (nextUserId && nextManagerId && nextUserId === nextManagerId) {
+      throw new BadRequestException('Employee cannot be their own manager');
+    }
 
     try {
       const row = await this.prisma.attendanceEmployee.update({
@@ -364,9 +402,12 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           ...(payload.userId !== undefined
             ? { userId: linkedUser?.id ?? null }
             : {}),
+          ...(payload.managerUserId !== undefined
+            ? { managerUserId: managerUser?.id ?? null }
+            : {}),
           ...(payload.isActive != null ? { isActive: payload.isActive } : {}),
         },
-        include: { user: { select: { name: true, email: true } } },
+        include: this.employeeInclude,
       });
       return this.mapEmployee(row);
     } catch {
@@ -1013,10 +1054,11 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     if (from > to) throw new BadRequestException('from must be <= to');
 
     const policy = await this.getPolicy(organizationId);
-    const clamped = clampRangeToToday(from, to, ATTENDANCE_TIMEZONE);
-    if (!clamped) return [];
-    const effectiveFrom = clamped.from;
-    const effectiveTo = clamped.to;
+    // Include future dates so approved leave / holidays project correctly.
+    // Do not invent future "absent" rows (those stay clamped to today via filter below).
+    const todayBd = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
+    const effectiveFrom = from;
+    const effectiveTo = to;
 
     const teamId = options.teamId?.trim() || undefined;
     const customRoleId = options.customRoleId?.trim() || undefined;
@@ -1065,6 +1107,11 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
 
     const dates = eachDateInclusive(effectiveFrom, effectiveTo);
     const rows: AttendanceDailyRow[] = [];
+    const off = await this.leave.getAttendanceOffDays(
+      organizationId,
+      effectiveFrom,
+      effectiveTo,
+    );
 
     for (const emp of employees) {
       for (const date of dates) {
@@ -1075,17 +1122,20 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           if (!matchesEmp) return false;
           return formatDateInTimeZone(p.punchedAt, ATTENDANCE_TIMEZONE) === date;
         });
-        rows.push(
-          buildDailyRow({
-            date,
-            employeeId: emp.id,
-            employeeName: emp.name,
-            devicePin: emp.devicePin,
-            department: null,
-            punches: dayPunches.map((p) => p.punchedAt),
-            policy,
-          }),
-        );
+        const row = buildDailyRow({
+          date,
+          employeeId: emp.id,
+          employeeName: emp.name,
+          devicePin: emp.devicePin,
+          department: null,
+          punches: dayPunches.map((p) => p.punchedAt),
+          policy,
+          isHoliday: off.holidays.has(date),
+          isOnLeave: off.leaveByEmployee.get(emp.id)?.has(date) ?? false,
+        });
+        // Future days: show leave/holiday/weekend/present only — never invent absent.
+        if (date > todayBd && row.status === 'absent') continue;
+        rows.push(row);
       }
     }
 

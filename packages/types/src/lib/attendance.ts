@@ -45,6 +45,9 @@ export const attendanceEmployeeSchema = z.object({
   userId: z.string().nullable().optional(),
   userName: z.string().nullable().optional(),
   userEmail: z.string().nullable().optional(),
+  managerUserId: z.string().nullable().optional(),
+  managerName: z.string().nullable().optional(),
+  managerEmail: z.string().nullable().optional(),
   isActive: z.boolean(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -59,6 +62,7 @@ export const createAttendanceEmployeePayloadSchema = z
     phone: z.string().trim().max(30).optional().nullable(),
     department: z.string().trim().max(80).optional().nullable(),
     userId: z.string().uuid().optional().nullable(),
+    managerUserId: z.string().uuid().optional().nullable(),
     isActive: z.boolean().optional(),
   })
   .superRefine((value, ctx) => {
@@ -81,6 +85,7 @@ export const updateAttendanceEmployeePayloadSchema = z.object({
   phone: z.string().trim().max(30).optional().nullable(),
   department: z.string().trim().max(80).optional().nullable(),
   userId: z.string().uuid().optional().nullable(),
+  managerUserId: z.string().uuid().optional().nullable(),
   isActive: z.boolean().optional(),
 });
 export type UpdateAttendanceEmployeePayload = z.infer<
@@ -224,6 +229,7 @@ export const attendanceDayStatusSchema = z.enum([
   'absent',
   'weekend',
   'holiday',
+  'leave',
   'no_shift',
 ]);
 export type AttendanceDayStatus = z.infer<typeof attendanceDayStatusSchema>;

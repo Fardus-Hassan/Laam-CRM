@@ -1,0 +1,22 @@
+
+> nx run api:build:development
+
+> webpack-cli build
+
+(node:18716) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[1m[33mWARNING[39m[22m in [1m../../node_modules/.pnpm/@prisma+client@5.22.0_prisma@5.22.0/node_modules/@prisma/client/runtime/library.js[39m[22m
+[1mModule Warning (from ../../node_modules/.pnpm/source-map-loader@5.0.0_webpack@5.105.2/node_modules/source-map-loader/dist/cjs.js):
+[1m[31mFailed[39m[22m[1m to parse source map from 'D:\Fardus\node_modules\.pnpm\@prisma+client@5.22.0_prisma@5.22.0\node_modules\@prisma\client\runtime\library.js.map' file: [1m[31mError[39m[22m[1m: ENOENT: no such file or directory, open 'D:\Fardus\node_modules\.pnpm\@prisma+client@5.22.0_prisma@5.22.0\node_modules\@prisma\client\runtime\library.js.map'[39m[22m
+
+[1m[33mWARNING[39m[22m in [1m../../node_modules/.pnpm/express@5.2.1/node_modules/express/lib/view.js[39m[22m [1m[32m81:13-25[39m[22m
+[1mCritical dependency: the request of a dependency is an expression[39m[22m
+
+webpack compiled with [1m[33m2 warnings[39m[22m (1247590b1febbab0)
+
+
+
+ NX   Successfully ran target build for project api
+
+
+BUILD_OK

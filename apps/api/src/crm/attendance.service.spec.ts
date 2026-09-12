@@ -9,8 +9,15 @@ describe('AttendanceService', () => {
       wasRecentlyNotified: jest.fn().mockResolvedValue(false),
       notifySafe: jest.fn(),
     },
+    leave: Record<string, unknown> = {},
   ) {
-    return new AttendanceService(prisma as never, notifications as never);
+    return new AttendanceService(prisma as never, notifications as never, {
+      getAttendanceOffDays: jest.fn().mockResolvedValue({
+        holidays: new Set(),
+        leaveByEmployee: new Map(),
+      }),
+      ...leave,
+    } as never);
   }
 
   it('creates device with uppercased serial', async () => {

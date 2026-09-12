@@ -53,6 +53,7 @@ export function AttendanceDevicesSettingsPage() {
   const [empName, setEmpName] = React.useState('');
   const [empCode, setEmpCode] = React.useState('');
   const [empUserId, setEmpUserId] = React.useState('');
+  const [empManagerUserId, setEmpManagerUserId] = React.useState('');
   const [crmUsers, setCrmUsers] = React.useState<
     Array<{ id: string; name: string; email: string; status: string }>
   >([]);
@@ -130,12 +131,14 @@ export function AttendanceDevicesSettingsPage() {
         name: empName.trim() || linked?.name || null,
         employeeCode: empCode.trim() || null,
         userId: empUserId || null,
+        managerUserId: empManagerUserId || null,
       });
       toast.success('Employee mapped');
       setEmpPin('');
       setEmpName('');
       setEmpCode('');
       setEmpUserId('');
+      setEmpManagerUserId('');
       await refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to add employee');
@@ -355,6 +358,28 @@ export function AttendanceDevicesSettingsPage() {
                         />
                       </FormField>
                       <FormField
+                        label="Leave manager (optional)"
+                        hint="First approver for leave requests"
+                      >
+                        <FormSelect
+                          value={empManagerUserId}
+                          onChange={setEmpManagerUserId}
+                          placeholder="No manager — HR only"
+                          searchPlaceholder="Search managers…"
+                          options={[
+                            { value: '', label: 'No manager — HR only' },
+                            ...crmUsers
+                              .filter((u) => u.id !== empUserId)
+                              .map((u) => ({
+                                value: u.id,
+                                label: u.name,
+                                description: u.email,
+                              })),
+                          ]}
+                          portal
+                        />
+                      </FormField>
+                      <FormField
                         label="Name"
                         required={!empUserId}
                         hint={empUserId ? 'Auto-filled from CRM user if empty' : undefined}
@@ -447,12 +472,13 @@ export function AttendanceDevicesSettingsPage() {
                   <p className="text-xs text-muted-foreground">No PIN mappings yet.</p>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[560px] text-left text-xs">
+                    <table className="w-full min-w-[720px] text-left text-xs">
                       <thead className="text-muted-foreground">
                         <tr className="border-b">
                           <th className="py-2 pr-2 font-medium">PIN</th>
                           <th className="py-2 pr-2 font-medium">Name</th>
                           <th className="py-2 pr-2 font-medium">CRM user</th>
+                          <th className="py-2 pr-2 font-medium">Manager</th>
                           <th className="py-2 pr-2 font-medium">Code</th>
                           <th className="py-2 font-medium" />
                         </tr>
@@ -471,6 +497,40 @@ export function AttendanceDevicesSettingsPage() {
                               ) : (
                                 <span className="text-muted-foreground">—</span>
                               )}
+                            </td>
+                            <td className="py-2 pr-2 min-w-[160px]">
+                              <FormSelect
+                                value={emp.managerUserId ?? ''}
+                                onChange={(id) => {
+                                  void attendanceApi
+                                    .updateEmployee(emp.id, {
+                                      managerUserId: id || null,
+                                    })
+                                    .then(() => {
+                                      toast.success('Manager updated');
+                                      return refresh();
+                                    })
+                                    .catch((error) =>
+                                      toast.error(
+                                        error instanceof Error
+                                          ? error.message
+                                          : 'Update failed',
+                                      ),
+                                    );
+                                }}
+                                placeholder="No manager"
+                                options={[
+                                  { value: '', label: 'No manager' },
+                                  ...crmUsers
+                                    .filter((u) => u.id !== emp.userId)
+                                    .map((u) => ({
+                                      value: u.id,
+                                      label: u.name,
+                                      description: u.email,
+                                    })),
+                                ]}
+                                portal
+                              />
                             </td>
                             <td className="py-2 pr-2">{emp.employeeCode ?? '—'}</td>
                             <td className="py-2">

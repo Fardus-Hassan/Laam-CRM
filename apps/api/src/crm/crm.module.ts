@@ -90,6 +90,8 @@ import { SecurityBlocksController } from './security-blocks.controller';
 import { SecurityBlocksService } from './security-blocks.service';
 import { AttendanceController } from './attendance.controller';
 import { AttendanceService } from './attendance.service';
+import { LeaveController } from './leave.controller';
+import { LeaveService } from './leave.service';
 import { ZktecoAdmsController } from './zkteco-adms.controller';
 
 @Module({
@@ -141,6 +143,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     BillingController,
     IncentiveController,
     AttendanceController,
+    LeaveController,
     ZktecoAdmsController,
   ],
   providers: [
@@ -160,6 +163,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     SupportService,
     BillingService,
     IncentiveService,
+    LeaveService,
     AttendanceService,
     OrdersService,
     OrderRealtimeService,

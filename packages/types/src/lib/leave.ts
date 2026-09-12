@@ -1,0 +1,222 @@
+import { z } from 'zod';
+
+const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+
+export const leaveRequestStatusSchema = z.enum([
+  'pending_manager',
+  'pending',
+  'approved',
+  'rejected',
+  'cancelled',
+]);
+export type LeaveRequestStatus = z.infer<typeof leaveRequestStatusSchema>;
+
+export const leaveDayPartSchema = z.enum(['full', 'am', 'pm']);
+export type LeaveDayPart = z.infer<typeof leaveDayPartSchema>;
+
+export const leaveTypeSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  code: z.string(),
+  daysPerYear: z.number().int().nonnegative(),
+  /** Unused days from prior year that roll into this entitlement (capped). */
+  maxCarryForwardDays: z.number().int().nonnegative(),
+  isPaid: z.boolean(),
+  isActive: z.boolean(),
+  sortOrder: z.number().int(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type LeaveType = z.infer<typeof leaveTypeSchema>;
+
+export const createLeaveTypePayloadSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  code: z
+    .string()
+    .trim()
+    .min(1)
+    .max(40)
+    .regex(/^[a-z0-9_-]+$/i, 'Use letters, numbers, _ or -'),
+  daysPerYear: z.number().int().min(0).max(366),
+  maxCarryForwardDays: z.number().int().min(0).max(366).optional(),
+  isPaid: z.boolean().optional(),
+  isActive: z.boolean().optional(),
+  sortOrder: z.number().int().optional(),
+});
+export type CreateLeaveTypePayload = z.infer<typeof createLeaveTypePayloadSchema>;
+
+export const updateLeaveTypePayloadSchema = createLeaveTypePayloadSchema
+  .omit({ code: true })
+  .partial();
+export type UpdateLeaveTypePayload = z.infer<typeof updateLeaveTypePayloadSchema>;
+
+export const leaveBalanceSchema = z.object({
+  id: z.string(),
+  employeeId: z.string(),
+  employeeName: z.string(),
+  leaveTypeId: z.string(),
+  leaveTypeName: z.string(),
+  leaveTypeCode: z.string(),
+  year: z.number().int(),
+  entitledDays: z.number().nonnegative(),
+  usedDays: z.number().nonnegative(),
+  pendingDays: z.number().nonnegative(),
+  remainingDays: z.number(),
+});
+export type LeaveBalance = z.infer<typeof leaveBalanceSchema>;
+
+export const leaveRequestSchema = z.object({
+  id: z.string(),
+  employeeId: z.string(),
+  employeeName: z.string(),
+  devicePin: z.string(),
+  leaveTypeId: z.string(),
+  leaveTypeName: z.string(),
+  leaveTypeCode: z.string(),
+  requestedByUserId: z.string(),
+  fromDate: ymd,
+  toDate: ymd,
+  dayPart: leaveDayPartSchema,
+  days: z.number().positive(),
+  /** Frozen year→days map after approve; used on revoke. */
+  daysByYear: z.record(z.string(), z.number()).nullable().optional(),
+  reason: z.string(),
+  attachmentNames: z.array(z.string()),
+  attachmentUrls: z.array(z.string()),
+  status: leaveRequestStatusSchema,
+  reviewNote: z.string().nullable(),
+  reviewedByUserId: z.string().nullable(),
+  reviewedAt: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type LeaveRequest = z.infer<typeof leaveRequestSchema>;
+
+const attachmentFields = {
+  attachmentNames: z.array(z.string().trim().min(1).max(200)).max(5).optional(),
+  attachmentUrls: z.array(z.string().trim().min(1).max(500)).max(5).optional(),
+};
+
+export const createLeaveRequestPayloadSchema = z
+  .object({
+    leaveTypeId: z.string().min(1),
+    fromDate: ymd,
+    toDate: ymd,
+    dayPart: leaveDayPartSchema.optional(),
+    reason: z.string().trim().min(3).max(500),
+    ...attachmentFields,
+  })
+  .refine((v) => v.fromDate <= v.toDate, {
+    message: 'fromDate must be on or before toDate',
+    path: ['toDate'],
+  })
+  .refine(
+    (v) =>
+      (v.dayPart ?? 'full') === 'full' || v.fromDate === v.toDate,
+    {
+      message: 'Half-day leave must be a single date',
+      path: ['toDate'],
+    },
+  )
+  .refine(
+    (v) =>
+      (v.attachmentNames?.length ?? 0) === (v.attachmentUrls?.length ?? 0),
+    {
+      message: 'attachmentNames and attachmentUrls must match',
+      path: ['attachmentUrls'],
+    },
+  );
+export type CreateLeaveRequestPayload = z.infer<
+  typeof createLeaveRequestPayloadSchema
+>;
+
+export const createLeaveRequestForEmployeePayloadSchema = z
+  .object({
+    employeeId: z.string().min(1),
+    leaveTypeId: z.string().min(1),
+    fromDate: ymd,
+    toDate: ymd,
+    dayPart: leaveDayPartSchema.optional(),
+    reason: z.string().trim().min(3).max(500),
+    ...attachmentFields,
+  })
+  .refine((v) => v.fromDate <= v.toDate, {
+    message: 'fromDate must be on or before toDate',
+    path: ['toDate'],
+  })
+  .refine(
+    (v) =>
+      (v.dayPart ?? 'full') === 'full' || v.fromDate === v.toDate,
+    {
+      message: 'Half-day leave must be a single date',
+      path: ['toDate'],
+    },
+  )
+  .refine(
+    (v) =>
+      (v.attachmentNames?.length ?? 0) === (v.attachmentUrls?.length ?? 0),
+    {
+      message: 'attachmentNames and attachmentUrls must match',
+      path: ['attachmentUrls'],
+    },
+  );
+export type CreateLeaveRequestForEmployeePayload = z.infer<
+  typeof createLeaveRequestForEmployeePayloadSchema
+>;
+
+export const reviewLeaveRequestPayloadSchema = z.object({
+  reviewNote: z.string().trim().max(500).optional(),
+});
+export type ReviewLeaveRequestPayload = z.infer<
+  typeof reviewLeaveRequestPayloadSchema
+>;
+
+export const bulkReviewLeaveRequestsPayloadSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1).max(50),
+  decision: z.enum(['approved', 'rejected']),
+  reviewNote: z.string().trim().max(500).optional(),
+});
+export type BulkReviewLeaveRequestsPayload = z.infer<
+  typeof bulkReviewLeaveRequestsPayloadSchema
+>;
+
+export const orgHolidaySchema = z.object({
+  id: z.string(),
+  date: ymd,
+  name: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type OrgHoliday = z.infer<typeof orgHolidaySchema>;
+
+export const createOrgHolidayPayloadSchema = z.object({
+  date: ymd,
+  name: z.string().trim().min(1).max(120),
+});
+export type CreateOrgHolidayPayload = z.infer<typeof createOrgHolidayPayloadSchema>;
+
+export const leaveCalendarItemSchema = z.object({
+  date: ymd,
+  kind: z.enum(['holiday', 'leave']),
+  label: z.string(),
+  employeeId: z.string().nullable().optional(),
+  employeeName: z.string().nullable().optional(),
+  leaveRequestId: z.string().nullable().optional(),
+  leaveTypeId: z.string().nullable().optional(),
+  leaveTypeCode: z.string().nullable().optional(),
+});
+export type LeaveCalendarItem = z.infer<typeof leaveCalendarItemSchema>;
+
+export const leaveActivitySchema = z.object({
+  id: z.string(),
+  entityType: z.enum(['leave_request', 'leave_type', 'holiday']),
+  entityId: z.string().nullable(),
+  leaveRequestId: z.string().nullable(),
+  action: z.string(),
+  label: z.string(),
+  description: z.string().nullable(),
+  actorUserId: z.string().nullable(),
+  actorName: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type LeaveActivity = z.infer<typeof leaveActivitySchema>;

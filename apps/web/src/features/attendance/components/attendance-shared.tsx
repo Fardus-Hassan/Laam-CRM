@@ -153,6 +153,20 @@ function statusBadge(row: AttendanceDailyRow) {
       </Badge>
     );
   }
+  if (row.status === 'holiday') {
+    return (
+      <Badge variant="secondary" className="text-[10px]">
+        Holiday
+      </Badge>
+    );
+  }
+  if (row.status === 'leave') {
+    return (
+      <Badge variant="secondary" className="bg-sky-500/15 text-[10px] text-sky-700">
+        Leave
+      </Badge>
+    );
+  }
   return (
     <Badge variant="secondary" className="text-[10px]">
       {row.status}
@@ -165,6 +179,8 @@ export type AttendanceStatusFilter =
   | 'present'
   | 'absent'
   | 'weekend'
+  | 'holiday'
+  | 'leave'
   | 'late'
   | 'early';
 
@@ -177,6 +193,8 @@ export const ATTENDANCE_STATUS_FILTER_OPTIONS: Array<{
   { value: 'late', label: 'Late' },
   { value: 'early', label: 'Early leave' },
   { value: 'absent', label: 'Absent' },
+  { value: 'leave', label: 'On leave' },
+  { value: 'holiday', label: 'Holiday' },
   { value: 'weekend', label: 'Weekend' },
 ];
 
