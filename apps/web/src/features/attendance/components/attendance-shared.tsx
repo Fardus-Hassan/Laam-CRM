@@ -10,10 +10,10 @@ import {
   ArrowUpDown,
   ChevronLeft,
   ChevronRight,
-  Download,
   Search,
 } from 'lucide-react';
 
+import { ExportMenu } from '@/components/export-menu';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -39,7 +39,7 @@ import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
-import { downloadCsvAndExcel } from '@/lib/export-csv';
+import { downloadCsvAndExcel, type ReportBrand } from '@/lib/export-csv';
 import { cn } from '@/lib/utils';
 
 /** YYYY-MM-DD in an IANA timezone (matches API attendance policy). */
@@ -235,6 +235,7 @@ export function filterAttendanceRows(
 export function exportAttendanceRows(
   rows: AttendanceDailyRow[],
   filename: string,
+  brand?: ReportBrand,
 ) {
   downloadCsvAndExcel(
     filename,
@@ -266,6 +267,7 @@ export function exportAttendanceRows(
       row.lateMinutes,
       row.earlyLeaveMinutes,
     ]),
+    brand,
   );
 }
 
@@ -496,21 +498,39 @@ export function AttendanceDailyTable({
             {sortDir === 'desc' ? 'Newest first' : 'Oldest first'}
           </Button>
           {enableExport ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
+            <ExportMenu
+              filename={`attendance-${today}`}
+              title="Attendance export"
               disabled={!visible.length}
-              onClick={() =>
-                exportAttendanceRows(
-                  visible,
-                  `attendance-${today}`,
-                )
-              }
-            >
-              <Download className="size-3.5" />
-              Export
-            </Button>
+              headers={[
+                'Date',
+                'Employee',
+                'PIN',
+                'Status',
+                'Schedule',
+                'Check-in',
+                'Check-out',
+                'Worked (min)',
+                'Late (min)',
+                'Early (min)',
+              ]}
+              rows={visible.map((row) => [
+                row.date,
+                row.employeeName,
+                row.devicePin,
+                row.isLate
+                  ? 'late'
+                  : row.isEarlyLeave && row.status === 'present'
+                    ? 'early_leave'
+                    : row.status,
+                formatScheduleLabel(row.scheduleLabel),
+                row.checkInAt ? formatClock(row.checkInAt) : '',
+                row.checkOutAt ? formatClock(row.checkOutAt) : '',
+                row.workedMinutes,
+                row.lateMinutes,
+                row.earlyLeaveMinutes,
+              ])}
+            />
           ) : null}
         </div>
       </div>

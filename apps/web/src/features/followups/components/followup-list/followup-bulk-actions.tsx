@@ -16,6 +16,7 @@ import {
 } from '@/features/followups/config/followup-bulk-actions';
 import { useFollowupMutations } from '@/features/followups/hooks/use-followup-mutations';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
+import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
 import { downloadCsvAndExcel } from '@/lib/export-csv';
 import { cn } from '@/lib/utils';
 
@@ -36,6 +37,7 @@ export function FollowupBulkActions({
 }: FollowupBulkActionsProps) {
   const { can } = usePermissions();
   const { bulkAction, isLoading } = useFollowupMutations();
+  const reportBrand = useReportBrand('Follow-up export');
   const [bulkModal, setBulkModal] = React.useState<ReturnType<typeof bulkActionToModal>>(null);
   const visibleActions = FOLLOWUP_BULK_ACTIONS.filter(
     (action) => !action.permission || can(action.permission),
@@ -67,8 +69,9 @@ export function FollowupBulkActions({
             row.assignedAgentName ?? '',
             row.recentProducts[0]?.productName ?? '',
           ]),
+          reportBrand,
         );
-        toast.success(`Exported ${selectedRows.length} follow-up(s) as CSV and Excel`);
+        toast.success(`Exported ${selectedRows.length} follow-up(s) as CSV, Excel & PDF`);
         onSuccess?.();
       },
     });

@@ -15,6 +15,7 @@ import {
   type ProductBulkActionId,
 } from '@/features/inventory/config/product-bulk-actions';
 import { useProductMutations } from '@/features/inventory/hooks/use-product-mutations';
+import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
 import { downloadCsvAndExcel } from '@/lib/export-csv';
 import { cn } from '@/lib/utils';
 
@@ -34,6 +35,7 @@ export function ProductBulkActions({
   className,
 }: ProductBulkActionsProps) {
   const { bulkAction, isLoading } = useProductMutations();
+  const reportBrand = useReportBrand('Product export');
   const [bulkModal, setBulkModal] = React.useState<ReturnType<typeof bulkActionToModal>>(null);
 
   function handleAction(actionId: ProductBulkActionId) {
@@ -60,8 +62,9 @@ export function ProductBulkActions({
             row.salePriceMin,
             row.supplierName ?? '',
           ]),
+          reportBrand,
         );
-        toast.success(`Exported ${selectedRows.length} product(s) as CSV and Excel`);
+        toast.success(`Exported ${selectedRows.length} product(s) as CSV, Excel & PDF`);
         onSuccess?.();
       },
     });

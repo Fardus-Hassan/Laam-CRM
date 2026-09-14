@@ -14,6 +14,7 @@ import { RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Can } from '@/components/auth/can';
+import { ExportMenu } from '@/components/export-menu';
 import { PageShell } from '@/components/layout/page-shell';
 import { FormField } from '@/components/form/form-field';
 import { FormSelect } from '@/components/form/form-select';
@@ -27,6 +28,8 @@ import {
   monthRange,
 } from '@/features/attendance/components/attendance-shared';
 import { leaveApi } from '@/features/leave/api/leave-api';
+import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
+import { downloadCsvText, type TableExportFormat } from '@/lib/export-csv';
 import {
   LeaveBalanceCards,
   LeaveEmptyState,
@@ -48,6 +51,7 @@ type HrTab = 'inbox' | 'calendar' | 'balances' | 'audit';
 
 export function HrLeavePage() {
   const { can } = usePermissions();
+  const leaveBrand = useReportBrand('Leave requests');
   const canManageLeave = can('leave.manage');
   const canReviewAsManager = can('leave.view') || canManageLeave;
   const [yearMonth, setYearMonth] = React.useState(currentYearMonth);
@@ -202,16 +206,15 @@ export function HrLeavePage() {
     }
   }
 
-  async function downloadCsv() {
+  async function handleExport(format: TableExportFormat) {
     try {
       const csv = await leaveApi.exportRequestsCsv();
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `leave-requests-${Date.now()}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
+      downloadCsvText(`leave-requests-${Date.now()}`, csv, format, leaveBrand);
+      toast.success(
+        format === 'pdf'
+          ? 'Print dialog opened — choose Save as PDF'
+          : `${format.toUpperCase()} exported`,
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Export failed');
     }
@@ -259,9 +262,13 @@ export function HrLeavePage() {
             </Button>
           </div>
           <div className="flex flex-wrap gap-2">
-              <Button type="button" size="sm" variant="outline" onClick={() => void downloadCsv()}>
-                Export CSV
-              </Button>
+              <ExportMenu
+                filename={`leave-requests-${yearMonth}`}
+                title="Leave requests"
+                headers={[]}
+                rows={[[]]}
+                onExport={(format) => void handleExport(format)}
+              />
               <Button type="button" size="sm" variant="outline" asChild>
                 <Link href="/dashboard/hr/my-leave">My leave</Link>
               </Button>

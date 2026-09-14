@@ -1,0 +1,71 @@
+import type {
+  BulkUpsertRosterAssignmentsPayload,
+  CopyRosterWeekPayload,
+  CreateShiftTemplatePayload,
+  RosterAssignment,
+  RosterBoard,
+  RosterMismatchItem,
+  RosterOnDutyItem,
+  ShiftTemplate,
+  UpdateShiftTemplatePayload,
+  UpsertRosterAssignmentPayload,
+} from '@laam/types';
+
+import { apiRequest } from '@/lib/api/client';
+
+const base = '/crm/roster';
+
+export const rosterApi = {
+  listTemplates: () => apiRequest<ShiftTemplate[]>(`${base}/templates`),
+  createTemplate: (payload: CreateShiftTemplatePayload) =>
+    apiRequest<ShiftTemplate>(`${base}/templates`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateTemplate: (id: string, payload: UpdateShiftTemplatePayload) =>
+    apiRequest<ShiftTemplate>(`${base}/templates/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deactivateTemplate: (id: string) =>
+    apiRequest<ShiftTemplate>(`${base}/templates/${id}`, {
+      method: 'DELETE',
+    }),
+  getBoard: (from: string, to: string, employeeId?: string) => {
+    const q = new URLSearchParams({ from, to });
+    if (employeeId) q.set('employeeId', employeeId);
+    return apiRequest<RosterBoard>(`${base}/board?${q}`);
+  },
+  upsertAssignment: (payload: UpsertRosterAssignmentPayload) =>
+    apiRequest<RosterAssignment>(`${base}/assignments`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  bulkUpsert: (payload: BulkUpsertRosterAssignmentsPayload) =>
+    apiRequest<{ upserted: number }>(`${base}/assignments/bulk`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteAssignment: (employeeId: string, date: string) =>
+    apiRequest<{ deleted: boolean }>(
+      `${base}/assignments/${encodeURIComponent(employeeId)}/${encodeURIComponent(date)}`,
+      { method: 'DELETE' },
+    ),
+  copyRange: (payload: CopyRosterWeekPayload) =>
+    apiRequest<{ copied: number }>(`${base}/copy-range`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  onDuty: (date?: string) => {
+    const q = date ? `?date=${encodeURIComponent(date)}` : '';
+    return apiRequest<RosterOnDutyItem[]>(`${base}/on-duty${q}`);
+  },
+  mismatches: (date?: string) => {
+    const q = date ? `?date=${encodeURIComponent(date)}` : '';
+    return apiRequest<RosterMismatchItem[]>(`${base}/mismatches${q}`);
+  },
+  myAssignments: (from: string, to: string) =>
+    apiRequest<RosterAssignment[]>(
+      `${base}/me/assignments?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+    ),
+};

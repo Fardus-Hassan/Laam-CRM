@@ -93,6 +93,13 @@ model Organization {
   leaveRequests            LeaveRequest[]
   leaveActivities          LeaveActivity[]
   orgHolidays              OrgHoliday[]
+  shiftTemplates           ShiftTemplate[]
+  rosterAssignments        RosterAssignment[]
+  employeeSalaryProfiles   EmployeeSalaryProfile[]
+  payrollPeriods           PayrollPeriod[]
+  payrollLines             PayrollLine[]
+  payrollOrgSettings       PayrollOrgSettings?
+  payrollAllowanceTypes    PayrollAllowanceType[]
 }
 
 /// Per-tenant courier credentials (Pathao, etc.). Secrets stored encrypted.
@@ -1985,6 +1992,9 @@ model AttendanceEmployee {
   correctionRequests AttendanceCorrectionRequest[]
   leaveBalances  LeaveBalance[]
   leaveRequests  LeaveRequest[]
+  rosterAssignments RosterAssignment[]
+  salaryProfiles EmployeeSalaryProfile[]
+  payrollLines   PayrollLine[]
 
   @@unique([organizationId, devicePin])
   @@unique([organizationId, userId])
@@ -1992,6 +2002,195 @@ model AttendanceEmployee {
   @@index([userId])
   @@index([managerUserId])
   @@map("AttendanceEmployees")
+}
+
+/// Named shift hours (Morning / Evening / Night) for roster scheduling.
+model ShiftTemplate {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  code           String
+  name           String
+  /// HH:mm local start
+  startTime      String
+  /// HH:mm local end (may be earlier than start for overnight)
+  endTime        String
+  color          String?
+  isActive       Boolean      @default(true)
+  sortOrder      Int          @default(0)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  assignments    RosterAssignment[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, isActive])
+  @@map("ShiftTemplates")
+}
+
+/// Per-employee duty for a calendar day (Asia/Dhaka YYYY-MM-DD).
+model RosterAssignment {
+  id              String            @id @default(cuid())
+  organizationId  String
+  organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employeeId      String
+  employee        AttendanceEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  /// YYYY-MM-DD in Asia/Dhaka
+  date            String
+  shiftTemplateId String?
+  shiftTemplate   ShiftTemplate?    @relation(fields: [shiftTemplateId], references: [id], onDelete: SetNull)
+  /// Explicit day off / no duty (attendance status no_shift when no punch)
+  isOff           Boolean           @default(false)
+  /// One-off times without a template (HH:mm)
+  startTime       String?
+  endTime         String?
+  note            String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@unique([organizationId, employeeId, date])
+  @@index([organizationId, date])
+  @@index([organizationId, employeeId, date])
+  @@index([shiftTemplateId])
+  @@map("RosterAssignments")
+}
+
+/// Org-wide payroll deduction rules (basic vs gross, working days, late → pay days).
+model PayrollOrgSettings {
+  id                String       @id @default(cuid())
+  organizationId    String       @unique
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// basic | gross (gross = basic + allowances; excludes incentive)
+  deductionBase     String       @default("basic")
+  /// fixed | calendar
+  workingDaysMode   String       @default("fixed")
+  /// Used when workingDaysMode = fixed (e.g. 22 or 26)
+  fixedWorkingDays  Int          @default(26)
+  /// Every N late days → deduct lateDeductDays of pay (0 = late pay cut disabled)
+  lateEveryDays     Int          @default(3)
+  /// Pay-days cut per lateEveryDays chunk (e.g. 7 late / 7 every × 2 deduct = 2 days)
+  lateDeductDays    Float        @default(1)
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  @@map("PayrollOrgSettings")
+}
+
+/// Org-defined salary allowance labels (Mobile, House rent, …). Max ~20 active.
+model PayrollAllowanceType {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  /// Stable key for seeding/migration: house_rent | medical | conveyance | lunch | other | custom
+  code           String?
+  sortOrder      Int          @default(0)
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId, isActive, sortOrder])
+  @@unique([organizationId, name])
+  @@map("PayrollAllowanceTypes")
+}
+
+/// Per-employee base salary (not org incentive salary template).
+model EmployeeSalaryProfile {
+  id                   String             @id @default(cuid())
+  organizationId       String
+  organization         Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employeeId           String
+  employee             AttendanceEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  basicBdt             Float              @default(0)
+  /// Legacy fixed columns — kept in sync when possible; prefer allowancesJson
+  houseRentBdt         Float              @default(0)
+  medicalBdt           Float              @default(0)
+  conveyanceBdt        Float              @default(0)
+  lunchBdt             Float              @default(0)
+  otherAllowanceBdt    Float              @default(0)
+  /// { [allowanceTypeId]: amountBdt }
+  allowancesJson       Json?
+  expectedWorkingDays  Int                @default(26)
+  latePenaltyBdt       Float              @default(0)
+  /// YYYY-MM-DD inclusive
+  effectiveFrom        String
+  effectiveTo          String?
+  notes                String?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  @@unique([organizationId, employeeId, effectiveFrom])
+  @@index([organizationId, employeeId])
+  @@map("EmployeeSalaryProfiles")
+}
+
+/// Monthly payroll run (base salary + deductions + imported incentive).
+model PayrollPeriod {
+  id                 String        @id @default(cuid())
+  organizationId     String
+  organization       Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// YYYY-MM
+  yearMonth          String
+  /// draft | approved | paid
+  status             String        @default("draft")
+  totalGrossBdt      Float         @default(0)
+  totalDeductionsBdt Float         @default(0)
+  totalIncentiveBdt  Float         @default(0)
+  totalNetBdt        Float         @default(0)
+  lineCount          Int           @default(0)
+  calculatedAt       DateTime      @default(now())
+  approvedAt         DateTime?
+  approvedByUserId   String?
+  approvedByName     String?
+  paidAt             DateTime?
+  paidByUserId       String?
+  paidByName         String?
+  notes              String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  lines              PayrollLine[]
+
+  @@unique([organizationId, yearMonth])
+  @@index([organizationId, status])
+  @@map("PayrollPeriods")
+}
+
+model PayrollLine {
+  id                      String             @id @default(cuid())
+  periodId                String
+  period                  PayrollPeriod      @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  organizationId          String
+  organization            Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employeeId              String
+  employee                AttendanceEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  userId                  String?
+  employeeName            String
+  employeeCode            String?
+  department              String?
+  basicBdt                Float              @default(0)
+  allowancesBdt           Float              @default(0)
+  incentiveBdt            Float              @default(0)
+  attendanceBonusBdt      Float              @default(0)
+  specialBonusBdt         Float              @default(0)
+  absentDays              Float              @default(0)
+  unpaidLeaveDays         Float              @default(0)
+  lateCount               Int                @default(0)
+  earlyLeaveCount         Int                @default(0)
+  expectedWorkingDays     Int                @default(26)
+  absentDeductionBdt      Float              @default(0)
+  unpaidLeaveDeductionBdt Float              @default(0)
+  latePenaltyBdt          Float              @default(0)
+  grossBdt                Float              @default(0)
+  deductionsBdt           Float              @default(0)
+  netBdt                  Float              @default(0)
+  /// Auditable calc snapshot
+  breakdown               Json?
+  createdAt               DateTime           @default(now())
+  updatedAt               DateTime           @updatedAt
+
+  @@unique([periodId, employeeId])
+  @@index([organizationId, periodId])
+  @@index([employeeId])
+  @@map("PayrollLines")
 }
 
 /// Raw punch / check events from devices (append-mostly; unique for idempotency).

@@ -1,0 +1,887 @@
+'use client';
+
+import * as React from 'react';
+import Link from 'next/link';
+import type {
+  RosterAssignment,
+  RosterBoard,
+  RosterMismatchItem,
+  RosterOnDutyItem,
+  ShiftTemplate,
+} from '@laam/types';
+import {
+  AlertTriangle,
+  CalendarDays,
+  Copy,
+  Eraser,
+  Moon,
+  Paintbrush,
+  RefreshCw,
+  Users,
+} from 'lucide-react';
+import { toast } from 'sonner';
+
+import { Can } from '@/components/auth/can';
+import { PageShell } from '@/components/layout/page-shell';
+import { FormField } from '@/components/form/form-field';
+import { FormSelect } from '@/components/form/form-select';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { usePermissions } from '@/features/auth/hooks/use-permissions';
+import {
+  AttendanceMonthPicker,
+  currentYearMonth,
+  formatHmAmPm,
+  monthRange,
+  todayInTimeZone,
+} from '@/features/attendance/components/attendance-shared';
+import {
+  LeaveSegmentedControl,
+} from '@/features/leave/components/leave-ui';
+import {
+  ORDER_CARD_CLASS,
+  ORDER_PAGE_GAP,
+  ORDER_SECTION_BODY_CLASS,
+  ORDER_SECTION_HEADER_CLASS,
+} from '@/features/orders/components/create-order/section-layout';
+import { rosterApi } from '@/features/roster/api/roster-api';
+import { cn } from '@/lib/utils';
+
+type Tab = 'board' | 'on_duty' | 'mismatches' | 'shifts';
+
+function eachYmd(from: string, to: string): string[] {
+  const out: string[] = [];
+  const start = new Date(`${from}T00:00:00.000Z`);
+  const end = new Date(`${to}T00:00:00.000Z`);
+  for (let t = start.getTime(); t <= end.getTime(); t += 86_400_000) {
+    const d = new Date(t);
+    out.push(
+      `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`,
+    );
+  }
+  return out;
+}
+
+function weekdayShort(ymd: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'UTC',
+    weekday: 'short',
+  }).format(new Date(`${ymd}T12:00:00.000Z`));
+}
+
+function dayNum(ymd: string): string {
+  return ymd.slice(8);
+}
+
+function addDays(ymd: string, days: number): string {
+  const d = new Date(`${ymd}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+}
+
+function cellLabel(a: RosterAssignment | null | undefined): string {
+  if (!a) return '—';
+  if (a.isOff) return 'Off';
+  if (a.shiftTemplateCode) return a.shiftTemplateCode.slice(0, 3).toUpperCase();
+  if (a.effectiveStartTime && a.effectiveEndTime) {
+    return `${a.effectiveStartTime}`;
+  }
+  return 'Duty';
+}
+
+function cellTitle(a: RosterAssignment | null | undefined): string {
+  if (!a) return 'Unassigned — click to set';
+  if (a.isOff) return a.note ? `Off — ${a.note}` : 'Rostered off';
+  const hours =
+    a.effectiveStartTime && a.effectiveEndTime
+      ? `${formatHmAmPm(a.effectiveStartTime)} – ${formatHmAmPm(a.effectiveEndTime)}`
+      : '';
+  const name = a.shiftTemplateName || 'Custom hours';
+  return a.note ? `${name} · ${hours} · ${a.note}` : `${name} · ${hours}`;
+}
+
+export function HrRosterPage() {
+  const { can } = usePermissions();
+  const canManage = can('attendance.manage') || can('settings.manage');
+  const [yearMonth, setYearMonth] = React.useState(currentYearMonth);
+  const [tab, setTab] = React.useState<Tab>('board');
+  const [board, setBoard] = React.useState<RosterBoard | null>(null);
+  const [onDuty, setOnDuty] = React.useState<RosterOnDutyItem[]>([]);
+  const [mismatches, setMismatches] = React.useState<RosterMismatchItem[]>([]);
+  const [templates, setTemplates] = React.useState<ShiftTemplate[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const [busyKey, setBusyKey] = React.useState<string | null>(null);
+  const [paintMode, setPaintMode] = React.useState<
+    null | 'off' | 'clear' | string
+  >(null);
+  const [query, setQuery] = React.useState('');
+  const [dutyDate, setDutyDate] = React.useState(todayInTimeZone());
+  const [shiftForm, setShiftForm] = React.useState({
+    name: '',
+    code: '',
+    startTime: '09:00',
+    endTime: '17:00',
+    color: '#0F766E',
+  });
+  const [savingShift, setSavingShift] = React.useState(false);
+
+  const { from, to } = monthRange(yearMonth);
+  const dates = React.useMemo(() => eachYmd(from, to), [from, to]);
+  const today = todayInTimeZone();
+
+  const refresh = React.useCallback(async () => {
+    setLoading(true);
+    try {
+      const [b, duty, miss, t] = await Promise.all([
+        rosterApi.getBoard(from, to),
+        rosterApi.onDuty(dutyDate),
+        rosterApi.mismatches(dutyDate),
+        rosterApi.listTemplates(),
+      ]);
+      setBoard(b);
+      setOnDuty(duty);
+      setMismatches(miss);
+      setTemplates(t);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to load roster');
+    } finally {
+      setLoading(false);
+    }
+  }, [from, to, dutyDate]);
+
+  React.useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const filteredEmployees = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const rows = board?.employees ?? [];
+    if (!q) return rows;
+    return rows.filter(
+      (e) =>
+        e.employeeName.toLowerCase().includes(q) ||
+        e.devicePin.toLowerCase().includes(q) ||
+        (e.department ?? '').toLowerCase().includes(q),
+    );
+  }, [board, query]);
+
+  const assignedCount = React.useMemo(() => {
+    let n = 0;
+    for (const emp of board?.employees ?? []) {
+      for (const d of dates) {
+        if (emp.days[d]) n += 1;
+      }
+    }
+    return n;
+  }, [board, dates]);
+
+  async function applyCell(employeeId: string, date: string) {
+    if (!canManage) return;
+    if (!paintMode) {
+      toast.message('Pick a paint tool (shift / off / clear) first');
+      return;
+    }
+    const key = `${employeeId}:${date}`;
+    setBusyKey(key);
+    try {
+      if (paintMode === 'clear') {
+        await rosterApi.deleteAssignment(employeeId, date);
+      } else if (paintMode === 'off') {
+        await rosterApi.upsertAssignment({
+          employeeId,
+          date,
+          isOff: true,
+        });
+      } else {
+        await rosterApi.upsertAssignment({
+          employeeId,
+          date,
+          shiftTemplateId: paintMode,
+          isOff: false,
+        });
+      }
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not update cell');
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function copyPreviousWeek() {
+    if (!canManage) return;
+    const sourceFrom = addDays(from, -7);
+    const sourceTo = addDays(from, -1);
+    try {
+      const res = await rosterApi.copyRange({
+        sourceFrom,
+        sourceTo,
+        targetFrom: from,
+      });
+      toast.success(
+        res.copied
+          ? `Copied ${res.copied} assignment${res.copied === 1 ? '' : 's'} from prior week`
+          : 'Nothing to copy from the prior week',
+      );
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Copy failed');
+    }
+  }
+
+  async function createShift(e: React.FormEvent) {
+    e.preventDefault();
+    if (!canManage) return;
+    setSavingShift(true);
+    try {
+      await rosterApi.createTemplate({
+        name: shiftForm.name.trim(),
+        code: shiftForm.code.trim().toLowerCase(),
+        startTime: shiftForm.startTime,
+        endTime: shiftForm.endTime,
+        color: shiftForm.color,
+      });
+      toast.success('Shift template created');
+      setShiftForm({
+        name: '',
+        code: '',
+        startTime: '09:00',
+        endTime: '17:00',
+        color: '#0F766E',
+      });
+      await refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not create shift');
+    } finally {
+      setSavingShift(false);
+    }
+  }
+
+  async function toggleTemplateActive(t: ShiftTemplate) {
+    if (!canManage) return;
+    try {
+      if (t.isActive) {
+        await rosterApi.deactivateTemplate(t.id);
+        toast.success(`${t.name} deactivated`);
+      } else {
+        await rosterApi.updateTemplate(t.id, { isActive: true });
+        toast.success(`${t.name} restored`);
+      }
+      await refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Update failed');
+    }
+  }
+
+  const activeTemplates = templates.filter((t) => t.isActive);
+
+  return (
+    <PageShell
+      title="Roster"
+      description="Assign daily shifts, see who is on duty, and catch attendance mismatches before payroll."
+      breadcrumbs={[
+        { label: 'HR', href: '/dashboard/hr/attendance' },
+        { label: 'Roster' },
+      ]}
+    >
+      <div className={ORDER_PAGE_GAP}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <AttendanceMonthPicker value={yearMonth} onChange={setYearMonth} />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              onClick={() => void refresh()}
+              disabled={loading}
+            >
+              <RefreshCw className={cn('size-3.5', loading && 'animate-spin')} />
+              Refresh
+            </Button>
+            <Button type="button" variant="outline" size="sm" asChild>
+              <Link href="/dashboard/hr/my-roster">My roster</Link>
+            </Button>
+            <Button type="button" variant="outline" size="sm" asChild>
+              <Link href="/dashboard/hr/attendance">Attendance</Link>
+            </Button>
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {[
+            {
+              id: 'people',
+              label: 'People',
+              value: String(board?.employees.length ?? '—'),
+              hint: 'Active attendance employees',
+              icon: Users,
+              tone: 'bg-sky-500/10 text-sky-800 dark:text-sky-300',
+            },
+            {
+              id: 'assigned',
+              label: 'Cells set',
+              value: String(assignedCount),
+              hint: 'Assignments this month',
+              icon: CalendarDays,
+              tone: 'bg-[color-mix(in_oklab,var(--brand-primary,#127a3b)_12%,transparent)] text-[var(--brand-primary-dark,#0b4d2a)]',
+            },
+            {
+              id: 'duty',
+              label: 'On duty',
+              value: String(onDuty.length),
+              hint: dutyDate === today ? 'Today' : dutyDate,
+              icon: Moon,
+              tone: 'bg-indigo-500/10 text-indigo-800 dark:text-indigo-300',
+            },
+            {
+              id: 'mismatch',
+              label: 'Mismatches',
+              value: String(mismatches.length),
+              hint: dutyDate === today ? 'Today' : dutyDate,
+              icon: AlertTriangle,
+              tone: 'bg-amber-500/10 text-amber-800 dark:text-amber-300',
+            },
+          ].map((item) => (
+            <div
+              key={item.id}
+              className={cn(
+                'flex min-h-[108px] flex-col justify-between rounded-xl p-4',
+                item.tone,
+              )}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-medium opacity-80">{item.label}</p>
+                <item.icon className="size-4 opacity-70" />
+              </div>
+              <div>
+                <p className="text-3xl font-semibold tracking-tight tabular-nums">
+                  {item.value}
+                </p>
+                <p className="mt-1 text-xs opacity-70">{item.hint}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <LeaveSegmentedControl
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'board', label: 'Board' },
+            { value: 'on_duty', label: 'On duty', count: onDuty.length },
+            {
+              value: 'mismatches',
+              label: 'Mismatches',
+              count: mismatches.length,
+            },
+            { value: 'shifts', label: 'Shifts', count: activeTemplates.length },
+          ]}
+        />
+
+        {tab === 'board' ? (
+          <Card className={ORDER_CARD_CLASS}>
+            <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <CardTitle className="text-base">Month board</CardTitle>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Select a paint tool, then click cells. Roster hours override
+                    static employee shift for that day.
+                  </p>
+                </div>
+                <Can permission={['attendance.manage', 'settings.manage']}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5"
+                    onClick={() => void copyPreviousWeek()}
+                  >
+                    <Copy className="size-3.5" />
+                    Copy prior week into month start
+                  </Button>
+                </Can>
+              </div>
+            </CardHeader>
+            <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
+              <div className="flex flex-wrap items-end gap-2">
+                <FormField label="Find people" className="min-w-[180px] flex-1">
+                  <Input
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Name, PIN, department"
+                  />
+                </FormField>
+                <Can permission={['attendance.manage', 'settings.manage']}>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-xs text-muted-foreground">
+                      Paint
+                    </span>
+                    {activeTemplates.map((t) => (
+                      <Button
+                        key={t.id}
+                        type="button"
+                        size="sm"
+                        variant={paintMode === t.id ? 'default' : 'outline'}
+                        className="h-8 gap-1.5 text-xs"
+                        onClick={() => setPaintMode(t.id)}
+                        title={`${t.name} ${formatHmAmPm(t.startTime)}–${formatHmAmPm(t.endTime)}`}
+                      >
+                        <span
+                          className="size-2 rounded-full"
+                          style={{ backgroundColor: t.color || '#64748b' }}
+                        />
+                        {t.name}
+                      </Button>
+                    ))}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={paintMode === 'off' ? 'default' : 'outline'}
+                      className="h-8 gap-1.5 text-xs"
+                      onClick={() => setPaintMode('off')}
+                    >
+                      <Moon className="size-3.5" />
+                      Off
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={paintMode === 'clear' ? 'default' : 'outline'}
+                      className="h-8 gap-1.5 text-xs"
+                      onClick={() => setPaintMode('clear')}
+                    >
+                      <Eraser className="size-3.5" />
+                      Clear
+                    </Button>
+                    <Badge variant="secondary" className="gap-1 text-[10px]">
+                      <Paintbrush className="size-3" />
+                      {paintMode === 'clear'
+                        ? 'Clearing'
+                        : paintMode === 'off'
+                          ? 'Marking off'
+                          : paintMode
+                            ? activeTemplates.find((t) => t.id === paintMode)
+                                ?.name || 'Painting'
+                            : 'Pick a tool'}
+                    </Badge>
+                  </div>
+                </Can>
+              </div>
+
+              {!canManage ? (
+                <p className="text-xs text-muted-foreground">
+                  View only — managers with attendance manage can paint the
+                  board.
+                </p>
+              ) : null}
+
+              <div className="overflow-auto rounded-lg border">
+                <table className="min-w-max border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-muted/50">
+                      <th className="sticky left-0 z-20 border-b border-r bg-muted/90 px-3 py-2 text-left font-medium backdrop-blur">
+                        Employee
+                      </th>
+                      {dates.map((d) => {
+                        const weekend = (board?.weekendDays ?? [5, 6]).includes(
+                          new Date(`${d}T12:00:00.000Z`).getUTCDay(),
+                        );
+                        const holiday = board?.holidays.includes(d);
+                        return (
+                          <th
+                            key={d}
+                            className={cn(
+                              'border-b px-1 py-2 text-center font-medium',
+                              d === today && 'bg-primary/10',
+                              weekend && 'text-muted-foreground',
+                              holiday && 'text-amber-700 dark:text-amber-400',
+                            )}
+                            title={d}
+                          >
+                            <div>{weekdayShort(d)}</div>
+                            <div className="tabular-nums">{dayNum(d)}</div>
+                          </th>
+                        );
+                      })}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {loading && !board ? (
+                      <tr>
+                        <td
+                          colSpan={dates.length + 1}
+                          className="px-3 py-8 text-center text-muted-foreground"
+                        >
+                          Loading roster…
+                        </td>
+                      </tr>
+                    ) : filteredEmployees.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={dates.length + 1}
+                          className="px-3 py-8 text-center text-muted-foreground"
+                        >
+                          No active attendance employees. Add people under
+                          Attendance devices first.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredEmployees.map((emp) => (
+                        <tr key={emp.employeeId} className="hover:bg-muted/20">
+                          <td className="sticky left-0 z-10 border-b border-r bg-background px-3 py-1.5">
+                            <div className="max-w-[160px] truncate font-medium">
+                              {emp.employeeName}
+                            </div>
+                            <div className="text-[10px] text-muted-foreground">
+                              PIN {emp.devicePin}
+                              {emp.department ? ` · ${emp.department}` : ''}
+                            </div>
+                          </td>
+                          {dates.map((d) => {
+                            const a = emp.days[d];
+                            const weekend = (
+                              board?.weekendDays ?? [5, 6]
+                            ).includes(
+                              new Date(`${d}T12:00:00.000Z`).getUTCDay(),
+                            );
+                            const holiday = board?.holidays.includes(d);
+                            const key = `${emp.employeeId}:${d}`;
+                            return (
+                              <td
+                                key={d}
+                                className={cn(
+                                  'border-b p-0.5 text-center',
+                                  weekend && 'bg-muted/30',
+                                  holiday && 'bg-amber-500/5',
+                                  d === today && 'bg-primary/5',
+                                )}
+                              >
+                                <button
+                                  type="button"
+                                  disabled={!canManage || busyKey === key}
+                                  title={cellTitle(a)}
+                                  onClick={() =>
+                                    void applyCell(emp.employeeId, d)
+                                  }
+                                  className={cn(
+                                    'flex h-9 w-11 items-center justify-center rounded-md border text-[10px] font-semibold uppercase tracking-wide transition',
+                                    !a &&
+                                      'border-dashed border-border/70 text-muted-foreground hover:border-foreground/30',
+                                    a?.isOff &&
+                                      'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200',
+                                    a &&
+                                      !a.isOff &&
+                                      'border-transparent text-white shadow-sm',
+                                    canManage && 'cursor-pointer',
+                                    !canManage && 'cursor-default',
+                                    busyKey === key && 'opacity-50',
+                                  )}
+                                  style={
+                                    a && !a.isOff
+                                      ? {
+                                          backgroundColor:
+                                            a.shiftColor || '#0F766E',
+                                        }
+                                      : undefined
+                                  }
+                                >
+                                  {cellLabel(a)}
+                                </button>
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {tab === 'on_duty' ? (
+          <Card className={ORDER_CARD_CLASS}>
+            <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
+              <CardTitle className="text-base">Who is on duty</CardTitle>
+            </CardHeader>
+            <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
+              <FormField label="Date" className="max-w-[200px]">
+                <Input
+                  type="date"
+                  value={dutyDate}
+                  onChange={(e) => setDutyDate(e.target.value)}
+                />
+              </FormField>
+              {onDuty.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  Nobody rostered on duty for this date. Paint shifts on the
+                  board first.
+                </p>
+              ) : (
+                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                  {onDuty.map((row) => (
+                    <div
+                      key={`${row.employeeId}-${row.date}`}
+                      className="rounded-lg border p-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-medium">{row.employeeName}</div>
+                          <div className="text-xs text-muted-foreground">
+                            PIN {row.devicePin}
+                            {row.department ? ` · ${row.department}` : ''}
+                          </div>
+                        </div>
+                        <span
+                          className="mt-1 size-2.5 rounded-full"
+                          style={{
+                            backgroundColor: row.shiftColor || '#64748b',
+                          }}
+                        />
+                      </div>
+                      <div className="mt-2 text-sm">
+                        {row.shiftLabel}
+                        {row.isOvernight ? (
+                          <Badge variant="secondary" className="ml-2 text-[10px]">
+                            Overnight
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <div className="mt-1 text-xs text-muted-foreground">
+                        {formatHmAmPm(row.startTime)} –{' '}
+                        {formatHmAmPm(row.endTime)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {tab === 'mismatches' ? (
+          <Card className={ORDER_CARD_CLASS}>
+            <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
+              <CardTitle className="text-base">
+                Roster vs attendance mismatches
+              </CardTitle>
+              <p className="text-xs text-muted-foreground">
+                Catch people who worked on an off day, missed a duty day, or are
+                missing a roster cell once scheduling has started.
+              </p>
+            </CardHeader>
+            <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
+              <FormField label="Date" className="max-w-[200px]">
+                <Input
+                  type="date"
+                  value={dutyDate}
+                  onChange={(e) => setDutyDate(e.target.value)}
+                />
+              </FormField>
+              {mismatches.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No mismatches for this date.
+                </p>
+              ) : (
+                <ul className="divide-y rounded-lg border">
+                  {mismatches.map((m) => (
+                    <li
+                      key={`${m.kind}-${m.employeeId}-${m.date}`}
+                      className="flex flex-wrap items-start justify-between gap-2 px-3 py-2.5"
+                    >
+                      <div>
+                        <div className="font-medium">{m.employeeName}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {m.message}
+                          {m.rosterLabel ? ` · Roster: ${m.rosterLabel}` : ''}
+                          {m.attendanceStatus
+                            ? ` · Attendance: ${m.attendanceStatus}`
+                            : ''}
+                        </div>
+                      </div>
+                      <Badge
+                        variant={
+                          m.kind === 'worked_on_off'
+                            ? 'destructive'
+                            : 'secondary'
+                        }
+                        className="text-[10px]"
+                      >
+                        {m.kind.replaceAll('_', ' ')}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {tab === 'shifts' ? (
+          <div className="grid gap-3 lg:grid-cols-[1fr_320px]">
+            <Card className={ORDER_CARD_CLASS}>
+              <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
+                <CardTitle className="text-base">Shift templates</CardTitle>
+              </CardHeader>
+              <CardContent className={ORDER_SECTION_BODY_CLASS}>
+                <ul className="divide-y rounded-lg border">
+                  {templates.map((t) => (
+                    <li
+                      key={t.id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="size-3 rounded-full"
+                          style={{ backgroundColor: t.color || '#64748b' }}
+                        />
+                        <div>
+                          <div className="font-medium">
+                            {t.name}{' '}
+                            <span className="text-xs font-normal text-muted-foreground">
+                              ({t.code})
+                            </span>
+                          </div>
+                          <div className="text-xs text-muted-foreground">
+                            {formatHmAmPm(t.startTime)} –{' '}
+                            {formatHmAmPm(t.endTime)}
+                            {t.isOvernight ? ' · overnight' : ''}
+                            {!t.isActive ? ' · inactive' : ''}
+                          </div>
+                        </div>
+                      </div>
+                      <Can permission={['attendance.manage', 'settings.manage']}>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void toggleTemplateActive(t)}
+                        >
+                          {t.isActive ? 'Deactivate' : 'Restore'}
+                        </Button>
+                      </Can>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+
+            <Can permission={['attendance.manage', 'settings.manage']}>
+              <Card className={ORDER_CARD_CLASS}>
+                <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
+                  <CardTitle className="text-base">Add shift</CardTitle>
+                </CardHeader>
+                <CardContent className={ORDER_SECTION_BODY_CLASS}>
+                  <form className="space-y-3" onSubmit={(e) => void createShift(e)}>
+                    <FormField label="Name">
+                      <Input
+                        required
+                        value={shiftForm.name}
+                        onChange={(e) =>
+                          setShiftForm((s) => ({ ...s, name: e.target.value }))
+                        }
+                        placeholder="Morning"
+                      />
+                    </FormField>
+                    <FormField label="Code">
+                      <Input
+                        required
+                        value={shiftForm.code}
+                        onChange={(e) =>
+                          setShiftForm((s) => ({ ...s, code: e.target.value }))
+                        }
+                        placeholder="morning"
+                      />
+                    </FormField>
+                    <div className="grid grid-cols-2 gap-2">
+                      <FormField label="Start">
+                        <Input
+                          type="time"
+                          required
+                          value={shiftForm.startTime}
+                          onChange={(e) =>
+                            setShiftForm((s) => ({
+                              ...s,
+                              startTime: e.target.value,
+                            }))
+                          }
+                        />
+                      </FormField>
+                      <FormField label="End">
+                        <Input
+                          type="time"
+                          required
+                          value={shiftForm.endTime}
+                          onChange={(e) =>
+                            setShiftForm((s) => ({
+                              ...s,
+                              endTime: e.target.value,
+                            }))
+                          }
+                        />
+                      </FormField>
+                    </div>
+                    <FormField label="Color">
+                      <Input
+                        type="color"
+                        value={shiftForm.color}
+                        onChange={(e) =>
+                          setShiftForm((s) => ({ ...s, color: e.target.value }))
+                        }
+                      />
+                    </FormField>
+                    <FormField label="Quick preset">
+                      <FormSelect
+                        value=""
+                        onChange={(v) => {
+                          if (v === 'morning')
+                            setShiftForm({
+                              name: 'Morning',
+                              code: 'morning2',
+                              startTime: '09:00',
+                              endTime: '17:00',
+                              color: '#0F766E',
+                            });
+                          if (v === 'evening')
+                            setShiftForm({
+                              name: 'Evening',
+                              code: 'evening2',
+                              startTime: '14:00',
+                              endTime: '22:00',
+                              color: '#B45309',
+                            });
+                          if (v === 'night')
+                            setShiftForm({
+                              name: 'Night',
+                              code: 'night2',
+                              startTime: '22:00',
+                              endTime: '06:00',
+                              color: '#4338CA',
+                            });
+                        }}
+                        options={[
+                          { value: 'morning', label: 'Fill morning hours' },
+                          { value: 'evening', label: 'Fill evening hours' },
+                          { value: 'night', label: 'Fill night hours' },
+                        ]}
+                        placeholder="Optional fill"
+                      />
+                    </FormField>
+                    <Button type="submit" disabled={savingShift} className="w-full">
+                      {savingShift ? 'Saving…' : 'Create shift'}
+                    </Button>
+                  </form>
+                </CardContent>
+              </Card>
+            </Can>
+          </div>
+        ) : null}
+      </div>
+    </PageShell>
+  );
+}

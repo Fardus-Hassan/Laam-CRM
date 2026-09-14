@@ -1,6 +1,10 @@
 import type { OrderListRow } from '@laam/types';
 
-import { downloadTable, type TableExportFormat } from '@/lib/export-csv';
+import {
+  downloadTable,
+  type ReportBrand,
+  type TableExportFormat,
+} from '@/lib/export-csv';
 
 const ORDER_EXPORT_HEADERS = [
   'order_number',
@@ -41,7 +45,14 @@ export function exportOrdersToCsv(rows: OrderListRow[], filename = 'orders-expor
 export function exportOrdersTable(
   rows: OrderListRow[],
   format: TableExportFormat,
+  brand?: ReportBrand,
   filename = 'orders-export',
 ) {
-  downloadTable(filename, ORDER_EXPORT_HEADERS, orderExportRows(rows), format);
+  downloadTable(
+    filename,
+    ORDER_EXPORT_HEADERS,
+    orderExportRows(rows),
+    format,
+    brand,
+  );
 }

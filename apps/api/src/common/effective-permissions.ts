@@ -47,6 +47,8 @@ const PERMISSION_CATALOG = [
   'attendance.manage',
   'leave.view',
   'leave.manage',
+  'payroll.view',
+  'payroll.manage',
   'tasks.view',
   'tasks.create',
   'tasks.edit',
@@ -154,6 +156,8 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'attendance.manage',
     'leave.view',
     'leave.manage',
+    'payroll.view',
+    'payroll.manage',
     'tasks.view',
     'activities.view',
     'inventory.view',
@@ -296,6 +300,8 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'attendance.manage',
     'leave.view',
     'leave.manage',
+    'payroll.view',
+    'payroll.manage',
     'notifications.attendance',
   ],
   sales_rep: [
@@ -389,6 +395,8 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'notifications.payment_due',
     'attendance.view',
     'leave.view',
+    'payroll.view',
+    'payroll.manage',
     'notifications.attendance',
   ],
   viewer: ['dashboard.view', 'reports.view', 'notifications.view', 'notifications.system'],
@@ -458,12 +466,26 @@ export function resolveUserPermissions(user: {
   if (roleBase.includes('leave.manage')) {
     effective.add('leave.manage');
   }
+  if (roleBase.includes('payroll.view')) {
+    effective.add('payroll.view');
+  }
+  if (roleBase.includes('payroll.manage')) {
+    effective.add('payroll.manage');
+  }
   // Stale custom roles with attendance should also get leave (same HR module).
   if (effective.has('attendance.view')) {
     effective.add('leave.view');
   }
   if (effective.has('attendance.manage')) {
     effective.add('leave.manage');
+  }
+  // Payroll manage implies view; HR managers with attendance manage get payroll manage.
+  if (effective.has('payroll.manage')) {
+    effective.add('payroll.view');
+  }
+  if (effective.has('attendance.manage')) {
+    effective.add('payroll.view');
+    effective.add('payroll.manage');
   }
   if (roleBase.includes('notifications.attendance')) {
     effective.add('notifications.attendance');

@@ -1,9 +1,10 @@
 'use client';
 
 import * as React from 'react';
-import { ChevronUp, Download, Filter, Search } from 'lucide-react';
+import { ChevronUp, Filter, Search } from 'lucide-react';
 
 import { ActiveFilterChips } from '@/components/filters/active-filter-chips';
+import { ExportMenu } from '@/components/export-menu';
 import { FormInput } from '@/components/form/form-input';
 import { Button } from '@/components/ui/button';
 import {
@@ -11,6 +12,7 @@ import {
   CustomerFilterPanel,
   type CustomerFilterValues,
 } from '@/features/customers/components/customer-list/customer-filter-panel';
+import type { ReportBrand, TableExportFormat } from '@/lib/export-csv';
 import { cn } from '@/lib/utils';
 
 type CustomerListToolbarProps = {
@@ -20,7 +22,7 @@ type CustomerListToolbarProps = {
   onClearFilters: () => void;
   onRemoveFilter: (key: keyof CustomerFilterValues) => void;
   onFiltersChange: (values: CustomerFilterValues) => void;
-  onExport?: () => void;
+  onExport?: (format: TableExportFormat, brand: ReportBrand) => void;
   className?: string;
 };
 
@@ -220,16 +222,13 @@ export function CustomerListToolbar({
             ) : null}
           </div>
           {onExport ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-8 shrink-0"
-              onClick={onExport}
-            >
-              <Download className="size-3.5" />
-              Export
-            </Button>
+            <ExportMenu
+              filename="customers-export"
+              title="Customer export"
+              headers={[]}
+              rows={[[]]}
+              onExport={onExport}
+            />
           ) : null}
         </div>
 

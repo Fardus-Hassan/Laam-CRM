@@ -331,6 +331,12 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
               badge: badges.attendance,
             },
             {
+              id: 'hr-roster',
+              title: 'Roster',
+              url: '/dashboard/hr/roster',
+              permissions: ['attendance.view', 'attendance.manage', 'settings.manage'],
+            },
+            {
               id: 'hr-leave',
               title: 'Leave',
               url: '/dashboard/hr/leave',
@@ -338,9 +344,30 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
               badge: badges.leave,
             },
             {
+              id: 'hr-payroll',
+              title: 'Payroll',
+              url: '/dashboard/hr/payroll',
+              permissions: [
+                'payroll.view',
+                'payroll.manage',
+                'attendance.manage',
+              ],
+            },
+            {
               id: 'my-attendance',
               title: 'My attendance',
               url: '/dashboard/hr/my-attendance',
+              permissions: [
+                'dashboard.view',
+                'attendance.view',
+                'attendance.manage',
+                'settings.manage',
+              ],
+            },
+            {
+              id: 'my-roster',
+              title: 'My roster',
+              url: '/dashboard/hr/my-roster',
               permissions: [
                 'dashboard.view',
                 'attendance.view',
@@ -357,6 +384,17 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
                 'leave.view',
                 'leave.manage',
                 'attendance.view',
+              ],
+            },
+            {
+              id: 'my-payslip',
+              title: 'My payslip',
+              url: '/dashboard/hr/my-payslip',
+              permissions: [
+                'dashboard.view',
+                'payroll.view',
+                'attendance.view',
+                'attendance.manage',
               ],
             },
             {

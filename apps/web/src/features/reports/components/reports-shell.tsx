@@ -23,7 +23,11 @@ import {
 } from '@/features/orders/components/create-order/section-layout';
 import { reportsApi } from '@/features/reports/api/reports-api';
 import { ExportMenu } from '@/components/export-menu';
-import { downloadTable, type TableExportFormat } from '@/lib/export-csv';
+import {
+  downloadTable,
+  type ReportBrand,
+  type TableExportFormat,
+} from '@/lib/export-csv';
 import { cn } from '@/lib/utils';
 
 const PERIOD_OPTIONS: { value: ReportPeriod; label: string }[] = [
@@ -63,10 +67,14 @@ export function ReportsShell({ initialView, initialPeriod }: ReportsShellProps) 
     router.replace(`/dashboard/reports?${params.toString()}`, { scroll: false });
   }
 
-  async function handleExport(format: TableExportFormat) {
+  async function handleExport(format: TableExportFormat, brand: ReportBrand) {
     const filename = `report-${view}-${period}`;
     const dl = (headers: string[], rows: Parameters<typeof downloadTable>[2]) =>
-      downloadTable(filename, headers, rows, format);
+      downloadTable(filename, headers, rows, format, {
+        ...brand,
+        title: `Report · ${view}`,
+        subtitle: period,
+      });
     if (view === 'summary') {
       const data = await reportsApi.getSummary(period);
       dl( ['KPI', 'Value', 'Change'], data.kpis.map((k) => [k.label, k.value, k.change ?? '']));
@@ -182,7 +190,9 @@ export function ReportsShell({ initialView, initialPeriod }: ReportsShellProps) 
                 filename={`report-${view}-${period}`}
                 headers={[]}
                 rows={[[]]}
-                onExport={(format) => void handleExport(format)}
+                title={`Report · ${view}`}
+                subtitle={period}
+                onExport={(format, brand) => void handleExport(format, brand)}
               />
             </Can>
           </div>

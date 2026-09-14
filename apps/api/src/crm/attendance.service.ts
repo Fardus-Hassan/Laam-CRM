@@ -31,17 +31,21 @@ import type {
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ATTENDANCE_TIMEZONE,
+  addDaysYmd,
   buildAttendanceTodayAlerts,
   buildDailyRow,
   clampRangeToToday,
   eachDateInclusive,
   FALLBACK_ATTENDANCE_POLICY,
   formatDateInTimeZone,
+  isOvernightHm,
   isPastAttendanceAlertCutoff,
+  selectPunchesForWorkDay,
   summarizeDailyRows,
 } from './attendance-daily.util';
 import { NotificationsService } from './notifications.service';
 import { LeaveService } from './leave.service';
+import { RosterService } from './roster.service';
 import { parseAttLogBody } from './zkteco-adms.util';
 
 const ALERT_SCAN_MS = 15 * 60 * 1000;
@@ -56,6 +60,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
     private readonly leave: LeaveService,
+    private readonly roster: RosterService,
   ) {}
 
   onModuleInit() {
@@ -1115,9 +1120,9 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     if (!employees.length) return [];
 
     const rangeStart = new Date(`${effectiveFrom}T00:00:00.000Z`);
-    // pad end by 1 day for timezone overflow
+    // Pad +2 days so overnight checkouts (next BD morning) are included.
     const rangeEnd = new Date(`${effectiveTo}T23:59:59.999Z`);
-    rangeEnd.setUTCDate(rangeEnd.getUTCDate() + 1);
+    rangeEnd.setUTCDate(rangeEnd.getUTCDate() + 2);
 
     const punches = await this.prisma.attendancePunch.findMany({
       where: {
@@ -1138,38 +1143,86 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
 
     const dates = eachDateInclusive(effectiveFrom, effectiveTo);
     const rows: AttendanceDailyRow[] = [];
-    const off = await this.leave.getAttendanceOffDays(
-      organizationId,
-      effectiveFrom,
-      effectiveTo,
-    );
+    const rosterFrom = addDaysYmd(effectiveFrom, -1);
+    const [off, rosterMap] = await Promise.all([
+      this.leave.getAttendanceOffDays(
+        organizationId,
+        effectiveFrom,
+        effectiveTo,
+      ),
+      this.roster.getEffectiveScheduleMap(
+        organizationId,
+        rosterFrom,
+        effectiveTo,
+        employees.map((e) => e.id),
+      ),
+    ]);
 
     for (const emp of employees) {
-      for (const date of dates) {
-        const dayPunches = punches.filter((p) => {
-          const matchesEmp =
+      const empPunchPool = punches
+        .filter(
+          (p) =>
             p.employeeId === emp.id ||
-            (!p.employeeId && p.devicePin === emp.devicePin);
-          if (!matchesEmp) return false;
-          return formatDateInTimeZone(p.punchedAt, ATTENDANCE_TIMEZONE) === date;
-        });
+            (!p.employeeId && p.devicePin === emp.devicePin),
+        )
+        .map((p) => p.punchedAt);
+
+      for (const date of dates) {
         const leavePart =
           off.leaveByEmployee.get(emp.id)?.get(date) ?? null;
+        const rosterDay = rosterMap.get(`${emp.id}:${date}`);
+        const prevRoster = rosterMap.get(`${emp.id}:${addDaysYmd(date, -1)}`);
         const empPolicy = {
           ...policy,
-          workStartTime: emp.workStartTime?.trim() || policy.workStartTime,
-          workEndTime: emp.workEndTime?.trim() || policy.workEndTime,
+          workStartTime:
+            rosterDay && !rosterDay.isOff && rosterDay.startTime
+              ? rosterDay.startTime
+              : emp.workStartTime?.trim() || policy.workStartTime,
+          workEndTime:
+            rosterDay && !rosterDay.isOff && rosterDay.endTime
+              ? rosterDay.endTime
+              : emp.workEndTime?.trim() || policy.workEndTime,
         };
+
+        let previousOvernightEndTime: string | null = null;
+        if (prevRoster && !prevRoster.isOff && prevRoster.startTime && prevRoster.endTime) {
+          if (isOvernightHm(prevRoster.startTime, prevRoster.endTime)) {
+            previousOvernightEndTime = prevRoster.endTime;
+          }
+        } else {
+          // No roster yesterday — still exclude overnight checkout when static
+          // employee/policy hours are overnight.
+          const prevStart = emp.workStartTime?.trim() || policy.workStartTime;
+          const prevEnd = emp.workEndTime?.trim() || policy.workEndTime;
+          if (isOvernightHm(prevStart, prevEnd)) {
+            previousOvernightEndTime = prevEnd;
+          }
+        }
+
+        const dayPunches = selectPunchesForWorkDay({
+          date,
+          workStartTime: empPolicy.workStartTime,
+          workEndTime: empPolicy.workEndTime,
+          punches: empPunchPool,
+          previousOvernightEndTime,
+        });
+
+        const rosteredOnDuty = Boolean(
+          rosterDay && !rosterDay.isOff && rosterDay.startTime && rosterDay.endTime,
+        );
+
         const row = buildDailyRow({
           date,
           employeeId: emp.id,
           employeeName: emp.name,
           devicePin: emp.devicePin,
           department: emp.department,
-          punches: dayPunches.map((p) => p.punchedAt),
+          punches: dayPunches,
           policy: empPolicy,
           isHoliday: off.holidays.has(date),
           leaveDayPart: leavePart,
+          isRosterOff: rosterDay?.isOff === true,
+          rosteredOnDuty,
         });
         // Future days: show leave/holiday/weekend/present only — never invent absent.
         if (date > todayBd && row.status === 'absent') continue;

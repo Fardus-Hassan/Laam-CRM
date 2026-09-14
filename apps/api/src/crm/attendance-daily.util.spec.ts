@@ -6,7 +6,9 @@ import {
   eachDateInclusive,
   FALLBACK_ATTENDANCE_POLICY,
   formatHmAmPm,
+  isOvernightHm,
   isPastAttendanceAlertCutoff,
+  selectPunchesForWorkDay,
   summarizeDailyRows,
 } from './attendance-daily.util';
 
@@ -203,5 +205,110 @@ describe('attendance-daily.util', () => {
     });
     expect(row.status).toBe('present');
     expect(row.isEarlyLeave).toBe(true);
+  });
+
+  it('marks roster off day as no_shift when no punches', () => {
+    const row = buildDailyRow({
+      date: '2026-09-09',
+      employeeId: 'e1',
+      employeeName: 'Rafi',
+      devicePin: '1001',
+      punches: [],
+      policy: FALLBACK_ATTENDANCE_POLICY,
+      isRosterOff: true,
+    });
+    expect(row.status).toBe('no_shift');
+    expect(row.scheduleLabel).toBe('Off (roster)');
+  });
+
+  it('marks roster off day as present when they punched anyway', () => {
+    const row = buildDailyRow({
+      date: '2026-09-09',
+      employeeId: 'e1',
+      employeeName: 'Rafi',
+      devicePin: '1001',
+      punches: [new Date('2026-09-09T04:30:00.000Z')],
+      policy: FALLBACK_ATTENDANCE_POLICY,
+      isRosterOff: true,
+    });
+    expect(row.status).toBe('present');
+  });
+
+  it('marks weekend as absent when explicitly rostered on duty', () => {
+    const row = buildDailyRow({
+      date: '2026-09-11', // Friday BD weekend default
+      employeeId: 'e1',
+      employeeName: 'Rafi',
+      devicePin: '1001',
+      punches: [],
+      policy: FALLBACK_ATTENDANCE_POLICY,
+      rosteredOnDuty: true,
+    });
+    expect(row.status).toBe('absent');
+  });
+
+  it('keeps weekend status when not rostered on duty', () => {
+    const row = buildDailyRow({
+      date: '2026-09-11',
+      employeeId: 'e1',
+      employeeName: 'Rafi',
+      devicePin: '1001',
+      punches: [],
+      policy: FALLBACK_ATTENDANCE_POLICY,
+    });
+    expect(row.status).toBe('weekend');
+  });
+
+  it('attributes overnight checkout on next calendar morning to duty day', () => {
+    expect(isOvernightHm('22:00', '06:00')).toBe(true);
+    const punches = selectPunchesForWorkDay({
+      date: '2026-09-09',
+      workStartTime: '22:00',
+      workEndTime: '06:00',
+      // Asia/Dhaka = UTC+6:
+      // 2026-09-09 22:30 BD = 2026-09-09T16:30:00Z
+      // 2026-09-10 05:45 BD = 2026-09-09T23:45:00Z
+      punches: [
+        new Date('2026-09-09T16:30:00.000Z'), // 22:30 BD
+        new Date('2026-09-10T00:00:00.000Z'), // 06:00 BD next morning
+      ],
+    });
+    expect(punches).toHaveLength(2);
+
+    const row = buildDailyRow({
+      date: '2026-09-09',
+      employeeId: 'e1',
+      employeeName: 'Rafi',
+      devicePin: '1001',
+      punches,
+      policy: {
+        ...FALLBACK_ATTENDANCE_POLICY,
+        workStartTime: '22:00',
+        workEndTime: '06:00',
+        lateGraceMinutes: 0,
+        earlyLeaveGraceMinutes: 0,
+      },
+      rosteredOnDuty: true,
+    });
+    expect(row.status).toBe('present');
+    expect(row.checkOutAt).toBeTruthy();
+    expect(row.workedMinutes).toBeGreaterThan(0);
+    expect(row.isEarlyLeave).toBe(false);
+    expect(row.isLate).toBe(true); // 30 min after 22:00
+  });
+
+  it('excludes previous overnight checkout from next day shift', () => {
+    const punches = selectPunchesForWorkDay({
+      date: '2026-09-10',
+      workStartTime: '09:00',
+      workEndTime: '17:00',
+      previousOvernightEndTime: '06:00',
+      punches: [
+        new Date('2026-09-09T23:45:00.000Z'), // 05:45 BD Sep 10 — night checkout
+        new Date('2026-09-10T04:00:00.000Z'), // 10:00 BD Sep 10 — day check-in
+      ],
+    });
+    expect(punches).toHaveLength(1);
+    expect(punches[0]!.toISOString()).toBe('2026-09-10T04:00:00.000Z');
   });
 });

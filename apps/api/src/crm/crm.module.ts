@@ -93,6 +93,10 @@ import { AttendanceService } from './attendance.service';
 import { LeaveController } from './leave.controller';
 import { LeaveKioskController } from './leave-kiosk.controller';
 import { LeaveService } from './leave.service';
+import { RosterController } from './roster.controller';
+import { RosterService } from './roster.service';
+import { PayrollController } from './payroll.controller';
+import { PayrollService } from './payroll.service';
 import { ZktecoAdmsController } from './zkteco-adms.controller';
 
 @Module({
@@ -146,6 +150,8 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     AttendanceController,
     LeaveController,
     LeaveKioskController,
+    RosterController,
+    PayrollController,
     ZktecoAdmsController,
   ],
   providers: [
@@ -166,6 +172,8 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     BillingService,
     IncentiveService,
     LeaveService,
+    RosterService,
+    PayrollService,
     AttendanceService,
     OrdersService,
     OrderRealtimeService,

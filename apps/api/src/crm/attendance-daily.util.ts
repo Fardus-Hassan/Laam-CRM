@@ -101,6 +101,73 @@ function parseHmToMinutes(hm: string): number {
   return (h ?? 0) * 60 + (m ?? 0);
 }
 
+/** True when end is at/before start (e.g. 22:00–06:00). */
+export function isOvernightHm(startTime: string, endTime: string): boolean {
+  return parseHmToMinutes(endTime) <= parseHmToMinutes(startTime);
+}
+
+export function addDaysYmd(ymd: string, days: number): string {
+  const d = new Date(`${ymd}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+}
+
+/**
+ * Minutes from local midnight of `anchorYmd` to `punch` in timezone.
+ * Next-calendar-day punches (overnight checkout) become 24h+ offsets.
+ */
+export function punchOffsetFromAnchor(
+  punch: Date,
+  anchorYmd: string,
+  timeZone: string,
+): number {
+  const punchYmd = formatDateInTimeZone(punch, timeZone);
+  const mins = localMinutesOfDay(punch, timeZone);
+  if (punchYmd === anchorYmd) return mins;
+  const anchor = new Date(`${anchorYmd}T00:00:00.000Z`).getTime();
+  const punchDay = new Date(`${punchYmd}T00:00:00.000Z`).getTime();
+  const dayDiff = Math.round((punchDay - anchor) / 86_400_000);
+  return dayDiff * 24 * 60 + mins;
+}
+
+/**
+ * Select punches that belong to a scheduled work day.
+ * Overnight: [date@start … nextDay@end]. Same-day: calendar date, excluding
+ * early-morning punches that close the previous overnight shift.
+ */
+export function selectPunchesForWorkDay(input: {
+  date: string;
+  workStartTime: string;
+  workEndTime: string;
+  punches: Date[];
+  /** Previous day overnight end (HH:mm) when that day was overnight duty. */
+  previousOvernightEndTime?: string | null;
+}): Date[] {
+  const startMin = parseHmToMinutes(input.workStartTime);
+  const endMin = parseHmToMinutes(input.workEndTime);
+  const overnight = endMin <= startMin;
+  const nextDay = addDaysYmd(input.date, 1);
+  const prevEnd = input.previousOvernightEndTime
+    ? parseHmToMinutes(input.previousOvernightEndTime)
+    : null;
+
+  return input.punches
+    .filter((p) => {
+      const d = formatDateInTimeZone(p, ATTENDANCE_TIMEZONE);
+      const m = localMinutesOfDay(p, ATTENDANCE_TIMEZONE);
+      if (overnight) {
+        if (d === input.date && m >= startMin) return true;
+        if (d === nextDay && m <= endMin) return true;
+        return false;
+      }
+      if (d !== input.date) return false;
+      // Belong to previous overnight checkout window — not this day's duty.
+      if (prevEnd != null && m <= prevEnd) return false;
+      return true;
+    })
+    .sort((a, b) => a.getTime() - b.getTime());
+}
+
 /** Minutes from local midnight for a Date in timezone. */
 export function localMinutesOfDay(date: Date, timeZone: string): number {
   const parts = new Intl.DateTimeFormat('en-GB', {
@@ -131,13 +198,21 @@ export function buildDailyRow(input: {
    * `full` | `am` | `pm`. Omit/undefined = not on leave.
    */
   leaveDayPart?: 'full' | 'am' | 'pm' | null;
+  /** Roster marked this day as off / no duty. */
+  isRosterOff?: boolean;
+  /**
+   * Explicit on-duty roster for this day — weekend no longer excuses absence.
+   */
+  rosteredOnDuty?: boolean;
 }): AttendanceDailyRow {
   const policy = {
     ...FALLBACK_ATTENDANCE_POLICY,
     ...input.policy,
     timezone: ATTENDANCE_TIMEZONE,
   };
-  const scheduleLabel = `${formatHmAmPm(policy.workStartTime)} – ${formatHmAmPm(policy.workEndTime)}`;
+  const scheduleLabel = input.isRosterOff
+    ? 'Off (roster)'
+    : `${formatHmAmPm(policy.workStartTime)} – ${formatHmAmPm(policy.workEndTime)}`;
   const weekend = policy.weekendDays.includes(
     weekdayInTimeZone(input.date, ATTENDANCE_TIMEZONE),
   );
@@ -146,15 +221,18 @@ export function buildDailyRow(input: {
   const checkIn = sorted[0] ?? null;
   const checkOut = sorted.length > 1 ? sorted[sorted.length - 1]! : null;
   const leavePart = input.leaveDayPart ?? null;
-  const startMin = parseHmToMinutes(policy.workStartTime);
-  const endMin = parseHmToMinutes(policy.workEndTime);
+  let startMin = parseHmToMinutes(policy.workStartTime);
+  let endMin = parseHmToMinutes(policy.workEndTime);
+  const overnight = endMin <= startMin;
+  // Overnight shifts: end is next calendar morning (offset from duty-day midnight).
+  if (overnight) endMin += 24 * 60;
   const middayMin = Math.floor((startMin + endMin) / 2);
 
-  const punchMinutes = sorted.map((p) =>
-    localMinutesOfDay(p, ATTENDANCE_TIMEZONE),
+  const punchOffsets = sorted.map((p) =>
+    punchOffsetFromAnchor(p, input.date, ATTENDANCE_TIMEZONE),
   );
-  const hasMorningPunch = punchMinutes.some((m) => m < middayMin);
-  const hasAfternoonPunch = punchMinutes.some((m) => m >= middayMin);
+  const hasMorningPunch = punchOffsets.some((m) => m < middayMin);
+  const hasAfternoonPunch = punchOffsets.some((m) => m >= middayMin);
 
   let status: AttendanceDayStatus;
   if (leavePart === 'full') {
@@ -170,7 +248,10 @@ export function buildDailyRow(input: {
     status = 'present';
   } else if (input.isHoliday) {
     status = 'holiday';
-  } else if (weekend) {
+  } else if (input.isRosterOff) {
+    status = 'no_shift';
+  } else if (weekend && !input.rosteredOnDuty) {
+    // Weekend is off — unless this day is explicitly rostered on duty.
     status = 'weekend';
   } else {
     status = 'absent';
@@ -190,12 +271,20 @@ export function buildDailyRow(input: {
   }
 
   if (checkIn && status === 'present') {
-    const inMin = localMinutesOfDay(checkIn, ATTENDANCE_TIMEZONE);
+    const inMin = punchOffsetFromAnchor(
+      checkIn,
+      input.date,
+      ATTENDANCE_TIMEZONE,
+    );
     const start = effectiveStart + policy.lateGraceMinutes;
     lateMinutes = Math.max(0, inMin - start);
   }
   if (checkOut && status === 'present') {
-    const outMin = localMinutesOfDay(checkOut, ATTENDANCE_TIMEZONE);
+    const outMin = punchOffsetFromAnchor(
+      checkOut,
+      input.date,
+      ATTENDANCE_TIMEZONE,
+    );
     const end = effectiveEnd - policy.earlyLeaveGraceMinutes;
     earlyLeaveMinutes = Math.max(0, end - outMin);
     if (checkIn) {
