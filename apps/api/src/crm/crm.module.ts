@@ -91,6 +91,7 @@ import { SecurityBlocksService } from './security-blocks.service';
 import { AttendanceController } from './attendance.controller';
 import { AttendanceService } from './attendance.service';
 import { LeaveController } from './leave.controller';
+import { LeaveKioskController } from './leave-kiosk.controller';
 import { LeaveService } from './leave.service';
 import { ZktecoAdmsController } from './zkteco-adms.controller';
 
@@ -144,6 +145,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     IncentiveController,
     AttendanceController,
     LeaveController,
+    LeaveKioskController,
     ZktecoAdmsController,
   ],
   providers: [

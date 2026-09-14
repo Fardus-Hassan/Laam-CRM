@@ -2,10 +2,46 @@
  * Local leave E2E smoke against running API.
  * Run: node apps/api/scripts/leave-e2e-smoke.mjs
  */
+import { createRequire } from 'node:module';
+import { readFileSync, existsSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+function loadRootEnv() {
+  const envPath = resolve(__dirname, '../../../.env');
+  if (!existsSync(envPath)) return;
+  for (const line of readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#') || !trimmed.includes('=')) continue;
+    const eq = trimmed.indexOf('=');
+    const key = trimmed.slice(0, eq).trim();
+    let value = trimmed.slice(eq + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    if (!process.env[key]) process.env[key] = value;
+  }
+}
+
+loadRootEnv();
+
+const { PrismaClient } = require('@prisma/client');
+const bcrypt = require('bcryptjs');
+const prisma = new PrismaClient();
+
 const API = process.env.API_BASE ?? 'http://127.0.0.1:3333';
 const EMAIL = process.env.E2E_USER_EMAIL ?? 'e2e.admin@laam.test';
 const PASSWORD = process.env.E2E_USER_PASSWORD ?? 'e2e.admin2026';
 const DEVICE_ID = process.env.E2E_DEVICE_ID ?? 'e2e-device';
+const TENANT = process.env.E2E_TENANT_SLUG ?? 'laam';
+const MGR_EMAIL = 'e2e.leave.manager@laam.test';
+const MGR_PASSWORD = 'e2e.manager2026';
 
 const fails = [];
 const ok = [];
@@ -23,7 +59,7 @@ function log(pass, name, detail = '') {
 async function req(path, { method = 'GET', token, body } = {}) {
   const headers = {
     Accept: 'application/json',
-    'x-tenant-slug': 'laam',
+    'x-tenant-slug': TENANT,
   };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -52,6 +88,46 @@ function addDaysYmd(ymd, days) {
   const [y, m, d] = ymd.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + days));
   return dt.toISOString().slice(0, 10);
+}
+
+async function ensureManagerUser(orgId) {
+  const passwordHash = await bcrypt.hash(MGR_PASSWORD, 12);
+  const existing = await prisma.user.findUnique({ where: { email: MGR_EMAIL } });
+  if (existing) {
+    await prisma.user.update({
+      where: { id: existing.id },
+      data: {
+        status: 'active',
+        passwordHash,
+        systemRole: 'team_leader',
+        organizationId: orgId,
+        permissionGrants: [],
+        permissionDenies: ['leave.manage'],
+      },
+    });
+    return existing.id;
+  }
+  const created = await prisma.user.create({
+    data: {
+      email: MGR_EMAIL,
+      name: 'E2E Leave Manager',
+      passwordHash,
+      systemRole: 'team_leader',
+      status: 'active',
+      organizationId: orgId,
+      permissionGrants: [],
+      permissionDenies: ['leave.manage'],
+    },
+  });
+  return created.id;
+}
+
+async function loginAs(email, password) {
+  const login = await req('/api/auth/login', {
+    method: 'POST',
+    body: { email, password, deviceId: DEVICE_ID },
+  });
+  return login.data?.accessToken ?? login.data?.token ?? null;
 }
 
 async function main() {
@@ -143,8 +219,9 @@ async function main() {
   const profile = await req('/api/crm/attendance/me/profile', auth);
   const myEmpId = profile.data?.employee?.id ?? null;
   {
-    const pending = await req('/api/crm/leave/requests?status=pending', auth);
-    if (Array.isArray(pending.data)) {
+    for (const status of ['pending', 'pending_manager']) {
+      const pending = await req(`/api/crm/leave/requests?status=${status}`, auth);
+      if (!Array.isArray(pending.data)) continue;
       for (const row of pending.data) {
         if (myEmpId && row.employeeId === myEmpId) {
           await req(`/api/crm/leave/me/requests/${row.id}/cancel`, {
@@ -280,38 +357,84 @@ async function main() {
     body: { managerUserId: null },
   });
 
-  // --- Manager → HR chain (HR can final-approve pending_manager) ---
-  {
-    const users = await req('/api/crm/users', auth);
-    const session = await req('/api/auth/session', auth);
-    const adminId =
-      session.data?.user?.id ??
-      session.data?.user?.userId ??
-      session.data?.id ??
-      null;
-    const managerUser = Array.isArray(users.data)
-      ? users.data.find(
-          (u) =>
-            u.id &&
-            u.id !== adminId &&
-            (u.status === 'active' || u.status === 'invited'),
-        )
-      : null;
+  const session = await req('/api/auth/session', auth);
+  const adminId =
+    session.data?.user?.id ??
+    session.data?.user?.userId ??
+    session.data?.id ??
+    null;
+  const orgId =
+    session.data?.user?.organizationId ??
+    session.data?.organizationId ??
+    null;
 
-    if (managerUser) {
+  // --- Manager (leave.view only) → HR chain + scoped data ---
+  {
+    let managerUserId = null;
+    try {
+      const org =
+        orgId ||
+        (await prisma.organization.findFirst({ where: { slug: TENANT } }))?.id;
+      if (!org) throw new Error('org missing');
+      managerUserId = await ensureManagerUser(org);
+      await prisma.trustedDevice.upsert({
+        where: {
+          userId_deviceId: { userId: managerUserId, deviceId: DEVICE_ID },
+        },
+        create: { userId: managerUserId, deviceId: DEVICE_ID },
+        update: { trustedAt: new Date() },
+      });
+    } catch (err) {
+      log(false, 'Ensure leave.view manager user', String(err?.message ?? err));
+    }
+
+    if (managerUserId) {
       const setMgr = await req(`/api/crm/attendance/employees/${otherEmp.id}`, {
         ...auth,
         method: 'PUT',
-        body: { managerUserId: managerUser.id },
+        body: { managerUserId },
       });
       log(
         setMgr.status >= 200 && setMgr.status < 300,
-        'PUT employee managerUserId',
-        managerUser.name || managerUser.email || managerUser.id,
+        'PUT employee managerUserId (leave.view TL)',
+        managerUserId,
+      );
+
+      const mgrToken = await loginAs(MGR_EMAIL, MGR_PASSWORD);
+      log(!!mgrToken, 'Login as leave.view manager');
+      const mgrAuth = { token: mgrToken };
+
+      // Scoped balances: manager must not see every org employee
+      const allBals = await req('/api/crm/leave/balances', auth);
+      const mgrBals = await req('/api/crm/leave/balances', mgrAuth);
+      const mgrProfile = await req('/api/crm/attendance/me/profile', mgrAuth);
+      const mgrOwnEmpId = mgrProfile.data?.employee?.id ?? null;
+      const allEmpIds = [
+        ...new Set(
+          (Array.isArray(allBals.data) ? allBals.data : []).map((b) => b.employeeId),
+        ),
+      ];
+      const mgrEmpIds = new Set(
+        (Array.isArray(mgrBals.data) ? mgrBals.data : []).map((b) => b.employeeId),
+      );
+      const foreignEmpId = allEmpIds.find(
+        (id) => id !== otherEmp.id && id !== mgrOwnEmpId,
+      );
+      log(
+        mgrBals.status === 200 && mgrEmpIds.has(otherEmp.id),
+        'Manager balances include report',
+        otherEmp.name || otherEmp.id,
+      );
+      log(
+        !foreignEmpId || !mgrEmpIds.has(foreignEmpId),
+        'Manager balances exclude unrelated employees',
+        foreignEmpId
+          ? `foreign=${foreignEmpId} seen=${mgrEmpIds.has(foreignEmpId)}`
+          : 'no foreign emp in org',
       );
 
       const mgrDate = await pickFreeDate(otherEmp.id);
-      if (mgrDate) {
+      if (mgrDate && mgrToken) {
         const createMgr = await req('/api/crm/leave/requests', {
           ...auth,
           method: 'POST',
@@ -332,15 +455,55 @@ async function main() {
         );
 
         if (mgrReqId) {
-          const hrFinal = await req(`/api/crm/leave/requests/${mgrReqId}/approve`, {
-            ...auth,
-            method: 'POST',
-            body: { reviewNote: 'HR bypass manager stage' },
-          });
+          const badge = await req('/api/crm/nav/badges', mgrAuth);
+          log(
+            badge.status === 200 && (badge.data?.leave ?? 0) >= 1,
+            'Manager nav badge counts pending_manager',
+            `leave=${badge.data?.leave}`,
+          );
+
+          const mgrApprove = await req(
+            `/api/crm/leave/requests/${mgrReqId}/approve`,
+            {
+              ...mgrAuth,
+              method: 'POST',
+              body: { reviewNote: 'Manager OK → HR' },
+            },
+          );
+          log(
+            (mgrApprove.status === 200 || mgrApprove.status === 201) &&
+              mgrApprove.data?.status === 'pending',
+            'Manager approve → pending (HR queue)',
+            mgrApprove.data?.status ??
+              JSON.stringify(mgrApprove.data)?.slice(0, 160),
+          );
+
+          const mgrRetry = await req(
+            `/api/crm/leave/requests/${mgrReqId}/approve`,
+            {
+              ...mgrAuth,
+              method: 'POST',
+              body: { reviewNote: 'should fail' },
+            },
+          );
+          log(
+            mgrRetry.status >= 400,
+            'Manager cannot final-approve pending HR stage',
+            `HTTP ${mgrRetry.status}`,
+          );
+
+          const hrFinal = await req(
+            `/api/crm/leave/requests/${mgrReqId}/approve`,
+            {
+              ...auth,
+              method: 'POST',
+              body: { reviewNote: 'HR final' },
+            },
+          );
           log(
             (hrFinal.status === 200 || hrFinal.status === 201) &&
               hrFinal.data?.status === 'approved',
-            'HR final-approve pending_manager',
+            'HR final-approve after manager',
             hrFinal.data?.status ?? JSON.stringify(hrFinal.data)?.slice(0, 160),
           );
 
@@ -348,6 +511,69 @@ async function main() {
             ...auth,
             method: 'POST',
             body: { reviewNote: 'E2E cleanup manager chain' },
+          });
+        }
+
+        // HR-as-line-manager: employee self-request → pending_manager → HR one-step approve
+        if (adminId && managerUserId) {
+          const link = await req(`/api/crm/attendance/employees/${otherEmp.id}`, {
+            ...auth,
+            method: 'PUT',
+            body: { managerUserId: adminId, userId: managerUserId },
+          });
+          log(
+            link.status >= 200 && link.status < 300,
+            'Link report to manager user + HR as line manager',
+            `HTTP ${link.status}`,
+          );
+
+          const hrMgrDate = await pickFreeDate(otherEmp.id);
+          if (hrMgrDate && mgrToken) {
+            const createHrMgr = await req('/api/crm/leave/me/requests', {
+              ...mgrAuth,
+              method: 'POST',
+              body: {
+                leaveTypeId,
+                fromDate: hrMgrDate,
+                toDate: hrMgrDate,
+                reason: 'E2E HR-as-manager one-step',
+              },
+            });
+            const hrMgrId = createHrMgr.data?.id ?? null;
+            log(
+              createHrMgr.data?.status === 'pending_manager',
+              'Self-request with HR manager → pending_manager',
+              createHrMgr.data?.status ??
+                JSON.stringify(createHrMgr.data)?.slice(0, 160),
+            );
+            if (hrMgrId) {
+              const oneStep = await req(
+                `/api/crm/leave/requests/${hrMgrId}/approve`,
+                {
+                  ...auth,
+                  method: 'POST',
+                  body: { reviewNote: 'HR one-step as line manager' },
+                },
+              );
+              log(
+                oneStep.data?.status === 'approved',
+                'HR-as-manager one-step final approve',
+                oneStep.data?.status ??
+                  JSON.stringify(oneStep.data)?.slice(0, 160),
+              );
+              await req(`/api/crm/leave/requests/${hrMgrId}/revoke`, {
+                ...auth,
+                method: 'POST',
+                body: { reviewNote: 'E2E cleanup HR-as-manager' },
+              });
+            }
+          }
+
+          // Restore link so later HR on-behalf tests stay clean
+          await req(`/api/crm/attendance/employees/${otherEmp.id}`, {
+            ...auth,
+            method: 'PUT',
+            body: { managerUserId: null, userId: null },
           });
         }
       } else {
@@ -360,8 +586,93 @@ async function main() {
         body: { managerUserId: null },
       });
     } else {
-      log(true, 'Manager chain skipped (no other CRM user)', 'ok');
+      log(true, 'Manager chain skipped (no manager user)', 'ok');
     }
+  }
+
+  // --- Half-day AM + PM same date allowed ---
+  {
+    const halfDate = await pickFreeDate(otherEmp.id);
+    if (halfDate) {
+      const am = await req('/api/crm/leave/requests', {
+        ...auth,
+        method: 'POST',
+        body: {
+          employeeId: otherEmp.id,
+          leaveTypeId,
+          fromDate: halfDate,
+          toDate: halfDate,
+          dayPart: 'am',
+          reason: 'E2E half AM',
+        },
+      });
+      const amId = am.data?.id ?? null;
+      log(
+        (am.status === 200 || am.status === 201) && am.data?.dayPart === 'am',
+        'POST half-day AM',
+        am.data?.status ?? JSON.stringify(am.data)?.slice(0, 120),
+      );
+      const pm = await req('/api/crm/leave/requests', {
+        ...auth,
+        method: 'POST',
+        body: {
+          employeeId: otherEmp.id,
+          leaveTypeId,
+          fromDate: halfDate,
+          toDate: halfDate,
+          dayPart: 'pm',
+          reason: 'E2E half PM',
+        },
+      });
+      const pmId = pm.data?.id ?? null;
+      log(
+        (pm.status === 200 || pm.status === 201) && pm.data?.dayPart === 'pm',
+        'POST half-day PM same date (no false overlap)',
+        pm.data?.status ?? JSON.stringify(pm.data)?.slice(0, 120),
+      );
+      for (const id of [amId, pmId]) {
+        if (!id) continue;
+        await req(`/api/crm/leave/requests/${id}/reject`, {
+          ...auth,
+          method: 'POST',
+          body: { reviewNote: 'E2E half cleanup' },
+        });
+      }
+    } else {
+      log(false, 'Half-day AM/PM', 'no free date');
+    }
+  }
+
+  // --- Soft-deactivate employee ---
+  {
+    const before = await req('/api/crm/leave/balances', auth);
+    const beforeHas = Array.isArray(before.data)
+      ? before.data.some((b) => b.employeeId === otherEmp.id)
+      : false;
+    const deact = await req(`/api/crm/attendance/employees/${otherEmp.id}`, {
+      ...auth,
+      method: 'DELETE',
+    });
+    log(deact.status >= 200 && deact.status < 300, 'DELETE employee → soft deactivate');
+    const after = await req('/api/crm/leave/balances', auth);
+    const afterHas = Array.isArray(after.data)
+      ? after.data.some((b) => b.employeeId === otherEmp.id)
+      : false;
+    log(
+      beforeHas && !afterHas,
+      'Inactive employee hidden from leave balances',
+      `before=${beforeHas} after=${afterHas}`,
+    );
+    const react = await req(`/api/crm/attendance/employees/${otherEmp.id}`, {
+      ...auth,
+      method: 'PUT',
+      body: { isActive: true },
+    });
+    log(
+      react.status >= 200 && react.status < 300 && react.data?.isActive === true,
+      'Reactivate employee',
+      react.data?.isActive,
+    );
   }
 
   let fromDate = await pickFreeDate(otherEmp.id);
@@ -575,12 +886,17 @@ async function main() {
   console.log(`\nResult: ${ok.length} passed, ${fails.length} failed`);
   if (fails.length) {
     console.log('Failed:', fails.join(', '));
-    process.exit(1);
+    process.exitCode = 1;
+  } else {
+    console.log('All leave API smoke checks passed.\n');
   }
-  console.log('All leave API smoke checks passed.\n');
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+main()
+  .catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    await prisma.$disconnect().catch(() => undefined);
+  });

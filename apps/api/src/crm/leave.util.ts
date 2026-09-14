@@ -103,3 +103,15 @@ export function rangesOverlap(
 ): boolean {
   return aFrom <= bTo && bFrom <= aTo;
 }
+
+/**
+ * True when two leave day-parts conflict on an overlapping date range.
+ * AM + PM on the same day is allowed; anything with `full` conflicts.
+ */
+export function leaveDayPartsConflict(
+  a: 'full' | 'am' | 'pm',
+  b: 'full' | 'am' | 'pm',
+): boolean {
+  if (a === 'full' || b === 'full') return true;
+  return a === b;
+}

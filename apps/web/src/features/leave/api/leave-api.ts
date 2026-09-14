@@ -36,6 +36,14 @@ export const leaveApi = {
     const qs = q.toString();
     return apiRequest<LeaveBalance[]>(`${base}/balances${qs ? `?${qs}` : ''}`);
   },
+  updateBalanceEntitlement: (
+    id: string,
+    payload: { entitledDays: number },
+  ) =>
+    apiRequest<LeaveBalance>(`${base}/balances/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
   myBalances: () => apiRequest<LeaveBalance[]>(`${base}/me/balances`),
   listRequests: (opts?: { status?: string; employeeId?: string }) => {
     const q = new URLSearchParams();

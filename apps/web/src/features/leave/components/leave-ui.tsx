@@ -148,7 +148,15 @@ export function LeaveKpiStrip({
   );
 }
 
-export function LeaveBalanceCards({ balances }: { balances: LeaveBalance[] }) {
+export function LeaveBalanceCards({
+  balances,
+  editable = false,
+  onSaveEntitled,
+}: {
+  balances: LeaveBalance[];
+  editable?: boolean;
+  onSaveEntitled?: (id: string, entitledDays: number) => Promise<void> | void;
+}) {
   if (balances.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
@@ -159,58 +167,142 @@ export function LeaveBalanceCards({ balances }: { balances: LeaveBalance[] }) {
 
   return (
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      {balances.map((b) => {
-        const usedPct =
-          b.entitledDays > 0
-            ? Math.min(100, Math.round((b.usedDays / b.entitledDays) * 100))
-            : 0;
-        const pendingPct =
-          b.entitledDays > 0
-            ? Math.min(
-                100 - usedPct,
-                Math.round((b.pendingDays / b.entitledDays) * 100),
-              )
-            : 0;
-        return (
+      {balances.map((b) => (
+        <LeaveBalanceCard
+          key={b.id}
+          balance={b}
+          editable={editable}
+          onSaveEntitled={onSaveEntitled}
+        />
+      ))}
+    </div>
+  );
+}
+
+function LeaveBalanceCard({
+  balance: b,
+  editable,
+  onSaveEntitled,
+}: {
+  balance: LeaveBalance;
+  editable?: boolean;
+  onSaveEntitled?: (id: string, entitledDays: number) => Promise<void> | void;
+}) {
+  const [editing, setEditing] = React.useState(false);
+  const [value, setValue] = React.useState(String(b.entitledDays));
+  const [saving, setSaving] = React.useState(false);
+
+  React.useEffect(() => {
+    setValue(String(b.entitledDays));
+  }, [b.entitledDays]);
+
+  const usedPct =
+    b.entitledDays > 0
+      ? Math.min(100, Math.round((b.usedDays / b.entitledDays) * 100))
+      : 0;
+  const pendingPct =
+    b.entitledDays > 0
+      ? Math.min(
+          100 - usedPct,
+          Math.round((b.pendingDays / b.entitledDays) * 100),
+        )
+      : 0;
+
+  async function save() {
+    const next = Number(value);
+    if (!Number.isFinite(next) || next < 0 || !onSaveEntitled) return;
+    setSaving(true);
+    try {
+      await onSaveEntitled(b.id, next);
+      setEditing(false);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="rounded-xl border bg-card p-4 shadow-none">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <p className="text-sm font-medium">{b.leaveTypeName}</p>
+          <p className="text-[11px] text-muted-foreground">{b.year}</p>
+        </div>
+        <div className="flex flex-col items-end gap-1">
+          <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
+            {b.leaveTypeCode}
+          </span>
+          {b.entitlementOverride ? (
+            <span className="text-[10px] text-amber-700 dark:text-amber-400">
+              Custom
+            </span>
+          ) : null}
+        </div>
+      </div>
+      <p className="mt-3 text-3xl font-semibold tracking-tight tabular-nums">
+        {b.remainingDays}
+        <span className="ml-1 text-sm font-normal text-muted-foreground">
+          left
+        </span>
+      </p>
+      <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted">
+        <div className="flex h-full w-full">
           <div
-            key={b.id}
-            className="rounded-xl border bg-card p-4 shadow-none"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <p className="text-sm font-medium">{b.leaveTypeName}</p>
-                <p className="text-[11px] text-muted-foreground">{b.year}</p>
-              </div>
-              <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
-                {b.leaveTypeCode}
-              </span>
-            </div>
-            <p className="mt-3 text-3xl font-semibold tracking-tight tabular-nums">
-              {b.remainingDays}
-              <span className="ml-1 text-sm font-normal text-muted-foreground">
-                left
-              </span>
-            </p>
-            <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted">
-              <div className="flex h-full w-full">
-                <div
-                  className="h-full bg-[var(--brand-primary,#127a3b)]"
-                  style={{ width: `${usedPct}%` }}
-                />
-                <div
-                  className="h-full bg-amber-400/80"
-                  style={{ width: `${pendingPct}%` }}
-                />
-              </div>
-            </div>
-            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-              <span>{b.usedDays} used</span>
-              {b.pendingDays > 0 ? <span>{b.pendingDays} pending</span> : null}
-              <span>{b.entitledDays} entitled</span>
-            </div>
-          </div>
-        );
-      })}
+            className="h-full bg-[var(--brand-primary,#127a3b)]"
+            style={{ width: `${usedPct}%` }}
+          />
+          <div
+            className="h-full bg-amber-400/80"
+            style={{ width: `${pendingPct}%` }}
+          />
+        </div>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+        <span>{b.usedDays} used</span>
+        {b.pendingDays > 0 ? <span>{b.pendingDays} pending</span> : null}
+        {editable && editing ? (
+          <span className="inline-flex items-center gap-1">
+            <input
+              type="number"
+              min={0}
+              step={0.5}
+              className="h-7 w-16 rounded border bg-background px-1.5 text-xs tabular-nums"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+            />
+            <button
+              type="button"
+              className="text-[var(--brand-primary,#127a3b)] underline-offset-2 hover:underline"
+              disabled={saving}
+              onClick={() => void save()}
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              className="hover:underline"
+              onClick={() => {
+                setEditing(false);
+                setValue(String(b.entitledDays));
+              }}
+            >
+              Cancel
+            </button>
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1">
+            {b.entitledDays} entitled
+            {editable ? (
+              <button
+                type="button"
+                className="underline-offset-2 hover:underline"
+                onClick={() => setEditing(true)}
+              >
+                Edit
+              </button>
+            ) : null}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

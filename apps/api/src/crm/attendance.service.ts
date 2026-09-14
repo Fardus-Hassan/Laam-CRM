@@ -162,6 +162,8 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     department: string | null;
     userId: string | null;
     managerUserId?: string | null;
+    workStartTime?: string | null;
+    workEndTime?: string | null;
     isActive: boolean;
     createdAt: Date;
     updatedAt: Date;
@@ -181,6 +183,8 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       managerUserId: row.managerUserId ?? null,
       managerName: row.manager?.name ?? null,
       managerEmail: row.manager?.email ?? null,
+      workStartTime: row.workStartTime ?? null,
+      workEndTime: row.workEndTime ?? null,
       isActive: row.isActive,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
@@ -326,6 +330,10 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     const name = payload.name?.trim() || linkedUser?.name;
     if (!name) throw new BadRequestException('Name is required when no CRM user is linked');
 
+    const workStartTime = payload.workStartTime?.trim() || null;
+    const workEndTime = payload.workEndTime?.trim() || null;
+    assertEmployeeShiftOverride(workStartTime, workEndTime);
+
     try {
       const row = await this.prisma.attendanceEmployee.create({
         data: {
@@ -337,6 +345,8 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           department: null,
           userId: linkedUser?.id ?? null,
           managerUserId: managerUser?.id ?? null,
+          workStartTime,
+          workEndTime,
           isActive: payload.isActive ?? true,
         },
         include: this.employeeInclude,
@@ -378,6 +388,16 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('Employee cannot be their own manager');
     }
 
+    const nextStart =
+      payload.workStartTime !== undefined
+        ? payload.workStartTime?.trim() || null
+        : current.workStartTime;
+    const nextEnd =
+      payload.workEndTime !== undefined
+        ? payload.workEndTime?.trim() || null
+        : current.workEndTime;
+    assertEmployeeShiftOverride(nextStart, nextEnd);
+
     try {
       const row = await this.prisma.attendanceEmployee.update({
         where: { id },
@@ -405,12 +425,19 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           ...(payload.managerUserId !== undefined
             ? { managerUserId: managerUser?.id ?? null }
             : {}),
+          ...(payload.workStartTime !== undefined
+            ? { workStartTime: payload.workStartTime?.trim() || null }
+            : {}),
+          ...(payload.workEndTime !== undefined
+            ? { workEndTime: payload.workEndTime?.trim() || null }
+            : {}),
           ...(payload.isActive != null ? { isActive: payload.isActive } : {}),
         },
         include: this.employeeInclude,
       });
       return this.mapEmployee(row);
-    } catch {
+    } catch (error) {
+      if (error instanceof BadRequestException) throw error;
       throw new ConflictException(
         'Device PIN or CRM user is already linked to another attendance employee',
       );
@@ -422,7 +449,11 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       where: { id, organizationId },
     });
     if (!current) throw new NotFoundException('Employee not found');
-    await this.prisma.attendanceEmployee.delete({ where: { id } });
+    if (!current.isActive) return;
+    await this.prisma.attendanceEmployee.update({
+      where: { id },
+      data: { isActive: false },
+    });
   }
 
   async listPunches(
@@ -1122,16 +1153,23 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           if (!matchesEmp) return false;
           return formatDateInTimeZone(p.punchedAt, ATTENDANCE_TIMEZONE) === date;
         });
+        const leavePart =
+          off.leaveByEmployee.get(emp.id)?.get(date) ?? null;
+        const empPolicy = {
+          ...policy,
+          workStartTime: emp.workStartTime?.trim() || policy.workStartTime,
+          workEndTime: emp.workEndTime?.trim() || policy.workEndTime,
+        };
         const row = buildDailyRow({
           date,
           employeeId: emp.id,
           employeeName: emp.name,
           devicePin: emp.devicePin,
-          department: null,
+          department: emp.department,
           punches: dayPunches.map((p) => p.punchedAt),
-          policy,
+          policy: empPolicy,
           isHoliday: off.holidays.has(date),
-          isOnLeave: off.leaveByEmployee.get(emp.id)?.has(date) ?? false,
+          leaveDayPart: leavePart,
         });
         // Future days: show leave/holiday/weekend/present only — never invent absent.
         if (date > todayBd && row.status === 'absent') continue;
@@ -1263,4 +1301,22 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
 function parseHm(hm: string): number {
   const [h, m] = hm.split(':').map(Number);
   return (h ?? 0) * 60 + (m ?? 0);
+}
+
+/** Both blank = inherit org policy. If either set, both required and start < end. */
+function assertEmployeeShiftOverride(
+  start: string | null | undefined,
+  end: string | null | undefined,
+): void {
+  const s = start?.trim() || null;
+  const e = end?.trim() || null;
+  if (!s && !e) return;
+  if (!s || !e) {
+    throw new BadRequestException(
+      'Set both shift start and end, or clear both to use org policy',
+    );
+  }
+  if (parseHm(s) >= parseHm(e)) {
+    throw new BadRequestException('Shift end time must be after start time');
+  }
 }

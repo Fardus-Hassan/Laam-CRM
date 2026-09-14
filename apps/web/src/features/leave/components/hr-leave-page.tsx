@@ -20,6 +20,7 @@ import { FormSelect } from '@/components/form/form-select';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import {
   AttendanceMonthPicker,
   currentYearMonth,
@@ -46,6 +47,9 @@ import { cn } from '@/lib/utils';
 type HrTab = 'inbox' | 'calendar' | 'balances' | 'audit';
 
 export function HrLeavePage() {
+  const { can } = usePermissions();
+  const canManageLeave = can('leave.manage');
+  const canReviewAsManager = can('leave.view') || canManageLeave;
   const [yearMonth, setYearMonth] = React.useState(currentYearMonth);
   const [tab, setTab] = React.useState<HrTab>('inbox');
   const [requests, setRequests] = React.useState<LeaveRequest[]>([]);
@@ -112,9 +116,19 @@ export function HrLeavePage() {
     setBusyId(id);
     try {
       const payload = note?.trim() ? { reviewNote: note.trim() } : {};
-      if (decision === 'approve') await leaveApi.approve(id, payload);
-      else await leaveApi.reject(id, payload);
-      toast.success(decision === 'approve' ? 'Leave approved' : 'Leave rejected');
+      const result =
+        decision === 'approve'
+          ? await leaveApi.approve(id, payload)
+          : await leaveApi.reject(id, payload);
+      if (decision === 'reject') {
+        toast.success('Leave rejected');
+      } else if (result.status === 'approved') {
+        toast.success('Leave approved');
+      } else if (result.status === 'pending') {
+        toast.success('Sent to HR for final approval');
+      } else {
+        toast.success('Leave updated');
+      }
       setReviewTarget(null);
       setReviewNote('');
       await refresh();
@@ -428,14 +442,18 @@ export function HrLeavePage() {
                         description="No leave waiting for review."
                       />
                     ) : (
-                      pending.map((r) => (
+                      pending.map((r) => {
+                        const canActOnRow =
+                          canManageLeave ||
+                          (canReviewAsManager && r.status === 'pending_manager');
+                        return (
                         <div
                           key={r.id}
                           className="rounded-lg border px-3 py-2.5"
                         >
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="flex min-w-0 items-start gap-2">
-                              <Can permission="leave.manage">
+                              {canManageLeave ? (
                                 <input
                                   type="checkbox"
                                   className="mt-1"
@@ -449,7 +467,7 @@ export function HrLeavePage() {
                                     });
                                   }}
                                 />
-                              </Can>
+                              ) : null}
                               <div className="min-w-0 space-y-0.5">
                               <p className="text-sm font-medium">{r.employeeName}</p>
                               <p className="text-xs text-muted-foreground">
@@ -473,7 +491,7 @@ export function HrLeavePage() {
                             </div>
                             <LeaveStatusBadge status={r.status} />
                           </div>
-                          <Can permission="leave.manage">
+                          {canActOnRow ? (
                             <div className="mt-2 flex flex-wrap gap-2">
                               <Button
                                 type="button"
@@ -484,7 +502,11 @@ export function HrLeavePage() {
                                   setReviewNote('');
                                 }}
                               >
-                                Approve
+                                {r.status === 'pending_manager' && canManageLeave
+                                  ? 'Approve (final)'
+                                  : r.status === 'pending_manager'
+                                    ? 'Approve → HR'
+                                    : 'Approve'}
                               </Button>
                               <Button
                                 type="button"
@@ -499,13 +521,19 @@ export function HrLeavePage() {
                                 Reject
                               </Button>
                             </div>
-                          </Can>
+                          ) : null}
                           {r.status === 'pending_manager' ? (
                             <p className="mt-1 text-[11px] text-muted-foreground">
-                              Stage: manager first — HR can still final-approve.
+                              {canManageLeave
+                                ? 'Stage: awaiting manager — HR can final-approve in one step.'
+                                : 'Stage: your approval sends this to HR.'}
+                            </p>
+                          ) : r.status === 'pending' ? (
+                            <p className="mt-1 text-[11px] text-muted-foreground">
+                              Stage: awaiting HR final approval.
                             </p>
                           ) : null}
-                          {reviewTarget?.id === r.id ? (
+                          {canActOnRow && reviewTarget?.id === r.id ? (
                             <div className="mt-2 space-y-2 rounded-md border bg-muted/30 p-2">
                               <Input
                                 value={reviewNote}
@@ -545,7 +573,8 @@ export function HrLeavePage() {
                             </div>
                           ) : null}
                         </div>
-                      ))
+                        );
+                      })
                     )}
                   </CardContent>
                 </Card>
@@ -652,7 +681,26 @@ export function HrLeavePage() {
                       {balanceGroups.map(([name, rows]) => (
                         <div key={name} className="space-y-2">
                           <p className="text-sm font-medium">{name}</p>
-                          <LeaveBalanceCards balances={rows} />
+                          <LeaveBalanceCards
+                            balances={rows}
+                            editable={canManageLeave}
+                            onSaveEntitled={async (id, entitledDays) => {
+                              try {
+                                await leaveApi.updateBalanceEntitlement(id, {
+                                  entitledDays,
+                                });
+                                toast.success('Entitlement updated');
+                                await refresh();
+                              } catch (error) {
+                                toast.error(
+                                  error instanceof Error
+                                    ? error.message
+                                    : 'Update failed',
+                                );
+                                throw error;
+                              }
+                            }}
+                          />
                         </div>
                       ))}
                     </div>

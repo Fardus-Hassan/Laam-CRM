@@ -54,6 +54,8 @@ export function AttendanceDevicesSettingsPage() {
   const [empCode, setEmpCode] = React.useState('');
   const [empUserId, setEmpUserId] = React.useState('');
   const [empManagerUserId, setEmpManagerUserId] = React.useState('');
+  const [empWorkStart, setEmpWorkStart] = React.useState('');
+  const [empWorkEnd, setEmpWorkEnd] = React.useState('');
   const [crmUsers, setCrmUsers] = React.useState<
     Array<{ id: string; name: string; email: string; status: string }>
   >([]);
@@ -123,6 +125,10 @@ export function AttendanceDevicesSettingsPage() {
 
   async function handleAddEmployee(event: React.FormEvent) {
     event.preventDefault();
+    if ((empWorkStart && !empWorkEnd) || (!empWorkStart && empWorkEnd)) {
+      toast.error('Set both shift start and end, or leave both blank');
+      return;
+    }
     setSavingEmployee(true);
     try {
       const linked = crmUsers.find((u) => u.id === empUserId);
@@ -132,6 +138,8 @@ export function AttendanceDevicesSettingsPage() {
         employeeCode: empCode.trim() || null,
         userId: empUserId || null,
         managerUserId: empManagerUserId || null,
+        workStartTime: empWorkStart.trim() || null,
+        workEndTime: empWorkEnd.trim() || null,
       });
       toast.success('Employee mapped');
       setEmpPin('');
@@ -139,6 +147,8 @@ export function AttendanceDevicesSettingsPage() {
       setEmpCode('');
       setEmpUserId('');
       setEmpManagerUserId('');
+      setEmpWorkStart('');
+      setEmpWorkEnd('');
       await refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to add employee');
@@ -158,14 +168,30 @@ export function AttendanceDevicesSettingsPage() {
     }
   }
 
-  async function handleDeleteEmployee(id: string) {
-    if (!window.confirm('Remove this employee mapping?')) return;
+  async function handleDeactivateEmployee(id: string) {
+    if (
+      !window.confirm(
+        'Deactivate this employee? History is kept; they stop appearing on active attendance/leave lists. You can reactivate later.',
+      )
+    ) {
+      return;
+    }
     try {
       await attendanceApi.deleteEmployee(id);
-      toast.success('Employee removed');
+      toast.success('Employee deactivated');
       await refresh();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Delete failed');
+      toast.error(error instanceof Error ? error.message : 'Deactivate failed');
+    }
+  }
+
+  async function handleReactivateEmployee(id: string) {
+    try {
+      await attendanceApi.updateEmployee(id, { isActive: true });
+      toast.success('Employee reactivated');
+      await refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Reactivate failed');
     }
   }
 
@@ -398,6 +424,25 @@ export function AttendanceDevicesSettingsPage() {
                           placeholder="EMP-101"
                         />
                       </FormField>
+                      <div className="grid grid-cols-2 gap-2">
+                        <FormField
+                          label="Shift start"
+                          hint="Optional — blank = org policy"
+                        >
+                          <FormInput
+                            type="time"
+                            value={empWorkStart}
+                            onChange={(e) => setEmpWorkStart(e.target.value)}
+                          />
+                        </FormField>
+                        <FormField label="Shift end">
+                          <FormInput
+                            type="time"
+                            value={empWorkEnd}
+                            onChange={(e) => setEmpWorkEnd(e.target.value)}
+                          />
+                        </FormField>
+                      </div>
                       <Button type="submit" size="sm" disabled={savingEmployee}>
                         <Plus className="size-3.5" />
                         {savingEmployee ? 'Saving…' : 'Add employee'}
@@ -479,6 +524,7 @@ export function AttendanceDevicesSettingsPage() {
                           <th className="py-2 pr-2 font-medium">Name</th>
                           <th className="py-2 pr-2 font-medium">CRM user</th>
                           <th className="py-2 pr-2 font-medium">Manager</th>
+                          <th className="py-2 pr-2 font-medium">Shift</th>
                           <th className="py-2 pr-2 font-medium">Code</th>
                           <th className="py-2 font-medium" />
                         </tr>
@@ -487,7 +533,16 @@ export function AttendanceDevicesSettingsPage() {
                         {employees.map((emp) => (
                           <tr key={emp.id} className="border-b border-border/60">
                             <td className="py-2 pr-2 font-mono">{emp.devicePin}</td>
-                            <td className="py-2 pr-2">{emp.name}</td>
+                            <td className="py-2 pr-2">
+                              <div className="flex items-center gap-1.5">
+                                <span>{emp.name}</span>
+                                {!emp.isActive ? (
+                                  <Badge variant="secondary" className="text-[10px]">
+                                    Inactive
+                                  </Badge>
+                                ) : null}
+                              </div>
+                            </td>
                             <td className="py-2 pr-2">
                               {emp.userEmail ? (
                                 <span className="text-muted-foreground">
@@ -532,16 +587,36 @@ export function AttendanceDevicesSettingsPage() {
                                 portal
                               />
                             </td>
+                            <td className="py-2 pr-2 min-w-[140px]">
+                              <EmployeeShiftEditors
+                                employeeId={emp.id}
+                                workStartTime={emp.workStartTime ?? ''}
+                                workEndTime={emp.workEndTime ?? ''}
+                                onSaved={() => void refresh()}
+                              />
+                            </td>
                             <td className="py-2 pr-2">{emp.employeeCode ?? '—'}</td>
                             <td className="py-2">
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => void handleDeleteEmployee(emp.id)}
-                              >
-                                <Trash2 className="size-3.5" />
-                              </Button>
+                              {emp.isActive ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  title="Deactivate"
+                                  onClick={() => void handleDeactivateEmployee(emp.id)}
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </Button>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => void handleReactivateEmployee(emp.id)}
+                                >
+                                  Reactivate
+                                </Button>
+                              )}
                             </td>
                           </tr>
                         ))}
@@ -671,5 +746,73 @@ export function AttendanceDevicesSettingsPage() {
         )}
       </div>
     </PageShell>
+  );
+}
+
+function EmployeeShiftEditors({
+  employeeId,
+  workStartTime,
+  workEndTime,
+  onSaved,
+}: {
+  employeeId: string;
+  workStartTime: string;
+  workEndTime: string;
+  onSaved: () => void;
+}) {
+  const [start, setStart] = React.useState(workStartTime);
+  const [end, setEnd] = React.useState(workEndTime);
+
+  React.useEffect(() => {
+    setStart(workStartTime);
+    setEnd(workEndTime);
+  }, [workStartTime, workEndTime]);
+
+  async function savePair(nextStart: string, nextEnd: string) {
+    if ((nextStart && !nextEnd) || (!nextStart && nextEnd)) {
+      toast.error('Set both shift times, or clear both for org policy');
+      setStart(workStartTime);
+      setEnd(workEndTime);
+      return;
+    }
+    try {
+      await attendanceApi.updateEmployee(employeeId, {
+        workStartTime: nextStart || null,
+        workEndTime: nextEnd || null,
+      });
+      onSaved();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Update failed');
+      setStart(workStartTime);
+      setEnd(workEndTime);
+    }
+  }
+
+  return (
+    <div className="flex items-center gap-1">
+      <input
+        type="time"
+        className="h-8 w-[5.5rem] rounded border bg-background px-1 text-[11px]"
+        value={start}
+        title="Shift start (blank both = org policy)"
+        onChange={(e) => setStart(e.target.value)}
+        onBlur={() => {
+          if (start === workStartTime && end === workEndTime) return;
+          void savePair(start, end);
+        }}
+      />
+      <span className="text-[10px] text-muted-foreground">–</span>
+      <input
+        type="time"
+        className="h-8 w-[5.5rem] rounded border bg-background px-1 text-[11px]"
+        value={end}
+        title="Shift end (blank both = org policy)"
+        onChange={(e) => setEnd(e.target.value)}
+        onBlur={() => {
+          if (start === workStartTime && end === workEndTime) return;
+          void savePair(start, end);
+        }}
+      />
+    </div>
   );
 }

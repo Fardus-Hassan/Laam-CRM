@@ -3,6 +3,7 @@ import {
   countLeaveWorkingDaysByYear,
   daysByYearFromJson,
   daysByYearToJson,
+  leaveDayPartsConflict,
   sumDaysByYear,
 } from './leave.util';
 
@@ -21,6 +22,20 @@ describe('countLeaveWorkingDays', () => {
       ['2026-09-13'],
     );
     expect(days).toBe(2);
+  });
+});
+
+describe('leaveDayPartsConflict', () => {
+  it('allows AM + PM on the same day', () => {
+    expect(leaveDayPartsConflict('am', 'pm')).toBe(false);
+    expect(leaveDayPartsConflict('pm', 'am')).toBe(false);
+  });
+
+  it('blocks full against anything and same half-day', () => {
+    expect(leaveDayPartsConflict('full', 'am')).toBe(true);
+    expect(leaveDayPartsConflict('pm', 'full')).toBe(true);
+    expect(leaveDayPartsConflict('am', 'am')).toBe(true);
+    expect(leaveDayPartsConflict('full', 'full')).toBe(true);
   });
 });
 

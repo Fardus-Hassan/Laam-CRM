@@ -1976,6 +1976,9 @@ model AttendanceEmployee {
   managerUserId  String?
   manager        User?        @relation("AttendanceEmployeeManager", fields: [managerUserId], references: [id], onDelete: SetNull)
   isActive       Boolean      @default(true)
+  /// Optional shift override (HH:mm); null inherits org AttendancePolicy
+  workStartTime  String?
+  workEndTime    String?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   punches        AttendancePunch[]
@@ -2086,6 +2089,8 @@ model LeaveBalance {
   usedDays       Float              @default(0)
   /// Working days held by pending requests (not yet approved).
   pendingDays    Float              @default(0)
+  /// When true, leave-type daysPerYear sync does not overwrite entitledDays.
+  entitlementOverride Boolean       @default(false)
   updatedAt      DateTime           @updatedAt
 
   @@unique([organizationId, employeeId, leaveTypeId, year])

@@ -62,8 +62,31 @@ export const leaveBalanceSchema = z.object({
   usedDays: z.number().nonnegative(),
   pendingDays: z.number().nonnegative(),
   remainingDays: z.number(),
+  entitlementOverride: z.boolean(),
 });
 export type LeaveBalance = z.infer<typeof leaveBalanceSchema>;
+
+export const updateLeaveBalanceEntitlementPayloadSchema = z.object({
+  entitledDays: z.number().min(0).max(366),
+});
+export type UpdateLeaveBalanceEntitlementPayload = z.infer<
+  typeof updateLeaveBalanceEntitlementPayloadSchema
+>;
+
+/** Floor / kiosk leave request (no CRM login). */
+export const createPublicLeaveRequestPayloadSchema = z.object({
+  devicePin: z.string().trim().min(1).max(40),
+  /** Required when the employee record has an employeeCode set. */
+  employeeCode: z.string().trim().max(60).optional().nullable(),
+  leaveTypeId: z.string().min(1),
+  fromDate: ymd,
+  toDate: ymd,
+  dayPart: leaveDayPartSchema.optional(),
+  reason: z.string().trim().min(3).max(2000),
+});
+export type CreatePublicLeaveRequestPayload = z.infer<
+  typeof createPublicLeaveRequestPayloadSchema
+>;
 
 export const leaveRequestSchema = z.object({
   id: z.string(),

@@ -69,7 +69,7 @@ export class NavBadgesController {
       this.support.openCount(orgId).catch(() => 0),
       this.inventory.lowStockCount(orgId).catch(() => 0),
       this.attendance.todayNavBadgeCount(orgId).catch(() => 0),
-      this.leave.pendingCount(orgId).catch(() => 0),
+      this.leave.pendingCount(orgId, user.userId).catch(() => 0),
     ]);
 
     return {

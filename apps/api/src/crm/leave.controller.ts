@@ -22,6 +22,7 @@ import {
   createLeaveTypePayloadSchema,
   createOrgHolidayPayloadSchema,
   reviewLeaveRequestPayloadSchema,
+  updateLeaveBalanceEntitlementPayloadSchema,
   updateLeaveTypePayloadSchema,
 } from '@laam/types';
 import type { Response } from 'express';
@@ -98,7 +99,25 @@ export class LeaveController {
     return this.leave.listBalances(user.organizationId!, {
       employeeId: employeeId || undefined,
       year: year ? Number(year) : undefined,
+      actorUserId: user.userId,
     });
+  }
+
+  @Put('balances/:id')
+  @RequirePermissions('leave.manage')
+  updateBalanceEntitlement(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.leave.requireOrg(user.organizationId);
+    const payload = parseBody(updateLeaveBalanceEntitlementPayloadSchema, body);
+    return this.leave.updateBalanceEntitlement(
+      user.organizationId!,
+      id,
+      payload.entitledDays,
+      user.userId,
+    );
   }
 
   @Get('me/balances')
@@ -126,6 +145,7 @@ export class LeaveController {
     const csv = await this.leave.exportRequestsCsv(user.organizationId!, {
       status: status || undefined,
       employeeId: employeeId || undefined,
+      actorUserId: user.userId,
     });
     res.setHeader(
       'Content-Disposition',
@@ -248,12 +268,7 @@ export class LeaveController {
   }
 
   @Post('requests/:id/approve')
-  @RequirePermissions(
-    'leave.manage',
-    'leave.view',
-    'dashboard.view',
-    'attendance.view',
-  )
+  @RequirePermissions('leave.manage', 'leave.view')
   approve(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
@@ -270,12 +285,7 @@ export class LeaveController {
   }
 
   @Post('requests/:id/reject')
-  @RequirePermissions(
-    'leave.manage',
-    'leave.view',
-    'dashboard.view',
-    'attendance.view',
-  )
+  @RequirePermissions('leave.manage', 'leave.view')
   reject(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
@@ -350,6 +360,7 @@ export class LeaveController {
     return this.leave.listActivities(user.organizationId!, {
       leaveRequestId: leaveRequestId || undefined,
       take: take ? Number(take) : undefined,
+      actorUserId: user.userId,
     });
   }
 
@@ -395,6 +406,7 @@ export class LeaveController {
     return this.leave.calendar(user.organizationId!, from.trim(), to.trim(), {
       employeeId: employeeId || undefined,
       leaveTypeId: leaveTypeId || undefined,
+      actorUserId: user.userId,
     });
   }
 }

@@ -187,6 +187,14 @@ export function LeaveSetupPage() {
       ]}
     >
       <div className={cn(ORDER_PAGE_GAP)}>
+        <div className="rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+          Floor staff without CRM login can apply leave at{' '}
+          <code className="rounded bg-muted px-1 py-0.5">
+            /leave-kiosk/&lt;tenant-slug&gt;
+          </code>{' '}
+          using device PIN (e.g. <code className="rounded bg-muted px-1">/leave-kiosk/laam</code>
+          ).
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <LeaveSegmentedControl
             value={tab}

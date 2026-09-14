@@ -35,6 +35,12 @@ export type UpdateAttendanceDevicePayload = z.infer<
   typeof updateAttendanceDevicePayloadSchema
 >;
 
+const hmTime = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:mm (24h)')
+  .nullable()
+  .optional();
+
 export const attendanceEmployeeSchema = z.object({
   id: z.string(),
   devicePin: z.string(),
@@ -48,6 +54,9 @@ export const attendanceEmployeeSchema = z.object({
   managerUserId: z.string().nullable().optional(),
   managerName: z.string().nullable().optional(),
   managerEmail: z.string().nullable().optional(),
+  /** Null = inherit org attendance policy. */
+  workStartTime: z.string().nullable().optional(),
+  workEndTime: z.string().nullable().optional(),
   isActive: z.boolean(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -63,6 +72,8 @@ export const createAttendanceEmployeePayloadSchema = z
     department: z.string().trim().max(80).optional().nullable(),
     userId: z.string().uuid().optional().nullable(),
     managerUserId: z.string().uuid().optional().nullable(),
+    workStartTime: hmTime,
+    workEndTime: hmTime,
     isActive: z.boolean().optional(),
   })
   .superRefine((value, ctx) => {
@@ -86,6 +97,8 @@ export const updateAttendanceEmployeePayloadSchema = z.object({
   department: z.string().trim().max(80).optional().nullable(),
   userId: z.string().uuid().optional().nullable(),
   managerUserId: z.string().uuid().optional().nullable(),
+  workStartTime: hmTime,
+  workEndTime: hmTime,
   isActive: z.boolean().optional(),
 });
 export type UpdateAttendanceEmployeePayload = z.infer<

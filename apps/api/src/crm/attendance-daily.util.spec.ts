@@ -145,4 +145,63 @@ describe('attendance-daily.util', () => {
     expect(preview.total).toBe(3);
     expect(preview.badgeCount).toBe(1); // early leave only before grace
   });
+
+  it('marks AM leave as leave when only morning punches exist', () => {
+    const row = buildDailyRow({
+      date: '2026-09-09',
+      employeeId: 'e1',
+      employeeName: 'Rafi',
+      devicePin: '1001',
+      punches: [new Date('2026-09-09T04:00:00.000Z')], // 10:00 BD — morning
+      policy: {
+        ...FALLBACK_ATTENDANCE_POLICY,
+        workStartTime: '10:00',
+        workEndTime: '19:00',
+      },
+      leaveDayPart: 'am',
+    });
+    expect(row.status).toBe('leave');
+  });
+
+  it('marks AM leave as present when afternoon punch exists', () => {
+    const row = buildDailyRow({
+      date: '2026-09-09',
+      employeeId: 'e1',
+      employeeName: 'Rafi',
+      devicePin: '1001',
+      punches: [new Date('2026-09-09T09:00:00.000Z')], // 15:00 BD — afternoon
+      policy: {
+        ...FALLBACK_ATTENDANCE_POLICY,
+        workStartTime: '10:00',
+        workEndTime: '19:00',
+        lateGraceMinutes: 0,
+      },
+      leaveDayPart: 'am',
+    });
+    expect(row.status).toBe('present');
+    expect(row.isLate).toBe(true);
+  });
+
+  it('marks PM leave as present with morning check-in and early vs midday', () => {
+    const row = buildDailyRow({
+      date: '2026-09-09',
+      employeeId: 'e1',
+      employeeName: 'Rafi',
+      devicePin: '1001',
+      punches: [
+        new Date('2026-09-09T04:00:00.000Z'), // 10:00 BD
+        new Date('2026-09-09T07:00:00.000Z'), // 13:00 BD before midday 14:30
+      ],
+      policy: {
+        ...FALLBACK_ATTENDANCE_POLICY,
+        workStartTime: '10:00',
+        workEndTime: '19:00',
+        lateGraceMinutes: 0,
+        earlyLeaveGraceMinutes: 0,
+      },
+      leaveDayPart: 'pm',
+    });
+    expect(row.status).toBe('present');
+    expect(row.isEarlyLeave).toBe(true);
+  });
 });

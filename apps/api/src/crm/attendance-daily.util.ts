@@ -1,6 +1,7 @@
 import type {
   AttendanceAlertItem,
   AttendanceDailyRow,
+  AttendanceDayStatus,
   AttendancePeriodSummary,
   AttendancePolicy,
   AttendanceTodayAlerts,
@@ -125,8 +126,11 @@ export function buildDailyRow(input: {
   policy: AttendancePolicy;
   /** Org holiday on this date */
   isHoliday?: boolean;
-  /** Approved leave on this date for this employee */
-  isOnLeave?: boolean;
+  /**
+   * Approved leave day-part for this employee/date.
+   * `full` | `am` | `pm`. Omit/undefined = not on leave.
+   */
+  leaveDayPart?: 'full' | 'am' | 'pm' | null;
 }): AttendanceDailyRow {
   const policy = {
     ...FALLBACK_ATTENDANCE_POLICY,
@@ -141,14 +145,31 @@ export function buildDailyRow(input: {
   const sorted = [...input.punches].sort((a, b) => a.getTime() - b.getTime());
   const checkIn = sorted[0] ?? null;
   const checkOut = sorted.length > 1 ? sorted[sorted.length - 1]! : null;
+  const leavePart = input.leaveDayPart ?? null;
+  const startMin = parseHmToMinutes(policy.workStartTime);
+  const endMin = parseHmToMinutes(policy.workEndTime);
+  const middayMin = Math.floor((startMin + endMin) / 2);
+
+  const punchMinutes = sorted.map((p) =>
+    localMinutesOfDay(p, ATTENDANCE_TIMEZONE),
+  );
+  const hasMorningPunch = punchMinutes.some((m) => m < middayMin);
+  const hasAfternoonPunch = punchMinutes.some((m) => m >= middayMin);
 
   let status: AttendanceDayStatus;
-  if (sorted.length > 0) {
+  if (leavePart === 'full') {
+    // Full-day leave: punches rare; still mark present if they came.
+    status = sorted.length > 0 ? 'present' : 'leave';
+  } else if (leavePart === 'am') {
+    // Morning off — need afternoon presence to count as present.
+    status = hasAfternoonPunch ? 'present' : 'leave';
+  } else if (leavePart === 'pm') {
+    // Afternoon off — need morning presence.
+    status = hasMorningPunch ? 'present' : 'leave';
+  } else if (sorted.length > 0) {
     status = 'present';
   } else if (input.isHoliday) {
     status = 'holiday';
-  } else if (input.isOnLeave) {
-    status = 'leave';
   } else if (weekend) {
     status = 'weekend';
   } else {
@@ -159,15 +180,23 @@ export function buildDailyRow(input: {
   let earlyLeaveMinutes = 0;
   let workedMinutes = 0;
 
-  if (checkIn) {
+  // Effective schedule for late/early when half-day leave applies.
+  let effectiveStart = startMin;
+  let effectiveEnd = endMin;
+  if (leavePart === 'am' && status === 'present') {
+    effectiveStart = middayMin;
+  } else if (leavePart === 'pm' && status === 'present') {
+    effectiveEnd = middayMin;
+  }
+
+  if (checkIn && status === 'present') {
     const inMin = localMinutesOfDay(checkIn, ATTENDANCE_TIMEZONE);
-    const start = parseHmToMinutes(policy.workStartTime) + policy.lateGraceMinutes;
+    const start = effectiveStart + policy.lateGraceMinutes;
     lateMinutes = Math.max(0, inMin - start);
   }
-  if (checkOut) {
+  if (checkOut && status === 'present') {
     const outMin = localMinutesOfDay(checkOut, ATTENDANCE_TIMEZONE);
-    const end =
-      parseHmToMinutes(policy.workEndTime) - policy.earlyLeaveGraceMinutes;
+    const end = effectiveEnd - policy.earlyLeaveGraceMinutes;
     earlyLeaveMinutes = Math.max(0, end - outMin);
     if (checkIn) {
       workedMinutes = Math.max(
@@ -176,7 +205,6 @@ export function buildDailyRow(input: {
       );
     }
   } else if (checkIn && sorted.length === 1) {
-    // Single punch: count as check-in only
     workedMinutes = 0;
   }
 
