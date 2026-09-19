@@ -90,6 +90,7 @@ import { SecurityBlocksController } from './security-blocks.controller';
 import { SecurityBlocksService } from './security-blocks.service';
 import { AttendanceController } from './attendance.controller';
 import { AttendanceService } from './attendance.service';
+import { HrPeopleService } from './hr-people.service';
 import { LeaveController } from './leave.controller';
 import { LeaveKioskController } from './leave-kiosk.controller';
 import { LeaveService } from './leave.service';
@@ -175,6 +176,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     RosterService,
     PayrollService,
     AttendanceService,
+    HrPeopleService,
     OrdersService,
     OrderRealtimeService,
     OrderHoldWorkflowService,
@@ -212,6 +214,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     OrgOrderQueuesService,
     CustomersService,
     BillingService,
+    HrPeopleService,
   ],
 })
 export class CrmModule {}

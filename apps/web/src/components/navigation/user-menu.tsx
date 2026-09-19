@@ -18,7 +18,7 @@ import {
   DEMO_DASHBOARD_VIEWS,
   isDemoDashboardViewActive,
 } from '@/features/dashboard/config/demo-dashboard-views';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -48,6 +48,30 @@ function getInitials(name: string) {
     .toUpperCase();
 }
 
+function UserAvatar({
+  name,
+  avatarUrl,
+  className,
+  fallbackClassName,
+  imageClassName,
+}: {
+  name: string;
+  avatarUrl?: string | null;
+  className?: string;
+  fallbackClassName?: string;
+  imageClassName?: string;
+}) {
+  const initials = getInitials(name);
+  return (
+    <Avatar className={className}>
+      {avatarUrl ? (
+        <AvatarImage src={avatarUrl} alt={name} className={imageClassName} />
+      ) : null}
+      <AvatarFallback className={fallbackClassName}>{initials}</AvatarFallback>
+    </Avatar>
+  );
+}
+
 function UserMenuDropdownContent() {
   const { user, roleLabel, organization, logout, switchRole, canSwitchRole } = useAuth();
   const { can } = usePermissions();
@@ -56,7 +80,6 @@ function UserMenuDropdownContent() {
     return null;
   }
 
-  const initials = getInitials(user.name);
   const showDashboard = can('dashboard.view');
   const showNotifications = can('notifications.view');
   const showSettings = can('settings.view');
@@ -67,9 +90,11 @@ function UserMenuDropdownContent() {
     <>
       <DropdownMenuLabel className="p-0 font-normal">
         <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
-          <Avatar className="size-8">
-            <AvatarFallback>{initials}</AvatarFallback>
-          </Avatar>
+          <UserAvatar
+            name={user.name}
+            avatarUrl={user.avatarUrl}
+            className="size-8"
+          />
           <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
             <span className="truncate font-medium">{user.name}</span>
             <span className="truncate text-xs text-muted-foreground">{user.email}</span>
@@ -163,11 +188,11 @@ function UserMenuDropdownContent() {
 const TopBarUserTrigger = React.forwardRef<
   HTMLButtonElement,
   {
-    initials: string;
     name: string;
+    avatarUrl?: string | null;
     roleLabel: string | null;
   }
->(function TopBarUserTrigger({ initials, name, roleLabel, ...props }, ref) {
+>(function TopBarUserTrigger({ name, avatarUrl, roleLabel, ...props }, ref) {
   return (
     <Button
       ref={ref}
@@ -175,11 +200,12 @@ const TopBarUserTrigger = React.forwardRef<
       className="h-auto max-w-[220px] gap-2 rounded-lg px-1 py-1 sm:px-2 sm:py-1.5"
       {...props}
     >
-      <Avatar className="size-8 shrink-0 sm:size-9">
-        <AvatarFallback className="bg-primary text-xs text-primary-foreground">
-          {initials}
-        </AvatarFallback>
-      </Avatar>
+      <UserAvatar
+        name={name}
+        avatarUrl={avatarUrl}
+        className="size-8 shrink-0 sm:size-9"
+        fallbackClassName="bg-primary text-xs text-primary-foreground"
+      />
       <div className="hidden min-w-0 text-left sm:grid">
         <span className="truncate text-sm font-semibold">{name}</span>
         <span className="truncate text-xs text-muted-foreground">{roleLabel}</span>
@@ -192,11 +218,11 @@ const TopBarUserTrigger = React.forwardRef<
 const SidebarUserTrigger = React.forwardRef<
   HTMLButtonElement,
   {
-    initials: string;
     name: string;
+    avatarUrl?: string | null;
     roleLabel: string | null;
   }
->(function SidebarUserTrigger({ initials, name, roleLabel, ...props }, ref) {
+>(function SidebarUserTrigger({ name, avatarUrl, roleLabel, ...props }, ref) {
   const { state } = useSidebar();
   const isCollapsed = state === 'collapsed';
 
@@ -207,11 +233,13 @@ const SidebarUserTrigger = React.forwardRef<
       className="rounded-lg text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
       {...props}
     >
-      <Avatar className="size-9 shrink-0 rounded-full border border-sidebar-border">
-        <AvatarFallback className="rounded-full bg-sidebar-primary text-xs text-sidebar-primary-foreground">
-          {initials}
-        </AvatarFallback>
-      </Avatar>
+      <UserAvatar
+        name={name}
+        avatarUrl={avatarUrl}
+        className="size-9 shrink-0 rounded-full border border-sidebar-border"
+        fallbackClassName="rounded-full bg-sidebar-primary text-xs text-sidebar-primary-foreground"
+        imageClassName="rounded-full object-cover"
+      />
       {!isCollapsed ? (
         <>
           <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
@@ -232,14 +260,12 @@ export function TopBarUser() {
     return null;
   }
 
-  const initials = getInitials(user.name);
-
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <TopBarUserTrigger
-          initials={initials}
           name={user.name}
+          avatarUrl={user.avatarUrl}
           roleLabel={roleLabel}
         />
       </DropdownMenuTrigger>
@@ -258,16 +284,14 @@ export function SidebarUser() {
     return null;
   }
 
-  const initials = getInitials(user.name);
-
   return (
     <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <SidebarUserTrigger
-              initials={initials}
               name={user.name}
+              avatarUrl={user.avatarUrl}
               roleLabel={roleLabel}
             />
           </DropdownMenuTrigger>

@@ -1,0 +1,546 @@
+'use client';
+
+import * as React from 'react';
+import type {
+  AttendanceEmployee,
+  AttendanceEmployeeCounts,
+  HrOrgOption,
+  TenantUser,
+} from '@laam/types';
+import { Plus, RefreshCw, UsersRound } from 'lucide-react';
+import { toast } from 'sonner';
+
+import { Can } from '@/components/auth/can';
+import { useClientPagedRows } from '@/components/data-table/use-client-paged-rows';
+import { FormField } from '@/components/form/form-field';
+import { FormSelect } from '@/components/form/form-select';
+import { PageShell } from '@/components/layout/page-shell';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
+import { usePermissions } from '@/features/auth/hooks/use-permissions';
+import { EmployeeDataTable } from '@/features/employees/components/employee-data-table';
+import { EmployeeFormDialog } from '@/features/employees/components/employee-form-dialog';
+import { EmployeeProfileViewDialog } from '@/features/employees/components/employee-profile-view-dialog';
+import { LeaveEmptyState } from '@/features/leave/components/leave-ui';
+import {
+  ORDER_CARD_CLASS,
+  ORDER_PAGE_GAP,
+  ORDER_SECTION_BODY_CLASS,
+  ORDER_SECTION_HEADER_CLASS,
+} from '@/features/orders/components/create-order/section-layout';
+import { rbacApi } from '@/features/rbac/api/rbac-api';
+import { attendanceApi } from '@/features/settings/api/attendance-api';
+import { cn } from '@/lib/utils';
+
+type StatusFilter = 'all' | 'active' | 'inactive';
+
+export function HrEmployeesPage() {
+  const { can } = usePermissions();
+  const canManage = can('attendance.manage') || can('settings.manage');
+  const { confirm, confirmDialog } = useConfirmDialog();
+
+  const [employees, setEmployees] = React.useState<AttendanceEmployee[]>([]);
+  const [counts, setCounts] = React.useState<AttendanceEmployeeCounts>({
+    total: 0,
+    active: 0,
+    inactive: 0,
+  });
+  const [departments, setDepartments] = React.useState<HrOrgOption[]>([]);
+  const [designations, setDesignations] = React.useState<HrOrgOption[]>([]);
+  const [users, setUsers] = React.useState<TenantUser[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const [busy, setBusy] = React.useState(false);
+  const [query, setQuery] = React.useState('');
+  const [debouncedQuery, setDebouncedQuery] = React.useState('');
+  const [status, setStatus] = React.useState<StatusFilter>('active');
+  const [department, setDepartment] = React.useState('all');
+  const [designation, setDesignation] = React.useState('all');
+  const [formOpen, setFormOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState<AttendanceEmployee | null>(null);
+  const [viewing, setViewing] = React.useState<AttendanceEmployee | null>(null);
+  const [optionDialog, setOptionDialog] = React.useState<{
+    kind: 'department' | 'designation';
+  } | null>(null);
+  const [optionLabel, setOptionLabel] = React.useState('');
+
+  const filterKey = `${debouncedQuery}|${status}|${department}|${designation}`;
+  const {
+    page,
+    pageSize,
+    pageRows,
+    total: pageTotal,
+    pageSizeOptions,
+    setPage,
+    setPageSize,
+    showPagination,
+  } = useClientPagedRows(employees, {
+    initialPageSize: 25,
+    resetKey: filterKey,
+  });
+
+  React.useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedQuery(query.trim()), 300);
+    return () => window.clearTimeout(t);
+  }, [query]);
+
+  const refreshOptions = React.useCallback(async () => {
+    const [deptList, desigList] = await Promise.all([
+      attendanceApi.listHrOptions('department'),
+      attendanceApi.listHrOptions('designation'),
+    ]);
+    setDepartments(deptList);
+    setDesignations(desigList);
+  }, []);
+
+  const refresh = React.useCallback(async () => {
+    setLoading(true);
+    try {
+      const [empList, countData, userList] = await Promise.all([
+        attendanceApi.listEmployees({
+          q: debouncedQuery || undefined,
+          status,
+          department: department === 'all' ? undefined : department,
+          designation: designation === 'all' ? undefined : designation,
+        }),
+        attendanceApi.employeeCounts(),
+        rbacApi.listUsers('').catch(() => [] as TenantUser[]),
+        refreshOptions(),
+      ]);
+      setEmployees(empList);
+      setCounts(countData);
+      setUsers(userList);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to load employees');
+    } finally {
+      setLoading(false);
+    }
+  }, [debouncedQuery, status, department, designation, refreshOptions]);
+
+  const syncedRef = React.useRef(false);
+  React.useEffect(() => {
+    if (!canManage || syncedRef.current) return;
+    syncedRef.current = true;
+    void (async () => {
+      try {
+        const result = await attendanceApi.syncEmployeesFromUsers();
+        const added = result.created + (result.linkedByEmail ?? 0);
+        if (added > 0) {
+          toast.success(
+            `Repaired ${added} people link${added === 1 ? '' : 's'} from CRM users`,
+          );
+          await refresh();
+        }
+      } catch {
+        // Non-blocking
+      }
+    })();
+  }, [canManage, refresh]);
+
+  React.useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  function openCreate() {
+    setEditing(null);
+    setFormOpen(true);
+  }
+
+  function openEdit(row: AttendanceEmployee) {
+    setViewing(null);
+    setEditing(row);
+    setFormOpen(true);
+  }
+
+  function openView(row: AttendanceEmployee) {
+    setViewing(row);
+  }
+
+  async function handleDeactivate(row: AttendanceEmployee) {
+    const ok = await confirm({
+      title: `Deactivate ${row.name}?`,
+      description:
+        'They stay in HR history for attendance and payroll. If they have an active CRM login, it will be suspended.',
+      confirmLabel: 'Deactivate',
+      destructive: true,
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await attendanceApi.deleteEmployee(row.id);
+      toast.success('Employee deactivated');
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Deactivate failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleReactivate(row: AttendanceEmployee) {
+    const ok = await confirm({
+      title: `Reactivate ${row.name}?`,
+      description:
+        'They become active in the directory again. A suspended CRM login will be reactivated.',
+      confirmLabel: 'Reactivate',
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await attendanceApi.updateEmployee(row.id, { isActive: true });
+      toast.success('Employee reactivated');
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Reactivate failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSyncFromUsers() {
+    setBusy(true);
+    try {
+      const result = await attendanceApi.syncEmployeesFromUsers();
+      const added = result.created + (result.linkedByEmail ?? 0);
+      if (added > 0) {
+        toast.success(
+          `Repaired ${added} profile${added === 1 ? '' : 's'} (${result.created} new, ${result.linkedByEmail ?? 0} linked by email)`,
+        );
+      } else {
+        toast.success('Everyone is already linked — nothing to repair');
+      }
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Repair failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateOption() {
+    if (!optionDialog || !optionLabel.trim()) {
+      toast.error('Enter a name');
+      return;
+    }
+    setBusy(true);
+    try {
+      const kind = optionDialog.kind;
+      const created = await attendanceApi.createHrOption({
+        kind,
+        label: optionLabel.trim(),
+      });
+      toast.success(
+        kind === 'department' ? 'Department added' : 'Designation added',
+      );
+      setOptionDialog(null);
+      setOptionLabel('');
+      await refreshOptions();
+      if (kind === 'department') {
+        setDepartment(created.label);
+      } else {
+        setDesignation(created.label);
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not add option');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <PageShell
+      title="Employees"
+      description="Master people directory — add staff once here for HR and CRM."
+    >
+      <div className={cn('flex flex-col', ORDER_PAGE_GAP)}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-muted-foreground">
+            Primary place to hire. Invite CRM login from the profile, or manage roles later under Users.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={loading || busy}
+              onClick={() => void refresh()}
+            >
+              <RefreshCw className="size-4" />
+              Refresh
+            </Button>
+            <Can permission={['attendance.manage', 'settings.manage']}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={loading || busy}
+                onClick={() => void handleSyncFromUsers()}
+                title="Admin repair: create/link missing employee rows for CRM users"
+              >
+                <UsersRound className="size-4" />
+                Repair links
+              </Button>
+              <Button size="sm" onClick={openCreate}>
+                <Plus className="size-4" />
+                Add employee
+              </Button>
+            </Can>
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          {[
+            ['Total', counts.total],
+            ['Active', counts.active],
+            ['Inactive', counts.inactive],
+          ].map(([label, value]) => (
+            <Card key={String(label)} className={ORDER_CARD_CLASS}>
+              <CardContent className="py-3">
+                <p className="text-xs text-muted-foreground">{label}</p>
+                <p className="text-2xl font-semibold tabular-nums">{value}</p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+
+        <Card className={ORDER_CARD_CLASS}>
+          <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
+            <CardTitle className="text-sm">Filters</CardTitle>
+          </CardHeader>
+          <CardContent
+            className={cn(
+              ORDER_SECTION_BODY_CLASS,
+              'grid gap-3 sm:grid-cols-2 lg:grid-cols-4',
+            )}
+          >
+            <FormField label="Search" className="sm:col-span-2 lg:col-span-1">
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Name, email, phone, PIN…"
+              />
+            </FormField>
+            <FormField label="Status">
+              <FormSelect
+                value={status}
+                onChange={(v) => setStatus(v as StatusFilter)}
+                options={[
+                  { value: 'all', label: 'All' },
+                  { value: 'active', label: 'Active' },
+                  { value: 'inactive', label: 'Inactive' },
+                ]}
+                placeholder="Status"
+              />
+            </FormField>
+            <FormField
+              label="Department"
+              labelAction={
+                canManage ? (
+                  <button
+                    type="button"
+                    className="text-xs text-primary hover:underline"
+                    onClick={() => {
+                      setOptionDialog({ kind: 'department' });
+                      setOptionLabel('');
+                    }}
+                  >
+                    Add
+                  </button>
+                ) : undefined
+              }
+            >
+              <FormSelect
+                value={department}
+                onChange={setDepartment}
+                options={[
+                  { value: 'all', label: 'All departments' },
+                  ...departments.map((d) => ({
+                    value: d.label,
+                    label: d.label,
+                  })),
+                ]}
+                placeholder="Department"
+              />
+            </FormField>
+            <FormField
+              label="Designation"
+              labelAction={
+                canManage ? (
+                  <button
+                    type="button"
+                    className="text-xs text-primary hover:underline"
+                    onClick={() => {
+                      setOptionDialog({ kind: 'designation' });
+                      setOptionLabel('');
+                    }}
+                  >
+                    Add
+                  </button>
+                ) : undefined
+              }
+            >
+              <FormSelect
+                value={designation}
+                onChange={setDesignation}
+                options={[
+                  { value: 'all', label: 'All designations' },
+                  ...designations.map((d) => ({
+                    value: d.label,
+                    label: d.label,
+                  })),
+                ]}
+                placeholder="Designation"
+              />
+            </FormField>
+          </CardContent>
+        </Card>
+
+        <Card className={ORDER_CARD_CLASS}>
+          <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
+            <CardTitle className="text-sm">
+              Directory ({employees.length}
+              {employees.length !== counts.total
+                ? ` filtered · ${counts.total} total`
+                : ''}
+              )
+            </CardTitle>
+          </CardHeader>
+          <CardContent className={ORDER_SECTION_BODY_CLASS}>
+            {!loading && counts.total === 0 ? (
+              <div className="space-y-3 text-center">
+                <LeaveEmptyState
+                  title="No employees yet"
+                  description={
+                    canManage
+                      ? 'Add people here once — with optional CRM invite. Attendance, leave, roster, and payroll all use this directory.'
+                      : 'Ask an HR admin to add employees.'
+                  }
+                />
+                {canManage ? (
+                  <Button size="sm" onClick={openCreate}>
+                    <Plus className="size-4" />
+                    Add employee
+                  </Button>
+                ) : null}
+              </div>
+            ) : !loading && employees.length === 0 ? (
+              <LeaveEmptyState
+                title="No matches"
+                description="Try clearing search or filters."
+              />
+            ) : (
+              <EmployeeDataTable
+                rows={pageRows}
+                isLoading={loading}
+                page={page}
+                pageSize={pageSize}
+                total={pageTotal}
+                pageSizeOptions={pageSizeOptions}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+                showPagination={showPagination}
+                canManage={canManage}
+                busy={busy}
+                onView={openView}
+                onEdit={openEdit}
+                onDeactivate={(row) => void handleDeactivate(row)}
+                onReactivate={(row) => void handleReactivate(row)}
+              />
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <EmployeeProfileViewDialog
+        open={Boolean(viewing)}
+        employee={viewing}
+        onClose={() => setViewing(null)}
+        canEdit={canManage}
+        onEdit={openEdit}
+      />
+
+      <EmployeeFormDialog
+        open={formOpen}
+        onClose={() => {
+          setFormOpen(false);
+          setEditing(null);
+        }}
+        onSaved={() => void refresh()}
+        initial={editing}
+        users={users}
+        departments={departments}
+        designations={designations}
+        onOptionsChanged={() => void refreshOptions()}
+      />
+
+      <Dialog
+        open={Boolean(optionDialog)}
+        onOpenChange={(next) => {
+          if (!next) {
+            setOptionDialog(null);
+            setOptionLabel('');
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {optionDialog?.kind === 'department'
+                ? 'Add department'
+                : 'Add designation'}
+            </DialogTitle>
+          </DialogHeader>
+          <FormField
+            label={
+              optionDialog?.kind === 'department' ? 'Department name' : 'Job title'
+            }
+            required
+          >
+            <Input
+              value={optionLabel}
+              onChange={(e) => setOptionLabel(e.target.value)}
+              placeholder={
+                optionDialog?.kind === 'department'
+                  ? 'e.g. Sales'
+                  : 'e.g. Sales Executive'
+              }
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void handleCreateOption();
+                }
+              }}
+            />
+          </FormField>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setOptionDialog(null);
+                setOptionLabel('');
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleCreateOption()}
+            >
+              Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {confirmDialog}
+    </PageShell>
+  );
+}

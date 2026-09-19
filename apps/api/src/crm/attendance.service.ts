@@ -1,11 +1,13 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
+  forwardRef,
 } from '@nestjs/common';
 import type {
   AttendanceConnectionInfo,
@@ -13,6 +15,7 @@ import type {
   AttendanceDailyRow,
   AttendanceDevice,
   AttendanceEmployee,
+  AttendanceEmployeeCounts,
   AttendancePeriodSummary,
   AttendancePolicy,
   AttendancePunch,
@@ -20,12 +23,17 @@ import type {
   CreateAttendanceCorrectionRequestPayload,
   CreateAttendanceDevicePayload,
   CreateAttendanceEmployeePayload,
+  CreateHrOrgOptionPayload,
   CreateManualAttendancePunchPayload,
+  HrOrgOption,
+  HrOrgOptionKind,
+  ListAttendanceEmployeesQuery,
   ReviewAttendanceCorrectionRequestPayload,
   SimulateAttendancePunchPayload,
   UpdateAttendanceDevicePayload,
   UpdateAttendanceEmployeePayload,
   UpdateAttendancePolicyPayload,
+  UpdateHrOrgOptionPayload,
 } from '@laam/types';
 
 import { PrismaService } from '../prisma/prisma.service';
@@ -43,8 +51,11 @@ import {
   selectPunchesForWorkDay,
   summarizeDailyRows,
 } from './attendance-daily.util';
-import { NotificationsService } from './notifications.service';
+import { HrPeopleService } from './hr-people.service';
 import { LeaveService } from './leave.service';
+import { NotificationsService } from './notifications.service';
+import { ObjectStorageService } from './object-storage.service';
+import { RbacService } from './rbac.service';
 import { RosterService } from './roster.service';
 import { parseAttLogBody } from './zkteco-adms.util';
 
@@ -61,6 +72,10 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     private readonly notifications: NotificationsService,
     private readonly leave: LeaveService,
     private readonly roster: RosterService,
+    private readonly storage: ObjectStorageService,
+    private readonly hrPeople: HrPeopleService,
+    @Inject(forwardRef(() => RbacService))
+    private readonly rbac: RbacService,
   ) {}
 
   onModuleInit() {
@@ -164,7 +179,18 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     name: string;
     employeeCode: string | null;
     phone: string | null;
+    email?: string | null;
     department: string | null;
+    designation?: string | null;
+    joiningDate?: string | null;
+    employmentType?: string | null;
+    dateOfBirth?: string | null;
+    gender?: string | null;
+    nid?: string | null;
+    address?: string | null;
+    emergencyContactName?: string | null;
+    emergencyContactPhone?: string | null;
+    imageUrl?: string | null;
     userId: string | null;
     managerUserId?: string | null;
     workStartTime?: string | null;
@@ -172,19 +198,45 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     isActive: boolean;
     createdAt: Date;
     updatedAt: Date;
-    user?: { name: string; email: string } | null;
+    user?: { name: string; email: string; status?: string } | null;
     manager?: { name: string; email: string } | null;
   }): AttendanceEmployee {
+    const employmentType =
+      row.employmentType === 'full_time' ||
+      row.employmentType === 'part_time' ||
+      row.employmentType === 'contract' ||
+      row.employmentType === 'intern'
+        ? row.employmentType
+        : null;
+    const gender =
+      row.gender === 'male' ||
+      row.gender === 'female' ||
+      row.gender === 'other' ||
+      row.gender === 'prefer_not_to_say'
+        ? row.gender
+        : null;
     return {
       id: row.id,
       devicePin: row.devicePin,
       name: row.name,
       employeeCode: row.employeeCode,
       phone: row.phone,
+      email: row.email ?? null,
       department: row.department,
+      designation: row.designation ?? null,
+      joiningDate: row.joiningDate ?? null,
+      employmentType,
+      dateOfBirth: row.dateOfBirth ?? null,
+      gender,
+      nid: row.nid ?? null,
+      address: row.address ?? null,
+      emergencyContactName: row.emergencyContactName ?? null,
+      emergencyContactPhone: row.emergencyContactPhone ?? null,
+      imageUrl: row.imageUrl ?? null,
       userId: row.userId,
       userName: row.user?.name ?? null,
       userEmail: row.user?.email ?? null,
+      userStatus: row.user?.status ?? null,
       managerUserId: row.managerUserId ?? null,
       managerName: row.manager?.name ?? null,
       managerEmail: row.manager?.email ?? null,
@@ -302,13 +354,233 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
   }
 
   private readonly employeeInclude = {
-    user: { select: { name: true, email: true } },
+    user: { select: { name: true, email: true, status: true } },
     manager: { select: { name: true, email: true } },
   } as const;
 
-  async listEmployees(organizationId: string): Promise<AttendanceEmployee[]> {
+  private slugifyLabel(label: string): string {
+    return label
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_|_$/g, '');
+  }
+
+  private mapHrOption(row: {
+    id: string;
+    kind: string;
+    label: string;
+    slug: string;
+    sortOrder: number;
+    isActive: boolean;
+    createdAt: Date;
+    updatedAt: Date;
+  }): HrOrgOption {
+    const kind: HrOrgOptionKind =
+      row.kind === 'designation' ? 'designation' : 'department';
+    return {
+      id: row.id,
+      kind,
+      label: row.label,
+      slug: row.slug,
+      sortOrder: row.sortOrder,
+      isActive: row.isActive,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  async ensureHrOption(
+    organizationId: string,
+    kind: HrOrgOptionKind,
+    label: string | null | undefined,
+  ): Promise<void> {
+    const trimmed = label?.trim();
+    if (!trimmed) return;
+    const slug = this.slugifyLabel(trimmed);
+    if (!slug) return;
+    const existing = await this.prisma.hrOrgOption.findUnique({
+      where: {
+        organizationId_kind_slug: { organizationId, kind, slug },
+      },
+    });
+    if (existing) {
+      if (!existing.isActive || existing.label !== trimmed) {
+        await this.prisma.hrOrgOption.update({
+          where: { id: existing.id },
+          data: { isActive: true, label: trimmed },
+        });
+      }
+      return;
+    }
+    const count = await this.prisma.hrOrgOption.count({
+      where: { organizationId, kind },
+    });
+    await this.prisma.hrOrgOption.create({
+      data: {
+        organizationId,
+        kind,
+        label: trimmed,
+        slug,
+        sortOrder: count,
+        isActive: true,
+      },
+    });
+  }
+
+  async listHrOptions(
+    organizationId: string,
+    kind?: HrOrgOptionKind,
+    includeInactive = false,
+  ): Promise<HrOrgOption[]> {
+    const rows = await this.prisma.hrOrgOption.findMany({
+      where: {
+        organizationId,
+        ...(kind ? { kind } : {}),
+        ...(includeInactive ? {} : { isActive: true }),
+      },
+      orderBy: [{ kind: 'asc' }, { sortOrder: 'asc' }, { label: 'asc' }],
+    });
+    return rows.map((row) => this.mapHrOption(row));
+  }
+
+  async createHrOption(
+    organizationId: string,
+    payload: CreateHrOrgOptionPayload,
+  ): Promise<HrOrgOption> {
+    const label = payload.label.trim();
+    const slug = this.slugifyLabel(label);
+    if (!slug) throw new BadRequestException('Label is required');
+    const existing = await this.prisma.hrOrgOption.findUnique({
+      where: {
+        organizationId_kind_slug: {
+          organizationId,
+          kind: payload.kind,
+          slug,
+        },
+      },
+    });
+    if (existing) {
+      const row = await this.prisma.hrOrgOption.update({
+        where: { id: existing.id },
+        data: {
+          label,
+          isActive: payload.isActive ?? true,
+          sortOrder: payload.sortOrder ?? existing.sortOrder,
+        },
+      });
+      return this.mapHrOption(row);
+    }
+    const count = await this.prisma.hrOrgOption.count({
+      where: { organizationId, kind: payload.kind },
+    });
+    try {
+      const row = await this.prisma.hrOrgOption.create({
+        data: {
+          organizationId,
+          kind: payload.kind,
+          label,
+          slug,
+          sortOrder: payload.sortOrder ?? count,
+          isActive: payload.isActive ?? true,
+        },
+      });
+      return this.mapHrOption(row);
+    } catch {
+      throw new ConflictException('This option already exists');
+    }
+  }
+
+  async updateHrOption(
+    organizationId: string,
+    id: string,
+    payload: UpdateHrOrgOptionPayload,
+  ): Promise<HrOrgOption> {
+    const current = await this.prisma.hrOrgOption.findFirst({
+      where: { id, organizationId },
+    });
+    if (!current) throw new NotFoundException('Option not found');
+    const nextLabel =
+      payload.label !== undefined ? payload.label.trim() : current.label;
+    if (!nextLabel) throw new BadRequestException('Label is required');
+    const nextSlug =
+      payload.label !== undefined
+        ? this.slugifyLabel(nextLabel)
+        : current.slug;
+    if (!nextSlug) throw new BadRequestException('Label is required');
+    try {
+      const row = await this.prisma.hrOrgOption.update({
+        where: { id },
+        data: {
+          label: nextLabel,
+          slug: nextSlug,
+          ...(payload.sortOrder !== undefined
+            ? { sortOrder: payload.sortOrder }
+            : {}),
+          ...(payload.isActive !== undefined
+            ? { isActive: payload.isActive }
+            : {}),
+        },
+      });
+      return this.mapHrOption(row);
+    } catch {
+      throw new ConflictException('Another option already uses this name');
+    }
+  }
+
+  async deleteHrOption(organizationId: string, id: string): Promise<void> {
+    const current = await this.prisma.hrOrgOption.findFirst({
+      where: { id, organizationId },
+    });
+    if (!current) throw new NotFoundException('Option not found');
+    await this.prisma.hrOrgOption.update({
+      where: { id },
+      data: { isActive: false },
+    });
+  }
+
+  async employeeCounts(
+    organizationId: string,
+  ): Promise<AttendanceEmployeeCounts> {
+    const [total, active] = await Promise.all([
+      this.prisma.attendanceEmployee.count({ where: { organizationId } }),
+      this.prisma.attendanceEmployee.count({
+        where: { organizationId, isActive: true },
+      }),
+    ]);
+    return { total, active, inactive: total - active };
+  }
+
+  async listEmployees(
+    organizationId: string,
+    filters?: ListAttendanceEmployeesQuery,
+  ): Promise<AttendanceEmployee[]> {
+    const q = filters?.q?.trim();
+    const status = filters?.status ?? 'all';
+    const department = filters?.department?.trim();
+    const designation = filters?.designation?.trim();
+
     const rows = await this.prisma.attendanceEmployee.findMany({
-      where: { organizationId },
+      where: {
+        organizationId,
+        ...(status === 'active' ? { isActive: true } : {}),
+        ...(status === 'inactive' ? { isActive: false } : {}),
+        ...(department ? { department } : {}),
+        ...(designation ? { designation } : {}),
+        ...(q
+          ? {
+              OR: [
+                { name: { contains: q, mode: 'insensitive' } },
+                { employeeCode: { contains: q, mode: 'insensitive' } },
+                { phone: { contains: q, mode: 'insensitive' } },
+                { email: { contains: q, mode: 'insensitive' } },
+                { devicePin: { contains: q, mode: 'insensitive' } },
+                { department: { contains: q, mode: 'insensitive' } },
+                { designation: { contains: q, mode: 'insensitive' } },
+              ],
+            }
+          : {}),
+      },
       include: this.employeeInclude,
       orderBy: [{ name: 'asc' }],
     });
@@ -318,9 +590,88 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
   async createEmployee(
     organizationId: string,
     payload: CreateAttendanceEmployeePayload,
+    invitedByUserId?: string | null,
   ): Promise<AttendanceEmployee> {
-    const devicePin = payload.devicePin.trim();
-    const linkedUser = await this.resolveLinkedUser(organizationId, payload.userId);
+    let linkedUserId = payload.userId ?? null;
+
+    if (payload.inviteCrmLogin) {
+      if (linkedUserId) {
+        throw new BadRequestException(
+          'Link an existing user or invite a new login — not both',
+        );
+      }
+      const invited = await this.rbac.createUser(
+        organizationId,
+        {
+          name: payload.name?.trim() || payload.inviteCrmLogin.email.split('@')[0] || 'User',
+          email: payload.inviteCrmLogin.email,
+          customRoleId: payload.inviteCrmLogin.customRoleId,
+          systemRole: payload.inviteCrmLogin.systemRole ?? 'sales_rep',
+          permissionGrants: [],
+          permissionDenies: [],
+        },
+        invitedByUserId,
+      );
+      // createUser already ensures an employee — return that row after enriching profile
+      const ensured = await this.prisma.attendanceEmployee.findFirst({
+        where: { organizationId, userId: invited.id },
+        include: this.employeeInclude,
+      });
+      if (!ensured) {
+        throw new ConflictException('Invite succeeded but employee profile missing');
+      }
+      const pin =
+        payload.devicePin?.trim() ||
+        ensured.devicePin ||
+        (await this.hrPeople.allocateDevicePin(organizationId));
+      const workStartTime = payload.workStartTime?.trim() || null;
+      const workEndTime = payload.workEndTime?.trim() || null;
+      assertEmployeeShiftOverride(workStartTime, workEndTime);
+      const managerUser = await this.resolveLinkedUser(
+        organizationId,
+        payload.managerUserId,
+      );
+      if (managerUser && managerUser.id === invited.id) {
+        throw new BadRequestException('Employee cannot be their own manager');
+      }
+      const row = await this.prisma.attendanceEmployee.update({
+        where: { id: ensured.id },
+        data: {
+          devicePin: pin,
+          name: payload.name?.trim() || invited.name,
+          employeeCode: payload.employeeCode?.trim() || null,
+          phone: payload.phone?.trim() || null,
+          email:
+            payload.email?.trim() ||
+            payload.inviteCrmLogin.email.trim().toLowerCase(),
+          department: payload.department?.trim() || null,
+          designation: payload.designation?.trim() || null,
+          joiningDate: payload.joiningDate?.trim() || null,
+          employmentType: payload.employmentType ?? null,
+          dateOfBirth: payload.dateOfBirth?.trim() || null,
+          gender: payload.gender ?? null,
+          nid: payload.nid?.trim() || null,
+          address: payload.address?.trim() || null,
+          emergencyContactName: payload.emergencyContactName?.trim() || null,
+          emergencyContactPhone: payload.emergencyContactPhone?.trim() || null,
+          managerUserId: managerUser?.id ?? null,
+          workStartTime,
+          workEndTime,
+          isActive: payload.isActive ?? true,
+        },
+        include: this.employeeInclude,
+      });
+      await Promise.all([
+        this.ensureHrOption(organizationId, 'department', row.department),
+        this.ensureHrOption(organizationId, 'designation', row.designation),
+      ]);
+      return this.mapEmployee(row);
+    }
+
+    const devicePin =
+      payload.devicePin?.trim() ||
+      (await this.hrPeople.allocateDevicePin(organizationId));
+    const linkedUser = await this.resolveLinkedUser(organizationId, linkedUserId);
     const managerUser = await this.resolveLinkedUser(
       organizationId,
       payload.managerUserId,
@@ -347,7 +698,20 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           name,
           employeeCode: payload.employeeCode?.trim() || null,
           phone: payload.phone?.trim() || null,
-          department: null,
+          email:
+            payload.email?.trim() ||
+            linkedUser?.email?.trim() ||
+            null,
+          department: payload.department?.trim() || null,
+          designation: payload.designation?.trim() || null,
+          joiningDate: payload.joiningDate?.trim() || null,
+          employmentType: payload.employmentType ?? null,
+          dateOfBirth: payload.dateOfBirth?.trim() || null,
+          gender: payload.gender ?? null,
+          nid: payload.nid?.trim() || null,
+          address: payload.address?.trim() || null,
+          emergencyContactName: payload.emergencyContactName?.trim() || null,
+          emergencyContactPhone: payload.emergencyContactPhone?.trim() || null,
           userId: linkedUser?.id ?? null,
           managerUserId: managerUser?.id ?? null,
           workStartTime,
@@ -356,6 +720,10 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         },
         include: this.employeeInclude,
       });
+      await Promise.all([
+        this.ensureHrOption(organizationId, 'department', row.department),
+        this.ensureHrOption(organizationId, 'designation', row.designation),
+      ]);
       return this.mapEmployee(row);
     } catch {
       throw new ConflictException(
@@ -364,15 +732,55 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  async syncEmployeesFromUsers(organizationId: string) {
+    return this.hrPeople.syncEmployeesFromUsers(organizationId);
+  }
+
   async updateEmployee(
     organizationId: string,
     id: string,
     payload: UpdateAttendanceEmployeePayload,
+    invitedByUserId?: string | null,
   ): Promise<AttendanceEmployee> {
     const current = await this.prisma.attendanceEmployee.findFirst({
       where: { id, organizationId },
     });
     if (!current) throw new NotFoundException('Employee not found');
+
+    if (payload.inviteCrmLogin) {
+      if (current.userId) {
+        throw new BadRequestException(
+          'This employee already has a CRM login linked',
+        );
+      }
+      const inviteEmail = payload.inviteCrmLogin.email.trim().toLowerCase();
+      // Stamp email first so ensureEmployeeForUser links this row (not a duplicate)
+      await this.prisma.attendanceEmployee.update({
+        where: { id },
+        data: {
+          email: inviteEmail,
+          name: payload.name?.trim() || current.name,
+        },
+      });
+      const invited = await this.rbac.createUser(
+        organizationId,
+        {
+          name: payload.name?.trim() || current.name,
+          email: inviteEmail,
+          customRoleId: payload.inviteCrmLogin.customRoleId,
+          systemRole: payload.inviteCrmLogin.systemRole ?? 'sales_rep',
+          permissionGrants: [],
+          permissionDenies: [],
+        },
+        invitedByUserId,
+      );
+      payload = {
+        ...payload,
+        userId: invited.id,
+        inviteCrmLogin: null,
+        email: payload.email?.trim() || inviteEmail,
+      };
+    }
 
     const linkedUser =
       payload.userId === undefined
@@ -424,6 +832,45 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           ...(payload.phone !== undefined
             ? { phone: payload.phone?.trim() || null }
             : {}),
+          ...(payload.email !== undefined
+            ? { email: payload.email?.trim() || null }
+            : {}),
+          ...(payload.department !== undefined
+            ? { department: payload.department?.trim() || null }
+            : {}),
+          ...(payload.designation !== undefined
+            ? { designation: payload.designation?.trim() || null }
+            : {}),
+          ...(payload.joiningDate !== undefined
+            ? { joiningDate: payload.joiningDate?.trim() || null }
+            : {}),
+          ...(payload.employmentType !== undefined
+            ? { employmentType: payload.employmentType ?? null }
+            : {}),
+          ...(payload.dateOfBirth !== undefined
+            ? { dateOfBirth: payload.dateOfBirth?.trim() || null }
+            : {}),
+          ...(payload.gender !== undefined
+            ? { gender: payload.gender ?? null }
+            : {}),
+          ...(payload.nid !== undefined
+            ? { nid: payload.nid?.trim() || null }
+            : {}),
+          ...(payload.address !== undefined
+            ? { address: payload.address?.trim() || null }
+            : {}),
+          ...(payload.emergencyContactName !== undefined
+            ? {
+                emergencyContactName:
+                  payload.emergencyContactName?.trim() || null,
+              }
+            : {}),
+          ...(payload.emergencyContactPhone !== undefined
+            ? {
+                emergencyContactPhone:
+                  payload.emergencyContactPhone?.trim() || null,
+              }
+            : {}),
           ...(payload.userId !== undefined
             ? { userId: linkedUser?.id ?? null }
             : {}),
@@ -440,7 +887,37 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         },
         include: this.employeeInclude,
       });
-      return this.mapEmployee(row);
+
+      if (payload.isActive === true && row.userId) {
+        await this.prisma.user.updateMany({
+          where: {
+            id: row.userId,
+            organizationId,
+            status: 'suspended',
+          },
+          data: { status: 'active' },
+        });
+      } else if (payload.isActive === false && row.userId) {
+        await this.prisma.user.updateMany({
+          where: {
+            id: row.userId,
+            organizationId,
+            status: 'active',
+          },
+          data: { status: 'suspended' },
+        });
+      }
+
+      await Promise.all([
+        this.ensureHrOption(organizationId, 'department', row.department),
+        this.ensureHrOption(organizationId, 'designation', row.designation),
+      ]);
+      return this.mapEmployee(
+        await this.prisma.attendanceEmployee.findFirstOrThrow({
+          where: { id: row.id },
+          include: this.employeeInclude,
+        }),
+      );
     } catch (error) {
       if (error instanceof BadRequestException) throw error;
       throw new ConflictException(
@@ -455,10 +932,56 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     });
     if (!current) throw new NotFoundException('Employee not found');
     if (!current.isActive) return;
-    await this.prisma.attendanceEmployee.update({
-      where: { id },
-      data: { isActive: false },
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.attendanceEmployee.update({
+        where: { id },
+        data: { isActive: false },
+      });
+      // Person left / deactivated → suspend CRM login (keep invited as invited)
+      if (current.userId) {
+        await tx.user.updateMany({
+          where: {
+            id: current.userId,
+            organizationId,
+            status: 'active',
+          },
+          data: { status: 'suspended' },
+        });
+      }
     });
+  }
+
+  async uploadEmployeePhoto(
+    organizationId: string,
+    id: string,
+    file: {
+      buffer: Buffer;
+      mimetype: string;
+      size: number;
+      originalname: string;
+    },
+  ): Promise<AttendanceEmployee> {
+    const current = await this.prisma.attendanceEmployee.findFirst({
+      where: { id, organizationId },
+    });
+    if (!current) throw new NotFoundException('Employee not found');
+
+    const uploaded = await this.storage.uploadEmployeePhoto(
+      organizationId,
+      id,
+      file,
+    );
+    const previousKey = current.imageKey;
+    const row = await this.prisma.attendanceEmployee.update({
+      where: { id },
+      data: { imageUrl: uploaded.url, imageKey: uploaded.key },
+      include: this.employeeInclude,
+    });
+    if (previousKey && previousKey !== uploaded.key) {
+      await this.storage.deleteObject(previousKey).catch(() => undefined);
+    }
+    return this.mapEmployee(row);
   }
 
   async listPunches(

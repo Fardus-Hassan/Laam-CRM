@@ -324,6 +324,16 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
               badge: badges.tasks,
             },
             {
+              id: 'hr-employees',
+              title: 'Employees',
+              url: '/dashboard/hr/employees',
+              permissions: [
+                'attendance.view',
+                'attendance.manage',
+                'settings.manage',
+              ],
+            },
+            {
               id: 'hr-attendance',
               title: 'Attendance',
               url: '/dashboard/hr/attendance',

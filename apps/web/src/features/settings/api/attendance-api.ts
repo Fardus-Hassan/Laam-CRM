@@ -4,6 +4,7 @@ import type {
   AttendanceDailyRow,
   AttendanceDevice,
   AttendanceEmployee,
+  AttendanceEmployeeCounts,
   AttendancePeriodSummary,
   AttendancePolicy,
   AttendancePunch,
@@ -11,12 +12,17 @@ import type {
   CreateAttendanceCorrectionRequestPayload,
   CreateAttendanceDevicePayload,
   CreateAttendanceEmployeePayload,
+  CreateHrOrgOptionPayload,
   CreateManualAttendancePunchPayload,
+  HrOrgOption,
+  HrOrgOptionKind,
+  ListAttendanceEmployeesQuery,
   ReviewAttendanceCorrectionRequestPayload,
   SimulateAttendancePunchPayload,
   UpdateAttendanceDevicePayload,
   UpdateAttendanceEmployeePayload,
   UpdateAttendancePolicyPayload,
+  UpdateHrOrgOptionPayload,
 } from '@laam/types';
 
 import { apiRequest } from '@/lib/api/client';
@@ -37,6 +43,19 @@ function rangeQuery(
   if (filters?.teamId) q.set('teamId', filters.teamId);
   if (filters?.customRoleId) q.set('customRoleId', filters.customRoleId);
   return `?${q.toString()}`;
+}
+
+function employeeListQuery(filters?: ListAttendanceEmployeesQuery) {
+  if (!filters) return '';
+  const q = new URLSearchParams();
+  if (filters.q?.trim()) q.set('q', filters.q.trim());
+  if (filters.status && filters.status !== 'all') q.set('status', filters.status);
+  if (filters.department?.trim()) q.set('department', filters.department.trim());
+  if (filters.designation?.trim()) {
+    q.set('designation', filters.designation.trim());
+  }
+  const suffix = q.toString();
+  return suffix ? `?${suffix}` : '';
 }
 
 export const attendanceApi = {
@@ -145,7 +164,39 @@ export const attendanceApi = {
         body: JSON.stringify(payload ?? {}),
       },
     ),
-  listEmployees: () => apiRequest<AttendanceEmployee[]>(`${base}/employees`),
+  listEmployees: (filters?: ListAttendanceEmployeesQuery) =>
+    apiRequest<AttendanceEmployee[]>(
+      `${base}/employees${employeeListQuery(filters)}`,
+    ),
+  employeeCounts: () =>
+    apiRequest<AttendanceEmployeeCounts>(`${base}/employees/counts`),
+  syncEmployeesFromUsers: () =>
+    apiRequest<{
+      created: number;
+      alreadyLinked: number;
+      linkedByEmail?: number;
+    }>(`${base}/employees/sync-from-users`, { method: 'POST' }),
+  listHrOptions: (kind?: HrOrgOptionKind, includeInactive = false) => {
+    const q = new URLSearchParams();
+    if (kind) q.set('kind', kind);
+    if (includeInactive) q.set('includeInactive', '1');
+    const suffix = q.toString() ? `?${q.toString()}` : '';
+    return apiRequest<HrOrgOption[]>(`${base}/hr-options${suffix}`);
+  },
+  createHrOption: (payload: CreateHrOrgOptionPayload) =>
+    apiRequest<HrOrgOption>(`${base}/hr-options`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateHrOption: (id: string, payload: UpdateHrOrgOptionPayload) =>
+    apiRequest<HrOrgOption>(`${base}/hr-options/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteHrOption: (id: string) =>
+    apiRequest<{ ok: boolean }>(`${base}/hr-options/${id}`, {
+      method: 'DELETE',
+    }),
   createEmployee: (payload: CreateAttendanceEmployeePayload) =>
     apiRequest<AttendanceEmployee>(`${base}/employees`, {
       method: 'POST',
@@ -158,6 +209,15 @@ export const attendanceApi = {
     }),
   deleteEmployee: (id: string) =>
     apiRequest<{ ok: boolean }>(`${base}/employees/${id}`, { method: 'DELETE' }),
+  uploadEmployeePhoto: (id: string, file: File) => {
+    const body = new FormData();
+    body.append('file', file);
+    return apiRequest<AttendanceEmployee>(`${base}/employees/${id}/photo`, {
+      method: 'POST',
+      body,
+      json: false,
+    });
+  },
   listPunches: (params?: {
     limit?: number;
     deviceId?: string;

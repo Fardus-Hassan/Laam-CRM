@@ -23,6 +23,8 @@ import {
 import { toast } from 'sonner';
 
 import { Can } from '@/components/auth/can';
+import { CrmDataTable, useClientPagedRows } from '@/components/data-table';
+import { CRM_PAGE_SIZE_OPTIONS } from '@/components/data-table/page-size-options';
 import { ExportMenu } from '@/components/export-menu';
 import { PageShell } from '@/components/layout/page-shell';
 import { FormField } from '@/components/form/form-field';
@@ -49,6 +51,10 @@ import {
 import { payrollApi } from '@/features/payroll/api/payroll-api';
 import { PayrollAllowanceDetailsBlock } from '@/features/payroll/components/payroll-allowance-details';
 import { PayrollIncentiveDetailsBlock } from '@/features/payroll/components/payroll-incentive-details';
+import {
+  buildPayrollLineColumns,
+  buildSalaryProfileColumns,
+} from '@/features/payroll/components/payroll-table-columns';
 import { parseAllowanceLines } from '@/features/payroll/lib/allowance-details';
 import {
   metricTypeLabel,
@@ -171,6 +177,15 @@ export function HrPayrollPage() {
     );
   }, [period, query]);
 
+  const linesPaged = useClientPagedRows(lines, {
+    initialPageSize: 25,
+    resetKey: `${yearMonth}|${query}`,
+  });
+
+  const profilesPaged = useClientPagedRows(profiles, {
+    initialPageSize: 25,
+  });
+
   const profileByEmployee = React.useMemo(() => {
     const map = new Map<string, EmployeeSalaryProfile>();
     for (const p of profiles) {
@@ -178,6 +193,52 @@ export function HrPayrollPage() {
     }
     return map;
   }, [profiles]);
+
+  const loadProfileIntoForm = React.useCallback(
+    (employeeId: string) => {
+      setEditEmployeeId(employeeId);
+      const p = profileByEmployee.get(employeeId);
+      const next: Record<string, string> = {};
+      for (const t of activeAllowanceTypes) {
+        const fromProfile = p?.allowances?.find(
+          (a) => a.allowanceTypeId === t.id,
+        );
+        next[t.id] = String(fromProfile?.amountBdt ?? 0);
+      }
+      setAllowanceAmounts(next);
+      if (!p) {
+        setBasicBdt('5600');
+        setExpectedWorkingDays('26');
+        setLatePenaltyBdt('0');
+        return;
+      }
+      setBasicBdt(String(p.basicBdt));
+      setExpectedWorkingDays(String(p.expectedWorkingDays));
+      setLatePenaltyBdt(String(p.latePenaltyBdt));
+      setEffectiveFrom(p.effectiveFrom);
+    },
+    [profileByEmployee, activeAllowanceTypes],
+  );
+
+  const payrollLineColumns = React.useMemo(
+    () =>
+      buildPayrollLineColumns({
+        onSelect: setSelectedLine,
+      }),
+    [],
+  );
+
+  const salaryProfileColumns = React.useMemo(
+    () =>
+      buildSalaryProfileColumns({
+        canManage,
+        onEdit: (employeeId) => {
+          setTab('salaries');
+          loadProfileIntoForm(employeeId);
+        },
+      }),
+    [canManage, loadProfileIntoForm],
+  );
 
   async function handleSaveSettings() {
     setBusy(true);
@@ -286,29 +347,6 @@ export function HrPayrollPage() {
     }
   }
 
-  function loadProfileIntoForm(employeeId: string) {
-    setEditEmployeeId(employeeId);
-    const p = profileByEmployee.get(employeeId);
-    const next: Record<string, string> = {};
-    for (const t of activeAllowanceTypes) {
-      const fromProfile = p?.allowances?.find(
-        (a) => a.allowanceTypeId === t.id,
-      );
-      next[t.id] = String(fromProfile?.amountBdt ?? 0);
-    }
-    setAllowanceAmounts(next);
-    if (!p) {
-      setBasicBdt('5600');
-      setExpectedWorkingDays('26');
-      setLatePenaltyBdt('0');
-      return;
-    }
-    setBasicBdt(String(p.basicBdt));
-    setExpectedWorkingDays(String(p.expectedWorkingDays));
-    setLatePenaltyBdt(String(p.latePenaltyBdt));
-    setEffectiveFrom(p.effectiveFrom);
-  }
-
   async function handleAddAllowanceType() {
     const name = newAllowanceName.trim();
     if (!name) {
@@ -371,8 +409,9 @@ export function HrPayrollPage() {
     <PageShell
       title="Payroll"
       description="Monthly salary runs from attendance, unpaid leave, and approved incentive."
-      actions={
-        <div className="flex flex-wrap items-center gap-2">
+    >
+      <div className={cn('flex flex-col', ORDER_PAGE_GAP)}>
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <Button variant="outline" size="sm" asChild>
             <Link href="/dashboard/hr/my-payslip">My payslip</Link>
           </Button>
@@ -386,9 +425,6 @@ export function HrPayrollPage() {
             Refresh
           </Button>
         </div>
-      }
-    >
-      <div className={cn('flex flex-col', ORDER_PAGE_GAP)}>
         <LeaveSegmentedControl
           value={tab}
           onChange={setTab}
@@ -630,72 +666,26 @@ export function HrPayrollPage() {
                         : 'Ask HR to generate payroll for this month.'
                     }
                   />
-                ) : lines.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No matching employees.
-                  </p>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[880px] text-left text-sm">
-                      <thead className="border-b text-xs text-muted-foreground">
-                        <tr>
-                          <th className="py-2 pr-3 font-medium">Employee</th>
-                          <th className="py-2 pr-3 font-medium">Basic</th>
-                          <th className="py-2 pr-3 font-medium">Allow.</th>
-                          <th className="py-2 pr-3 font-medium">Incentive</th>
-                          <th className="py-2 pr-3 font-medium">Absent</th>
-                          <th className="py-2 pr-3 font-medium">Deductions</th>
-                          <th className="py-2 pr-3 font-medium">Net</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {lines.map((line) => (
-                          <tr
-                            key={line.id}
-                            className="cursor-pointer border-b border-border/60 hover:bg-muted/40"
-                            onClick={() => setSelectedLine(line)}
-                          >
-                            <td className="py-2.5 pr-3">
-                              <div className="font-medium">
-                                {line.employeeName}
-                              </div>
-                              <div className="text-xs text-muted-foreground">
-                                {[line.employeeCode, line.department]
-                                  .filter(Boolean)
-                                  .join(' · ') || '—'}
-                              </div>
-                            </td>
-                            <td className="py-2.5 pr-3 tabular-nums">
-                              ৳{money(line.basicBdt)}
-                            </td>
-                            <td className="py-2.5 pr-3 tabular-nums">
-                              ৳{money(line.allowancesBdt)}
-                            </td>
-                            <td className="py-2.5 pr-3 tabular-nums">
-                              ৳
-                              {money(
-                                line.incentiveBdt +
-                                  line.attendanceBonusBdt +
-                                  line.specialBonusBdt,
-                              )}
-                            </td>
-                            <td className="py-2.5 pr-3 tabular-nums">
-                              {line.absentDays}
-                              {line.unpaidLeaveDays
-                                ? ` +${line.unpaidLeaveDays} UL`
-                                : ''}
-                            </td>
-                            <td className="py-2.5 pr-3 tabular-nums text-amber-800 dark:text-amber-300">
-                              ৳{money(line.deductionsBdt)}
-                            </td>
-                            <td className="py-2.5 pr-3 font-semibold tabular-nums">
-                              ৳{money(line.netBdt)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <CrmDataTable
+                    columns={payrollLineColumns}
+                    data={linesPaged.pageRows}
+                    getRowId={(row) => row.id}
+                    emptyMessage="No matching employees."
+                    isLoading={loading}
+                    minTableWidth={880}
+                    density="compact"
+                    entityLabel="payslips"
+                    enableRowSelection={false}
+                    showToolbar={false}
+                    page={linesPaged.page}
+                    pageSize={linesPaged.pageSize}
+                    total={linesPaged.total}
+                    pageSizeOptions={[...CRM_PAGE_SIZE_OPTIONS]}
+                    onPageChange={linesPaged.setPage}
+                    onPageSizeChange={linesPaged.setPageSize}
+                    showPagination={linesPaged.showPagination}
+                  />
                 )}
               </CardContent>
             </Card>
@@ -967,63 +957,24 @@ export function HrPayrollPage() {
                     description="Seed from the org incentive template or add per employee."
                   />
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[720px] text-left text-sm">
-                      <thead className="border-b text-xs text-muted-foreground">
-                        <tr>
-                          <th className="py-2 pr-3 font-medium">Employee</th>
-                          <th className="py-2 pr-3 font-medium">Basic</th>
-                          <th className="py-2 pr-3 font-medium">Allowances</th>
-                          <th className="py-2 pr-3 font-medium">Gross</th>
-                          <th className="py-2 pr-3 font-medium">From</th>
-                          <th className="py-2 font-medium" />
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {profiles.map((p) => (
-                          <tr
-                            key={p.id}
-                            className="border-b border-border/60"
-                          >
-                            <td className="py-2.5 pr-3">
-                              <div className="font-medium">
-                                {p.employeeName}
-                              </div>
-                              <div className="text-xs text-muted-foreground">
-                                {p.employeeCode || '—'}
-                              </div>
-                            </td>
-                            <td className="py-2.5 pr-3 tabular-nums">
-                              ৳{money(p.basicBdt)}
-                            </td>
-                            <td className="py-2.5 pr-3 tabular-nums">
-                              ৳{money(p.allowancesTotalBdt)}
-                            </td>
-                            <td className="py-2.5 pr-3 font-medium tabular-nums">
-                              ৳{money(p.grossBdt)}
-                            </td>
-                            <td className="py-2.5 pr-3 tabular-nums text-muted-foreground">
-                              {p.effectiveFrom}
-                            </td>
-                            <td className="py-2.5">
-                              {canManage ? (
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={() => {
-                                    setTab('salaries');
-                                    loadProfileIntoForm(p.employeeId);
-                                  }}
-                                >
-                                  Edit
-                                </Button>
-                              ) : null}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <CrmDataTable
+                    columns={salaryProfileColumns}
+                    data={profilesPaged.pageRows}
+                    getRowId={(row) => row.id}
+                    emptyMessage="No salary profiles."
+                    minTableWidth={720}
+                    density="compact"
+                    entityLabel="profiles"
+                    enableRowSelection={false}
+                    showToolbar={false}
+                    page={profilesPaged.page}
+                    pageSize={profilesPaged.pageSize}
+                    total={profilesPaged.total}
+                    pageSizeOptions={[...CRM_PAGE_SIZE_OPTIONS]}
+                    onPageChange={profilesPaged.setPage}
+                    onPageSizeChange={profilesPaged.setPageSize}
+                    showPagination={profilesPaged.showPagination}
+                  />
                 )}
               </CardContent>
             </Card>

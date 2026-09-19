@@ -4,23 +4,31 @@ import {
   Controller,
   Delete,
   Get,
+  MaxFileSizeValidator,
   Param,
+  ParseFilePipe,
   Post,
   Put,
   Query,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   createAttendanceCorrectionRequestPayloadSchema,
   createAttendanceDevicePayloadSchema,
   createAttendanceEmployeePayloadSchema,
+  createHrOrgOptionPayloadSchema,
   createManualAttendancePunchPayloadSchema,
   reviewAttendanceCorrectionRequestPayloadSchema,
   simulateAttendancePunchPayloadSchema,
   updateAttendanceDevicePayloadSchema,
   updateAttendanceEmployeePayloadSchema,
   updateAttendancePolicyPayloadSchema,
+  updateHrOrgOptionPayloadSchema,
 } from '@laam/types';
+import { memoryStorage } from 'multer';
 
 import {
   CurrentUser,
@@ -359,21 +367,102 @@ export class AttendanceController {
 
   @Get('employees')
   @RequirePermissions('settings.manage', 'attendance.view', 'attendance.manage')
-  listEmployees(@CurrentUser() user: AuthUserPayload) {
+  listEmployees(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('q') q?: string,
+    @Query('status') status?: string,
+    @Query('department') department?: string,
+    @Query('designation') designation?: string,
+  ) {
     this.attendance.requireOrg(user.organizationId);
-    return this.attendance.listEmployees(user.organizationId!);
+    const filters = {
+      q: q?.trim() || undefined,
+      status:
+        status === 'all' || status === 'active' || status === 'inactive'
+          ? status
+          : undefined,
+      department: department?.trim() || undefined,
+      designation: designation?.trim() || undefined,
+    };
+    return this.attendance.listEmployees(user.organizationId!, filters);
+  }
+
+  @Get('employees/counts')
+  @RequirePermissions('settings.manage', 'attendance.view', 'attendance.manage')
+  employeeCounts(@CurrentUser() user: AuthUserPayload) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.attendance.employeeCounts(user.organizationId!);
+  }
+
+  @Get('hr-options')
+  @RequirePermissions('settings.manage', 'attendance.view', 'attendance.manage')
+  listHrOptions(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('kind') kind?: string,
+    @Query('includeInactive') includeInactive?: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const parsedKind =
+      kind === 'department' || kind === 'designation' ? kind : undefined;
+    return this.attendance.listHrOptions(
+      user.organizationId!,
+      parsedKind,
+      includeInactive === '1' || includeInactive === 'true',
+    );
+  }
+
+  @Post('hr-options')
+  @RequirePermissions('settings.manage', 'attendance.manage')
+  createHrOption(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+    this.attendance.requireOrg(user.organizationId);
+    const payload = parseBody(createHrOrgOptionPayloadSchema, body);
+    return this.attendance.createHrOption(user.organizationId!, payload);
+  }
+
+  @Put('hr-options/:id')
+  @RequirePermissions('settings.manage', 'attendance.manage')
+  updateHrOption(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const payload = parseBody(updateHrOrgOptionPayloadSchema, body);
+    return this.attendance.updateHrOption(user.organizationId!, id, payload);
+  }
+
+  @Delete('hr-options/:id')
+  @RequirePermissions('settings.manage', 'attendance.manage')
+  async deleteHrOption(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    await this.attendance.deleteHrOption(user.organizationId!, id);
+    return { ok: true };
   }
 
   @Post('employees')
-  @RequirePermissions('settings.manage')
+  @RequirePermissions('settings.manage', 'attendance.manage')
   createEmployee(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
     this.attendance.requireOrg(user.organizationId);
     const payload = parseBody(createAttendanceEmployeePayloadSchema, body);
-    return this.attendance.createEmployee(user.organizationId!, payload);
+    return this.attendance.createEmployee(
+      user.organizationId!,
+      payload,
+      user.userId,
+    );
+  }
+
+  @Post('employees/sync-from-users')
+  @RequirePermissions('settings.manage', 'attendance.manage')
+  syncEmployeesFromUsers(@CurrentUser() user: AuthUserPayload) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.attendance.syncEmployeesFromUsers(user.organizationId!);
   }
 
   @Put('employees/:id')
-  @RequirePermissions('settings.manage')
+  @RequirePermissions('settings.manage', 'attendance.manage')
   updateEmployee(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
@@ -381,15 +470,42 @@ export class AttendanceController {
   ) {
     this.attendance.requireOrg(user.organizationId);
     const payload = parseBody(updateAttendanceEmployeePayloadSchema, body);
-    return this.attendance.updateEmployee(user.organizationId!, id, payload);
+    return this.attendance.updateEmployee(
+      user.organizationId!,
+      id,
+      payload,
+      user.userId,
+    );
   }
 
   @Delete('employees/:id')
-  @RequirePermissions('settings.manage')
+  @RequirePermissions('settings.manage', 'attendance.manage')
   async deleteEmployee(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
     this.attendance.requireOrg(user.organizationId);
     await this.attendance.deleteEmployee(user.organizationId!, id);
     return { ok: true };
+  }
+
+  @Post('employees/:id/photo')
+  @RequirePermissions('settings.manage', 'attendance.manage')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: 2 * 1024 * 1024 },
+    }),
+  )
+  uploadEmployeePhoto(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @UploadedFile(
+      new ParseFilePipe({
+        validators: [new MaxFileSizeValidator({ maxSize: 2 * 1024 * 1024 })],
+      }),
+    )
+    file: { buffer: Buffer; mimetype: string; size: number; originalname: string },
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.attendance.uploadEmployeePhoto(user.organizationId!, id, file);
   }
 
   @Get('punches')

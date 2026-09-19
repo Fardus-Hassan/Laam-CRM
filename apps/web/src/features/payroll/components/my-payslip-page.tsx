@@ -114,8 +114,9 @@ export function MyPayslipPage() {
     <PageShell
       title="My payslip"
       description="Approved and paid salary slips linked to your attendance profile."
-      actions={
-        <div className="flex flex-wrap gap-2">
+    >
+      <div className={cn('flex flex-col', ORDER_PAGE_GAP)}>
+        <div className="flex flex-wrap justify-end gap-2">
           <Button variant="outline" size="sm" asChild>
             <Link href="/dashboard/hr/payroll">HR payroll</Link>
           </Button>
@@ -129,9 +130,6 @@ export function MyPayslipPage() {
             Refresh
           </Button>
         </div>
-      }
-    >
-      <div className={cn('flex flex-col', ORDER_PAGE_GAP)}>
         <Card className={ORDER_CARD_CLASS}>
           <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
             <CardTitle className="text-sm">Payslips</CardTitle>

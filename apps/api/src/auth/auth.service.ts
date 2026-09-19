@@ -591,6 +591,20 @@ export class AuthService {
         ? (customTemplate as DashboardTemplate)
         : ROLE_DASHBOARD_TEMPLATE[systemRole];
 
+    let avatarUrl: string | undefined;
+    if (user.organizationId) {
+      const employee = await this.prisma.attendanceEmployee.findFirst({
+        where: {
+          organizationId: user.organizationId,
+          userId: user.id,
+          isActive: true,
+        },
+        select: { imageUrl: true },
+      });
+      const url = employee?.imageUrl?.trim();
+      if (url) avatarUrl = url;
+    }
+
     return {
       user: {
         id: user.id,
@@ -598,6 +612,7 @@ export class AuthService {
         email: user.email,
         role: systemRole,
         organizationId: organization.id,
+        ...(avatarUrl ? { avatarUrl } : {}),
         customRoleId: user.customRoleId ?? undefined,
         customRoleName: user.customRole?.name?.trim() || undefined,
         dashboardTemplate,

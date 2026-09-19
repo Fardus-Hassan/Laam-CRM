@@ -29,6 +29,7 @@ import {
 import { EmailService } from '../email/email.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { tenantWebUrl } from '../common/tenant.util';
+import { HrPeopleService } from './hr-people.service';
 import { NotificationsService } from './notifications.service';
 
 type TenantRole = Exclude<UserRole, 'super_admin'>;
@@ -115,6 +116,7 @@ export class RbacService {
     private readonly prisma: PrismaService,
     private readonly email: EmailService,
     private readonly notifications: NotificationsService,
+    private readonly hrPeople: HrPeopleService,
   ) {}
 
   private emitSafe(task: Promise<unknown>) {
@@ -211,6 +213,13 @@ export class RbacService {
         excludeUserId: user.id,
       }),
     );
+
+    // CRM user = company person → always provision HR employee profile
+    await this.hrPeople.ensureEmployeeForUser(organizationId, {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+    });
 
     return this.toTenantUser(user);
   }

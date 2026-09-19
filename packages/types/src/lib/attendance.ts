@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { userRoleSchema } from './roles.js';
+
 export const attendanceDeviceSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -41,16 +43,51 @@ const hmTime = z
   .nullable()
   .optional();
 
+const ymdOptional = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
+  .optional()
+  .nullable();
+
+export const employmentTypeSchema = z.enum([
+  'full_time',
+  'part_time',
+  'contract',
+  'intern',
+]);
+export type EmploymentType = z.infer<typeof employmentTypeSchema>;
+
+export const employeeGenderSchema = z.enum([
+  'male',
+  'female',
+  'other',
+  'prefer_not_to_say',
+]);
+export type EmployeeGender = z.infer<typeof employeeGenderSchema>;
+
 export const attendanceEmployeeSchema = z.object({
   id: z.string(),
   devicePin: z.string(),
   name: z.string(),
   employeeCode: z.string().nullable().optional(),
   phone: z.string().nullable().optional(),
+  email: z.string().nullable().optional(),
   department: z.string().nullable().optional(),
+  designation: z.string().nullable().optional(),
+  joiningDate: z.string().nullable().optional(),
+  employmentType: employmentTypeSchema.nullable().optional(),
+  dateOfBirth: z.string().nullable().optional(),
+  gender: employeeGenderSchema.nullable().optional(),
+  nid: z.string().nullable().optional(),
+  address: z.string().nullable().optional(),
+  emergencyContactName: z.string().nullable().optional(),
+  emergencyContactPhone: z.string().nullable().optional(),
+  imageUrl: z.string().nullable().optional(),
   userId: z.string().nullable().optional(),
   userName: z.string().nullable().optional(),
   userEmail: z.string().nullable().optional(),
+  /** Linked CRM user status: active | invited | suspended */
+  userStatus: z.string().nullable().optional(),
   managerUserId: z.string().nullable().optional(),
   managerName: z.string().nullable().optional(),
   managerEmail: z.string().nullable().optional(),
@@ -63,25 +100,63 @@ export const attendanceEmployeeSchema = z.object({
 });
 export type AttendanceEmployee = z.infer<typeof attendanceEmployeeSchema>;
 
+const employeeProfileFields = {
+  employeeCode: z.string().trim().max(60).optional().nullable(),
+  phone: z.string().trim().max(30).optional().nullable(),
+  email: z.string().email().max(160).optional().nullable().or(z.literal('')),
+  department: z.string().trim().max(80).optional().nullable(),
+  designation: z.string().trim().max(80).optional().nullable(),
+  joiningDate: ymdOptional,
+  employmentType: employmentTypeSchema.optional().nullable(),
+  dateOfBirth: ymdOptional,
+  gender: employeeGenderSchema.optional().nullable(),
+  nid: z.string().trim().max(40).optional().nullable(),
+  address: z.string().trim().max(500).optional().nullable(),
+  emergencyContactName: z.string().trim().max(120).optional().nullable(),
+  emergencyContactPhone: z.string().trim().max(30).optional().nullable(),
+  userId: z.string().uuid().optional().nullable(),
+  managerUserId: z.string().uuid().optional().nullable(),
+  workStartTime: hmTime,
+  workEndTime: hmTime,
+  isActive: z.boolean().optional(),
+};
+
+/** Optional CRM invite when creating an employee (central people entry). */
+export const inviteCrmLoginPayloadSchema = z.object({
+  email: z.string().email(),
+  customRoleId: z.string().min(1),
+  systemRole: userRoleSchema.optional(),
+});
+export type InviteCrmLoginPayload = z.infer<typeof inviteCrmLoginPayloadSchema>;
+
 export const createAttendanceEmployeePayloadSchema = z
   .object({
-    devicePin: z.string().trim().min(1).max(40),
+    /** Optional — auto-allocated when empty. */
+    devicePin: z.string().trim().max(40).optional().nullable(),
     name: z.string().trim().max(120).optional().nullable(),
-    employeeCode: z.string().trim().max(60).optional().nullable(),
-    phone: z.string().trim().max(30).optional().nullable(),
-    department: z.string().trim().max(80).optional().nullable(),
-    userId: z.string().uuid().optional().nullable(),
-    managerUserId: z.string().uuid().optional().nullable(),
-    workStartTime: hmTime,
-    workEndTime: hmTime,
-    isActive: z.boolean().optional(),
+    ...employeeProfileFields,
+    inviteCrmLogin: inviteCrmLoginPayloadSchema.optional().nullable(),
   })
   .superRefine((value, ctx) => {
-    if (!value.userId && !value.name?.trim()) {
+    if (value.userId && value.inviteCrmLogin) {
       ctx.addIssue({
         code: 'custom',
-        message: 'Name is required when no CRM user is linked',
+        message: 'Link an existing user or invite a new login — not both',
+        path: ['inviteCrmLogin'],
+      });
+    }
+    if (!value.userId && !value.inviteCrmLogin && !value.name?.trim()) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Name is required when no CRM user is linked or invited',
         path: ['name'],
+      });
+    }
+    if (value.inviteCrmLogin && !value.email?.trim() && !value.inviteCrmLogin.email) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Email is required to invite CRM login',
+        path: ['email'],
       });
     }
   });
@@ -89,20 +164,86 @@ export type CreateAttendanceEmployeePayload = z.infer<
   typeof createAttendanceEmployeePayloadSchema
 >;
 
-export const updateAttendanceEmployeePayloadSchema = z.object({
-  devicePin: z.string().trim().min(1).max(40).optional(),
-  name: z.string().trim().max(120).optional().nullable(),
-  employeeCode: z.string().trim().max(60).optional().nullable(),
-  phone: z.string().trim().max(30).optional().nullable(),
-  department: z.string().trim().max(80).optional().nullable(),
-  userId: z.string().uuid().optional().nullable(),
-  managerUserId: z.string().uuid().optional().nullable(),
-  workStartTime: hmTime,
-  workEndTime: hmTime,
-  isActive: z.boolean().optional(),
-});
+export const updateAttendanceEmployeePayloadSchema = z
+  .object({
+    devicePin: z.string().trim().min(1).max(40).optional(),
+    name: z.string().trim().max(120).optional().nullable(),
+    ...employeeProfileFields,
+    inviteCrmLogin: inviteCrmLoginPayloadSchema.optional().nullable(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.userId && value.inviteCrmLogin) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Link an existing user or invite a new login — not both',
+        path: ['inviteCrmLogin'],
+      });
+    }
+  });
 export type UpdateAttendanceEmployeePayload = z.infer<
   typeof updateAttendanceEmployeePayloadSchema
+>;
+
+export const syncEmployeesFromUsersResultSchema = z.object({
+  created: z.number().int(),
+  alreadyLinked: z.number().int(),
+  linkedByEmail: z.number().int().optional(),
+});
+export type SyncEmployeesFromUsersResult = z.infer<
+  typeof syncEmployeesFromUsersResultSchema
+>;
+
+export const hrOrgOptionKindSchema = z.enum(['department', 'designation']);
+export type HrOrgOptionKind = z.infer<typeof hrOrgOptionKindSchema>;
+
+export const hrOrgOptionSchema = z.object({
+  id: z.string(),
+  kind: hrOrgOptionKindSchema,
+  label: z.string(),
+  slug: z.string(),
+  sortOrder: z.number().int(),
+  isActive: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type HrOrgOption = z.infer<typeof hrOrgOptionSchema>;
+
+export const createHrOrgOptionPayloadSchema = z.object({
+  kind: hrOrgOptionKindSchema,
+  label: z.string().trim().min(1).max(80),
+  sortOrder: z.number().int().min(0).optional(),
+  isActive: z.boolean().optional(),
+});
+export type CreateHrOrgOptionPayload = z.infer<
+  typeof createHrOrgOptionPayloadSchema
+>;
+
+export const updateHrOrgOptionPayloadSchema = z.object({
+  label: z.string().trim().min(1).max(80).optional(),
+  sortOrder: z.number().int().min(0).optional(),
+  isActive: z.boolean().optional(),
+});
+export type UpdateHrOrgOptionPayload = z.infer<
+  typeof updateHrOrgOptionPayloadSchema
+>;
+
+export const listAttendanceEmployeesQuerySchema = z.object({
+  q: z.string().trim().max(120).optional(),
+  status: z.enum(['all', 'active', 'inactive']).optional(),
+  department: z.string().trim().max(80).optional(),
+  designation: z.string().trim().max(80).optional(),
+});
+export type ListAttendanceEmployeesQuery = z.infer<
+  typeof listAttendanceEmployeesQuerySchema
+>;
+
+export const attendanceEmployeeCountsSchema = z.object({
+  total: z.number().int(),
+  active: z.number().int(),
+  inactive: z.number().int(),
+});
+export type AttendanceEmployeeCounts = z.infer<
+  typeof attendanceEmployeeCountsSchema
 >;
 
 export const attendancePunchSchema = z.object({

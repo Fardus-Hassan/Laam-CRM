@@ -6,6 +6,12 @@ import { Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Can } from '@/components/auth/can';
+import {
+  CrmDataTable,
+  useClientPagedRows,
+  type CrmColumnDef,
+} from '@/components/data-table';
+import { CRM_PAGE_SIZE_OPTIONS } from '@/components/data-table/page-size-options';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -18,6 +24,68 @@ import {
 } from '@/features/orders/components/create-order/section-layout';
 import { cn } from '@/lib/utils';
 
+function buildManualPunchColumns(actions: {
+  deletingId: string | null;
+  onDelete: (id: string) => void;
+}): CrmColumnDef<AttendancePunch>[] {
+  return [
+    {
+      id: 'when',
+      accessorKey: 'punchedAt',
+      header: 'When',
+      meta: { priority: 'primary', label: 'When' },
+      cell: ({ row }) => formatAttendanceDateTime(row.original.punchedAt),
+    },
+    {
+      id: 'pin',
+      accessorKey: 'devicePin',
+      header: 'PIN',
+      meta: { priority: 'primary', label: 'PIN' },
+      cell: ({ row }) => (
+        <span className="font-mono">{row.original.devicePin}</span>
+      ),
+    },
+    {
+      id: 'employee',
+      accessorKey: 'employeeName',
+      header: 'Employee',
+      meta: { priority: 'primary', label: 'Employee' },
+      cell: ({ row }) => row.original.employeeName ?? '—',
+    },
+    {
+      id: 'source',
+      header: 'Source',
+      meta: { priority: 'secondary', label: 'Source' },
+      cell: () => (
+        <Badge variant="secondary" className="text-[10px]">
+          Manual
+        </Badge>
+      ),
+    },
+    {
+      id: 'actions',
+      header: '',
+      enableSorting: false,
+      meta: { priority: 'primary', label: 'Actions', align: 'middle' },
+      size: 48,
+      cell: ({ row }) => (
+        <Can permission={['attendance.manage', 'settings.manage']}>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={actions.deletingId === row.original.id}
+            onClick={() => void actions.onDelete(row.original.id)}
+            aria-label="Undo manual punch"
+          >
+            <Trash2 className="size-3.5" />
+          </Button>
+        </Can>
+      ),
+    },
+  ];
+}
+
 /** Recent MANUAL punches with undo (soft-delete) for HR. */
 export function HrManualPunchesCard({
   punches,
@@ -28,6 +96,26 @@ export function HrManualPunchesCard({
   deletingId: string | null;
   onDelete: (id: string) => void | Promise<void>;
 }) {
+  const {
+    page,
+    pageSize,
+    pageRows,
+    total,
+    pageSizeOptions,
+    setPage,
+    setPageSize,
+    showPagination,
+  } = useClientPagedRows(punches, { initialPageSize: 10 });
+
+  const columns = React.useMemo(
+    () =>
+      buildManualPunchColumns({
+        deletingId,
+        onDelete: (id) => void onDelete(id),
+      }),
+    [deletingId, onDelete],
+  );
+
   return (
     <Card className={ORDER_CARD_CLASS}>
       <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
@@ -37,55 +125,26 @@ export function HrManualPunchesCard({
         <p className="mb-3 text-xs text-muted-foreground">
           Undo a wrong correction here. Device punches are never removed.
         </p>
-        {!punches.length ? (
-          <p className="text-sm text-muted-foreground">
-            No manual punches yet. Use Add punch or approve a correction request.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] text-left text-xs">
-              <thead className="text-muted-foreground">
-                <tr className="border-b">
-                  <th className="py-2 pr-2 font-medium">When</th>
-                  <th className="py-2 pr-2 font-medium">PIN</th>
-                  <th className="py-2 pr-2 font-medium">Employee</th>
-                  <th className="py-2 pr-2 font-medium">Source</th>
-                  <th className="py-2 font-medium" />
-                </tr>
-              </thead>
-              <tbody>
-                {punches.map((punch) => (
-                  <tr key={punch.id} className="border-b border-border/60">
-                    <td className="py-2 pr-2">
-                      {formatAttendanceDateTime(punch.punchedAt)}
-                    </td>
-                    <td className="py-2 pr-2 font-mono">{punch.devicePin}</td>
-                    <td className="py-2 pr-2">{punch.employeeName ?? '—'}</td>
-                    <td className="py-2 pr-2">
-                      <Badge variant="secondary" className="text-[10px]">
-                        Manual
-                      </Badge>
-                    </td>
-                    <td className="py-2">
-                      <Can permission={['attendance.manage', 'settings.manage']}>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          disabled={deletingId === punch.id}
-                          onClick={() => void onDelete(punch.id)}
-                          aria-label="Undo manual punch"
-                        >
-                          <Trash2 className="size-3.5" />
-                        </Button>
-                      </Can>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <CrmDataTable
+          columns={columns}
+          data={pageRows}
+          getRowId={(row) => row.id}
+          emptyMessage="No manual punches yet. Use Add punch or approve a correction request."
+          minTableWidth={560}
+          density="compact"
+          entityLabel="punches"
+          enableRowSelection={false}
+          showToolbar={false}
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          pageSizeOptions={
+            pageSizeOptions.length ? pageSizeOptions : [...CRM_PAGE_SIZE_OPTIONS]
+          }
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          showPagination={showPagination}
+        />
       </CardContent>
     </Card>
   );

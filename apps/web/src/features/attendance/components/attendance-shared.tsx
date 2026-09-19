@@ -13,6 +13,12 @@ import {
   Search,
 } from 'lucide-react';
 
+import {
+  CrmDataTable,
+  type CrmColumnDef,
+  useClientPagedRows,
+} from '@/components/data-table';
+import { DataTableEmptyValue } from '@/components/data-table/cells';
 import { ExportMenu } from '@/components/export-menu';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -26,14 +32,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import {
   ORDER_CARD_CLASS,
   ORDER_SECTION_BODY_CLASS,
@@ -449,6 +447,123 @@ export function AttendanceDailyTable({
       });
     });
 
+  const filterKey = `${status}|${search}|${sortDir}|${showEmployee ? 1 : 0}`;
+  const paged = useClientPagedRows(visible, {
+    initialPageSize: 25,
+    resetKey: filterKey,
+  });
+
+  const columns = React.useMemo((): CrmColumnDef<AttendanceDailyRow>[] => {
+    const cols: CrmColumnDef<AttendanceDailyRow>[] = [
+      {
+        id: 'date',
+        accessorKey: 'date',
+        header: 'Date',
+        meta: { priority: 'primary', label: 'Date' },
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap font-medium">{row.original.date}</span>
+        ),
+      },
+    ];
+    if (showEmployee) {
+      cols.push({
+        id: 'employee',
+        accessorKey: 'employeeName',
+        header: 'Employee',
+        meta: { priority: 'primary', label: 'Employee' },
+        cell: ({ row }) => (
+          <div>
+            <div className="font-medium">{row.original.employeeName}</div>
+            <div className="text-[11px] text-muted-foreground">
+              PIN {row.original.devicePin}
+            </div>
+          </div>
+        ),
+      });
+    }
+    cols.push(
+      {
+        id: 'schedule',
+        header: 'Schedule',
+        meta: { priority: 'secondary', label: 'Schedule' },
+        cell: ({ row }) => (
+          <span className="text-xs text-muted-foreground">
+            {formatScheduleLabel(row.original.scheduleLabel)}
+          </span>
+        ),
+      },
+      {
+        id: 'status',
+        header: 'Status',
+        meta: { priority: 'primary', label: 'Status' },
+        cell: ({ row }) => statusBadge(row.original),
+      },
+      {
+        id: 'checkIn',
+        header: 'Check-in',
+        meta: { priority: 'secondary', label: 'Check-in' },
+        cell: ({ row }) => (
+          <div>
+            <span className={cn(row.original.isLate && 'text-amber-600')}>
+              {formatClock(row.original.checkInAt)}
+            </span>
+            {row.original.isLate ? (
+              <div className="text-[10px] text-amber-600">
+                {formatMinutes(row.original.lateMinutes)} late
+              </div>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        id: 'checkOut',
+        header: 'Check-out',
+        meta: { priority: 'secondary', label: 'Check-out' },
+        cell: ({ row }) => (
+          <div>
+            <span className={cn(row.original.isEarlyLeave && 'text-amber-600')}>
+              {formatClock(row.original.checkOutAt)}
+            </span>
+            {row.original.isEarlyLeave ? (
+              <div className="text-[10px] text-amber-600">
+                {formatMinutes(row.original.earlyLeaveMinutes)} early
+              </div>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        id: 'worked',
+        header: 'Worked',
+        meta: { priority: 'hidden-mobile', label: 'Worked' },
+        cell: ({ row }) => formatMinutes(row.original.workedMinutes),
+      },
+      {
+        id: 'late',
+        header: 'Late',
+        meta: { priority: 'hidden-mobile', label: 'Late' },
+        cell: ({ row }) =>
+          row.original.isLate ? (
+            formatMinutes(row.original.lateMinutes)
+          ) : (
+            <DataTableEmptyValue />
+          ),
+      },
+      {
+        id: 'early',
+        header: 'Early',
+        meta: { priority: 'hidden-mobile', label: 'Early' },
+        cell: ({ row }) =>
+          row.original.isEarlyLeave ? (
+            formatMinutes(row.original.earlyLeaveMinutes)
+          ) : (
+            <DataTableEmptyValue />
+          ),
+      },
+    );
+    return cols;
+  }, [showEmployee]);
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-2">
@@ -540,73 +655,23 @@ export function AttendanceDailyTable({
           No attendance rows match these filters.
         </p>
       ) : (
-        <div className="overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Date</TableHead>
-                {showEmployee ? <TableHead>Employee</TableHead> : null}
-                <TableHead>Schedule</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Check-in</TableHead>
-                <TableHead>Check-out</TableHead>
-                <TableHead>Worked</TableHead>
-                <TableHead>Late</TableHead>
-                <TableHead>Early</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {visible.map((row) => (
-                <TableRow key={`${row.employeeId}-${row.date}`}>
-                  <TableCell className="whitespace-nowrap font-medium">
-                    {row.date}
-                  </TableCell>
-                  {showEmployee ? (
-                    <TableCell>
-                      <div className="font-medium">{row.employeeName}</div>
-                      <div className="text-[11px] text-muted-foreground">
-                        PIN {row.devicePin}
-                      </div>
-                    </TableCell>
-                  ) : null}
-                  <TableCell className="text-xs text-muted-foreground">
-                    {formatScheduleLabel(row.scheduleLabel)}
-                  </TableCell>
-                  <TableCell>{statusBadge(row)}</TableCell>
-                  <TableCell>
-                    <span className={cn(row.isLate && 'text-amber-600')}>
-                      {formatClock(row.checkInAt)}
-                    </span>
-                    {row.isLate ? (
-                      <div className="text-[10px] text-amber-600">
-                        {formatMinutes(row.lateMinutes)} late
-                      </div>
-                    ) : null}
-                  </TableCell>
-                  <TableCell>
-                    <span className={cn(row.isEarlyLeave && 'text-amber-600')}>
-                      {formatClock(row.checkOutAt)}
-                    </span>
-                    {row.isEarlyLeave ? (
-                      <div className="text-[10px] text-amber-600">
-                        {formatMinutes(row.earlyLeaveMinutes)} early
-                      </div>
-                    ) : null}
-                  </TableCell>
-                  <TableCell>{formatMinutes(row.workedMinutes)}</TableCell>
-                  <TableCell>
-                    {row.isLate ? formatMinutes(row.lateMinutes) : '—'}
-                  </TableCell>
-                  <TableCell>
-                    {row.isEarlyLeave
-                      ? formatMinutes(row.earlyLeaveMinutes)
-                      : '—'}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+        <CrmDataTable
+          columns={columns}
+          data={paged.pageRows}
+          getRowId={(row) => `${row.employeeId}-${row.date}`}
+          density="compact"
+          entityLabel="rows"
+          enableRowSelection={false}
+          showToolbar={false}
+          minTableWidth={960}
+          page={paged.page}
+          pageSize={paged.pageSize}
+          total={paged.total}
+          pageSizeOptions={paged.pageSizeOptions}
+          onPageChange={paged.setPage}
+          onPageSizeChange={paged.setPageSize}
+          showPagination={paged.showPagination}
+        />
       )}
     </div>
   );
@@ -636,6 +701,58 @@ export function AttendanceTodayBoard({
       sensitivity: 'base',
     }),
   );
+
+  const paged = useClientPagedRows(todayRows, {
+    initialPageSize: 25,
+    resetKey: `${search}|${today}|${showEmployee ? 1 : 0}`,
+  });
+
+  const todayColumns = React.useMemo((): CrmColumnDef<AttendanceDailyRow>[] => {
+    const cols: CrmColumnDef<AttendanceDailyRow>[] = [];
+    if (showEmployee) {
+      cols.push({
+        id: 'employee',
+        accessorKey: 'employeeName',
+        header: 'Employee',
+        meta: { priority: 'primary', label: 'Employee' },
+        cell: ({ row }) => (
+          <div>
+            <div className="font-medium">{row.original.employeeName}</div>
+            <div className="text-[11px] text-muted-foreground">
+              PIN {row.original.devicePin}
+            </div>
+          </div>
+        ),
+      });
+    }
+    cols.push(
+      {
+        id: 'status',
+        header: 'Status',
+        meta: { priority: 'primary', label: 'Status' },
+        cell: ({ row }) => statusBadge(row.original),
+      },
+      {
+        id: 'checkIn',
+        header: 'Check-in',
+        meta: { priority: 'secondary', label: 'Check-in' },
+        cell: ({ row }) => formatClock(row.original.checkInAt),
+      },
+      {
+        id: 'checkOut',
+        header: 'Check-out',
+        meta: { priority: 'secondary', label: 'Check-out' },
+        cell: ({ row }) => formatClock(row.original.checkOutAt),
+      },
+      {
+        id: 'worked',
+        header: 'Worked',
+        meta: { priority: 'hidden-mobile', label: 'Worked' },
+        cell: ({ row }) => formatMinutes(row.original.workedMinutes),
+      },
+    );
+    return cols;
+  }, [showEmployee]);
 
   const allToday = filterAttendanceRows(rows, {
     today,
@@ -687,37 +804,23 @@ export function AttendanceTodayBoard({
         : 'No employees in this filter for today.'}
     </p>
   ) : (
-    <div className="overflow-x-auto">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            {showEmployee ? <TableHead>Employee</TableHead> : null}
-            <TableHead>Status</TableHead>
-            <TableHead>Check-in</TableHead>
-            <TableHead>Check-out</TableHead>
-            <TableHead>Worked</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {todayRows.map((row) => (
-            <TableRow key={`${row.employeeId}-${row.date}`}>
-              {showEmployee ? (
-                <TableCell>
-                  <div className="font-medium">{row.employeeName}</div>
-                  <div className="text-[11px] text-muted-foreground">
-                    PIN {row.devicePin}
-                  </div>
-                </TableCell>
-              ) : null}
-              <TableCell>{statusBadge(row)}</TableCell>
-              <TableCell>{formatClock(row.checkInAt)}</TableCell>
-              <TableCell>{formatClock(row.checkOutAt)}</TableCell>
-              <TableCell>{formatMinutes(row.workedMinutes)}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
+    <CrmDataTable
+      columns={todayColumns}
+      data={paged.pageRows}
+      getRowId={(row) => `${row.employeeId}-${row.date}`}
+      density="compact"
+      entityLabel="people"
+      enableRowSelection={false}
+      showToolbar={false}
+      minTableWidth={640}
+      page={paged.page}
+      pageSize={paged.pageSize}
+      total={paged.total}
+      pageSizeOptions={paged.pageSizeOptions}
+      onPageChange={paged.setPage}
+      onPageSizeChange={paged.setPageSize}
+      showPagination={paged.showPagination}
+    />
   );
 
   if (embedded) {

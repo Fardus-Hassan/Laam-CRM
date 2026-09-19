@@ -86,8 +86,18 @@ export function InviteUserDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Invite user</DialogTitle>
-          <DialogDescription>Enter name, email, and a custom role.</DialogDescription>
+          <DialogTitle>Quick CRM invite</DialogTitle>
+          <DialogDescription>
+            Fast path for login + a minimal employee row. Prefer hiring from{' '}
+            <Link
+              href="/dashboard/hr/employees"
+              className="font-medium text-primary hover:underline"
+              onClick={() => onOpenChange(false)}
+            >
+              Employees
+            </Link>{' '}
+            when you need photo, department, PIN, or full HR profile.
+          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
@@ -148,7 +158,7 @@ export function InviteUserDialog({
             Cancel
           </Button>
           <Button type="button" disabled={!canSubmit || isSubmitting} onClick={() => void handleSubmit()}>
-            {isSubmitting ? 'Saving…' : 'Invite user'}
+            {isSubmitting ? 'Sending…' : 'Invite login'}
           </Button>
         </DialogFooter>
       </DialogContent>

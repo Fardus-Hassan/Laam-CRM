@@ -149,6 +149,52 @@ export class ObjectStorageService implements OnModuleInit {
     return { key, url: `/api/uploads/${key}` };
   }
 
+  async uploadEmployeePhoto(
+    organizationId: string,
+    employeeId: string,
+    file: UploadedImage,
+  ): Promise<{ key: string; url: string }> {
+    if (!file?.buffer?.length) {
+      throw new BadRequestException('Image file is required');
+    }
+    if (!file.mimetype?.startsWith('image/')) {
+      throw new BadRequestException('Only image uploads are allowed');
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      throw new BadRequestException('Image must be 2MB or smaller');
+    }
+
+    const rawExt = extname(file.originalname ?? '').toLowerCase();
+    const ext = ALLOWED_EXTENSIONS.includes(rawExt)
+      ? rawExt
+      : MIME_TO_EXTENSION[file.mimetype.toLowerCase()];
+    if (!ext) {
+      throw new BadRequestException('Only png, jpg, jpeg, webp or gif images are allowed');
+    }
+
+    const filename = `${randomUUID()}${ext}`;
+
+    if (this.client) {
+      const key = `orgs/${organizationId}/employees/${employeeId}/${filename}`;
+      await this.client.send(
+        new PutObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+          Body: file.buffer,
+          ContentType: file.mimetype,
+          CacheControl: 'public, max-age=31536000, immutable',
+        }),
+      );
+      return { key, url: `${this.publicBaseUrl}/${key}` };
+    }
+
+    const dir = join(process.cwd(), 'uploads', organizationId, 'employees');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, filename), file.buffer);
+    const key = `${organizationId}/employees/${filename}`;
+    return { key, url: `/api/uploads/${key}` };
+  }
+
   async uploadOrderAttachment(
     organizationId: string,
     file: UploadedImage,

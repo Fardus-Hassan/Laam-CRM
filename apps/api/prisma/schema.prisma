@@ -88,6 +88,7 @@ model Organization {
   attendancePunches        AttendancePunch[]
   attendancePolicy         AttendancePolicy?
   attendanceCorrectionRequests AttendanceCorrectionRequest[]
+  hrOrgOptions             HrOrgOption[]
   leaveTypes               LeaveType[]
   leaveBalances            LeaveBalance[]
   leaveRequests            LeaveRequest[]
@@ -1975,7 +1976,24 @@ model AttendanceEmployee {
   name           String
   employeeCode   String?
   phone          String?
+  email          String?
   department     String?
+  /// Job title (distinct from department)
+  designation    String?
+  /// YYYY-MM-DD
+  joiningDate    String?
+  /// full_time | part_time | contract | intern
+  employmentType String?
+  /// YYYY-MM-DD
+  dateOfBirth    String?
+  gender         String?
+  nid            String?
+  address        String?
+  emergencyContactName  String?
+  emergencyContactPhone String?
+  /// Passport / profile photo
+  imageUrl       String?
+  imageKey       String?
   /// Optional link to org User (agents/admins who also punch attendance)
   userId         String?
   user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
@@ -1999,9 +2017,30 @@ model AttendanceEmployee {
   @@unique([organizationId, devicePin])
   @@unique([organizationId, userId])
   @@index([organizationId, isActive])
+  @@index([organizationId, department])
+  @@index([organizationId, designation])
   @@index([userId])
   @@index([managerUserId])
   @@map("AttendanceEmployees")
+}
+
+/// Org-defined HR directory options (department / designation).
+model HrOrgOption {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// department | designation
+  kind           String
+  label          String
+  slug           String
+  sortOrder      Int          @default(0)
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, kind, slug])
+  @@index([organizationId, kind, isActive])
+  @@map("HrOrgOptions")
 }
 
 /// Named shift hours (Morning / Evening / Night) for roster scheduling.
