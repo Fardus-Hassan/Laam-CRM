@@ -1,0 +1,210 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  Patch,
+  Post,
+  Put,
+  Res,
+} from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import {
+  createPayrollAllowanceTypePayloadSchema,
+  generatePayrollPeriodPayloadSchema,
+  updatePayrollAllowanceTypePayloadSchema,
+  updatePayrollOrgSettingsPayloadSchema,
+  upsertEmployeeSalaryProfilePayloadSchema,
+} from '@laam/types';
+import type { Response } from 'express';
+
+import {
+  CurrentUser,
+  RequirePermissions,
+  type AuthUserPayload,
+} from '../common/decorators';
+import { PayrollService } from './payroll.service';
+
+function parseBody<T>(schema: { parse: (data: unknown) => T }, body: unknown): T {
+  return schema.parse(body);
+}
+
+@ApiTags('CRM — Payroll')
+@Controller('crm/payroll')
+export class PayrollController {
+  constructor(private readonly payroll: PayrollService) {}
+
+  @Get('settings')
+  @RequirePermissions('payroll.view', 'payroll.manage', 'attendance.manage')
+  getSettings(@CurrentUser() user: AuthUserPayload) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.getSettings(user.organizationId!);
+  }
+
+  @Put('settings')
+  @RequirePermissions('payroll.manage', 'attendance.manage')
+  updateSettings(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.updateSettings(
+      user.organizationId!,
+      parseBody(updatePayrollOrgSettingsPayloadSchema, body),
+    );
+  }
+
+  @Get('allowance-types')
+  @RequirePermissions('payroll.view', 'payroll.manage', 'attendance.manage')
+  listAllowanceTypes(@CurrentUser() user: AuthUserPayload) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.listAllowanceTypes(user.organizationId!, {
+      includeInactive: true,
+    });
+  }
+
+  @Post('allowance-types')
+  @RequirePermissions('payroll.manage', 'attendance.manage')
+  createAllowanceType(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.createAllowanceType(
+      user.organizationId!,
+      parseBody(createPayrollAllowanceTypePayloadSchema, body),
+    );
+  }
+
+  @Patch('allowance-types/:id')
+  @RequirePermissions('payroll.manage', 'attendance.manage')
+  updateAllowanceType(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.updateAllowanceType(
+      user.organizationId!,
+      id,
+      parseBody(updatePayrollAllowanceTypePayloadSchema, body),
+    );
+  }
+
+  @Patch('allowance-types/:id/deactivate')
+  @RequirePermissions('payroll.manage', 'attendance.manage')
+  deactivateAllowanceType(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+  ) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.deleteAllowanceType(user.organizationId!, id).then(() => ({
+      ok: true,
+    }));
+  }
+
+  @Get('profiles')
+  @RequirePermissions('payroll.view', 'payroll.manage', 'attendance.manage')
+  listProfiles(@CurrentUser() user: AuthUserPayload) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.listProfiles(user.organizationId!);
+  }
+
+  @Put('profiles')
+  @RequirePermissions('payroll.manage', 'attendance.manage')
+  upsertProfile(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.upsertProfile(
+      user.organizationId!,
+      parseBody(upsertEmployeeSalaryProfilePayloadSchema, body),
+    );
+  }
+
+  @Post('profiles/seed-from-template')
+  @RequirePermissions('payroll.manage', 'attendance.manage')
+  seedProfiles(@CurrentUser() user: AuthUserPayload) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.seedProfilesFromTemplate(user.organizationId!);
+  }
+
+  @Get('periods')
+  @RequirePermissions('payroll.view', 'payroll.manage', 'attendance.manage')
+  listPeriods(@CurrentUser() user: AuthUserPayload) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.listPeriods(user.organizationId!);
+  }
+
+  @Get('periods/:yearMonth')
+  @RequirePermissions('payroll.view', 'payroll.manage', 'attendance.manage')
+  getPeriod(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('yearMonth') yearMonth: string,
+  ) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.getPeriod(user.organizationId!, yearMonth);
+  }
+
+  @Post('periods/generate')
+  @RequirePermissions('payroll.manage', 'attendance.manage')
+  generate(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.generatePeriod(
+      user.organizationId!,
+      parseBody(generatePayrollPeriodPayloadSchema, body),
+    );
+  }
+
+  @Patch('periods/:yearMonth/approve')
+  @RequirePermissions('payroll.manage', 'attendance.manage')
+  approve(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('yearMonth') yearMonth: string,
+  ) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.approvePeriod(user.organizationId!, yearMonth, {
+      userId: user.userId,
+      name: user.name || user.email || user.userId,
+    });
+  }
+
+  @Patch('periods/:yearMonth/paid')
+  @RequirePermissions('payroll.manage', 'attendance.manage')
+  markPaid(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('yearMonth') yearMonth: string,
+  ) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.markPaid(user.organizationId!, yearMonth, {
+      userId: user.userId,
+      name: user.name || user.email || user.userId,
+    });
+  }
+
+  @Get('periods/:yearMonth/export')
+  @RequirePermissions('payroll.view', 'payroll.manage', 'attendance.manage')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  async exportCsv(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('yearMonth') yearMonth: string,
+    @Res() res: Response,
+  ) {
+    this.payroll.requireOrg(user.organizationId);
+    const period = await this.payroll.getPeriod(
+      user.organizationId!,
+      yearMonth,
+    );
+    const csv = this.payroll.exportPeriodCsv(period);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="payroll-${yearMonth}.csv"`,
+    );
+    res.send(csv);
+  }
+
+  @Get('me/payslips')
+  @RequirePermissions(
+    'dashboard.view',
+    'payroll.view',
+    'attendance.view',
+    'attendance.manage',
+  )
+  myPayslips(@CurrentUser() user: AuthUserPayload) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.myPayslips(user.organizationId!, user.userId);
+  }
+}

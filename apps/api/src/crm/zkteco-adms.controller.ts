@@ -12,7 +12,27 @@ import type { Request, Response } from 'express';
 
 import { Public } from '../common/decorators';
 import { AttendanceService } from './attendance.service';
+import { admsByIpLimiter, admsBySerialLimiter } from './zkteco-adms-rate-limit';
 import { extractRawBody } from './zkteco-adms.util';
+
+function clientIp(req: Request): string {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0]!.trim();
+  }
+  return req.ip || req.socket.remoteAddress || 'unknown';
+}
+
+function allowAdms(req: Request, sn?: string): boolean {
+  const serial = (sn ?? '').trim().toUpperCase();
+  const ip = clientIp(req);
+  if (serial) {
+    const bySn = admsBySerialLimiter.check(`sn:${serial}`);
+    if (!bySn.allowed) return false;
+  }
+  const byIp = admsByIpLimiter.check(`ip:${ip}`);
+  return byIp.allowed;
+}
 
 /**
  * ZKTeco ADMS / Push endpoints (no JWT).
@@ -29,8 +49,12 @@ export class ZktecoAdmsController {
   async cdataGet(
     @Query('SN') sn: string | undefined,
     @Query('options') options: string | undefined,
+    @Req() req: Request,
     @Res() res: Response,
   ) {
+    if (!allowAdms(req, sn)) {
+      return res.status(200).send('OK');
+    }
     if (sn) await this.attendance.touchDevice(sn);
     // Minimal options payload many firmwares accept
     if (options === 'all') {
@@ -47,6 +71,9 @@ export class ZktecoAdmsController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
+    if (!allowAdms(req, sn)) {
+      return res.status(200).send('OK');
+    }
     const serial = (sn ?? '').trim();
     if (!serial) {
       return res.status(200).send('OK');
@@ -66,14 +93,24 @@ export class ZktecoAdmsController {
 
   @Get('getrequest')
   @Header('Content-Type', 'text/plain')
-  async getRequest(@Query('SN') sn: string | undefined, @Res() res: Response) {
+  async getRequest(
+    @Query('SN') sn: string | undefined,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    if (!allowAdms(req, sn)) {
+      return res.status(200).send('OK');
+    }
     if (sn) await this.attendance.touchDevice(sn);
     return res.status(200).send('OK');
   }
 
   @Post('devicecmd')
   @Header('Content-Type', 'text/plain')
-  deviceCmd(@Res() res: Response) {
+  deviceCmd(@Req() req: Request, @Res() res: Response) {
+    if (!allowAdms(req)) {
+      return res.status(200).send('OK');
+    }
     return res.status(200).send('OK');
   }
 }

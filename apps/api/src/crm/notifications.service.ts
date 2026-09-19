@@ -8,6 +8,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import type { AppNotification, NotificationType, Permission } from '@laam/types';
+import { notificationTypesForPermissions } from '@laam/types';
 import { Observable, Subject, filter, map, merge, interval } from 'rxjs';
 
 import { PermissionResolverService } from '../common/permission-resolver.service';
@@ -21,9 +22,11 @@ const TYPE_PERMISSION: Record<NotificationType, Permission> = {
   courier_update: 'notifications.courier_update',
   ticket: 'notifications.ticket',
   payment_due: 'notifications.payment_due',
+  attendance_alert: 'notifications.attendance',
+  leave_request: 'leave.manage',
+  leave_update: 'leave.view',
 };
 
-const ALL_TYPES = Object.keys(TYPE_PERMISSION) as NotificationType[];
 const RETENTION_DAYS = 30;
 const PURGE_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -109,8 +112,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private typesForPermissions(permissions: readonly Permission[]): NotificationType[] {
-    const set = new Set(permissions);
-    return ALL_TYPES.filter((type) => set.has(TYPE_PERMISSION[type]));
+    return notificationTypesForPermissions(permissions);
   }
 
   private toDto(row: {

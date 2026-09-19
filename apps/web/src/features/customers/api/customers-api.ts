@@ -17,10 +17,19 @@ import {
   updateMockCustomer,
   upsertMockCustomerFromImport,
 } from '@/features/customers/data/mock-customers';
+import type { ReportBrand, TableExportFormat } from '@/lib/export-csv';
+
+export type CustomersExportOptions = {
+  format?: TableExportFormat;
+  brand?: ReportBrand;
+};
 
 export type CustomersApi = {
   listCustomers: (query: CustomerListQuery) => Promise<CustomerListResponse>;
-  exportCustomers: (query: CustomerListQuery) => Promise<void>;
+  exportCustomers: (
+    query: CustomerListQuery,
+    options?: CustomersExportOptions,
+  ) => Promise<void>;
   getCustomer: (id: string) => Promise<CustomerDetail | null>;
   createCustomer: (payload: CreateCustomerPayload) => Promise<CustomerDetail>;
   updateCustomer: (
@@ -103,7 +112,7 @@ export function createMockCustomersApi(): CustomersApi {
       await delay(120);
       return filterMockCustomers(query);
     },
-    async exportCustomers(query) {
+    async exportCustomers(query, options) {
       await delay(80);
       const data = filterMockCustomers({ ...query, page: 1, pageSize: 5000 });
       const header = 'Customer ID,Name,Phone,Orders,Status\n';
@@ -114,8 +123,18 @@ export function createMockCustomersApi(): CustomersApi {
         .join('\n');
       const { downloadCsvText } = await import('@/lib/export-csv');
       const name = `customers-export-${Date.now()}`;
-      downloadCsvText(name, header + body, 'csv');
-      downloadCsvText(name, header + body, 'excel');
+      const csv = header + body;
+      const brand = options?.brand ?? {
+        brandName: 'Customers',
+        title: 'Customer export',
+      };
+      if (options?.format) {
+        downloadCsvText(name, csv, options.format, brand);
+        return;
+      }
+      downloadCsvText(name, csv, 'csv', brand);
+      downloadCsvText(name, csv, 'excel', brand);
+      downloadCsvText(name, csv, 'pdf', brand);
     },
     async getCustomer(id) {
       await delay(80);
@@ -178,7 +197,7 @@ export function createHttpCustomersApi(): CustomersApi {
       const suffix = params.toString() ? `?${params.toString()}` : '';
       return apiRequest<CustomerListResponse>(`${crmEndpoints.customers}${suffix}`);
     },
-    async exportCustomers(query) {
+    async exportCustomers(query, options) {
       const { env } = await import('@/config/env');
       const { getStoredAccessToken } = await import('@/lib/auth-token');
       const { getTenantSlugFromHost } = await import('@/lib/tenant');
@@ -200,8 +219,17 @@ export function createHttpCustomersApi(): CustomersApi {
       const csv = await res.text();
       const { downloadCsvText } = await import('@/lib/export-csv');
       const name = `customers-export-${Date.now()}`;
-      downloadCsvText(name, csv, 'csv');
-      downloadCsvText(name, csv, 'excel');
+      const brand = options?.brand ?? {
+        brandName: 'Customers',
+        title: 'Customer export',
+      };
+      if (options?.format) {
+        downloadCsvText(name, csv, options.format, brand);
+        return;
+      }
+      downloadCsvText(name, csv, 'csv', brand);
+      downloadCsvText(name, csv, 'excel', brand);
+      downloadCsvText(name, csv, 'pdf', brand);
     },
     async getCustomer(id) {
       const { apiRequest } = await import('@/lib/api/client');

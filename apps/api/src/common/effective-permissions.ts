@@ -43,6 +43,12 @@ const PERMISSION_CATALOG = [
   'campaigns.manage_budget',
   'incentive.view',
   'incentive.manage',
+  'attendance.view',
+  'attendance.manage',
+  'leave.view',
+  'leave.manage',
+  'payroll.view',
+  'payroll.manage',
   'tasks.view',
   'tasks.create',
   'tasks.edit',
@@ -98,6 +104,7 @@ const PERMISSION_CATALOG = [
   'notifications.courier_update',
   'notifications.ticket',
   'notifications.payment_due',
+  'notifications.attendance',
   'platform.view',
   'platform.manage',
   'permissions.manage',
@@ -145,6 +152,12 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'campaigns.view',
     'incentive.view',
     'incentive.manage',
+    'attendance.view',
+    'attendance.manage',
+    'leave.view',
+    'leave.manage',
+    'payroll.view',
+    'payroll.manage',
     'tasks.view',
     'activities.view',
     'inventory.view',
@@ -194,6 +207,7 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'notifications.courier_update',
     'notifications.ticket',
     'notifications.payment_due',
+    'notifications.attendance',
   ],
   team_leader: [
     'dashboard.view',
@@ -220,6 +234,9 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'notifications.view',
     'notifications.system',
     'notifications.overdue_followup',
+    'attendance.view',
+    'leave.view',
+    'notifications.attendance',
   ],
   sales_manager: [
     'dashboard.view',
@@ -279,6 +296,13 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'notifications.overdue_followup',
     'notifications.courier_update',
     'notifications.ticket',
+    'attendance.view',
+    'attendance.manage',
+    'leave.view',
+    'leave.manage',
+    'payroll.view',
+    'payroll.manage',
+    'notifications.attendance',
   ],
   sales_rep: [
     'dashboard.view',
@@ -369,6 +393,11 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'notifications.view',
     'notifications.system',
     'notifications.payment_due',
+    'attendance.view',
+    'leave.view',
+    'payroll.view',
+    'payroll.manage',
+    'notifications.attendance',
   ],
   viewer: ['dashboard.view', 'reports.view', 'notifications.view', 'notifications.system'],
 };
@@ -423,6 +452,43 @@ export function resolveUserPermissions(user: {
   // Stale custom roles/presets must not hide KPI self-view for roles that include it.
   if (roleBase.includes('incentive.view')) {
     effective.add('incentive.view');
+  }
+  // Same for attendance — roles that should see HR attendance keep it after custom-role override.
+  if (roleBase.includes('attendance.view')) {
+    effective.add('attendance.view');
+  }
+  if (roleBase.includes('attendance.manage')) {
+    effective.add('attendance.manage');
+  }
+  if (roleBase.includes('leave.view')) {
+    effective.add('leave.view');
+  }
+  if (roleBase.includes('leave.manage')) {
+    effective.add('leave.manage');
+  }
+  if (roleBase.includes('payroll.view')) {
+    effective.add('payroll.view');
+  }
+  if (roleBase.includes('payroll.manage')) {
+    effective.add('payroll.manage');
+  }
+  // Stale custom roles with attendance should also get leave (same HR module).
+  if (effective.has('attendance.view')) {
+    effective.add('leave.view');
+  }
+  if (effective.has('attendance.manage')) {
+    effective.add('leave.manage');
+  }
+  // Payroll manage implies view; HR managers with attendance manage get payroll manage.
+  if (effective.has('payroll.manage')) {
+    effective.add('payroll.view');
+  }
+  if (effective.has('attendance.manage')) {
+    effective.add('payroll.view');
+    effective.add('payroll.manage');
+  }
+  if (roleBase.includes('notifications.attendance')) {
+    effective.add('notifications.attendance');
   }
   for (const deny of denies) {
     effective.delete(deny);

@@ -10,9 +10,6 @@ import type {
 } from '@laam/types';
 import { ROLE_LABELS } from '@laam/types';
 import {
-  Clock,
-  Mail,
-  Phone,
   Plus,
   Search,
   Users,
@@ -21,13 +18,15 @@ import {
 import { toast } from 'sonner';
 
 import { FormSearchSelect } from '@/components/form/form-search-select';
+import { CrmDataTable, useClientPagedRows } from '@/components/data-table';
+import { CRM_PAGE_SIZE_OPTIONS } from '@/components/data-table/page-size-options';
 import { InviteUserDialog } from '@/features/rbac/components/invite-user-dialog';
 import { TeamsAdminPanel } from '@/features/rbac/components/teams-admin-panel';
+import { buildTeamMemberTableColumns } from '@/features/rbac/components/team-member-table-columns';
 import { rbacApi } from '@/features/rbac/api/rbac-api';
 import { useAuth } from '@/features/auth/hooks/use-auth';
 import { Can } from '@/components/auth/can';
 import { CrmSummaryStrip } from '@/features/crm/components/crm-summary-strip';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -40,27 +39,12 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
-import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
-
-const STATUS_VARIANT: Record<string, 'success' | 'warning' | 'secondary'> = {
-  active: 'success',
-  invited: 'warning',
-  suspended: 'secondary',
-};
 
 function roleLabelForUser(user: TenantUser, roles: { id: string; name: string }[]) {
   if (user.customRoleId) {
@@ -146,43 +130,65 @@ export function TeamAdminShell() {
     );
   });
 
+  const filterKey = `${search}|${teamFilter}|${roleFilter}|${statusFilter}`;
+  const {
+    page,
+    pageSize,
+    pageRows,
+    total: pageTotal,
+    pageSizeOptions,
+    setPage,
+    setPageSize,
+    showPagination,
+  } = useClientPagedRows(filtered, {
+    initialPageSize: 25,
+    resetKey: filterKey,
+  });
+
   const activeCount = users.filter((user) => user.status === 'active').length;
-  const allFilteredSelected =
-    filtered.length > 0 && filtered.every((user) => selectedIds.includes(user.id));
 
-  function toggleSelectAll() {
-    if (allFilteredSelected) {
-      setSelectedIds((current) => current.filter((id) => !filtered.some((user) => user.id === id)));
-      return;
-    }
-    setSelectedIds((current) => [
-      ...new Set([...current, ...filtered.map((user) => user.id)]),
-    ]);
-  }
+  const selectionState = React.useMemo(
+    () => ({
+      selectedIds: new Set(selectedIds),
+      onChange: (ids: Set<string>) => setSelectedIds([...ids]),
+    }),
+    [selectedIds],
+  );
 
-  function toggleSelect(userId: string) {
-    setSelectedIds((current) =>
-      current.includes(userId)
-        ? current.filter((id) => id !== userId)
-        : [...current, userId],
-    );
-  }
+  const handleResendInvite = React.useCallback(
+    async (userId: string) => {
+      if (!organizationId) return;
+      try {
+        const user = await rbacApi.resendInvite(organizationId, userId);
+        toast.success(`Invite resent to ${user.email}`);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Failed to resend invite');
+      }
+    },
+    [organizationId],
+  );
+
+  const memberColumns = React.useMemo(
+    () =>
+      buildTeamMemberTableColumns({
+        roleLabel: (user) => roleLabelForUser(user, roles),
+        teamLabel: (user) => {
+          const name = teamName(user.teamId);
+          const isLeader =
+            Boolean(user.teamId) &&
+            teams.find((t) => t.id === user.teamId)?.leaderUserId === user.id;
+          return isLeader ? `${name} (leader)` : name;
+        },
+        onResendInvite: (userId) => void handleResendInvite(userId),
+      }),
+    [roles, teams, handleResendInvite],
+  );
 
   async function handleInvite(input: CreateTenantUserRequest) {
     if (!organizationId) return;
     const created = await rbacApi.createUser(organizationId, input);
     await refresh();
     toast.success(`Invited ${created.name}`);
-  }
-
-  async function handleResendInvite(userId: string) {
-    if (!organizationId) return;
-    try {
-      const user = await rbacApi.resendInvite(organizationId, userId);
-      toast.success(`Invite resent to ${user.email}`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to resend invite');
-    }
   }
 
   async function handleBulk(action: 'suspend' | 'activate' | 'delete' | 'set_role') {
@@ -216,7 +222,13 @@ export function TeamAdminShell() {
     <>
       <div className={ORDER_PAGE_GAP}>
         <p className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-          Invite users, assign a custom role, then put them on a team.{' '}
+          <strong className="font-medium text-foreground">Users = CRM access.</strong>{' '}
+          Hire people from{' '}
+          <Link href="/dashboard/hr/employees" className="font-medium text-primary hover:underline">
+            Employees
+          </Link>{' '}
+          (master directory). Here you manage roles, teams, and login status. Quick invite still
+          creates a minimal employee profile automatically.{' '}
           <Link href="/dashboard/settings/roles" className="font-medium text-primary hover:underline">
             Manage roles
           </Link>
@@ -329,10 +341,16 @@ export function TeamAdminShell() {
                       </Button>
                     </>
                   ) : null}
+                  <Button type="button" size="sm" variant="outline" asChild>
+                    <Link href="/dashboard/hr/employees">
+                      <UsersRound className="size-4" />
+                      Add person
+                    </Link>
+                  </Button>
                   <Can permission={['users.manage', 'users.invite']}>
-                    <Button type="button" size="sm" onClick={() => setInviteOpen(true)}>
+                    <Button type="button" size="sm" variant="secondary" onClick={() => setInviteOpen(true)}>
                       <Plus className="size-4" />
-                      Invite user
+                      Quick invite
                     </Button>
                   </Can>
                 </div>
@@ -388,119 +406,24 @@ export function TeamAdminShell() {
                     />
                   </div>
                 </div>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-10">
-                        <input
-                          type="checkbox"
-                          checked={allFilteredSelected}
-                          onChange={toggleSelectAll}
-                          aria-label="Select all"
-                        />
-                      </TableHead>
-                      <TableHead>Name</TableHead>
-                      <TableHead>Role</TableHead>
-                      <TableHead>Team</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Invited by</TableHead>
-                      <TableHead>Last seen</TableHead>
-                      <TableHead className="w-28"> </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {filtered.map((user) => (
-                      <TableRow key={user.id}>
-                        <TableCell>
-                          <input
-                            type="checkbox"
-                            checked={selectedIds.includes(user.id)}
-                            onChange={() => toggleSelect(user.id)}
-                            aria-label={`Select ${user.name}`}
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <div>
-                            <p className="text-sm font-medium">{user.name}</p>
-                            <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                              <Mail className="size-3" />
-                              {user.email}
-                            </p>
-                            {user.phone ? (
-                              <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                                <Phone className="size-3" />
-                                {user.phone}
-                              </p>
-                            ) : null}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="secondary" className="text-[10px]">
-                            {roleLabelForUser(user, roles)}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
-                          {teamName(user.teamId)}
-                          {user.teamId &&
-                          teams.find((t) => t.id === user.teamId)?.leaderUserId === user.id
-                            ? ' (leader)'
-                            : ''}
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={STATUS_VARIANT[user.status ?? 'active']}
-                            className="text-[10px]"
-                          >
-                            {user.status ?? 'active'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
-                          {user.invitedBy ? (
-                            <div>
-                              <p className="text-sm">{user.invitedBy.name}</p>
-                              {user.invitedBy.email ? (
-                                <p className="text-xs text-muted-foreground">{user.invitedBy.email}</p>
-                              ) : null}
-                            </div>
-                          ) : (
-                            '—'
-                          )}
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
-                          {user.lastSeenAt ? (
-                            <span className="flex items-center gap-1">
-                              <Clock className="size-3" />
-                              {formatDate(user.lastSeenAt)}
-                            </span>
-                          ) : (
-                            '—'
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          {user.status === 'invited' ? (
-                            <Can permission={['users.manage', 'users.invite']}>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => void handleResendInvite(user.id)}
-                              >
-                                Resend
-                              </Button>
-                            </Can>
-                          ) : null}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                    {filtered.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={8} className="py-8 text-center text-sm text-muted-foreground">
-                          No users match this filter.
-                        </TableCell>
-                      </TableRow>
-                    ) : null}
-                  </TableBody>
-                </Table>
+                <CrmDataTable
+                  columns={memberColumns}
+                  data={pageRows}
+                  getRowId={(row) => row.id}
+                  emptyMessage="No users match this filter."
+                  minTableWidth={960}
+                  density="compact"
+                  entityLabel="users"
+                  selection={selectionState}
+                  showToolbar={false}
+                  page={page}
+                  pageSize={pageSize}
+                  total={pageTotal}
+                  pageSizeOptions={pageSizeOptions.length ? pageSizeOptions : [...CRM_PAGE_SIZE_OPTIONS]}
+                  onPageChange={setPage}
+                  onPageSizeChange={setPageSize}
+                  showPagination={showPagination}
+                />
               </CardContent>
             </Card>
           </>

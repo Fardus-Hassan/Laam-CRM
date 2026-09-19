@@ -1,3 +1,8 @@
+import {
+  downloadBrandedPdfTable,
+  type ReportBrand,
+} from '@/lib/export-pdf';
+
 /** Download a pre-built text file in the browser. */
 export function downloadTextFile(
   filename: string,
@@ -14,7 +19,8 @@ export function downloadTextFile(
 }
 
 export type TableCell = string | number | boolean | null | undefined;
-export type TableExportFormat = 'csv' | 'excel';
+export type TableExportFormat = 'csv' | 'excel' | 'pdf';
+export type { ReportBrand };
 
 function escapeCsv(value: TableCell) {
   const text = value == null ? '' : String(value);
@@ -89,9 +95,13 @@ export function downloadCsvAndExcel(
   filename: string,
   headers: string[],
   rows: TableCell[][],
+  brand?: ReportBrand,
 ) {
   downloadCsv(filename, headers, rows);
   downloadExcel(filename, headers, rows);
+  if (brand) {
+    downloadBrandedPdfTable(filename, headers, rows, brand);
+  }
 }
 
 export function downloadTable(
@@ -99,7 +109,21 @@ export function downloadTable(
   headers: string[],
   rows: TableCell[][],
   format: TableExportFormat,
+  brand?: ReportBrand,
 ) {
+  if (format === 'pdf') {
+    downloadBrandedPdfTable(
+      filename,
+      headers,
+      rows,
+      brand ?? {
+        brandName: 'Report',
+        title: stem(filename),
+        primaryColor: '#127A3B',
+      },
+    );
+    return;
+  }
   if (format === 'excel') {
     downloadExcel(filename, headers, rows);
     return;
@@ -152,11 +176,21 @@ export function downloadCsvText(
   filename: string,
   csv: string,
   format: TableExportFormat = 'csv',
+  brand?: ReportBrand,
 ) {
   const table = parseCsvToTable(csv);
   if (!table.headers.length) {
+    if (format === 'pdf') {
+      downloadBrandedPdfTable(
+        filename,
+        ['Content'],
+        [[csv.slice(0, 2000)]],
+        brand ?? { brandName: 'Report', title: stem(filename) },
+      );
+      return;
+    }
     downloadTextFile(`${stem(filename)}.csv`, csv);
     return;
   }
-  downloadTable(filename, table.headers, table.rows, format);
+  downloadTable(filename, table.headers, table.rows, format, brand);
 }

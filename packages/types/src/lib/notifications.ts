@@ -10,6 +10,10 @@ export const notificationTypeSchema = z.enum([
   'courier_update',
   'ticket',
   'payment_due',
+  'attendance_alert',
+  'leave_request',
+  /** Employee-facing leave approve / reject / revoke */
+  'leave_update',
 ]);
 export type NotificationType = z.infer<typeof notificationTypeSchema>;
 
@@ -21,6 +25,9 @@ export const NOTIFICATION_TYPES: NotificationType[] = [
   'courier_update',
   'ticket',
   'payment_due',
+  'attendance_alert',
+  'leave_request',
+  'leave_update',
 ];
 
 export const appNotificationSchema = z.object({
@@ -49,15 +56,34 @@ export const NOTIFICATION_TYPE_PERMISSION: Record<NotificationType, Permission> 
   courier_update: 'notifications.courier_update',
   ticket: 'notifications.ticket',
   payment_due: 'notifications.payment_due',
+  attendance_alert: 'notifications.attendance',
+  leave_request: 'leave.manage',
+  leave_update: 'leave.view',
 };
 
 export function permissionForNotificationType(type: NotificationType): Permission {
   return NOTIFICATION_TYPE_PERMISSION[type];
 }
 
+/** Anyone who can open My leave should see personal leave decision alerts. */
+function canSeeLeaveUpdates(permissions: ReadonlySet<string>): boolean {
+  return (
+    permissions.has('leave.view') ||
+    permissions.has('leave.manage') ||
+    permissions.has('dashboard.view') ||
+    permissions.has('attendance.view')
+  );
+}
+
 export function notificationTypesForPermissions(
   permissions: readonly string[],
 ): NotificationType[] {
   const set = new Set(permissions);
-  return NOTIFICATION_TYPES.filter((type) => set.has(NOTIFICATION_TYPE_PERMISSION[type]));
+  const types = NOTIFICATION_TYPES.filter((type) =>
+    set.has(NOTIFICATION_TYPE_PERMISSION[type]),
+  );
+  if (!types.includes('leave_update') && canSeeLeaveUpdates(set)) {
+    types.push('leave_update');
+  }
+  return types;
 }

@@ -35,7 +35,7 @@ import {
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { ExportMenu } from '@/components/export-menu';
-import { downloadTable, type TableExportFormat } from '@/lib/export-csv';
+import { downloadTable, type ReportBrand, type TableExportFormat } from '@/lib/export-csv';
 import { formatCurrency, formatDateTime } from '@/lib/format';
 import { rangeFromISO, toISODateRange } from '@/lib/date-range';
 import { cn } from '@/lib/utils';
@@ -80,7 +80,7 @@ export function InventoryReportsDashboard() {
     setAppliedTo(iso?.to ?? '');
   }
 
-  function exportReport(format: TableExportFormat) {
+  function exportReport(format: TableExportFormat, brand?: ReportBrand) {
     if (!data) return;
     const rows: (string | number)[][] = [
       ...data.recent.purchases.map((p) => [
@@ -133,16 +133,30 @@ export function InventoryReportsDashboard() {
       appliedFrom || appliedTo
         ? `${appliedFrom || 'start'}_${appliedTo || 'end'}`
         : new Date().toISOString().slice(0, 10);
-    downloadTable(`inventory-report-${suffix}`, [
-      'Type',
-      'Reference',
-      'Product/Supplier',
-      'Quantity',
-      'Amount',
-      'Status',
-      'Date',
-    ], rows, format);
-    toast.success(format === 'excel' ? 'Excel exported' : 'CSV exported');
+    downloadTable(
+      `inventory-report-${suffix}`,
+      [
+        'Type',
+        'Reference',
+        'Product/Supplier',
+        'Quantity',
+        'Amount',
+        'Status',
+        'Date',
+      ],
+      rows,
+      format,
+      brand
+        ? { ...brand, title: 'Inventory report' }
+        : undefined,
+    );
+    toast.success(
+      format === 'pdf'
+        ? 'Print dialog opened — choose Save as PDF'
+        : format === 'excel'
+          ? 'Excel exported'
+          : 'CSV exported',
+    );
   }
 
   return (
@@ -166,7 +180,7 @@ export function InventoryReportsDashboard() {
                 headers={[]}
                 rows={[[]]}
                 disabled={!data}
-                onExport={(format) => exportReport(format)}
+                onExport={(format, brand) => exportReport(format, brand)}
               />
             </Can>
             <Button type="button" size="sm" variant="outline" onClick={() => load()} disabled={loading}>

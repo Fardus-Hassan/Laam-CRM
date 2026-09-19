@@ -13,6 +13,7 @@ export { CrmDataTablePagination } from '@/components/data-table/crm-data-table-p
 export { CrmPageSizeControl } from '@/components/data-table/crm-page-size-control';
 export { CrmDataTableSkeleton } from '@/components/data-table/crm-data-table-skeleton';
 export { crmRowSerialNumber } from '@/components/data-table/use-crm-data-table';
+export { useClientPagedRows } from '@/components/data-table/use-client-paged-rows';
 export {
   clampCrmPageSize,
   CRM_MAX_PAGE_SIZE,

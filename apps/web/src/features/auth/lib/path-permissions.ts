@@ -44,6 +44,7 @@ const EXTRA_DASHBOARD_PATH_PERMISSIONS: Record<string, Permission[]> = {
   '/dashboard/accounting': ['accounting.view'],
   // Own password / security — any signed-in user (OTP inbox gated in-page).
   '/dashboard/settings/brand': ['brand.view', 'brand.manage', 'settings.manage'],
+  '/dashboard/settings/attendance': ['attendance.manage', 'settings.manage'],
   '/dashboard/settings/categories': [
     'settings.manage',
     'inventory.view',

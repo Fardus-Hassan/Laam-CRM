@@ -9,8 +9,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
 import {
   downloadTable,
+  type ReportBrand,
   type TableCell,
   type TableExportFormat,
 } from '@/lib/export-csv';
@@ -25,7 +27,10 @@ type ExportMenuProps = {
   className?: string;
   size?: 'default' | 'sm' | 'icon';
   variant?: 'default' | 'outline' | 'ghost' | 'secondary';
-  onExport?: (format: TableExportFormat) => void;
+  /** Report title shown on branded PDF header. */
+  title?: string;
+  subtitle?: string;
+  onExport?: (format: TableExportFormat, brand: ReportBrand) => void;
 };
 
 export function ExportMenu({
@@ -37,16 +42,19 @@ export function ExportMenu({
   className,
   size = 'sm',
   variant = 'outline',
+  title,
+  subtitle,
   onExport,
 }: ExportMenuProps) {
+  const brand = useReportBrand(title ?? filename, subtitle);
   const blocked = disabled || (!onExport && rows.length === 0);
 
   function handle(format: TableExportFormat) {
     if (onExport) {
-      onExport(format);
+      onExport(format, brand);
       return;
     }
-    downloadTable(filename, headers, rows, format);
+    downloadTable(filename, headers, rows, format, brand);
   }
 
   return (
@@ -69,6 +77,9 @@ export function ExportMenu({
         </DropdownMenuItem>
         <DropdownMenuItem disabled={blocked} onClick={() => handle('excel')}>
           Excel
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={blocked} onClick={() => handle('pdf')}>
+          PDF
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

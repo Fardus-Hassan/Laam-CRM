@@ -15,6 +15,7 @@ import {
   type ContactBulkActionId,
 } from '@/features/contacts/config/contact-bulk-actions';
 import { useContactMutations } from '@/features/contacts/hooks/use-contact-mutations';
+import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
 import { downloadCsvAndExcel } from '@/lib/export-csv';
 import { cn } from '@/lib/utils';
 
@@ -34,6 +35,7 @@ export function ContactBulkActions({
   className,
 }: ContactBulkActionsProps) {
   const { bulkAction, isLoading } = useContactMutations();
+  const reportBrand = useReportBrand('Contact export');
   const [bulkModal, setBulkModal] = React.useState<ReturnType<typeof bulkActionToModal>>(null);
 
   function handleAction(actionId: ContactBulkActionId) {
@@ -62,8 +64,9 @@ export function ContactBulkActions({
             row.source,
             row.tags.join('; '),
           ]),
+          reportBrand,
         );
-        toast.success(`Exported ${selectedRows.length} contact(s) as CSV and Excel`);
+        toast.success(`Exported ${selectedRows.length} contact(s) as CSV, Excel & PDF`);
         onSuccess?.();
       },
     });

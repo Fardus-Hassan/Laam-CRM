@@ -90,6 +90,14 @@ import { SecurityBlocksController } from './security-blocks.controller';
 import { SecurityBlocksService } from './security-blocks.service';
 import { AttendanceController } from './attendance.controller';
 import { AttendanceService } from './attendance.service';
+import { HrPeopleService } from './hr-people.service';
+import { LeaveController } from './leave.controller';
+import { LeaveKioskController } from './leave-kiosk.controller';
+import { LeaveService } from './leave.service';
+import { RosterController } from './roster.controller';
+import { RosterService } from './roster.service';
+import { PayrollController } from './payroll.controller';
+import { PayrollService } from './payroll.service';
 import { ZktecoAdmsController } from './zkteco-adms.controller';
 
 @Module({
@@ -141,6 +149,10 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     BillingController,
     IncentiveController,
     AttendanceController,
+    LeaveController,
+    LeaveKioskController,
+    RosterController,
+    PayrollController,
     ZktecoAdmsController,
   ],
   providers: [
@@ -160,7 +172,11 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     SupportService,
     BillingService,
     IncentiveService,
+    LeaveService,
+    RosterService,
+    PayrollService,
     AttendanceService,
+    HrPeopleService,
     OrdersService,
     OrderRealtimeService,
     OrderHoldWorkflowService,
@@ -198,6 +214,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     OrgOrderQueuesService,
     CustomersService,
     BillingService,
+    HrPeopleService,
   ],
 })
 export class CrmModule {}

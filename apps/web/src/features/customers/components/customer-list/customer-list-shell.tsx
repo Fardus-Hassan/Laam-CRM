@@ -130,17 +130,27 @@ export function CustomerListShell() {
     setPage(1);
   }
 
-  async function handleExportView() {
+  async function handleExportView(
+    format: import('@/lib/export-csv').TableExportFormat,
+    brand: import('@/lib/export-csv').ReportBrand,
+  ) {
     try {
-      await customersApi.exportCustomers({
-        segment: segment === 'all' ? undefined : segment,
-        status: statusFilter || undefined,
-        search: debouncedSearch || undefined,
-        page: 1,
-        pageSize: 5000,
-        ...filterQuery,
-      });
-      toast.success('CSV and Excel export started');
+      await customersApi.exportCustomers(
+        {
+          segment: segment === 'all' ? undefined : segment,
+          status: statusFilter || undefined,
+          search: debouncedSearch || undefined,
+          page: 1,
+          pageSize: 5000,
+          ...filterQuery,
+        },
+        { format, brand },
+      );
+      toast.success(
+        format === 'pdf'
+          ? 'Print dialog opened — choose Save as PDF'
+          : `${format.toUpperCase()} export started`,
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Export failed');
     }
@@ -318,7 +328,7 @@ export function CustomerListShell() {
             setFilters(next);
             setPage(1);
           }}
-          onExport={() => void handleExportView()}
+          onExport={(format, brand) => void handleExportView(format, brand)}
         />
 
         <Card className={cn(ORDER_CARD_CLASS, 'min-w-0 overflow-visible')}>

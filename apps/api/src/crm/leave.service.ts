@@ -1,0 +1,1975 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import type {
+  BulkReviewLeaveRequestsPayload,
+  CreateLeaveRequestPayload,
+  CreateLeaveTypePayload,
+  CreateOrgHolidayPayload,
+  LeaveActivity,
+  LeaveBalance,
+  LeaveCalendarItem,
+  LeaveDayPart,
+  LeaveRequest,
+  LeaveType,
+  OrgHoliday,
+  ReviewLeaveRequestPayload,
+  UpdateLeaveTypePayload,
+} from '@laam/types';
+
+import { PrismaService } from '../prisma/prisma.service';
+import { PermissionResolverService } from '../common/permission-resolver.service';
+import {
+  ATTENDANCE_TIMEZONE,
+  eachDateInclusive,
+  formatDateInTimeZone,
+} from './attendance-daily.util';
+import {
+  applyLeaveDayPart,
+  countLeaveWorkingDaysByYear,
+  daysByYearFromJson,
+  daysByYearToJson,
+  leaveDayPartsConflict,
+  quantizeLeaveDays,
+  sumDaysByYear,
+} from './leave.util';
+import { NotificationsService } from './notifications.service';
+
+type LeaveTx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
+
+const OPEN_LEAVE_STATUSES = ['pending_manager', 'pending', 'approved'] as const;
+
+const DEFAULT_LEAVE_TYPES: Array<{
+  name: string;
+  code: string;
+  daysPerYear: number;
+  sortOrder: number;
+}> = [
+  { name: 'Casual', code: 'casual', daysPerYear: 10, sortOrder: 1 },
+  { name: 'Sick', code: 'sick', daysPerYear: 14, sortOrder: 2 },
+  { name: 'Annual', code: 'annual', daysPerYear: 15, sortOrder: 3 },
+];
+
+@Injectable()
+export class LeaveService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+    private readonly permissions: PermissionResolverService,
+  ) {}
+
+  private async actorCanManageLeave(userId: string): Promise<boolean> {
+    const perms = await this.permissions.resolveForUserId(userId);
+    return perms.includes('leave.manage');
+  }
+
+  /**
+   * HR (`leave.manage`) sees org-wide leave data.
+   * Others only see self + direct reports (attendance employees they manage).
+   * Missing actor fails closed (empty scope) — never org-wide by default.
+   */
+  private async resolveLeaveEmployeeScope(
+    organizationId: string,
+    actorUserId?: string,
+  ): Promise<{ unrestricted: true } | { unrestricted: false; employeeIds: string[] }> {
+    if (!actorUserId) {
+      return { unrestricted: false, employeeIds: [] };
+    }
+    if (await this.actorCanManageLeave(actorUserId)) {
+      return { unrestricted: true };
+    }
+    const employees = await this.prisma.attendanceEmployee.findMany({
+      where: {
+        organizationId,
+        isActive: true,
+        OR: [{ userId: actorUserId }, { managerUserId: actorUserId }],
+      },
+      select: { id: true },
+    });
+    return {
+      unrestricted: false,
+      employeeIds: employees.map((e) => e.id),
+    };
+  }
+
+  requireOrg(organizationId: string | null | undefined): asserts organizationId is string {
+    if (!organizationId) throw new BadRequestException('Organization required');
+  }
+
+  private mapType(row: {
+    id: string;
+    name: string;
+    code: string;
+    daysPerYear: number;
+    maxCarryForwardDays: number;
+    isPaid: boolean;
+    isActive: boolean;
+    sortOrder: number;
+    createdAt: Date;
+    updatedAt: Date;
+  }): LeaveType {
+    return {
+      id: row.id,
+      name: row.name,
+      code: row.code,
+      daysPerYear: row.daysPerYear,
+      maxCarryForwardDays: row.maxCarryForwardDays ?? 0,
+      isPaid: row.isPaid,
+      isActive: row.isActive,
+      sortOrder: row.sortOrder,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  private normalizeDayPart(value: string | null | undefined): LeaveDayPart {
+    if (value === 'am' || value === 'pm') return value;
+    return 'full';
+  }
+
+  private mapRequest(row: {
+    id: string;
+    employeeId: string;
+    leaveTypeId: string;
+    requestedByUserId: string;
+    fromDate: string;
+    toDate: string;
+    dayPart?: string | null;
+    days: number;
+    daysByYear?: unknown;
+    reason: string;
+    attachmentNames?: string[] | null;
+    attachmentUrls?: string[] | null;
+    status: string;
+    reviewNote: string | null;
+    reviewedByUserId: string | null;
+    reviewedAt: Date | null;
+    createdAt: Date;
+    updatedAt: Date;
+    employee: { name: string; devicePin: string };
+    leaveType: { name: string; code: string };
+  }): LeaveRequest {
+    const status = row.status as LeaveRequest['status'];
+    const frozen = daysByYearFromJson(row.daysByYear);
+    return {
+      id: row.id,
+      employeeId: row.employeeId,
+      employeeName: row.employee.name,
+      devicePin: row.employee.devicePin,
+      leaveTypeId: row.leaveTypeId,
+      leaveTypeName: row.leaveType.name,
+      leaveTypeCode: row.leaveType.code,
+      requestedByUserId: row.requestedByUserId,
+      fromDate: row.fromDate,
+      toDate: row.toDate,
+      dayPart: this.normalizeDayPart(row.dayPart),
+      days: row.days,
+      daysByYear: frozen ? daysByYearToJson(frozen) : null,
+      reason: row.reason,
+      attachmentNames: row.attachmentNames ?? [],
+      attachmentUrls: row.attachmentUrls ?? [],
+      status,
+      reviewNote: row.reviewNote,
+      reviewedByUserId: row.reviewedByUserId,
+      reviewedAt: row.reviewedAt?.toISOString() ?? null,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  private async notifyEmployeeLeaveUpdate(input: {
+    organizationId: string;
+    userId: string | null | undefined;
+    title: string;
+    body: string;
+  }): Promise<void> {
+    if (!input.userId) return;
+    await this.notifications
+      .create({
+        organizationId: input.organizationId,
+        userId: input.userId,
+        type: 'leave_update',
+        title: input.title,
+        body: input.body,
+        href: '/dashboard/hr/my-leave',
+      })
+      .catch(() => undefined);
+  }
+
+  /** Prefer frozen create-time map (keeps half-day + avoids policy drift). */
+  private async resolveRequestDaysByYear(
+    organizationId: string,
+    request: {
+      fromDate: string;
+      toDate: string;
+      dayPart?: string | null;
+      daysByYear?: unknown;
+    },
+  ): Promise<Map<number, number>> {
+    const frozen = daysByYearFromJson(request.daysByYear);
+    if (frozen) return frozen;
+    const raw = await this.workingDaysByYear(
+      organizationId,
+      request.fromDate,
+      request.toDate,
+    );
+    return applyLeaveDayPart(raw, this.normalizeDayPart(request.dayPart));
+  }
+
+  async ensureDefaultTypes(organizationId: string): Promise<void> {
+    const count = await this.prisma.leaveType.count({ where: { organizationId } });
+    if (count > 0) return;
+    await this.prisma.leaveType.createMany({
+      data: DEFAULT_LEAVE_TYPES.map((t) => ({
+        organizationId,
+        name: t.name,
+        code: t.code,
+        daysPerYear: t.daysPerYear,
+        sortOrder: t.sortOrder,
+        isPaid: true,
+        isActive: true,
+      })),
+    });
+  }
+
+  async listTypes(organizationId: string): Promise<LeaveType[]> {
+    await this.ensureDefaultTypes(organizationId);
+    const rows = await this.prisma.leaveType.findMany({
+      where: { organizationId },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+    });
+    return rows.map((r) => this.mapType(r));
+  }
+
+  async createType(
+    organizationId: string,
+    payload: CreateLeaveTypePayload,
+    actorUserId?: string,
+  ): Promise<LeaveType> {
+    await this.ensureDefaultTypes(organizationId);
+    try {
+      const row = await this.prisma.leaveType.create({
+        data: {
+          organizationId,
+          name: payload.name.trim(),
+          code: payload.code.trim().toLowerCase(),
+          daysPerYear: payload.daysPerYear,
+          maxCarryForwardDays: payload.maxCarryForwardDays ?? 0,
+          isPaid: payload.isPaid ?? true,
+          isActive: payload.isActive ?? true,
+          sortOrder: payload.sortOrder ?? 100,
+        },
+      });
+      await this.recordActivity({
+        organizationId,
+        entityType: 'leave_type',
+        entityId: row.id,
+        action: 'created',
+        label: `Leave type created — ${row.name}`,
+        description: `${row.daysPerYear} days/year`,
+        actorUserId,
+      });
+      return this.mapType(row);
+    } catch {
+      throw new ConflictException('A leave type with this code already exists');
+    }
+  }
+
+  async updateType(
+    organizationId: string,
+    typeId: string,
+    payload: UpdateLeaveTypePayload,
+    actorUserId?: string,
+  ): Promise<LeaveType> {
+    const existing = await this.prisma.leaveType.findFirst({
+      where: { id: typeId, organizationId },
+    });
+    if (!existing) throw new NotFoundException('Leave type not found');
+
+    const row = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.leaveType.update({
+        where: { id: typeId },
+        data: {
+          ...(payload.name !== undefined ? { name: payload.name.trim() } : {}),
+          ...(payload.daysPerYear !== undefined
+            ? { daysPerYear: payload.daysPerYear }
+            : {}),
+          ...(payload.maxCarryForwardDays !== undefined
+            ? { maxCarryForwardDays: payload.maxCarryForwardDays }
+            : {}),
+          ...(payload.isPaid !== undefined ? { isPaid: payload.isPaid } : {}),
+          ...(payload.isActive !== undefined ? { isActive: payload.isActive } : {}),
+          ...(payload.sortOrder !== undefined
+            ? { sortOrder: payload.sortOrder }
+            : {}),
+        },
+      });
+
+      // Keep non-override year balances in sync with the type entitlement.
+      if (
+        payload.daysPerYear !== undefined &&
+        payload.daysPerYear !== existing.daysPerYear
+      ) {
+        await tx.leaveBalance.updateMany({
+          where: {
+            organizationId,
+            leaveTypeId: typeId,
+            entitlementOverride: false,
+          },
+          data: { entitledDays: payload.daysPerYear },
+        });
+      }
+
+      return updated;
+    });
+
+    await this.recordActivity({
+      organizationId,
+      entityType: 'leave_type',
+      entityId: row.id,
+      action: 'updated',
+      label: `Leave type updated — ${row.name}`,
+      description: [
+        payload.daysPerYear !== undefined &&
+        payload.daysPerYear !== existing.daysPerYear
+          ? `days/year ${existing.daysPerYear} → ${payload.daysPerYear}`
+          : null,
+        payload.isActive !== undefined && payload.isActive !== existing.isActive
+          ? `active ${existing.isActive} → ${payload.isActive}`
+          : null,
+        payload.isPaid !== undefined && payload.isPaid !== existing.isPaid
+          ? `paid ${existing.isPaid} → ${payload.isPaid}`
+          : null,
+      ]
+        .filter(Boolean)
+        .join('; ') || null,
+      actorUserId,
+    });
+
+    return this.mapType(row);
+  }
+
+  private async actorName(userId: string | null | undefined): Promise<string | null> {
+    if (!userId) return null;
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { name: true, email: true },
+    });
+    return user?.name?.trim() || user?.email || null;
+  }
+
+  private async recordActivity(input: {
+    organizationId: string;
+    entityType: LeaveActivity['entityType'];
+    entityId?: string | null;
+    leaveRequestId?: string | null;
+    action: string;
+    label: string;
+    description?: string | null;
+    actorUserId?: string | null;
+    client?: LeaveTx | PrismaService;
+  }): Promise<void> {
+    const client = input.client ?? this.prisma;
+    const actorName = await this.actorName(input.actorUserId);
+    try {
+      await client.leaveActivity.create({
+        data: {
+          organizationId: input.organizationId,
+          entityType: input.entityType,
+          entityId: input.entityId ?? null,
+          leaveRequestId: input.leaveRequestId ?? null,
+          action: input.action,
+          label: input.label,
+          description: input.description ?? null,
+          actorUserId: input.actorUserId ?? null,
+          actorName,
+        },
+      });
+    } catch {
+      // Audit must not break the primary leave mutation.
+    }
+  }
+
+  private async weekendDays(organizationId: string): Promise<number[]> {
+    const policy = await this.prisma.attendancePolicy.findUnique({
+      where: { organizationId },
+    });
+    return policy?.weekendDays?.length ? policy.weekendDays : [5, 6];
+  }
+
+  private async workingDaysByYear(
+    organizationId: string,
+    fromDate: string,
+    toDate: string,
+  ): Promise<Map<number, number>> {
+    const weekends = await this.weekendDays(organizationId);
+    const holidays = await this.holidaySet(organizationId, fromDate, toDate);
+    return countLeaveWorkingDaysByYear(fromDate, toDate, weekends, holidays);
+  }
+
+  private async assertEnoughBalance(
+    organizationId: string,
+    employeeId: string,
+    leaveTypeId: string,
+    byYear: Map<number, number>,
+    client: LeaveTx | PrismaService = this.prisma,
+    options: { includePending?: boolean } = {},
+  ): Promise<void> {
+    const includePending = options.includePending !== false;
+    for (const [year, need] of byYear) {
+      const balance = await client.leaveBalance.findUnique({
+        where: {
+          organizationId_employeeId_leaveTypeId_year: {
+            organizationId,
+            employeeId,
+            leaveTypeId,
+            year,
+          },
+        },
+      });
+      const pending = includePending ? (balance?.pendingDays ?? 0) : 0;
+      const remaining =
+        (balance?.entitledDays ?? 0) - (balance?.usedDays ?? 0) - pending;
+      if (need > remaining) {
+        throw new BadRequestException(
+          `Not enough ${year} balance (${remaining} available, need ${need}${
+            includePending && pending > 0 ? `; ${pending} pending` : ''
+          })`,
+        );
+      }
+    }
+  }
+
+  /** Atomically reserve pending days (create). Fails if not enough available. */
+  private async reservePendingDays(
+    client: LeaveTx,
+    organizationId: string,
+    employeeId: string,
+    leaveTypeId: string,
+    byYear: Map<number, number>,
+  ): Promise<void> {
+    for (const [year, days] of byYear) {
+      const amount = quantizeLeaveDays(days);
+      if (amount <= 0) continue;
+      const updated = await client.$executeRaw`
+        UPDATE "LeaveBalances"
+        SET "pendingDays" = "pendingDays" + ${amount}
+        WHERE "organizationId" = ${organizationId}
+          AND "employeeId" = ${employeeId}
+          AND "leaveTypeId" = ${leaveTypeId}
+          AND "year" = ${year}
+          AND ("entitledDays" - "usedDays" - "pendingDays") >= ${amount}
+      `;
+      if (Number(updated) !== 1) {
+        throw new BadRequestException(
+          `Not enough ${year} balance to reserve ${amount} day(s)`,
+        );
+      }
+    }
+  }
+
+  /** Release pending reservation (cancel/reject) or convert on approve. */
+  private async adjustPendingDays(
+    client: LeaveTx,
+    organizationId: string,
+    employeeId: string,
+    leaveTypeId: string,
+    byYear: Map<number, number>,
+    deltaSign: 1 | -1,
+  ): Promise<void> {
+    for (const [year, days] of byYear) {
+      const amount = quantizeLeaveDays(days) * deltaSign;
+      if (amount === 0) continue;
+      if (amount > 0) {
+        await client.$executeRaw`
+          UPDATE "LeaveBalances"
+          SET "pendingDays" = "pendingDays" + ${amount}
+          WHERE "organizationId" = ${organizationId}
+            AND "employeeId" = ${employeeId}
+            AND "leaveTypeId" = ${leaveTypeId}
+            AND "year" = ${year}
+        `;
+      } else {
+        const release = Math.abs(amount);
+        await client.$executeRaw`
+          UPDATE "LeaveBalances"
+          SET "pendingDays" = GREATEST(0, "pendingDays" - ${release})
+          WHERE "organizationId" = ${organizationId}
+            AND "employeeId" = ${employeeId}
+            AND "leaveTypeId" = ${leaveTypeId}
+            AND "year" = ${year}
+        `;
+      }
+    }
+  }
+
+  private async applyUsedDelta(
+    client: LeaveTx,
+    organizationId: string,
+    employeeId: string,
+    leaveTypeId: string,
+    byYear: Map<number, number>,
+    sign: 1 | -1,
+  ): Promise<void> {
+    for (const [year, days] of byYear) {
+      const amount = quantizeLeaveDays(days);
+      if (amount <= 0) continue;
+      const key = {
+        organizationId_employeeId_leaveTypeId_year: {
+          organizationId,
+          employeeId,
+          leaveTypeId,
+          year,
+        },
+      };
+      if (sign > 0) {
+        await client.leaveBalance.update({
+          where: key,
+          data: { usedDays: { increment: amount } },
+        });
+      } else {
+        const balance = await client.leaveBalance.findUnique({ where: key });
+        if (!balance) continue;
+        await client.leaveBalance.update({
+          where: key,
+          data: { usedDays: Math.max(0, quantizeLeaveDays(balance.usedDays - amount)) },
+        });
+      }
+    }
+  }
+
+  /**
+   * Atomic status transition. Only one concurrent caller wins (updateMany count).
+   * Balance mutations must run in the same transaction after this claim so a
+   * failed balance check rolls the status change back.
+   */
+  private async claimRequestStatus(
+    client: LeaveTx,
+    organizationId: string,
+    requestId: string,
+    fromStatus: string,
+    data: {
+      status: string;
+      reviewNote?: string | null;
+      reviewedByUserId?: string | null;
+      reviewedAt?: Date | null;
+      days?: number;
+      daysByYear?: Record<string, number>;
+    },
+    conflictMessage: string,
+  ): Promise<void> {
+    const claimed = await client.leaveRequest.updateMany({
+      where: { id: requestId, organizationId, status: fromStatus },
+      data,
+    });
+    if (claimed.count !== 1) {
+      throw new ConflictException(conflictMessage);
+    }
+  }
+
+  private requestInclude = {
+    employee: { select: { name: true, devicePin: true } },
+    leaveType: { select: { name: true, code: true } },
+  } as const;
+
+  private async loadRequestMapped(
+    client: LeaveTx | PrismaService,
+    organizationId: string,
+    requestId: string,
+  ): Promise<LeaveRequest> {
+    const row = await client.leaveRequest.findFirst({
+      where: { id: requestId, organizationId },
+      include: this.requestInclude,
+    });
+    if (!row) throw new NotFoundException('Leave request not found');
+    return this.mapRequest(row);
+  }
+
+  private async holidaySet(
+    organizationId: string,
+    from: string,
+    to: string,
+  ): Promise<Set<string>> {
+    const rows = await this.prisma.orgHoliday.findMany({
+      where: { organizationId, date: { gte: from, lte: to } },
+      select: { date: true },
+    });
+    return new Set(rows.map((r) => r.date));
+  }
+
+  async ensureBalancesForEmployee(
+    organizationId: string,
+    employeeId: string,
+    year: number,
+  ): Promise<void> {
+    await this.ensureDefaultTypes(organizationId);
+    const types = await this.prisma.leaveType.findMany({
+      where: { organizationId, isActive: true },
+    });
+    for (const type of types) {
+      const existing = await this.prisma.leaveBalance.findUnique({
+        where: {
+          organizationId_employeeId_leaveTypeId_year: {
+            organizationId,
+            employeeId,
+            leaveTypeId: type.id,
+            year,
+          },
+        },
+      });
+      if (existing) continue;
+
+      let carry = 0;
+      const maxCarry = type.maxCarryForwardDays ?? 0;
+      if (maxCarry > 0) {
+        const prev = await this.prisma.leaveBalance.findUnique({
+          where: {
+            organizationId_employeeId_leaveTypeId_year: {
+              organizationId,
+              employeeId,
+              leaveTypeId: type.id,
+              year: year - 1,
+            },
+          },
+        });
+        if (prev) {
+          const remaining = Math.max(
+            0,
+            prev.entitledDays - prev.usedDays - prev.pendingDays,
+          );
+          carry = Math.min(remaining, maxCarry);
+        }
+      }
+
+      await this.prisma.leaveBalance.create({
+        data: {
+          organizationId,
+          employeeId,
+          leaveTypeId: type.id,
+          year,
+          entitledDays: quantizeLeaveDays(type.daysPerYear + carry),
+          usedDays: 0,
+          pendingDays: 0,
+        },
+      });
+    }
+  }
+
+  async listBalances(
+    organizationId: string,
+    options: {
+      employeeId?: string;
+      year?: number;
+      actorUserId?: string;
+    } = {},
+  ): Promise<LeaveBalance[]> {
+    const year =
+      options.year ??
+      Number(formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE).slice(0, 4));
+    const scope = await this.resolveLeaveEmployeeScope(
+      organizationId,
+      options.actorUserId,
+    );
+    if (!scope.unrestricted && scope.employeeIds.length === 0) {
+      return [];
+    }
+    if (
+      options.employeeId &&
+      !scope.unrestricted &&
+      !scope.employeeIds.includes(options.employeeId)
+    ) {
+      return [];
+    }
+
+    const employeeFilter = options.employeeId
+      ? { employeeId: options.employeeId }
+      : !scope.unrestricted
+        ? { employeeId: { in: scope.employeeIds } }
+        : {};
+
+    if (options.employeeId) {
+      await this.ensureBalancesForEmployee(organizationId, options.employeeId, year);
+    } else {
+      const employees = await this.prisma.attendanceEmployee.findMany({
+        where: {
+          organizationId,
+          isActive: true,
+          ...(!scope.unrestricted ? { id: { in: scope.employeeIds } } : {}),
+        },
+        select: { id: true },
+      });
+      for (const emp of employees) {
+        await this.ensureBalancesForEmployee(organizationId, emp.id, year);
+      }
+    }
+
+    const rows = await this.prisma.leaveBalance.findMany({
+      where: {
+        organizationId,
+        year,
+        ...employeeFilter,
+        employee: { isActive: true },
+      },
+      include: {
+        employee: { select: { name: true } },
+        leaveType: { select: { name: true, code: true } },
+      },
+      orderBy: [{ employee: { name: 'asc' } }, { leaveType: { sortOrder: 'asc' } }],
+    });
+
+    return rows.map((r) => ({
+      id: r.id,
+      employeeId: r.employeeId,
+      employeeName: r.employee.name,
+      leaveTypeId: r.leaveTypeId,
+      leaveTypeName: r.leaveType.name,
+      leaveTypeCode: r.leaveType.code,
+      year: r.year,
+      entitledDays: r.entitledDays,
+      usedDays: r.usedDays,
+      pendingDays: r.pendingDays,
+      remainingDays: r.entitledDays - r.usedDays - r.pendingDays,
+      entitlementOverride: Boolean(r.entitlementOverride),
+    }));
+  }
+
+  async listMyBalances(organizationId: string, userId: string): Promise<LeaveBalance[]> {
+    const employee = await this.prisma.attendanceEmployee.findFirst({
+      where: { organizationId, userId, isActive: true },
+    });
+    if (!employee) return [];
+    return this.listBalances(organizationId, {
+      employeeId: employee.id,
+      actorUserId: userId,
+    });
+  }
+
+  async createMyRequest(
+    organizationId: string,
+    userId: string,
+    payload: CreateLeaveRequestPayload,
+  ): Promise<LeaveRequest> {
+    if (!userId?.trim()) {
+      throw new BadRequestException('Authenticated user required');
+    }
+    const employee = await this.prisma.attendanceEmployee.findFirst({
+      where: { organizationId, userId, isActive: true },
+    });
+    if (!employee) {
+      throw new BadRequestException(
+        'Your CRM login is not linked to an attendance employee',
+      );
+    }
+    return this.createRequest(organizationId, userId, employee.id, payload);
+  }
+
+  async createRequest(
+    organizationId: string,
+    actorUserId: string,
+    employeeId: string,
+    payload: CreateLeaveRequestPayload,
+  ): Promise<LeaveRequest> {
+    const employee = await this.prisma.attendanceEmployee.findFirst({
+      where: { id: employeeId, organizationId, isActive: true },
+    });
+    if (!employee) throw new NotFoundException('Employee not found');
+
+    const leaveType = await this.prisma.leaveType.findFirst({
+      where: { id: payload.leaveTypeId, organizationId, isActive: true },
+    });
+    if (!leaveType) throw new NotFoundException('Leave type not found');
+
+    const today = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
+    if (payload.fromDate > payload.toDate) {
+      throw new BadRequestException('fromDate must be on or before toDate');
+    }
+    // Allow past dates (backfill) but block far-future spam beyond 1 year
+    const maxDate = `${Number(today.slice(0, 4)) + 1}${today.slice(4)}`;
+    if (payload.fromDate > maxDate) {
+      throw new BadRequestException('Leave start date is too far in the future');
+    }
+
+    const weekends = await this.weekendDays(organizationId);
+    const holidays = await this.holidaySet(
+      organizationId,
+      payload.fromDate,
+      payload.toDate,
+    );
+    const dayPart = payload.dayPart ?? 'full';
+    if (dayPart !== 'full' && payload.fromDate !== payload.toDate) {
+      throw new BadRequestException('Half-day leave must be a single date');
+    }
+    let byYear = countLeaveWorkingDaysByYear(
+      payload.fromDate,
+      payload.toDate,
+      weekends,
+      holidays,
+    );
+    byYear = applyLeaveDayPart(byYear, dayPart);
+    const days = quantizeLeaveDays(sumDaysByYear(byYear));
+    if (days <= 0) {
+      throw new BadRequestException(
+        'Selected range has no working days (weekend/holiday only)',
+      );
+    }
+
+    const attachmentNames = payload.attachmentNames ?? [];
+    const attachmentUrls = payload.attachmentUrls ?? [];
+    if (attachmentNames.length !== attachmentUrls.length) {
+      throw new BadRequestException(
+        'attachmentNames and attachmentUrls must match',
+      );
+    }
+
+    for (const year of byYear.keys()) {
+      await this.ensureBalancesForEmployee(organizationId, employeeId, year);
+    }
+
+    const managerUserId = employee.managerUserId?.trim() || null;
+    const needsManager =
+      Boolean(managerUserId) && managerUserId !== actorUserId;
+    const initialStatus = needsManager ? 'pending_manager' : 'pending';
+
+    const row = await this.prisma.$transaction(async (tx) => {
+      const candidates = await tx.leaveRequest.findMany({
+        where: {
+          organizationId,
+          employeeId,
+          status: { in: [...OPEN_LEAVE_STATUSES] },
+          fromDate: { lte: payload.toDate },
+          toDate: { gte: payload.fromDate },
+        },
+        select: { id: true, dayPart: true },
+      });
+      const overlap = candidates.find((c) =>
+        leaveDayPartsConflict(dayPart, this.normalizeDayPart(c.dayPart)),
+      );
+      if (overlap) {
+        throw new ConflictException(
+          'Overlapping pending or approved leave already exists for these dates',
+        );
+      }
+      await this.reservePendingDays(
+        tx,
+        organizationId,
+        employeeId,
+        leaveType.id,
+        byYear,
+      );
+      return tx.leaveRequest.create({
+        data: {
+          organizationId,
+          employeeId,
+          leaveTypeId: leaveType.id,
+          requestedByUserId: actorUserId,
+          fromDate: payload.fromDate,
+          toDate: payload.toDate,
+          dayPart,
+          days,
+          daysByYear: daysByYearToJson(byYear),
+          reason: payload.reason.trim(),
+          attachmentNames,
+          attachmentUrls,
+          status: initialStatus,
+        },
+        include: {
+          employee: { select: { name: true, devicePin: true } },
+          leaveType: { select: { name: true, code: true } },
+        },
+      });
+    });
+
+    const body = `${row.leaveType.name}: ${row.fromDate} → ${row.toDate} (${row.days}d${
+      dayPart !== 'full' ? ` ${dayPart.toUpperCase()}` : ''
+    })`;
+
+    if (initialStatus === 'pending_manager' && managerUserId) {
+      await this.notifications
+        .create({
+          organizationId,
+          userId: managerUserId,
+          type: 'leave_update',
+          title: `Leave needs your approval — ${row.employee.name}`,
+          body,
+          href: '/dashboard/hr/leave',
+        })
+        .catch(() => undefined);
+    } else {
+      this.notifications.notifySafe({
+        organizationId,
+        type: 'leave_request',
+        title: `Leave request — ${row.employee.name}`,
+        body,
+        href: '/dashboard/hr/leave',
+        excludeUserId: actorUserId,
+      });
+    }
+
+    await this.recordActivity({
+      organizationId,
+      entityType: 'leave_request',
+      entityId: row.id,
+      leaveRequestId: row.id,
+      action: 'created',
+      label: `Leave requested — ${row.employee.name}`,
+      description: `${body}${
+        initialStatus === 'pending_manager' ? ' · awaiting manager' : ''
+      }`,
+      actorUserId,
+    });
+
+    return this.mapRequest(row);
+  }
+
+  async listRequests(
+    organizationId: string,
+    options: {
+      status?: string;
+      employeeId?: string;
+      actorUserId?: string;
+      /** Own/my leave list — skip manager-only inbox filter. */
+      asSelf?: boolean;
+    } = {},
+  ): Promise<LeaveRequest[]> {
+    if (!options.actorUserId && !options.asSelf) {
+      return [];
+    }
+    const canManage =
+      options.asSelf
+        ? true
+        : options.actorUserId
+          ? await this.actorCanManageLeave(options.actorUserId)
+          : false;
+    // Managers review reports only (not their own leave) in the HR inbox.
+    if (
+      !canManage &&
+      !options.asSelf &&
+      options.employeeId &&
+      options.actorUserId
+    ) {
+      const report = await this.prisma.attendanceEmployee.findFirst({
+        where: {
+          id: options.employeeId,
+          organizationId,
+          managerUserId: options.actorUserId,
+        },
+        select: { id: true },
+      });
+      if (!report) return [];
+    }
+    const rows = await this.prisma.leaveRequest.findMany({
+      where: {
+        organizationId,
+        ...(options.status ? { status: options.status } : {}),
+        ...(options.employeeId ? { employeeId: options.employeeId } : {}),
+        ...(!canManage && !options.asSelf && options.actorUserId
+          ? { employee: { managerUserId: options.actorUserId } }
+          : {}),
+      },
+      include: {
+        employee: { select: { name: true, devicePin: true } },
+        leaveType: { select: { name: true, code: true } },
+      },
+      orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
+      take: 500,
+    });
+    return rows.map((r) => this.mapRequest(r));
+  }
+
+  async listMyRequests(organizationId: string, userId: string): Promise<LeaveRequest[]> {
+    const employee = await this.prisma.attendanceEmployee.findFirst({
+      where: { organizationId, userId, isActive: true },
+    });
+    if (!employee) return [];
+    return this.listRequests(organizationId, {
+      employeeId: employee.id,
+      actorUserId: userId,
+      asSelf: true,
+    });
+  }
+
+  async pendingCount(
+    organizationId: string,
+    actorUserId?: string,
+  ): Promise<number> {
+    if (!actorUserId) return 0;
+    const canManage = await this.actorCanManageLeave(actorUserId);
+    if (!canManage) {
+      // Managers only need action on first-stage requests for their reports.
+      return this.prisma.leaveRequest.count({
+        where: {
+          organizationId,
+          status: 'pending_manager',
+          employee: { managerUserId: actorUserId },
+        },
+      });
+    }
+    return this.prisma.leaveRequest.count({
+      where: {
+        organizationId,
+        status: { in: ['pending', 'pending_manager'] },
+      },
+    });
+  }
+
+  async reviewRequest(
+    organizationId: string,
+    requestId: string,
+    reviewerUserId: string,
+    decision: 'approved' | 'rejected',
+    payload: ReviewLeaveRequestPayload = {},
+  ): Promise<LeaveRequest> {
+    const current = await this.prisma.leaveRequest.findFirst({
+      where: { id: requestId, organizationId },
+      include: {
+        employee: {
+          select: {
+            name: true,
+            devicePin: true,
+            userId: true,
+            managerUserId: true,
+          },
+        },
+        leaveType: { select: { name: true, code: true } },
+      },
+    });
+    if (!current) throw new NotFoundException('Leave request not found');
+
+    const canManageLeave = await this.actorCanManageLeave(reviewerUserId);
+    const isLineManager =
+      Boolean(current.employee.managerUserId) &&
+      current.employee.managerUserId === reviewerUserId;
+
+    if (current.employee.userId && current.employee.userId === reviewerUserId) {
+      throw new BadRequestException(
+        'You cannot approve or reject your own leave request',
+      );
+    }
+
+    if (current.status === 'pending_manager') {
+      if (!isLineManager && !canManageLeave) {
+        throw new BadRequestException(
+          'Only the line manager or HR can review this request',
+        );
+      }
+      if (decision === 'rejected') {
+        return this.finalizeReject(organizationId, current, reviewerUserId, payload);
+      }
+      // Manager approve → HR queue. HR (leave.manage) may final-approve in one step
+      // even when they are also the assigned line manager.
+      if (canManageLeave) {
+        return this.finalizeApprove(organizationId, current, reviewerUserId, payload);
+      }
+      return this.advanceManagerToHr(organizationId, current, reviewerUserId, payload);
+    }
+
+    if (current.status === 'pending') {
+      if (!canManageLeave) {
+        throw new BadRequestException('Only HR can approve this leave request');
+      }
+      if (decision === 'rejected') {
+        return this.finalizeReject(organizationId, current, reviewerUserId, payload);
+      }
+      return this.finalizeApprove(organizationId, current, reviewerUserId, payload);
+    }
+
+    throw new BadRequestException('Only pending requests can be reviewed');
+  }
+
+  private async advanceManagerToHr(
+    organizationId: string,
+    current: {
+      id: string;
+      employeeId: string;
+      leaveTypeId: string;
+      fromDate: string;
+      toDate: string;
+      daysByYear?: unknown;
+      dayPart?: string | null;
+      employee: { name: string; userId: string | null };
+      leaveType: { name: string };
+    },
+    reviewerUserId: string,
+    payload: ReviewLeaveRequestPayload,
+  ): Promise<LeaveRequest> {
+    const mapped = await this.prisma.$transaction(async (tx) => {
+      await this.claimRequestStatus(
+        tx,
+        organizationId,
+        current.id,
+        'pending_manager',
+        {
+          status: 'pending',
+          reviewNote: payload.reviewNote?.trim() || null,
+          reviewedByUserId: reviewerUserId,
+          reviewedAt: new Date(),
+        },
+        'Leave request was already reviewed',
+      );
+      return this.loadRequestMapped(tx, organizationId, current.id);
+    });
+
+    this.notifications.notifySafe({
+      organizationId,
+      type: 'leave_request',
+      title: `Leave awaiting HR — ${current.employee.name}`,
+      body: `${current.leaveType.name}: ${current.fromDate} → ${current.toDate}`,
+      href: '/dashboard/hr/leave',
+      excludeUserId: reviewerUserId,
+    });
+
+    await this.notifyEmployeeLeaveUpdate({
+      organizationId,
+      userId: current.employee.userId,
+      title: 'Leave approved by manager',
+      body: `${current.leaveType.name}: ${current.fromDate} → ${current.toDate} — waiting for HR`,
+    });
+
+    await this.recordActivity({
+      organizationId,
+      entityType: 'leave_request',
+      entityId: current.id,
+      leaveRequestId: current.id,
+      action: 'manager_approved',
+      label: `Manager approved — ${current.employee.name}`,
+      description: `${current.leaveType.name}: ${current.fromDate} → ${current.toDate}`,
+      actorUserId: reviewerUserId,
+    });
+
+    return mapped;
+  }
+
+  private async finalizeReject(
+    organizationId: string,
+    current: {
+      id: string;
+      status: string;
+      employeeId: string;
+      leaveTypeId: string;
+      fromDate: string;
+      toDate: string;
+      daysByYear?: unknown;
+      dayPart?: string | null;
+      employee: { name: string; userId: string | null };
+      leaveType: { name: string };
+    },
+    reviewerUserId: string,
+    payload: ReviewLeaveRequestPayload,
+  ): Promise<LeaveRequest> {
+    const fromStatus = current.status;
+    const mapped = await this.prisma.$transaction(async (tx) => {
+      await this.claimRequestStatus(
+        tx,
+        organizationId,
+        current.id,
+        fromStatus,
+        {
+          status: 'rejected',
+          reviewNote: payload.reviewNote?.trim() || null,
+          reviewedByUserId: reviewerUserId,
+          reviewedAt: new Date(),
+        },
+        'Leave request was already reviewed',
+      );
+      const reserved = await this.resolveRequestDaysByYear(organizationId, current);
+      await this.adjustPendingDays(
+        tx,
+        organizationId,
+        current.employeeId,
+        current.leaveTypeId,
+        reserved,
+        -1,
+      );
+      return this.loadRequestMapped(tx, organizationId, current.id);
+    });
+
+    const note = payload.reviewNote?.trim();
+    await this.notifyEmployeeLeaveUpdate({
+      organizationId,
+      userId: current.employee.userId,
+      title: 'Leave rejected',
+      body: `${current.leaveType.name}: ${current.fromDate} → ${current.toDate}${
+        note ? ` — ${note}` : ''
+      }`,
+    });
+
+    await this.recordActivity({
+      organizationId,
+      entityType: 'leave_request',
+      entityId: current.id,
+      leaveRequestId: current.id,
+      action: 'rejected',
+      label: `Leave rejected — ${current.employee.name}`,
+      description: `${current.leaveType.name}: ${current.fromDate} → ${current.toDate}`,
+      actorUserId: reviewerUserId,
+    });
+
+    return mapped;
+  }
+
+  private async finalizeApprove(
+    organizationId: string,
+    current: {
+      id: string;
+      status: string;
+      employeeId: string;
+      leaveTypeId: string;
+      fromDate: string;
+      toDate: string;
+      daysByYear?: unknown;
+      dayPart?: string | null;
+      employee: { name: string; userId: string | null };
+      leaveType: { name: string };
+    },
+    reviewerUserId: string,
+    payload: ReviewLeaveRequestPayload,
+  ): Promise<LeaveRequest> {
+    const byYear = await this.resolveRequestDaysByYear(organizationId, current);
+    const daysTotal = quantizeLeaveDays(sumDaysByYear(byYear));
+    if (daysTotal <= 0) {
+      throw new BadRequestException(
+        'Leave range has no working days under current holiday/weekend policy',
+      );
+    }
+    for (const year of byYear.keys()) {
+      await this.ensureBalancesForEmployee(
+        organizationId,
+        current.employeeId,
+        year,
+      );
+    }
+
+    const fromStatus = current.status;
+    const mapped = await this.prisma.$transaction(async (tx) => {
+      await this.claimRequestStatus(
+        tx,
+        organizationId,
+        current.id,
+        fromStatus,
+        {
+          status: 'approved',
+          reviewNote: payload.reviewNote?.trim() || null,
+          reviewedByUserId: reviewerUserId,
+          reviewedAt: new Date(),
+          days: daysTotal,
+          daysByYear: daysByYearToJson(byYear),
+        },
+        'Leave request was already reviewed',
+      );
+
+      const reserved =
+        daysByYearFromJson(current.daysByYear) ?? byYear;
+      await this.adjustPendingDays(
+        tx,
+        organizationId,
+        current.employeeId,
+        current.leaveTypeId,
+        reserved,
+        -1,
+      );
+      await this.assertEnoughBalance(
+        organizationId,
+        current.employeeId,
+        current.leaveTypeId,
+        byYear,
+        tx,
+        { includePending: true },
+      );
+      await this.applyUsedDelta(
+        tx,
+        organizationId,
+        current.employeeId,
+        current.leaveTypeId,
+        byYear,
+        1,
+      );
+      return this.loadRequestMapped(tx, organizationId, current.id);
+    });
+
+    const note = payload.reviewNote?.trim();
+    await this.notifyEmployeeLeaveUpdate({
+      organizationId,
+      userId: current.employee.userId,
+      title: 'Leave approved',
+      body: `${current.leaveType.name}: ${current.fromDate} → ${current.toDate}${
+        note ? ` — ${note}` : ''
+      }`,
+    });
+
+    await this.recordActivity({
+      organizationId,
+      entityType: 'leave_request',
+      entityId: current.id,
+      leaveRequestId: current.id,
+      action: 'approved',
+      label: `Leave approved — ${current.employee.name}`,
+      description: `${current.leaveType.name}: ${current.fromDate} → ${current.toDate}`,
+      actorUserId: reviewerUserId,
+    });
+
+    return mapped;
+  }
+
+  async cancelMyRequest(
+    organizationId: string,
+    userId: string,
+    requestId: string,
+  ): Promise<LeaveRequest> {
+    const employee = await this.prisma.attendanceEmployee.findFirst({
+      where: { organizationId, userId, isActive: true },
+    });
+    if (!employee) {
+      throw new BadRequestException(
+        'Your CRM login is not linked to an attendance employee',
+      );
+    }
+    const current = await this.prisma.leaveRequest.findFirst({
+      where: { id: requestId, organizationId, employeeId: employee.id },
+      include: {
+        employee: { select: { name: true, devicePin: true } },
+        leaveType: { select: { name: true, code: true } },
+      },
+    });
+    if (!current) throw new NotFoundException('Leave request not found');
+    if (current.status === 'pending' || current.status === 'pending_manager') {
+      const reserved =
+        daysByYearFromJson(current.daysByYear) ??
+        (await this.resolveRequestDaysByYear(organizationId, current));
+      const mapped = await this.prisma.$transaction(async (tx) => {
+        await this.claimRequestStatus(
+          tx,
+          organizationId,
+          current.id,
+          current.status,
+          { status: 'cancelled' },
+          'Leave request was already cancelled or reviewed',
+        );
+        await this.adjustPendingDays(
+          tx,
+          organizationId,
+          current.employeeId,
+          current.leaveTypeId,
+          reserved,
+          -1,
+        );
+        return this.loadRequestMapped(tx, organizationId, current.id);
+      });
+      await this.recordActivity({
+        organizationId,
+        entityType: 'leave_request',
+        entityId: current.id,
+        leaveRequestId: current.id,
+        action: 'cancelled',
+        label: `Leave cancelled — ${current.employee.name}`,
+        description: `${current.leaveType.name}: ${current.fromDate} → ${current.toDate}`,
+        actorUserId: userId,
+      });
+      return mapped;
+    }
+    if (current.status === 'approved') {
+      const today = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
+      if (current.fromDate < today) {
+        throw new BadRequestException(
+          'Approved leave that has already started can only be revoked by HR',
+        );
+      }
+      return this.revokeApprovedRequest(organizationId, requestId, userId, {
+        reviewNote: 'Cancelled by employee',
+      });
+    }
+    throw new BadRequestException('Only pending or future approved leave can be cancelled');
+  }
+
+  async revokeApprovedRequest(
+    organizationId: string,
+    requestId: string,
+    actorUserId: string,
+    payload: ReviewLeaveRequestPayload = {},
+  ): Promise<LeaveRequest> {
+    const current = await this.prisma.leaveRequest.findFirst({
+      where: { id: requestId, organizationId },
+      include: {
+        employee: { select: { name: true, devicePin: true, userId: true } },
+        leaveType: { select: { name: true, code: true } },
+      },
+    });
+    if (!current) throw new NotFoundException('Leave request not found');
+    if (current.status !== 'approved') {
+      throw new BadRequestException('Only approved leave can be revoked');
+    }
+
+    // Prefer frozen breakdown from approve time; legacy rows fall back to recompute.
+    let byYear = daysByYearFromJson(current.daysByYear);
+    if (!byYear) {
+      byYear = await this.resolveRequestDaysByYear(organizationId, current);
+    }
+    for (const year of byYear.keys()) {
+      await this.ensureBalancesForEmployee(
+        organizationId,
+        current.employeeId,
+        year,
+      );
+    }
+
+    const mapped = await this.prisma.$transaction(async (tx) => {
+      await this.claimRequestStatus(
+        tx,
+        organizationId,
+        current.id,
+        'approved',
+        {
+          status: 'cancelled',
+          reviewNote:
+            payload.reviewNote?.trim() || current.reviewNote || 'Revoked',
+          reviewedByUserId: actorUserId,
+          reviewedAt: new Date(),
+        },
+        'Leave request was already revoked or is no longer approved',
+      );
+      await this.applyUsedDelta(
+        tx,
+        organizationId,
+        current.employeeId,
+        current.leaveTypeId,
+        byYear,
+        -1,
+      );
+      return this.loadRequestMapped(tx, organizationId, current.id);
+    });
+
+    if (current.employee.userId && current.employee.userId !== actorUserId) {
+      const note = payload.reviewNote?.trim();
+      await this.notifyEmployeeLeaveUpdate({
+        organizationId,
+        userId: current.employee.userId,
+        title: 'Leave revoked',
+        body: `${current.leaveType.name}: ${current.fromDate} → ${current.toDate}${
+          note ? ` — ${note}` : ''
+        }`,
+      });
+    }
+
+    await this.recordActivity({
+      organizationId,
+      entityType: 'leave_request',
+      entityId: current.id,
+      leaveRequestId: current.id,
+      action: 'revoked',
+      label: `Leave revoked — ${current.employee.name}`,
+      description: `${current.leaveType.name}: ${current.fromDate} → ${current.toDate}`,
+      actorUserId,
+    });
+
+    return mapped;
+  }
+
+  async listHolidays(
+    organizationId: string,
+    options: { from?: string; to?: string } = {},
+  ): Promise<OrgHoliday[]> {
+    const rows = await this.prisma.orgHoliday.findMany({
+      where: {
+        organizationId,
+        ...(options.from || options.to
+          ? {
+              date: {
+                ...(options.from ? { gte: options.from } : {}),
+                ...(options.to ? { lte: options.to } : {}),
+              },
+            }
+          : {}),
+      },
+      orderBy: { date: 'asc' },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      date: r.date,
+      name: r.name,
+      createdAt: r.createdAt.toISOString(),
+      updatedAt: r.updatedAt.toISOString(),
+    }));
+  }
+
+  async createHoliday(
+    organizationId: string,
+    payload: CreateOrgHolidayPayload,
+    actorUserId?: string,
+  ): Promise<OrgHoliday> {
+    try {
+      const row = await this.prisma.orgHoliday.create({
+        data: {
+          organizationId,
+          date: payload.date,
+          name: payload.name.trim(),
+        },
+      });
+      await this.recordActivity({
+        organizationId,
+        entityType: 'holiday',
+        entityId: row.id,
+        action: 'created',
+        label: `Holiday added — ${row.name}`,
+        description: row.date,
+        actorUserId,
+      });
+      return {
+        id: row.id,
+        date: row.date,
+        name: row.name,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      };
+    } catch {
+      throw new ConflictException('A holiday already exists on this date');
+    }
+  }
+
+  async deleteHoliday(
+    organizationId: string,
+    holidayId: string,
+    actorUserId?: string,
+  ): Promise<void> {
+    const row = await this.prisma.orgHoliday.findFirst({
+      where: { id: holidayId, organizationId },
+    });
+    if (!row) throw new NotFoundException('Holiday not found');
+    await this.prisma.orgHoliday.delete({ where: { id: holidayId } });
+    await this.recordActivity({
+      organizationId,
+      entityType: 'holiday',
+      entityId: holidayId,
+      action: 'deleted',
+      label: `Holiday removed — ${row.name}`,
+      description: row.date,
+      actorUserId,
+    });
+  }
+
+  async listActivities(
+    organizationId: string,
+    options: {
+      leaveRequestId?: string;
+      take?: number;
+      actorUserId?: string;
+    } = {},
+  ): Promise<LeaveActivity[]> {
+    const take = Math.min(Math.max(options.take ?? 50, 1), 200);
+    const scope = await this.resolveLeaveEmployeeScope(
+      organizationId,
+      options.actorUserId,
+    );
+    if (!scope.unrestricted && scope.employeeIds.length === 0) {
+      return [];
+    }
+
+    let leaveRequestIdFilter: string | { in: string[] } | undefined =
+      options.leaveRequestId || undefined;
+    if (!scope.unrestricted) {
+      const scopedRequests = await this.prisma.leaveRequest.findMany({
+        where: {
+          organizationId,
+          employeeId: { in: scope.employeeIds },
+          ...(options.leaveRequestId ? { id: options.leaveRequestId } : {}),
+        },
+        select: { id: true },
+        take: 500,
+      });
+      const ids = scopedRequests.map((r) => r.id);
+      if (options.leaveRequestId && !ids.includes(options.leaveRequestId)) {
+        return [];
+      }
+      if (ids.length === 0) return [];
+      leaveRequestIdFilter = { in: ids };
+    }
+
+    const rows = await this.prisma.leaveActivity.findMany({
+      where: {
+        organizationId,
+        ...(leaveRequestIdFilter ? { leaveRequestId: leaveRequestIdFilter } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      take,
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      entityType: r.entityType as LeaveActivity['entityType'],
+      entityId: r.entityId,
+      leaveRequestId: r.leaveRequestId,
+      action: r.action,
+      label: r.label,
+      description: r.description,
+      actorUserId: r.actorUserId,
+      actorName: r.actorName,
+      createdAt: r.createdAt.toISOString(),
+    }));
+  }
+
+  async calendar(
+    organizationId: string,
+    from: string,
+    to: string,
+    options: {
+      employeeId?: string;
+      leaveTypeId?: string;
+      actorUserId?: string;
+    } = {},
+  ): Promise<LeaveCalendarItem[]> {
+    const scope = await this.resolveLeaveEmployeeScope(
+      organizationId,
+      options.actorUserId,
+    );
+    if (
+      options.employeeId &&
+      !scope.unrestricted &&
+      !scope.employeeIds.includes(options.employeeId)
+    ) {
+      return this.listHolidays(organizationId, { from, to }).then((holidays) =>
+        holidays.map((h) => ({
+          date: h.date,
+          kind: 'holiday' as const,
+          label: h.name,
+          employeeId: null,
+          employeeName: null,
+          leaveRequestId: null,
+          leaveTypeId: null,
+          leaveTypeCode: null,
+        })),
+      );
+    }
+
+    const holidays = await this.listHolidays(organizationId, { from, to });
+    const items: LeaveCalendarItem[] = holidays.map((h) => ({
+      date: h.date,
+      kind: 'holiday' as const,
+      label: h.name,
+      employeeId: null,
+      employeeName: null,
+      leaveRequestId: null,
+      leaveTypeId: null,
+      leaveTypeCode: null,
+    }));
+
+    const employeeFilter = options.employeeId
+      ? { employeeId: options.employeeId }
+      : !scope.unrestricted
+        ? { employeeId: { in: scope.employeeIds } }
+        : {};
+
+    if (!scope.unrestricted && scope.employeeIds.length === 0 && !options.employeeId) {
+      return items;
+    }
+
+    const leaves = await this.prisma.leaveRequest.findMany({
+      where: {
+        organizationId,
+        status: 'approved',
+        fromDate: { lte: to },
+        toDate: { gte: from },
+        ...employeeFilter,
+        ...(options.leaveTypeId ? { leaveTypeId: options.leaveTypeId } : {}),
+        employee: { isActive: true },
+      },
+      include: {
+        employee: { select: { name: true } },
+        leaveType: { select: { name: true, code: true, id: true } },
+      },
+    });
+
+    for (const leave of leaves) {
+      for (const date of eachDateInclusive(
+        leave.fromDate < from ? from : leave.fromDate,
+        leave.toDate > to ? to : leave.toDate,
+      )) {
+        items.push({
+          date,
+          kind: 'leave',
+          label:
+            leave.dayPart && leave.dayPart !== 'full'
+              ? `${leave.leaveType.name} (${leave.dayPart.toUpperCase()})`
+              : leave.leaveType.name,
+          employeeId: leave.employeeId,
+          employeeName: leave.employee.name,
+          leaveRequestId: leave.id,
+          leaveTypeId: leave.leaveTypeId,
+          leaveTypeCode: leave.leaveType.code,
+        });
+      }
+    }
+
+    return items.sort((a, b) =>
+      a.date === b.date ? a.kind.localeCompare(b.kind) : a.date.localeCompare(b.date),
+    );
+  }
+
+  /** Self-scoped calendar: org holidays + only this user's approved leave. */
+  async myCalendar(
+    organizationId: string,
+    userId: string,
+    from: string,
+    to: string,
+    options: { leaveTypeId?: string } = {},
+  ): Promise<LeaveCalendarItem[]> {
+    const employee = await this.prisma.attendanceEmployee.findFirst({
+      where: { organizationId, userId, isActive: true },
+    });
+    if (!employee) {
+      return this.listHolidays(organizationId, { from, to }).then((holidays) =>
+        holidays.map((h) => ({
+          date: h.date,
+          kind: 'holiday' as const,
+          label: h.name,
+          employeeId: null,
+          employeeName: null,
+          leaveRequestId: null,
+          leaveTypeId: null,
+          leaveTypeCode: null,
+        })),
+      );
+    }
+    return this.calendar(organizationId, from, to, {
+      employeeId: employee.id,
+      leaveTypeId: options.leaveTypeId,
+      actorUserId: userId,
+    });
+  }
+
+  async bulkReviewRequests(
+    organizationId: string,
+    reviewerUserId: string,
+    payload: BulkReviewLeaveRequestsPayload,
+  ): Promise<{ ok: number; failed: Array<{ id: string; error: string }> }> {
+    const uniqueIds = [...new Set(payload.ids)];
+    let ok = 0;
+    const failed: Array<{ id: string; error: string }> = [];
+    for (const id of uniqueIds) {
+      try {
+        await this.reviewRequest(
+          organizationId,
+          id,
+          reviewerUserId,
+          payload.decision,
+          { reviewNote: payload.reviewNote },
+        );
+        ok += 1;
+      } catch (error) {
+        failed.push({
+          id,
+          error: error instanceof Error ? error.message : 'Failed',
+        });
+      }
+    }
+    return { ok, failed };
+  }
+
+  async exportRequestsCsv(
+    organizationId: string,
+    options: {
+      status?: string;
+      employeeId?: string;
+      actorUserId?: string;
+    } = {},
+  ): Promise<string> {
+    const rows = await this.listRequests(organizationId, options);
+    const header = [
+      'id',
+      'employee',
+      'devicePin',
+      'leaveType',
+      'fromDate',
+      'toDate',
+      'dayPart',
+      'days',
+      'status',
+      'reason',
+      'reviewNote',
+      'createdAt',
+    ];
+    const escape = (value: string | number | null | undefined) => {
+      const raw = value == null ? '' : String(value);
+      if (/[",\n]/.test(raw)) return `"${raw.replaceAll('"', '""')}"`;
+      return raw;
+    };
+    const lines = [header.join(',')];
+    for (const row of rows) {
+      lines.push(
+        [
+          row.id,
+          row.employeeName,
+          row.devicePin,
+          row.leaveTypeName,
+          row.fromDate,
+          row.toDate,
+          row.dayPart,
+          row.days,
+          row.status,
+          row.reason,
+          row.reviewNote,
+          row.createdAt,
+        ]
+          .map(escape)
+          .join(','),
+      );
+    }
+    return `${lines.join('\n')}\n`;
+  }
+
+  /**
+   * For attendance daily: holiday dates + approved leave day-parts by employeeId/date.
+   * AM+PM on the same day merges to `full`.
+   */
+  async getAttendanceOffDays(
+    organizationId: string,
+    from: string,
+    to: string,
+  ): Promise<{
+    holidays: Set<string>;
+    leaveByEmployee: Map<string, Map<string, LeaveDayPart>>;
+  }> {
+    const holidays = await this.holidaySet(organizationId, from, to);
+    const leaveByEmployee = new Map<string, Map<string, LeaveDayPart>>();
+    const leaves = await this.prisma.leaveRequest.findMany({
+      where: {
+        organizationId,
+        status: 'approved',
+        fromDate: { lte: to },
+        toDate: { gte: from },
+      },
+      select: { employeeId: true, fromDate: true, toDate: true, dayPart: true },
+    });
+    for (const leave of leaves) {
+      const part = this.normalizeDayPart(leave.dayPart);
+      const byDate = leaveByEmployee.get(leave.employeeId) ?? new Map();
+      for (const date of eachDateInclusive(
+        leave.fromDate < from ? from : leave.fromDate,
+        leave.toDate > to ? to : leave.toDate,
+      )) {
+        const existing = byDate.get(date);
+        if (!existing) {
+          byDate.set(date, part);
+        } else if (existing === 'full' || part === 'full' || existing !== part) {
+          byDate.set(date, 'full');
+        }
+      }
+      leaveByEmployee.set(leave.employeeId, byDate);
+    }
+    return { holidays, leaveByEmployee };
+  }
+
+  async updateBalanceEntitlement(
+    organizationId: string,
+    balanceId: string,
+    entitledDays: number,
+    actorUserId?: string,
+  ): Promise<LeaveBalance> {
+    const current = await this.prisma.leaveBalance.findFirst({
+      where: { id: balanceId, organizationId },
+      include: {
+        employee: { select: { name: true } },
+        leaveType: { select: { name: true, code: true } },
+      },
+    });
+    if (!current) throw new NotFoundException('Leave balance not found');
+    const next = quantizeLeaveDays(entitledDays);
+    const floor = quantizeLeaveDays(current.usedDays + current.pendingDays);
+    if (next < floor) {
+      throw new BadRequestException(
+        `Entitled days cannot be below used + pending (${floor})`,
+      );
+    }
+    const row = await this.prisma.leaveBalance.update({
+      where: { id: balanceId },
+      data: {
+        entitledDays: next,
+        entitlementOverride: true,
+      },
+      include: {
+        employee: { select: { name: true } },
+        leaveType: { select: { name: true, code: true } },
+      },
+    });
+    await this.recordActivity({
+      organizationId,
+      entityType: 'leave_type',
+      entityId: row.leaveTypeId,
+      action: 'balance_override',
+      label: `Entitlement override — ${row.employee.name} / ${row.leaveType.name}`,
+      description: `${current.entitledDays} → ${next} (${row.year})`,
+      actorUserId,
+    });
+    return {
+      id: row.id,
+      employeeId: row.employeeId,
+      employeeName: row.employee.name,
+      leaveTypeId: row.leaveTypeId,
+      leaveTypeName: row.leaveType.name,
+      leaveTypeCode: row.leaveType.code,
+      year: row.year,
+      entitledDays: row.entitledDays,
+      usedDays: row.usedDays,
+      pendingDays: row.pendingDays,
+      remainingDays: row.entitledDays - row.usedDays - row.pendingDays,
+      entitlementOverride: row.entitlementOverride,
+    };
+  }
+
+  /**
+   * Public kiosk: resolve employee by device PIN (+ optional employeeCode) and create leave.
+   */
+  async createPublicRequest(
+    organizationSlug: string,
+    payload: {
+      devicePin: string;
+      employeeCode?: string | null;
+      leaveTypeId: string;
+      fromDate: string;
+      toDate: string;
+      dayPart?: LeaveDayPart;
+      reason: string;
+    },
+  ): Promise<LeaveRequest> {
+    const org = await this.prisma.organization.findFirst({
+      where: { slug: organizationSlug.trim().toLowerCase(), status: 'active' },
+      select: { id: true },
+    });
+    if (!org) throw new NotFoundException('Organization not found');
+
+    const pin = payload.devicePin.trim();
+    const employee = await this.prisma.attendanceEmployee.findFirst({
+      where: { organizationId: org.id, devicePin: pin, isActive: true },
+    });
+    if (!employee) {
+      throw new BadRequestException('No active employee found for this PIN');
+    }
+    if (employee.employeeCode?.trim()) {
+      const code = payload.employeeCode?.trim() || '';
+      if (!code || code.toLowerCase() !== employee.employeeCode.trim().toLowerCase()) {
+        throw new BadRequestException('Employee code does not match this PIN');
+      }
+    }
+
+    return this.createRequest(org.id, `kiosk:${employee.id}`, employee.id, {
+      leaveTypeId: payload.leaveTypeId,
+      fromDate: payload.fromDate,
+      toDate: payload.toDate,
+      dayPart: payload.dayPart,
+      reason: payload.reason,
+    });
+  }
+
+  async listPublicTypes(organizationSlug: string): Promise<LeaveType[]> {
+    const org = await this.prisma.organization.findFirst({
+      where: { slug: organizationSlug.trim().toLowerCase(), status: 'active' },
+      select: { id: true },
+    });
+    if (!org) throw new NotFoundException('Organization not found');
+    await this.ensureDefaultTypes(org.id);
+    const rows = await this.prisma.leaveType.findMany({
+      where: { organizationId: org.id, isActive: true },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+    });
+    return rows.map((r) => this.mapType(r));
+  }
+}

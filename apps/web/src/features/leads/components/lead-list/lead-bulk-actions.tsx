@@ -16,6 +16,7 @@ import {
 } from '@/features/leads/config/lead-bulk-actions';
 import { useLeadMutations } from '@/features/leads/hooks/use-lead-mutations';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
+import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
 import { downloadCsvAndExcel } from '@/lib/export-csv';
 import { cn } from '@/lib/utils';
 
@@ -36,6 +37,7 @@ export function LeadBulkActions({
 }: LeadBulkActionsProps) {
   const { can } = usePermissions();
   const { bulkAction, isLoading } = useLeadMutations();
+  const reportBrand = useReportBrand('Lead export');
   const [bulkModal, setBulkModal] = React.useState<ReturnType<typeof bulkActionToModal>>(null);
   const visibleActions = LEAD_BULK_ACTIONS.filter(
     (action) => !action.permission || can(action.permission),
@@ -66,8 +68,9 @@ export function LeadBulkActions({
             row.estimatedValue ?? '',
             row.campaignName ?? '',
           ]),
+          reportBrand,
         );
-        toast.success(`Exported ${selectedRows.length} lead(s) as CSV and Excel`);
+        toast.success(`Exported ${selectedRows.length} lead(s) as CSV, Excel & PDF`);
         onSuccess?.();
       },
     });

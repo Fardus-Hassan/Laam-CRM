@@ -15,6 +15,7 @@ import {
   type TaskBulkActionId,
 } from '@/features/tasks/config/task-bulk-actions';
 import { useTaskMutations } from '@/features/tasks/hooks/use-task-mutations';
+import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
 import { downloadCsvAndExcel } from '@/lib/export-csv';
 import { cn } from '@/lib/utils';
 
@@ -34,6 +35,7 @@ export function TaskBulkActions({
   className,
 }: TaskBulkActionsProps) {
   const { bulkAction, isLoading } = useTaskMutations();
+  const reportBrand = useReportBrand('Task export');
   const [bulkModal, setBulkModal] = React.useState<ReturnType<typeof bulkActionToModal>>(null);
 
   function handleAction(actionId: TaskBulkActionId) {
@@ -62,8 +64,9 @@ export function TaskBulkActions({
             row.assignedAgentName ?? '',
             row.relatedLabel ?? '',
           ]),
+          reportBrand,
         );
-        toast.success(`Exported ${selectedRows.length} task(s) as CSV and Excel`);
+        toast.success(`Exported ${selectedRows.length} task(s) as CSV, Excel & PDF`);
         onSuccess?.();
       },
     });

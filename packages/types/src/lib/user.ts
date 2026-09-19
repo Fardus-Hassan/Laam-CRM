@@ -20,7 +20,7 @@ export const sessionUserSchema = z.object({
   email: z.string().email(),
   role: userRoleSchema,
   organizationId: z.string().uuid(),
-  avatarUrl: z.string().url().optional(),
+  avatarUrl: z.string().min(1).optional(),
   customRoleId: z.string().min(1).optional(),
   /** Display name of assigned custom/preset role (e.g. "Sales Head"). */
   customRoleName: z.string().min(1).optional(),

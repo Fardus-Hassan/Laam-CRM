@@ -52,6 +52,8 @@ import {
 } from '@/features/orders/components/create-order/section-layout';
 import { formatCurrency } from '@/lib/format';
 import { ExportMenu } from '@/components/export-menu';
+import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
+import { downloadCsvText } from '@/lib/export-csv';
 import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import { rangeFromISO, toISODateRange } from '@/lib/date-range';
 import { cn } from '@/lib/utils';
@@ -107,6 +109,7 @@ export function IncentiveHubPage() {
   const { can } = usePermissions();
   const { user } = useAuth();
   const canManage = can('incentive.manage');
+  const incentiveBrand = useReportBrand('Incentive & KPI');
   const [data, setData] = React.useState<IncentiveOverview | null>(null);
   const [performance, setPerformance] = React.useState<IncentivePerformanceReport | null>(null);
   const [yearMonth, setYearMonth] = React.useState(currentYearMonth);
@@ -528,28 +531,31 @@ export function IncentiveHubPage() {
                         >
                           Mark paid
                         </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
+                        <ExportMenu
+                          filename={`incentive-payroll-${yearMonth}`}
+                          title={`Incentive payroll ${yearMonth}`}
                           disabled={busy}
-                          onClick={() =>
+                          headers={[]}
+                          rows={[[]]}
+                          onExport={(format, brand) =>
                             void runAction(async () => {
-                              const file = await incentiveApi.exportPayrollCsv(yearMonth);
-                              const blob = new Blob([file.csv], {
-                                type: 'text/csv;charset=utf-8',
-                              });
-                              const url = URL.createObjectURL(blob);
-                              const anchor = document.createElement('a');
-                              anchor.href = url;
-                              anchor.download = file.filename;
-                              anchor.click();
-                              URL.revokeObjectURL(url);
-                            }, 'Payroll CSV downloaded')
+                              const file =
+                                await incentiveApi.exportPayrollCsv(yearMonth);
+                              downloadCsvText(
+                                file.filename.replace(/\.csv$/i, ''),
+                                file.csv,
+                                format,
+                                {
+                                  ...brand,
+                                  ...incentiveBrand,
+                                  title: `Incentive payroll ${yearMonth}`,
+                                },
+                              );
+                            }, format === 'pdf'
+                              ? 'Print dialog opened — choose Save as PDF'
+                              : 'Payroll export ready')
                           }
-                        >
-                          Export payroll CSV
-                        </Button>
+                        />
                       </>
                     ) : (
                       <Button

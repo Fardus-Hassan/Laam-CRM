@@ -15,6 +15,7 @@ import {
   type CustomerBulkActionId,
 } from '@/features/customers/config/customer-bulk-actions';
 import { useCustomerMutations } from '@/features/customers/hooks/use-customer-mutations';
+import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
 import { downloadCsvAndExcel } from '@/lib/export-csv';
 import { cn } from '@/lib/utils';
 
@@ -34,6 +35,7 @@ export function CustomerBulkActions({
   className,
 }: CustomerBulkActionsProps) {
   const { bulkAction, isLoading } = useCustomerMutations();
+  const reportBrand = useReportBrand('Customer export');
   const [bulkModal, setBulkModal] = React.useState<ReturnType<typeof bulkActionToModal>>(null);
 
   function handleAction(actionId: CustomerBulkActionId) {
@@ -62,8 +64,9 @@ export function CustomerBulkActions({
             row.status,
             row.tags.join('; '),
           ]),
+          reportBrand,
         );
-        toast.success(`Exported ${selectedRows.length} customer(s) as CSV and Excel`);
+        toast.success(`Exported ${selectedRows.length} customer(s) as CSV, Excel & PDF`);
         onSuccess?.();
       },
     });

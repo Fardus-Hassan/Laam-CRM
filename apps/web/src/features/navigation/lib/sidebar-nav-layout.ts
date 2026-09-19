@@ -341,7 +341,18 @@ export function buildDefaultSidebarNavLayout(
       ? customersChildren
       : takeMany(index, used, [['customers']]),
     'folder:finance': takeMany(index, used, [['accounting']]),
-    'folder:hrm': takeMany(index, used, [['incentive']]),
+    'folder:hrm': takeMany(index, used, [
+      ['hr-employees'],
+      ['hr-attendance'],
+      ['hr-roster'],
+      ['hr-leave'],
+      ['hr-payroll'],
+      ['incentive'],
+      ['my-attendance'],
+      ['my-roster'],
+      ['my-leave'],
+      ['my-payslip'],
+    ]),
     'folder:reports': takeMany(index, used, [['reports']]),
     'folder:workspace': takeMany(index, used, [
       ['tasks'],

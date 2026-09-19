@@ -12,6 +12,7 @@ import type { CreateTenantRequest, Tenant, TenantListItem, TenantUser } from '@l
 import type { AuthUserPayload } from '../common/decorators';
 import { isEmailMockMode, tenantWebUrl } from '../common/tenant.util';
 import { CustomersService } from '../crm/customers.service';
+import { HrPeopleService } from '../crm/hr-people.service';
 import { OrgOrderQueuesService } from '../crm/org-order-queues.service';
 import { OrgOrderStatusesService } from '../crm/org-order-statuses.service';
 import { EmailService } from '../email/email.service';
@@ -27,6 +28,7 @@ export class PlatformService {
     private readonly orgOrderStatuses: OrgOrderStatusesService,
     private readonly orgOrderQueues: OrgOrderQueuesService,
     private readonly customers: CustomersService,
+    private readonly hrPeople: HrPeopleService,
   ) {}
 
   assertSuperAdmin(user: AuthUserPayload) {
@@ -296,6 +298,12 @@ export class PlatformService {
         status: 'invited',
         organizationId: input.organizationId,
       },
+    });
+
+    await this.hrPeople.ensureEmployeeForUser(input.organizationId, {
+      id: user.id,
+      name: user.name,
+      email: user.email,
     });
 
     const loginUrl = `${tenantWebUrl(input.slug)}/login`;

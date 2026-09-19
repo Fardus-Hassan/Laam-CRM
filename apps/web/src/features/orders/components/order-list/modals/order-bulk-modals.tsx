@@ -18,6 +18,8 @@ import {
 } from '@/components/ui/dialog';
 import { FulfillmentWarehouseSelect } from '@/features/orders/components/shared/fulfillment-warehouse-select';
 import { exportOrdersTable } from '@/features/orders/lib/export-orders-csv';
+import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
+import type { TableExportFormat } from '@/lib/export-csv';
 import { useOrderMutations } from '@/features/orders/hooks/use-order-mutations';
 import { OrderStatusDialog } from '@/features/orders/components/shared/order-status-dialog';
 import { orderSmsApi, smsSettingsApi } from '@/features/settings/api/sms-settings-api';
@@ -42,6 +44,7 @@ type OrderBulkModalsProps = {
 
 export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }: OrderBulkModalsProps) {
   const { bulkAction, bulkSetFollowUp, isLoading } = useOrderMutations();
+  const reportBrand = useReportBrand('Order export');
   const [smsTemplates, setSmsTemplates] = React.useState<
     Array<{ id: string; label: string; message: string }>
   >([]);
@@ -339,14 +342,18 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
     onClose();
   }
 
-  function handleExport(format: 'csv' | 'excel') {
+  function handleExport(format: TableExportFormat) {
     if (state?.type !== 'export') return;
     if (selectedRows.length === 0) {
       toast.error('No row data available for export');
       return;
     }
-    exportOrdersTable(selectedRows, format);
-    toast.success(`Exported ${selectedRows.length} order(s)`);
+    exportOrdersTable(selectedRows, format, reportBrand);
+    toast.success(
+      format === 'pdf'
+        ? 'Print dialog opened — choose Save as PDF'
+        : `Exported ${selectedRows.length} order(s)`,
+    );
     onClose();
   }
 
@@ -683,8 +690,8 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
             <DialogTitle>Export orders</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            Download CSV or Excel with order number, customer, amount, payment, and address for{' '}
-            {state.type === 'export' ? state.orderIds.length : 0} selected order(s).
+            Download CSV, Excel, or branded PDF with order number, customer, amount, payment, and
+            address for {state.type === 'export' ? state.orderIds.length : 0} selected order(s).
           </p>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
@@ -693,8 +700,11 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
             <Button type="button" variant="outline" onClick={() => handleExport('csv')}>
               CSV
             </Button>
-            <Button type="button" onClick={() => handleExport('excel')}>
+            <Button type="button" variant="outline" onClick={() => handleExport('excel')}>
               Excel
+            </Button>
+            <Button type="button" onClick={() => handleExport('pdf')}>
+              PDF
             </Button>
           </DialogFooter>
         </DialogContent>

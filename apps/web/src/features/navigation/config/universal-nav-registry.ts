@@ -299,6 +299,8 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
             'incentive.view',
             'attendance.view',
             'attendance.manage',
+            'leave.view',
+            'leave.manage',
           ],
           children: [
             {
@@ -322,10 +324,44 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
               badge: badges.tasks,
             },
             {
+              id: 'hr-employees',
+              title: 'Employees',
+              url: '/dashboard/hr/employees',
+              permissions: [
+                'attendance.view',
+                'attendance.manage',
+                'settings.manage',
+              ],
+            },
+            {
               id: 'hr-attendance',
               title: 'Attendance',
               url: '/dashboard/hr/attendance',
               permissions: ['attendance.view', 'attendance.manage', 'settings.manage'],
+              badge: badges.attendance,
+            },
+            {
+              id: 'hr-roster',
+              title: 'Roster',
+              url: '/dashboard/hr/roster',
+              permissions: ['attendance.view', 'attendance.manage', 'settings.manage'],
+            },
+            {
+              id: 'hr-leave',
+              title: 'Leave',
+              url: '/dashboard/hr/leave',
+              permissions: ['leave.view', 'leave.manage'],
+              badge: badges.leave,
+            },
+            {
+              id: 'hr-payroll',
+              title: 'Payroll',
+              url: '/dashboard/hr/payroll',
+              permissions: [
+                'payroll.view',
+                'payroll.manage',
+                'attendance.manage',
+              ],
             },
             {
               id: 'my-attendance',
@@ -336,6 +372,39 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
                 'attendance.view',
                 'attendance.manage',
                 'settings.manage',
+              ],
+            },
+            {
+              id: 'my-roster',
+              title: 'My roster',
+              url: '/dashboard/hr/my-roster',
+              permissions: [
+                'dashboard.view',
+                'attendance.view',
+                'attendance.manage',
+                'settings.manage',
+              ],
+            },
+            {
+              id: 'my-leave',
+              title: 'My leave',
+              url: '/dashboard/hr/my-leave',
+              permissions: [
+                'dashboard.view',
+                'leave.view',
+                'leave.manage',
+                'attendance.view',
+              ],
+            },
+            {
+              id: 'my-payslip',
+              title: 'My payslip',
+              url: '/dashboard/hr/my-payslip',
+              permissions: [
+                'dashboard.view',
+                'payroll.view',
+                'attendance.view',
+                'attendance.manage',
               ],
             },
             {
@@ -488,6 +557,18 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
               title: 'Integrations',
               url: '/dashboard/settings/integrations',
               permissions: pv('settings.manage'),
+            },
+            {
+              id: 'settings-attendance',
+              title: 'Attendance setup',
+              url: '/dashboard/settings/attendance',
+              permissions: ['attendance.manage', 'settings.manage'],
+            },
+            {
+              id: 'settings-leave',
+              title: 'Leave & holidays',
+              url: '/dashboard/settings/leave',
+              permissions: ['leave.manage'],
             },
             {
               id: 'settings-categories',

@@ -1,0 +1,789 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import type {
+  BulkUpsertRosterAssignmentsPayload,
+  CopyRosterWeekPayload,
+  CreateShiftTemplatePayload,
+  RosterAssignment,
+  RosterBoard,
+  RosterMismatchItem,
+  RosterOnDutyItem,
+  ShiftTemplate,
+  UpdateShiftTemplatePayload,
+  UpsertRosterAssignmentPayload,
+} from '@laam/types';
+import { isOvernightShift } from '@laam/types';
+
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  ATTENDANCE_TIMEZONE,
+  eachDateInclusive,
+  formatDateInTimeZone,
+  weekdayInTimeZone,
+} from './attendance-daily.util';
+import { LeaveService } from './leave.service';
+
+const DEFAULT_SHIFTS: Array<{
+  name: string;
+  code: string;
+  startTime: string;
+  endTime: string;
+  color: string;
+  sortOrder: number;
+}> = [
+  {
+    name: 'Morning',
+    code: 'morning',
+    startTime: '09:00',
+    endTime: '17:00',
+    color: '#0F766E',
+    sortOrder: 1,
+  },
+  {
+    name: 'Evening',
+    code: 'evening',
+    startTime: '14:00',
+    endTime: '22:00',
+    color: '#B45309',
+    sortOrder: 2,
+  },
+  {
+    name: 'Night',
+    code: 'night',
+    startTime: '22:00',
+    endTime: '06:00',
+    color: '#4338CA',
+    sortOrder: 3,
+  },
+];
+
+type AssignmentRow = {
+  id: string;
+  organizationId: string;
+  employeeId: string;
+  date: string;
+  shiftTemplateId: string | null;
+  isOff: boolean;
+  startTime: string | null;
+  endTime: string | null;
+  note: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  employee: {
+    id: string;
+    name: string;
+    devicePin: string;
+    department: string | null;
+  };
+  shiftTemplate: {
+    id: string;
+    name: string;
+    code: string;
+    startTime: string;
+    endTime: string;
+    color: string | null;
+  } | null;
+};
+
+export type EffectiveRosterDay = {
+  isOff: boolean;
+  startTime: string | null;
+  endTime: string | null;
+};
+
+@Injectable()
+export class RosterService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly leave: LeaveService,
+  ) {}
+
+  requireOrg(organizationId: string | null | undefined): asserts organizationId is string {
+    if (!organizationId) throw new BadRequestException('Organization required');
+  }
+
+  private mapTemplate(row: {
+    id: string;
+    code: string;
+    name: string;
+    startTime: string;
+    endTime: string;
+    color: string | null;
+    isActive: boolean;
+    sortOrder: number;
+    createdAt: Date;
+    updatedAt: Date;
+  }): ShiftTemplate {
+    return {
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      startTime: row.startTime,
+      endTime: row.endTime,
+      color: row.color,
+      isActive: row.isActive,
+      sortOrder: row.sortOrder,
+      isOvernight: isOvernightShift(row.startTime, row.endTime),
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  private resolveHours(row: AssignmentRow): {
+    start: string | null;
+    end: string | null;
+  } {
+    if (row.isOff) return { start: null, end: null };
+    if (row.startTime?.trim() && row.endTime?.trim()) {
+      return { start: row.startTime.trim(), end: row.endTime.trim() };
+    }
+    if (row.shiftTemplate) {
+      return {
+        start: row.shiftTemplate.startTime,
+        end: row.shiftTemplate.endTime,
+      };
+    }
+    return { start: null, end: null };
+  }
+
+  private mapAssignment(row: AssignmentRow): RosterAssignment {
+    const hours = this.resolveHours(row);
+    return {
+      id: row.id,
+      employeeId: row.employeeId,
+      employeeName: row.employee.name,
+      devicePin: row.employee.devicePin,
+      department: row.employee.department,
+      date: row.date,
+      shiftTemplateId: row.shiftTemplateId,
+      shiftTemplateName: row.shiftTemplate?.name ?? null,
+      shiftTemplateCode: row.shiftTemplate?.code ?? null,
+      shiftColor: row.shiftTemplate?.color ?? null,
+      isOff: row.isOff,
+      startTime: row.startTime,
+      endTime: row.endTime,
+      effectiveStartTime: hours.start,
+      effectiveEndTime: hours.end,
+      note: row.note,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  async ensureDefaultTemplates(organizationId: string): Promise<void> {
+    const count = await this.prisma.shiftTemplate.count({
+      where: { organizationId },
+    });
+    if (count > 0) return;
+    await this.prisma.shiftTemplate.createMany({
+      data: DEFAULT_SHIFTS.map((s) => ({
+        organizationId,
+        name: s.name,
+        code: s.code,
+        startTime: s.startTime,
+        endTime: s.endTime,
+        color: s.color,
+        sortOrder: s.sortOrder,
+        isActive: true,
+      })),
+    });
+  }
+
+  async listTemplates(organizationId: string): Promise<ShiftTemplate[]> {
+    await this.ensureDefaultTemplates(organizationId);
+    const rows = await this.prisma.shiftTemplate.findMany({
+      where: { organizationId },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+    });
+    return rows.map((r) => this.mapTemplate(r));
+  }
+
+  async createTemplate(
+    organizationId: string,
+    payload: CreateShiftTemplatePayload,
+  ): Promise<ShiftTemplate> {
+    await this.ensureDefaultTemplates(organizationId);
+    try {
+      const row = await this.prisma.shiftTemplate.create({
+        data: {
+          organizationId,
+          name: payload.name.trim(),
+          code: payload.code.trim().toLowerCase(),
+          startTime: payload.startTime,
+          endTime: payload.endTime,
+          color: payload.color?.trim() || null,
+          isActive: payload.isActive ?? true,
+          sortOrder: payload.sortOrder ?? 100,
+        },
+      });
+      return this.mapTemplate(row);
+    } catch {
+      throw new ConflictException('A shift with this code already exists');
+    }
+  }
+
+  async updateTemplate(
+    organizationId: string,
+    id: string,
+    payload: UpdateShiftTemplatePayload,
+  ): Promise<ShiftTemplate> {
+    const existing = await this.prisma.shiftTemplate.findFirst({
+      where: { id, organizationId },
+    });
+    if (!existing) throw new NotFoundException('Shift template not found');
+    const startTime = payload.startTime ?? existing.startTime;
+    const endTime = payload.endTime ?? existing.endTime;
+    if (startTime === endTime) {
+      throw new BadRequestException('Start and end time must differ');
+    }
+    const row = await this.prisma.shiftTemplate.update({
+      where: { id },
+      data: {
+        ...(payload.name !== undefined ? { name: payload.name.trim() } : {}),
+        ...(payload.startTime !== undefined
+          ? { startTime: payload.startTime }
+          : {}),
+        ...(payload.endTime !== undefined ? { endTime: payload.endTime } : {}),
+        ...(payload.color !== undefined
+          ? { color: payload.color?.trim() || null }
+          : {}),
+        ...(payload.isActive !== undefined ? { isActive: payload.isActive } : {}),
+        ...(payload.sortOrder !== undefined
+          ? { sortOrder: payload.sortOrder }
+          : {}),
+      },
+    });
+    return this.mapTemplate(row);
+  }
+
+  async softDeactivateTemplate(
+    organizationId: string,
+    id: string,
+  ): Promise<ShiftTemplate> {
+    const existing = await this.prisma.shiftTemplate.findFirst({
+      where: { id, organizationId },
+    });
+    if (!existing) throw new NotFoundException('Shift template not found');
+    const row = await this.prisma.shiftTemplate.update({
+      where: { id },
+      data: { isActive: false },
+    });
+    return this.mapTemplate(row);
+  }
+
+  private async assertEmployee(
+    organizationId: string,
+    employeeId: string,
+  ): Promise<{ id: string; name: string; devicePin: string; department: string | null }> {
+    const emp = await this.prisma.attendanceEmployee.findFirst({
+      where: { id: employeeId, organizationId, isActive: true },
+      select: { id: true, name: true, devicePin: true, department: true },
+    });
+    if (!emp) throw new BadRequestException('Active employee not found');
+    return emp;
+  }
+
+  private async assertTemplate(
+    organizationId: string,
+    templateId: string,
+  ): Promise<void> {
+    const t = await this.prisma.shiftTemplate.findFirst({
+      where: { id: templateId, organizationId, isActive: true },
+      select: { id: true },
+    });
+    if (!t) throw new BadRequestException('Active shift template not found');
+  }
+
+  private async normalizeUpsertInput(
+    organizationId: string,
+    payload: UpsertRosterAssignmentPayload,
+  ): Promise<{
+    employeeId: string;
+    date: string;
+    shiftTemplateId: string | null;
+    isOff: boolean;
+    startTime: string | null;
+    endTime: string | null;
+    note: string | null;
+  }> {
+    await this.assertEmployee(organizationId, payload.employeeId);
+    const isOff = payload.isOff === true;
+    let shiftTemplateId: string | null = null;
+    let startTime: string | null = null;
+    let endTime: string | null = null;
+    if (!isOff) {
+      if (payload.shiftTemplateId?.trim()) {
+        shiftTemplateId = payload.shiftTemplateId.trim();
+        await this.assertTemplate(organizationId, shiftTemplateId);
+      }
+      if (payload.startTime?.trim() && payload.endTime?.trim()) {
+        startTime = payload.startTime.trim();
+        endTime = payload.endTime.trim();
+      }
+      if (!shiftTemplateId && !(startTime && endTime)) {
+        throw new BadRequestException(
+          'Pick a shift template or set both start and end times',
+        );
+      }
+    }
+    return {
+      employeeId: payload.employeeId,
+      date: payload.date,
+      shiftTemplateId,
+      isOff,
+      startTime,
+      endTime,
+      note: payload.note?.trim() || null,
+    };
+  }
+
+  private assignmentInclude = {
+    employee: {
+      select: {
+        id: true,
+        name: true,
+        devicePin: true,
+        department: true,
+      },
+    },
+    shiftTemplate: {
+      select: {
+        id: true,
+        name: true,
+        code: true,
+        startTime: true,
+        endTime: true,
+        color: true,
+      },
+    },
+  } as const;
+
+  async upsertAssignment(
+    organizationId: string,
+    payload: UpsertRosterAssignmentPayload,
+  ): Promise<RosterAssignment> {
+    const data = await this.normalizeUpsertInput(organizationId, payload);
+    const row = await this.prisma.rosterAssignment.upsert({
+      where: {
+        organizationId_employeeId_date: {
+          organizationId,
+          employeeId: data.employeeId,
+          date: data.date,
+        },
+      },
+      create: {
+        organizationId,
+        ...data,
+      },
+      update: {
+        shiftTemplateId: data.shiftTemplateId,
+        isOff: data.isOff,
+        startTime: data.startTime,
+        endTime: data.endTime,
+        note: data.note,
+      },
+      include: this.assignmentInclude,
+    });
+    return this.mapAssignment(row as AssignmentRow);
+  }
+
+  async bulkUpsert(
+    organizationId: string,
+    payload: BulkUpsertRosterAssignmentsPayload,
+  ): Promise<{ upserted: number }> {
+    let upserted = 0;
+    for (const item of payload.items) {
+      await this.upsertAssignment(organizationId, item);
+      upserted += 1;
+    }
+    return { upserted };
+  }
+
+  async deleteAssignment(
+    organizationId: string,
+    employeeId: string,
+    date: string,
+  ): Promise<{ deleted: boolean }> {
+    const existing = await this.prisma.rosterAssignment.findFirst({
+      where: { organizationId, employeeId, date },
+      select: { id: true },
+    });
+    if (!existing) return { deleted: false };
+    await this.prisma.rosterAssignment.delete({ where: { id: existing.id } });
+    return { deleted: true };
+  }
+
+  async listAssignments(
+    organizationId: string,
+    options: { from: string; to: string; employeeId?: string },
+  ): Promise<RosterAssignment[]> {
+    const from = options.from.trim();
+    const to = options.to.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      throw new BadRequestException('from/to must be YYYY-MM-DD');
+    }
+    if (from > to) throw new BadRequestException('from must be <= to');
+    const rows = await this.prisma.rosterAssignment.findMany({
+      where: {
+        organizationId,
+        date: { gte: from, lte: to },
+        ...(options.employeeId ? { employeeId: options.employeeId } : {}),
+      },
+      include: this.assignmentInclude,
+      orderBy: [{ date: 'asc' }, { employee: { name: 'asc' } }],
+    });
+    return rows.map((r) => this.mapAssignment(r as AssignmentRow));
+  }
+
+  /**
+   * Map empId:date → effective hours for attendance daily calc.
+   * Only returns days that have a roster row.
+   */
+  async getEffectiveScheduleMap(
+    organizationId: string,
+    from: string,
+    to: string,
+    employeeIds?: string[],
+  ): Promise<Map<string, EffectiveRosterDay>> {
+    const rows = await this.prisma.rosterAssignment.findMany({
+      where: {
+        organizationId,
+        date: { gte: from, lte: to },
+        ...(employeeIds?.length ? { employeeId: { in: employeeIds } } : {}),
+      },
+      include: {
+        shiftTemplate: {
+          select: { startTime: true, endTime: true },
+        },
+      },
+    });
+    const map = new Map<string, EffectiveRosterDay>();
+    for (const row of rows) {
+      if (row.isOff) {
+        map.set(`${row.employeeId}:${row.date}`, {
+          isOff: true,
+          startTime: null,
+          endTime: null,
+        });
+        continue;
+      }
+      const start =
+        row.startTime?.trim() || row.shiftTemplate?.startTime || null;
+      const end = row.endTime?.trim() || row.shiftTemplate?.endTime || null;
+      map.set(`${row.employeeId}:${row.date}`, {
+        isOff: false,
+        startTime: start,
+        endTime: end,
+      });
+    }
+    return map;
+  }
+
+  async getBoard(
+    organizationId: string,
+    options: { from: string; to: string; employeeId?: string },
+  ): Promise<RosterBoard> {
+    const from = options.from.trim();
+    const to = options.to.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      throw new BadRequestException('from/to must be YYYY-MM-DD');
+    }
+    if (from > to) throw new BadRequestException('from must be <= to');
+    const dates = eachDateInclusive(from, to);
+    if (dates.length > 62) {
+      throw new BadRequestException('Board range cannot exceed 62 days');
+    }
+
+    const [templates, employees, assignments, off, policy] = await Promise.all([
+      this.listTemplates(organizationId),
+      this.prisma.attendanceEmployee.findMany({
+        where: {
+          organizationId,
+          isActive: true,
+          ...(options.employeeId ? { id: options.employeeId } : {}),
+        },
+        orderBy: [{ name: 'asc' }],
+        select: {
+          id: true,
+          name: true,
+          devicePin: true,
+          department: true,
+        },
+      }),
+      this.listAssignments(organizationId, {
+        from,
+        to,
+        employeeId: options.employeeId,
+      }),
+      this.leave.getAttendanceOffDays(organizationId, from, to),
+      this.prisma.attendancePolicy.findUnique({
+        where: { organizationId },
+        select: { weekendDays: true },
+      }),
+    ]);
+
+    const byKey = new Map(
+      assignments.map((a) => [`${a.employeeId}:${a.date}`, a] as const),
+    );
+
+    return {
+      from,
+      to,
+      templates: templates.filter((t) => t.isActive),
+      weekendDays: policy?.weekendDays?.length ? policy.weekendDays : [5, 6],
+      holidays: [...off.holidays].sort(),
+      employees: employees.map((emp) => {
+        const days: Record<string, RosterAssignment | null> = {};
+        for (const d of dates) {
+          days[d] = byKey.get(`${emp.id}:${d}`) ?? null;
+        }
+        return {
+          employeeId: emp.id,
+          employeeName: emp.name,
+          devicePin: emp.devicePin,
+          department: emp.department,
+          days,
+        };
+      }),
+    };
+  }
+
+  async listOnDuty(
+    organizationId: string,
+    date?: string,
+  ): Promise<RosterOnDutyItem[]> {
+    const day =
+      date?.trim() || formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      throw new BadRequestException('date must be YYYY-MM-DD');
+    }
+    const rows = await this.listAssignments(organizationId, {
+      from: day,
+      to: day,
+    });
+    return rows
+      .filter((r) => !r.isOff && r.effectiveStartTime && r.effectiveEndTime)
+      .map((r) => ({
+        employeeId: r.employeeId,
+        employeeName: r.employeeName,
+        devicePin: r.devicePin,
+        department: r.department,
+        date: r.date,
+        shiftLabel:
+          r.shiftTemplateName ||
+          `${r.effectiveStartTime}–${r.effectiveEndTime}`,
+        startTime: r.effectiveStartTime!,
+        endTime: r.effectiveEndTime!,
+        shiftColor: r.shiftColor ?? null,
+        isOvernight: isOvernightShift(
+          r.effectiveStartTime!,
+          r.effectiveEndTime!,
+        ),
+      }));
+  }
+
+  async listMismatches(
+    organizationId: string,
+    options: {
+      date?: string;
+      dailyRows: Array<{
+        date: string;
+        employeeId: string;
+        employeeName: string;
+        devicePin: string;
+        department?: string | null;
+        status: string;
+        punchCount: number;
+      }>;
+      activeEmployeeIds: string[];
+    },
+  ): Promise<RosterMismatchItem[]> {
+    const day =
+      options.date?.trim() ||
+      formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      throw new BadRequestException('date must be YYYY-MM-DD');
+    }
+
+    const assignments = await this.listAssignments(organizationId, {
+      from: day,
+      to: day,
+    });
+    const byEmp = new Map(assignments.map((a) => [a.employeeId, a]));
+    const dailyByEmp = new Map(
+      options.dailyRows
+        .filter((r) => r.date === day)
+        .map((r) => [r.employeeId, r]),
+    );
+
+    const out: RosterMismatchItem[] = [];
+    const weekendDays =
+      (
+        await this.prisma.attendancePolicy.findUnique({
+          where: { organizationId },
+          select: { weekendDays: true },
+        })
+      )?.weekendDays ?? [5, 6];
+    const isWeekend = weekendDays.includes(
+      weekdayInTimeZone(day, ATTENDANCE_TIMEZONE),
+    );
+    const off = await this.leave.getAttendanceOffDays(organizationId, day, day);
+    const isHoliday = off.holidays.has(day);
+
+    for (const empId of options.activeEmployeeIds) {
+      const assignment = byEmp.get(empId);
+      const daily = dailyByEmp.get(empId);
+      const name = daily?.employeeName ?? assignment?.employeeName ?? empId;
+      const pin = daily?.devicePin ?? assignment?.devicePin ?? '';
+      const dept = daily?.department ?? assignment?.department ?? null;
+
+      if (assignment?.isOff && (daily?.punchCount ?? 0) > 0) {
+        out.push({
+          kind: 'worked_on_off',
+          date: day,
+          employeeId: empId,
+          employeeName: name,
+          devicePin: pin,
+          department: dept,
+          message: 'Rostered off but punched in',
+          rosterLabel: 'Off',
+          attendanceStatus: daily?.status ?? null,
+        });
+        continue;
+      }
+
+      if (
+        assignment &&
+        !assignment.isOff &&
+        daily &&
+        daily.status === 'absent' &&
+        !isHoliday
+      ) {
+        out.push({
+          kind: 'absent_on_duty',
+          date: day,
+          employeeId: empId,
+          employeeName: name,
+          devicePin: pin,
+          department: dept,
+          message: isWeekend
+            ? 'Rostered on weekend duty but marked absent'
+            : 'Rostered on duty but marked absent',
+          rosterLabel:
+            assignment.shiftTemplateName ||
+            `${assignment.effectiveStartTime}–${assignment.effectiveEndTime}`,
+          attendanceStatus: daily.status,
+        });
+        continue;
+      }
+
+      // Flag missing roster only on weekdays that are not holidays,
+      // and only when the org already uses roster for someone that day.
+      if (
+        !assignment &&
+        assignments.length > 0 &&
+        !isWeekend &&
+        !isHoliday &&
+        daily &&
+        daily.status !== 'leave'
+      ) {
+        out.push({
+          kind: 'no_assignment',
+          date: day,
+          employeeId: empId,
+          employeeName: name,
+          devicePin: pin,
+          department: dept,
+          message: 'No roster assignment for this working day',
+          rosterLabel: null,
+          attendanceStatus: daily.status,
+        });
+      }
+    }
+
+    return out;
+  }
+
+  async copyRange(
+    organizationId: string,
+    payload: CopyRosterWeekPayload,
+  ): Promise<{ copied: number }> {
+    const source = await this.prisma.rosterAssignment.findMany({
+      where: {
+        organizationId,
+        date: { gte: payload.sourceFrom, lte: payload.sourceTo },
+        ...(payload.employeeIds?.length
+          ? { employeeId: { in: payload.employeeIds } }
+          : {}),
+      },
+    });
+    if (source.length === 0) return { copied: 0 };
+
+    const sourceDates = eachDateInclusive(payload.sourceFrom, payload.sourceTo);
+    let copied = 0;
+    for (const row of source) {
+      const offset = sourceDates.indexOf(row.date);
+      if (offset < 0) continue;
+      const targetDate = addDaysYmd(payload.targetFrom, offset);
+      await this.prisma.rosterAssignment.upsert({
+        where: {
+          organizationId_employeeId_date: {
+            organizationId,
+            employeeId: row.employeeId,
+            date: targetDate,
+          },
+        },
+        create: {
+          organizationId,
+          employeeId: row.employeeId,
+          date: targetDate,
+          shiftTemplateId: row.shiftTemplateId,
+          isOff: row.isOff,
+          startTime: row.startTime,
+          endTime: row.endTime,
+          note: row.note,
+        },
+        update: {
+          shiftTemplateId: row.shiftTemplateId,
+          isOff: row.isOff,
+          startTime: row.startTime,
+          endTime: row.endTime,
+          note: row.note,
+        },
+      });
+      copied += 1;
+    }
+    return { copied };
+  }
+
+  async myAssignments(
+    organizationId: string,
+    userId: string,
+    from: string,
+    to: string,
+  ): Promise<RosterAssignment[]> {
+    const emp = await this.prisma.attendanceEmployee.findFirst({
+      where: { organizationId, userId, isActive: true },
+      select: { id: true },
+    });
+    if (!emp) return [];
+    return this.listAssignments(organizationId, {
+      from,
+      to,
+      employeeId: emp.id,
+    });
+  }
+}
+
+function addDaysYmd(ymd: string, days: number): string {
+  const d = new Date(`${ymd}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}

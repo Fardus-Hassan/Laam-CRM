@@ -4,6 +4,7 @@ import * as React from 'react';
 import type { CreateTenantUserRequest, Permission, TenantUser } from '@laam/types';
 import { ROLE_LABELS } from '@laam/types';
 import { Plus } from 'lucide-react';
+import Link from 'next/link';
 
 import { FormSearchSelect } from '@/components/form/form-search-select';
 import { PermissionMatrix } from '@/features/rbac/components/permission-matrix';
@@ -91,6 +92,13 @@ export function UsersAdminPanel() {
 
   return (
     <>
+      <p className="mb-3 rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+        Invite creates a CRM login and an employee profile. For photo, department, and PIN, use{' '}
+        <Link href="/dashboard/hr/employees" className="font-medium text-primary hover:underline">
+          Employees
+        </Link>
+        .
+      </p>
       <div className="grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
         <Card className="gap-0 py-0 shadow-none">
           <CardHeader className="flex flex-row items-center justify-between border-b px-4 py-3">
@@ -98,7 +106,7 @@ export function UsersAdminPanel() {
             <Can permission={['users.manage', 'users.invite']}>
               <Button type="button" size="sm" onClick={() => setInviteOpen(true)}>
                 <Plus className="size-4" />
-                Invite
+                Invite login
               </Button>
             </Can>
           </CardHeader>
