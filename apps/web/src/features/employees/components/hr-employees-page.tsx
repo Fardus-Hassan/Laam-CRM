@@ -5,13 +5,19 @@ import type {
   AttendanceEmployee,
   AttendanceEmployeeCounts,
   HrOrgOption,
+  ListAttendanceEmployeesQuery,
   TenantUser,
 } from '@laam/types';
-import { Plus, RefreshCw, UsersRound } from 'lucide-react';
+import { Plus, RefreshCw, UserMinus, UsersRound } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Can } from '@/components/auth/can';
-import { useClientPagedRows } from '@/components/data-table/use-client-paged-rows';
+import {
+  clampCrmPageSize,
+  CRM_PAGE_SIZE_OPTIONS,
+  type CrmSortState,
+} from '@/components/data-table';
+import { ExportMenu } from '@/components/export-menu';
 import { FormField } from '@/components/form/form-field';
 import { FormSelect } from '@/components/form/form-select';
 import { PageShell } from '@/components/layout/page-shell';
@@ -30,6 +36,7 @@ import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { EmployeeDataTable } from '@/features/employees/components/employee-data-table';
 import { EmployeeFormDialog } from '@/features/employees/components/employee-form-dialog';
 import { EmployeeProfileViewDialog } from '@/features/employees/components/employee-profile-view-dialog';
+import { formatJobDuration } from '@/features/employees/lib/job-duration';
 import { LeaveEmptyState } from '@/features/leave/components/leave-ui';
 import {
   ORDER_CARD_CLASS,
@@ -42,6 +49,29 @@ import { attendanceApi } from '@/features/settings/api/attendance-api';
 import { cn } from '@/lib/utils';
 
 type StatusFilter = 'all' | 'active' | 'inactive';
+type CrmAccessFilter = NonNullable<ListAttendanceEmployeesQuery['crmAccess']>;
+
+const SORT_IDS = new Set([
+  'name',
+  'joiningDate',
+  'tenure',
+  'status',
+  'department',
+  'designation',
+  'employee',
+]);
+
+function toApiSortBy(
+  sort: CrmSortState | null,
+): ListAttendanceEmployeesQuery['sortBy'] {
+  if (!sort) return 'name';
+  if (sort.id === 'employee') return 'name';
+  if (sort.id === 'status') return 'status';
+  if (SORT_IDS.has(sort.id)) {
+    return sort.id as NonNullable<ListAttendanceEmployeesQuery['sortBy']>;
+  }
+  return 'name';
+}
 
 export function HrEmployeesPage() {
   const { can } = usePermissions();
@@ -49,6 +79,7 @@ export function HrEmployeesPage() {
   const { confirm, confirmDialog } = useConfirmDialog();
 
   const [employees, setEmployees] = React.useState<AttendanceEmployee[]>([]);
+  const [listTotal, setListTotal] = React.useState(0);
   const [counts, setCounts] = React.useState<AttendanceEmployeeCounts>({
     total: 0,
     active: 0,
@@ -62,8 +93,16 @@ export function HrEmployeesPage() {
   const [query, setQuery] = React.useState('');
   const [debouncedQuery, setDebouncedQuery] = React.useState('');
   const [status, setStatus] = React.useState<StatusFilter>('active');
+  const [crmAccess, setCrmAccess] = React.useState<CrmAccessFilter>('all');
   const [department, setDepartment] = React.useState('all');
   const [designation, setDesignation] = React.useState('all');
+  const [page, setPage] = React.useState(1);
+  const [pageSize, setPageSize] = React.useState(25);
+  const [sort, setSort] = React.useState<CrmSortState | null>({
+    id: 'employee',
+    desc: false,
+  });
+  const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [formOpen, setFormOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<AttendanceEmployee | null>(null);
   const [viewing, setViewing] = React.useState<AttendanceEmployee | null>(null);
@@ -72,25 +111,15 @@ export function HrEmployeesPage() {
   } | null>(null);
   const [optionLabel, setOptionLabel] = React.useState('');
 
-  const filterKey = `${debouncedQuery}|${status}|${department}|${designation}`;
-  const {
-    page,
-    pageSize,
-    pageRows,
-    total: pageTotal,
-    pageSizeOptions,
-    setPage,
-    setPageSize,
-    showPagination,
-  } = useClientPagedRows(employees, {
-    initialPageSize: 25,
-    resetKey: filterKey,
-  });
-
   React.useEffect(() => {
     const t = window.setTimeout(() => setDebouncedQuery(query.trim()), 300);
     return () => window.clearTimeout(t);
   }, [query]);
+
+  React.useEffect(() => {
+    setPage(1);
+    setSelectedIds(new Set());
+  }, [debouncedQuery, status, crmAccess, department, designation]);
 
   const refreshOptions = React.useCallback(async () => {
     const [deptList, desigList] = await Promise.all([
@@ -104,26 +133,47 @@ export function HrEmployeesPage() {
   const refresh = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [empList, countData, userList] = await Promise.all([
-        attendanceApi.listEmployees({
+      const [paged, countData, userList] = await Promise.all([
+        attendanceApi.listEmployeesPaged({
           q: debouncedQuery || undefined,
           status,
+          crmAccess: crmAccess === 'all' ? undefined : crmAccess,
           department: department === 'all' ? undefined : department,
           designation: designation === 'all' ? undefined : designation,
+          page,
+          pageSize,
+          sortBy: toApiSortBy(sort),
+          sortDir: sort?.desc ? 'desc' : 'asc',
         }),
         attendanceApi.employeeCounts(),
         rbacApi.listUsers('').catch(() => [] as TenantUser[]),
         refreshOptions(),
       ]);
-      setEmployees(empList);
+      setEmployees(paged.items);
+      setListTotal(paged.total);
       setCounts(countData);
       setUsers(userList);
+      setSelectedIds((prev) => {
+        if (prev.size === 0) return prev;
+        const visible = new Set(paged.items.map((e) => e.id));
+        return new Set([...prev].filter((id) => visible.has(id)));
+      });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to load employees');
     } finally {
       setLoading(false);
     }
-  }, [debouncedQuery, status, department, designation, refreshOptions]);
+  }, [
+    debouncedQuery,
+    status,
+    crmAccess,
+    department,
+    designation,
+    page,
+    pageSize,
+    sort,
+    refreshOptions,
+  ]);
 
   const syncedRef = React.useRef(false);
   React.useEffect(() => {
@@ -205,6 +255,39 @@ export function HrEmployeesPage() {
     }
   }
 
+  async function handleBulkDeactivate() {
+    const targets = employees.filter(
+      (e) => selectedIds.has(e.id) && e.isActive,
+    );
+    if (targets.length === 0) {
+      toast.error('Select active employees to deactivate');
+      return;
+    }
+    const ok = await confirm({
+      title: `Deactivate ${targets.length} employee${targets.length === 1 ? '' : 's'}?`,
+      description:
+        'Active CRM logins linked to these people will be suspended. HR history stays.',
+      confirmLabel: 'Deactivate selected',
+      destructive: true,
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      let done = 0;
+      for (const row of targets) {
+        await attendanceApi.deleteEmployee(row.id);
+        done += 1;
+      }
+      toast.success(`Deactivated ${done} employee${done === 1 ? '' : 's'}`);
+      setSelectedIds(new Set());
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Bulk deactivate failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleSyncFromUsers() {
     setBusy(true);
     try {
@@ -255,6 +338,27 @@ export function HrEmployeesPage() {
     }
   }
 
+  const exportRows = employees.map((row) => [
+    row.name,
+    row.employeeCode ?? '',
+    row.devicePin,
+    row.email ?? '',
+    row.phone ?? '',
+    row.designation ?? '',
+    row.department ?? '',
+    row.joiningDate ?? '',
+    formatJobDuration(row.joiningDate),
+    row.managerName ?? '',
+    row.isActive ? 'active' : 'inactive',
+    row.userId
+      ? row.userStatus === 'invited'
+        ? 'crm_invited'
+        : row.userStatus === 'suspended'
+          ? 'crm_suspended'
+          : 'crm_active'
+      : 'hr_only',
+  ]);
+
   return (
     <PageShell
       title="Employees"
@@ -266,6 +370,26 @@ export function HrEmployeesPage() {
             Primary place to hire. Invite CRM login from the profile, or manage roles later under Users.
           </p>
           <div className="flex flex-wrap items-center gap-2">
+            <ExportMenu
+              filename="employees"
+              title="Employees"
+              headers={[
+                'Name',
+                'Code',
+                'PIN',
+                'Email',
+                'Phone',
+                'Designation',
+                'Department',
+                'Joined',
+                'Tenure',
+                'Manager',
+                'Status',
+                'CRM access',
+              ]}
+              rows={exportRows}
+              disabled={loading || employees.length === 0}
+            />
             <Button
               variant="outline"
               size="sm"
@@ -316,7 +440,7 @@ export function HrEmployeesPage() {
           <CardContent
             className={cn(
               ORDER_SECTION_BODY_CLASS,
-              'grid gap-3 sm:grid-cols-2 lg:grid-cols-4',
+              'grid gap-3 sm:grid-cols-2 lg:grid-cols-5',
             )}
           >
             <FormField label="Search" className="sm:col-span-2 lg:col-span-1">
@@ -336,6 +460,21 @@ export function HrEmployeesPage() {
                   { value: 'inactive', label: 'Inactive' },
                 ]}
                 placeholder="Status"
+              />
+            </FormField>
+            <FormField label="CRM access">
+              <FormSelect
+                value={crmAccess}
+                onChange={(v) => setCrmAccess(v as CrmAccessFilter)}
+                options={[
+                  { value: 'all', label: 'All CRM states' },
+                  { value: 'hr_only', label: 'HR only (no login)' },
+                  { value: 'linked', label: 'Has CRM login' },
+                  { value: 'invited', label: 'CRM invited' },
+                  { value: 'active', label: 'CRM active' },
+                  { value: 'suspended', label: 'CRM suspended' },
+                ]}
+                placeholder="CRM access"
               />
             </FormField>
             <FormField
@@ -402,14 +541,31 @@ export function HrEmployeesPage() {
         </Card>
 
         <Card className={ORDER_CARD_CLASS}>
-          <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
+          <CardHeader
+            className={cn(
+              ORDER_SECTION_HEADER_CLASS,
+              'flex-row items-center justify-between gap-2',
+            )}
+          >
             <CardTitle className="text-sm">
-              Directory ({employees.length}
-              {employees.length !== counts.total
+              Directory ({listTotal}
+              {listTotal !== counts.total
                 ? ` filtered · ${counts.total} total`
                 : ''}
               )
             </CardTitle>
+            {canManage && selectedIds.size > 0 ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void handleBulkDeactivate()}
+              >
+                <UserMinus className="size-4" />
+                Deactivate ({selectedIds.size})
+              </Button>
+            ) : null}
           </CardHeader>
           <CardContent className={ORDER_SECTION_BODY_CLASS}>
             {!loading && counts.total === 0 ? (
@@ -429,22 +585,32 @@ export function HrEmployeesPage() {
                   </Button>
                 ) : null}
               </div>
-            ) : !loading && employees.length === 0 ? (
+            ) : !loading && listTotal === 0 ? (
               <LeaveEmptyState
                 title="No matches"
                 description="Try clearing search or filters."
               />
             ) : (
               <EmployeeDataTable
-                rows={pageRows}
+                rows={employees}
+                selectedIds={selectedIds}
+                onSelectionChange={setSelectedIds}
                 isLoading={loading}
                 page={page}
                 pageSize={pageSize}
-                total={pageTotal}
-                pageSizeOptions={pageSizeOptions}
+                total={listTotal}
+                pageSizeOptions={[...CRM_PAGE_SIZE_OPTIONS]}
                 onPageChange={setPage}
-                onPageSizeChange={setPageSize}
-                showPagination={showPagination}
+                onPageSizeChange={(size) => {
+                  setPageSize(clampCrmPageSize(size, 25));
+                  setPage(1);
+                }}
+                showPagination={listTotal > 0}
+                sort={sort}
+                onSortChange={(next) => {
+                  setSort(next);
+                  setPage(1);
+                }}
                 canManage={canManage}
                 busy={busy}
                 onView={openView}

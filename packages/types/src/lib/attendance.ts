@@ -232,9 +232,29 @@ export const listAttendanceEmployeesQuerySchema = z.object({
   status: z.enum(['all', 'active', 'inactive']).optional(),
   department: z.string().trim().max(80).optional(),
   designation: z.string().trim().max(80).optional(),
+  /** CRM login linkage filter */
+  crmAccess: z
+    .enum(['all', 'hr_only', 'invited', 'active', 'suspended', 'linked'])
+    .optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(1).max(100_000).optional(),
+  sortBy: z
+    .enum(['name', 'joiningDate', 'tenure', 'status', 'department', 'designation'])
+    .optional(),
+  sortDir: z.enum(['asc', 'desc']).optional(),
 });
 export type ListAttendanceEmployeesQuery = z.infer<
   typeof listAttendanceEmployeesQuerySchema
+>;
+
+export const attendanceEmployeeListResultSchema = z.object({
+  items: z.array(attendanceEmployeeSchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+});
+export type AttendanceEmployeeListResult = z.infer<
+  typeof attendanceEmployeeListResultSchema
 >;
 
 export const attendanceEmployeeCountsSchema = z.object({

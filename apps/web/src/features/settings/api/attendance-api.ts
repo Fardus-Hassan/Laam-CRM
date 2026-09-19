@@ -17,6 +17,7 @@ import type {
   HrOrgOption,
   HrOrgOptionKind,
   ListAttendanceEmployeesQuery,
+  AttendanceEmployeeListResult,
   ReviewAttendanceCorrectionRequestPayload,
   SimulateAttendancePunchPayload,
   UpdateAttendanceDevicePayload,
@@ -54,6 +55,13 @@ function employeeListQuery(filters?: ListAttendanceEmployeesQuery) {
   if (filters.designation?.trim()) {
     q.set('designation', filters.designation.trim());
   }
+  if (filters.crmAccess && filters.crmAccess !== 'all') {
+    q.set('crmAccess', filters.crmAccess);
+  }
+  if (filters.page != null) q.set('page', String(filters.page));
+  if (filters.pageSize != null) q.set('pageSize', String(filters.pageSize));
+  if (filters.sortBy) q.set('sortBy', filters.sortBy);
+  if (filters.sortDir) q.set('sortDir', filters.sortDir);
   const suffix = q.toString();
   return suffix ? `?${suffix}` : '';
 }
@@ -166,7 +174,24 @@ export const attendanceApi = {
     ),
   listEmployees: (filters?: ListAttendanceEmployeesQuery) =>
     apiRequest<AttendanceEmployee[]>(
-      `${base}/employees${employeeListQuery(filters)}`,
+      `${base}/employees${employeeListQuery(
+        filters
+          ? {
+              ...filters,
+              // Omit page params so API returns the classic array shape.
+              page: undefined,
+              pageSize: undefined,
+            }
+          : undefined,
+      )}`,
+    ),
+  listEmployeesPaged: (filters?: ListAttendanceEmployeesQuery) =>
+    apiRequest<AttendanceEmployeeListResult>(
+      `${base}/employees${employeeListQuery({
+        page: 1,
+        pageSize: 25,
+        ...filters,
+      })}`,
     ),
   employeeCounts: () =>
     apiRequest<AttendanceEmployeeCounts>(`${base}/employees/counts`),
