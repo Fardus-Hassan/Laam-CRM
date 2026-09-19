@@ -373,6 +373,11 @@ export class AttendanceController {
     @Query('status') status?: string,
     @Query('department') department?: string,
     @Query('designation') designation?: string,
+    @Query('crmAccess') crmAccess?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortDir') sortDir?: string,
   ) {
     this.attendance.requireOrg(user.organizationId);
     const filters = {
@@ -383,7 +388,36 @@ export class AttendanceController {
           : undefined,
       department: department?.trim() || undefined,
       designation: designation?.trim() || undefined,
+      crmAccess:
+        crmAccess === 'all' ||
+        crmAccess === 'hr_only' ||
+        crmAccess === 'invited' ||
+        crmAccess === 'active' ||
+        crmAccess === 'suspended' ||
+        crmAccess === 'linked'
+          ? crmAccess
+          : undefined,
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+      sortBy:
+        sortBy === 'name' ||
+        sortBy === 'joiningDate' ||
+        sortBy === 'tenure' ||
+        sortBy === 'status' ||
+        sortBy === 'department' ||
+        sortBy === 'designation'
+          ? sortBy
+          : undefined,
+      sortDir: sortDir === 'asc' || sortDir === 'desc' ? sortDir : undefined,
     };
+    // Paginated response when page/pageSize requested (Employees directory).
+    if (filters.page != null || filters.pageSize != null) {
+      return this.attendance.listEmployeesPage(user.organizationId!, {
+        ...filters,
+        page: filters.page ?? 1,
+        pageSize: filters.pageSize ?? 25,
+      });
+    }
     return this.attendance.listEmployees(user.organizationId!, filters);
   }
 

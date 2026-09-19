@@ -555,36 +555,103 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     organizationId: string,
     filters?: ListAttendanceEmployeesQuery,
   ): Promise<AttendanceEmployee[]> {
+    const result = await this.listEmployeesPage(organizationId, {
+      ...filters,
+      page: 1,
+      pageSize: 100_000,
+    });
+    return result.items;
+  }
+
+  async listEmployeesPage(
+    organizationId: string,
+    filters?: ListAttendanceEmployeesQuery,
+  ): Promise<{
+    items: AttendanceEmployee[];
+    total: number;
+    page: number;
+    pageSize: number;
+  }> {
     const q = filters?.q?.trim();
     const status = filters?.status ?? 'all';
     const department = filters?.department?.trim();
     const designation = filters?.designation?.trim();
+    const crmAccess = filters?.crmAccess ?? 'all';
+    const page = Math.max(1, filters?.page ?? 1);
+    const pageSize = Math.min(
+      100_000,
+      Math.max(1, filters?.pageSize ?? 25),
+    );
+    const sortBy = filters?.sortBy ?? 'name';
+    const sortDir = filters?.sortDir === 'desc' ? 'desc' : 'asc';
 
-    const rows = await this.prisma.attendanceEmployee.findMany({
-      where: {
-        organizationId,
-        ...(status === 'active' ? { isActive: true } : {}),
-        ...(status === 'inactive' ? { isActive: false } : {}),
-        ...(department ? { department } : {}),
-        ...(designation ? { designation } : {}),
-        ...(q
-          ? {
-              OR: [
-                { name: { contains: q, mode: 'insensitive' } },
-                { employeeCode: { contains: q, mode: 'insensitive' } },
-                { phone: { contains: q, mode: 'insensitive' } },
-                { email: { contains: q, mode: 'insensitive' } },
-                { devicePin: { contains: q, mode: 'insensitive' } },
-                { department: { contains: q, mode: 'insensitive' } },
-                { designation: { contains: q, mode: 'insensitive' } },
-              ],
-            }
-          : {}),
-      },
-      include: this.employeeInclude,
-      orderBy: [{ name: 'asc' }],
-    });
-    return rows.map((row) => this.mapEmployee(row));
+    const where = {
+      organizationId,
+      ...(status === 'active' ? { isActive: true } : {}),
+      ...(status === 'inactive' ? { isActive: false } : {}),
+      ...(department ? { department } : {}),
+      ...(designation ? { designation } : {}),
+      ...(crmAccess === 'hr_only' ? { userId: null } : {}),
+      ...(crmAccess === 'linked' ? { userId: { not: null } } : {}),
+      ...(crmAccess === 'invited'
+        ? { user: { is: { status: 'invited' } } }
+        : {}),
+      ...(crmAccess === 'active'
+        ? { user: { is: { status: 'active' } } }
+        : {}),
+      ...(crmAccess === 'suspended'
+        ? { user: { is: { status: 'suspended' } } }
+        : {}),
+      ...(q
+        ? {
+            OR: [
+              { name: { contains: q, mode: 'insensitive' as const } },
+              { employeeCode: { contains: q, mode: 'insensitive' as const } },
+              { phone: { contains: q, mode: 'insensitive' as const } },
+              { email: { contains: q, mode: 'insensitive' as const } },
+              { devicePin: { contains: q, mode: 'insensitive' as const } },
+              { department: { contains: q, mode: 'insensitive' as const } },
+              { designation: { contains: q, mode: 'insensitive' as const } },
+            ],
+          }
+        : {}),
+    };
+
+    const joiningSortDir =
+      sortBy === 'tenure'
+        ? sortDir === 'asc'
+          ? 'desc'
+          : 'asc'
+        : sortDir;
+
+    const orderBy =
+      sortBy === 'joiningDate' || sortBy === 'tenure'
+        ? [{ joiningDate: joiningSortDir as 'asc' | 'desc' }, { name: 'asc' as const }]
+        : sortBy === 'status'
+          ? [{ isActive: sortDir as 'asc' | 'desc' }, { name: 'asc' as const }]
+          : sortBy === 'department'
+            ? [{ department: sortDir as 'asc' | 'desc' }, { name: 'asc' as const }]
+            : sortBy === 'designation'
+              ? [{ designation: sortDir as 'asc' | 'desc' }, { name: 'asc' as const }]
+              : [{ name: sortDir as 'asc' | 'desc' }];
+
+    const [total, rows] = await Promise.all([
+      this.prisma.attendanceEmployee.count({ where }),
+      this.prisma.attendanceEmployee.findMany({
+        where,
+        include: this.employeeInclude,
+        orderBy,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+    ]);
+
+    return {
+      items: rows.map((row) => this.mapEmployee(row)),
+      total,
+      page,
+      pageSize,
+    };
   }
 
   async createEmployee(
