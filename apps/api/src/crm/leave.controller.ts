@@ -21,6 +21,8 @@ import {
   createLeaveRequestPayloadSchema,
   createLeaveTypePayloadSchema,
   createOrgHolidayPayloadSchema,
+  listLeaveBalancesQuerySchema,
+  listLeaveRequestsQuerySchema,
   reviewLeaveRequestPayloadSchema,
   updateLeaveBalanceEntitlementPayloadSchema,
   updateLeaveTypePayloadSchema,
@@ -49,13 +51,7 @@ export class LeaveController {
   ) {}
 
   @Get('types')
-  @RequirePermissions(
-    'leave.view',
-    'leave.manage',
-    'dashboard.view',
-    'attendance.view',
-    'attendance.manage',
-  )
+  @RequirePermissions('leave.self', 'leave.view', 'leave.manage')
   listTypes(@CurrentUser() user: AuthUserPayload) {
     this.leave.requireOrg(user.organizationId);
     return this.leave.listTypes(user.organizationId!);
@@ -94,10 +90,34 @@ export class LeaveController {
     @CurrentUser() user: AuthUserPayload,
     @Query('employeeId') employeeId?: string,
     @Query('year') year?: string,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
   ) {
     this.leave.requireOrg(user.organizationId);
-    return this.leave.listBalances(user.organizationId!, {
+    const query = listLeaveBalancesQuerySchema.parse({
       employeeId: employeeId || undefined,
+      year: year || undefined,
+      q: q?.trim() || undefined,
+      page: page || undefined,
+      pageSize: pageSize || undefined,
+    });
+    return this.leave.listBalances(user.organizationId!, {
+      ...query,
+      page: query.page ?? 1,
+      pageSize: query.pageSize ?? 50,
+      actorUserId: user.userId,
+    });
+  }
+
+  @Get('balances/summary')
+  @RequirePermissions('leave.view', 'leave.manage')
+  balancesSummary(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('year') year?: string,
+  ) {
+    this.leave.requireOrg(user.organizationId);
+    return this.leave.balancesSummary(user.organizationId!, {
       year: year ? Number(year) : undefined,
       actorUserId: user.userId,
     });
@@ -121,12 +141,7 @@ export class LeaveController {
   }
 
   @Get('me/balances')
-  @RequirePermissions(
-    'leave.view',
-    'leave.manage',
-    'dashboard.view',
-    'attendance.view',
-  )
+  @RequirePermissions('leave.self')
   myBalances(@CurrentUser() user: AuthUserPayload) {
     this.leave.requireOrg(user.organizationId);
     return this.leave.listMyBalances(user.organizationId!, user.userId);
@@ -155,16 +170,29 @@ export class LeaveController {
   }
 
   @Get('requests')
-  @RequirePermissions('leave.view', 'leave.manage', 'dashboard.view', 'attendance.view')
+  @RequirePermissions('leave.view', 'leave.manage')
   listRequests(
     @CurrentUser() user: AuthUserPayload,
     @Query('status') status?: string,
     @Query('employeeId') employeeId?: string,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
   ) {
     this.leave.requireOrg(user.organizationId);
-    return this.leave.listRequests(user.organizationId!, {
+    const query = listLeaveRequestsQuerySchema.parse({
       status: status || undefined,
       employeeId: employeeId || undefined,
+      q: q?.trim() || undefined,
+      page: page || undefined,
+      pageSize: pageSize || undefined,
+      from: from || undefined,
+      to: to || undefined,
+    });
+    return this.leave.listRequests(user.organizationId!, {
+      ...query,
       actorUserId: user.userId,
     });
   }
@@ -198,12 +226,7 @@ export class LeaveController {
   }
 
   @Post('attachments')
-  @RequirePermissions(
-    'leave.view',
-    'leave.manage',
-    'dashboard.view',
-    'attendance.view',
-  )
+  @RequirePermissions('leave.self', 'leave.view', 'leave.manage')
   @UseInterceptors(
     FileInterceptor('file', {
       storage: memoryStorage(),
@@ -225,24 +248,23 @@ export class LeaveController {
   }
 
   @Get('me/requests')
-  @RequirePermissions(
-    'leave.view',
-    'leave.manage',
-    'dashboard.view',
-    'attendance.view',
-  )
-  myRequests(@CurrentUser() user: AuthUserPayload) {
+  @RequirePermissions('leave.self')
+  myRequests(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
     this.leave.requireOrg(user.organizationId);
-    return this.leave.listMyRequests(user.organizationId!, user.userId);
+    return this.leave.listMyRequests(user.organizationId!, user.userId, {
+      status: status || undefined,
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
   }
 
   @Post('me/requests')
-  @RequirePermissions(
-    'leave.view',
-    'leave.manage',
-    'dashboard.view',
-    'attendance.view',
-  )
+  @RequirePermissions('leave.self')
   createMyRequest(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
     this.leave.requireOrg(user.organizationId);
     return this.leave.createMyRequest(
@@ -253,12 +275,7 @@ export class LeaveController {
   }
 
   @Post('me/requests/:id/cancel')
-  @RequirePermissions(
-    'leave.view',
-    'leave.manage',
-    'dashboard.view',
-    'attendance.view',
-  )
+  @RequirePermissions('leave.self')
   cancelMyRequest(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
@@ -318,7 +335,14 @@ export class LeaveController {
   }
 
   @Get('holidays')
-  @RequirePermissions('leave.view', 'leave.manage', 'attendance.view', 'attendance.manage')
+  @RequirePermissions(
+    'leave.self',
+    'leave.view',
+    'leave.manage',
+    'attendance.self',
+    'attendance.view',
+    'attendance.manage',
+  )
   listHolidays(
     @CurrentUser() user: AuthUserPayload,
     @Query('from') from?: string,
@@ -354,23 +378,35 @@ export class LeaveController {
   listActivities(
     @CurrentUser() user: AuthUserPayload,
     @Query('leaveRequestId') leaveRequestId?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
     @Query('take') take?: string,
   ) {
     this.leave.requireOrg(user.organizationId);
+    const parsedPage = page ? Number(page) : undefined;
+    const parsedPageSize = pageSize
+      ? Number(pageSize)
+      : take
+        ? Number(take)
+        : undefined;
     return this.leave.listActivities(user.organizationId!, {
-      leaveRequestId: leaveRequestId || undefined,
-      take: take ? Number(take) : undefined,
+      leaveRequestId: leaveRequestId?.trim() || undefined,
+      page:
+        parsedPage != null && Number.isFinite(parsedPage) && parsedPage >= 1
+          ? Math.floor(parsedPage)
+          : undefined,
+      pageSize:
+        parsedPageSize != null &&
+        Number.isFinite(parsedPageSize) &&
+        parsedPageSize >= 1
+          ? Math.floor(parsedPageSize)
+          : undefined,
       actorUserId: user.userId,
     });
   }
 
   @Get('me/calendar')
-  @RequirePermissions(
-    'leave.view',
-    'leave.manage',
-    'dashboard.view',
-    'attendance.view',
-  )
+  @RequirePermissions('leave.self')
   myCalendar(
     @CurrentUser() user: AuthUserPayload,
     @Query('from') from?: string,
@@ -391,7 +427,7 @@ export class LeaveController {
   }
 
   @Get('calendar')
-  @RequirePermissions('leave.view', 'leave.manage', 'attendance.view', 'attendance.manage')
+  @RequirePermissions('leave.view', 'leave.manage')
   calendar(
     @CurrentUser() user: AuthUserPayload,
     @Query('from') from?: string,

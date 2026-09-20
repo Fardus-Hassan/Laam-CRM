@@ -76,6 +76,15 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'campaigns.view',
     'incentive.view',
     'incentive.manage',
+    'attendance.self',
+    'attendance.view',
+    'attendance.manage',
+    'leave.self',
+    'leave.view',
+    'leave.manage',
+    'payroll.self',
+    'payroll.view',
+    'payroll.manage',
     'tasks.view',
     'activities.view',
     'inventory.view',
@@ -132,6 +141,11 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'orders.assign',
     'orders.confirm',
     'incentive.view',
+    'attendance.self',
+    'attendance.view',
+    'leave.self',
+    'leave.view',
+    'payroll.self',
     'tasks.view',
     'tasks.assign',
     'activities.view',
@@ -166,6 +180,15 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'orders.export',
     'incentive.view',
     'incentive.manage',
+    'attendance.self',
+    'attendance.view',
+    'attendance.manage',
+    'leave.self',
+    'leave.view',
+    'leave.manage',
+    'payroll.self',
+    'payroll.view',
+    'payroll.manage',
     'tasks.view',
     'tasks.create',
     'activities.view',
@@ -207,6 +230,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'orders.create',
     'orders.confirm',
     'incentive.view',
+    'attendance.self',
+    'leave.self',
+    'payroll.self',
     'tasks.view',
     'tasks.create',
     'activities.view',
@@ -232,6 +258,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'campaigns.create',
     'campaigns.edit',
     'campaigns.manage_budget',
+    'attendance.self',
+    'leave.self',
+    'payroll.self',
     'activities.view',
     'activities.create',
     'activities.edit',
@@ -247,6 +276,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'contacts.edit',
     'orders.view',
     'orders.cancel',
+    'attendance.self',
+    'leave.self',
+    'payroll.self',
     'tasks.view',
     'tasks.create',
     'activities.view',
@@ -272,9 +304,22 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'reports.view',
     'reports.export',
     'incentive.view',
+    'attendance.self',
+    'attendance.view',
+    'leave.self',
+    'leave.view',
+    'payroll.self',
+    'payroll.view',
+    'payroll.manage',
     'tasks.view',
   ],
-  viewer: ['dashboard.view', 'reports.view'],
+  viewer: [
+    'dashboard.view',
+    'reports.view',
+    'attendance.self',
+    'leave.self',
+    'payroll.self',
+  ],
 };
 
 export function getPermissionsForRole(role: UserRole): Permission[] {
@@ -330,6 +375,7 @@ export function resolveUserPermissions(user: UserPermissionInput): Permission[] 
   for (const grant of grants) {
     effective.add(grant);
   }
+  applyHrPermissionImplications(effective);
   for (const deny of denies) {
     effective.delete(deny);
   }
@@ -349,6 +395,45 @@ export function hasPermission(
   }
 
   return requiredList.some((permission) => userPermissions.includes(permission));
+}
+
+/**
+ * Production HR model:
+ * - *.self = employee self-service (own data only)
+ * - *.view / *.manage = HR / manager org scope
+ * Implications keep stale custom roles and HR roles working without a DB migration.
+ */
+export function applyHrPermissionImplications(
+  effective: Set<Permission>,
+): Set<Permission> {
+  // HR view/manage always includes self-service for the same module.
+  if (effective.has('attendance.view') || effective.has('attendance.manage')) {
+    effective.add('attendance.self');
+  }
+  if (effective.has('leave.view') || effective.has('leave.manage')) {
+    effective.add('leave.self');
+  }
+  if (effective.has('payroll.view') || effective.has('payroll.manage')) {
+    effective.add('payroll.self');
+  }
+  // Manage implies view.
+  if (effective.has('attendance.manage')) {
+    effective.add('attendance.view');
+  }
+  if (effective.has('leave.manage')) {
+    effective.add('leave.view');
+  }
+  if (effective.has('payroll.manage')) {
+    effective.add('payroll.view');
+  }
+  // Authenticated CRM users with dashboard access get employee self-service
+  // unless explicitly denied (legacy custom roles without *.self grants).
+  if (effective.has('dashboard.view')) {
+    effective.add('attendance.self');
+    effective.add('leave.self');
+    effective.add('payroll.self');
+  }
+  return effective;
 }
 
 export function hasAllTenantPermissions(userPermissions: readonly Permission[]): boolean {

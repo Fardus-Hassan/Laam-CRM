@@ -419,7 +419,12 @@ export class RosterService {
 
   async listAssignments(
     organizationId: string,
-    options: { from: string; to: string; employeeId?: string },
+    options: {
+      from: string;
+      to: string;
+      employeeId?: string;
+      employeeIds?: string[];
+    },
   ): Promise<RosterAssignment[]> {
     const from = options.from.trim();
     const to = options.to.trim();
@@ -427,11 +432,17 @@ export class RosterService {
       throw new BadRequestException('from/to must be YYYY-MM-DD');
     }
     if (from > to) throw new BadRequestException('from must be <= to');
+    if (options.employeeIds && options.employeeIds.length === 0) {
+      return [];
+    }
     const rows = await this.prisma.rosterAssignment.findMany({
       where: {
         organizationId,
         date: { gte: from, lte: to },
         ...(options.employeeId ? { employeeId: options.employeeId } : {}),
+        ...(options.employeeIds
+          ? { employeeId: { in: options.employeeIds } }
+          : {}),
       },
       include: this.assignmentInclude,
       orderBy: [{ date: 'asc' }, { employee: { name: 'asc' } }],
@@ -485,7 +496,14 @@ export class RosterService {
 
   async getBoard(
     organizationId: string,
-    options: { from: string; to: string; employeeId?: string },
+    options: {
+      from: string;
+      to: string;
+      employeeId?: string;
+      q?: string;
+      page?: number;
+      pageSize?: number;
+    },
   ): Promise<RosterBoard> {
     const from = options.from.trim();
     const to = options.to.trim();
@@ -498,33 +516,81 @@ export class RosterService {
       throw new BadRequestException('Board range cannot exceed 62 days');
     }
 
-    const [templates, employees, assignments, off, policy] = await Promise.all([
-      this.listTemplates(organizationId),
-      this.prisma.attendanceEmployee.findMany({
-        where: {
-          organizationId,
-          isActive: true,
-          ...(options.employeeId ? { id: options.employeeId } : {}),
-        },
-        orderBy: [{ name: 'asc' }],
-        select: {
-          id: true,
-          name: true,
-          devicePin: true,
-          department: true,
-        },
-      }),
-      this.listAssignments(organizationId, {
-        from,
-        to,
-        employeeId: options.employeeId,
-      }),
-      this.leave.getAttendanceOffDays(organizationId, from, to),
-      this.prisma.attendancePolicy.findUnique({
-        where: { organizationId },
-        select: { weekendDays: true },
-      }),
-    ]);
+    const page = Math.max(1, options.page ?? 1);
+    const pageSize = Math.min(100, Math.max(1, options.pageSize ?? 25));
+    const q = options.q?.trim();
+    const employeeWhere = {
+      organizationId,
+      isActive: true,
+      ...(options.employeeId ? { id: options.employeeId } : {}),
+      ...(q
+        ? {
+            OR: [
+              {
+                name: {
+                  contains: q,
+                  mode: 'insensitive' as const,
+                },
+              },
+              {
+                devicePin: {
+                  contains: q,
+                  mode: 'insensitive' as const,
+                },
+              },
+              {
+                department: {
+                  contains: q,
+                  mode: 'insensitive' as const,
+                },
+              },
+              {
+                employeeCode: {
+                  contains: q,
+                  mode: 'insensitive' as const,
+                },
+              },
+            ],
+          }
+        : {}),
+    };
+
+    const [templates, total, employees, assignmentCount, off, policy] =
+      await Promise.all([
+        this.listTemplates(organizationId),
+        this.prisma.attendanceEmployee.count({ where: employeeWhere }),
+        this.prisma.attendanceEmployee.findMany({
+          where: employeeWhere,
+          orderBy: [{ name: 'asc' }],
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+          select: {
+            id: true,
+            name: true,
+            devicePin: true,
+            department: true,
+          },
+        }),
+        this.prisma.rosterAssignment.count({
+          where: {
+            organizationId,
+            date: { gte: from, lte: to },
+            employee: { is: employeeWhere },
+          },
+        }),
+        this.leave.getAttendanceOffDays(organizationId, from, to),
+        this.prisma.attendancePolicy.findUnique({
+          where: { organizationId },
+          select: { weekendDays: true },
+        }),
+      ]);
+
+    const employeeIds = employees.map((e) => e.id);
+    const assignments = await this.listAssignments(organizationId, {
+      from,
+      to,
+      employeeIds,
+    });
 
     const byKey = new Map(
       assignments.map((a) => [`${a.employeeId}:${a.date}`, a] as const),
@@ -536,6 +602,10 @@ export class RosterService {
       templates: templates.filter((t) => t.isActive),
       weekendDays: policy?.weekendDays?.length ? policy.weekendDays : [5, 6],
       holidays: [...off.holidays].sort(),
+      total,
+      page,
+      pageSize,
+      assignmentCount,
       employees: employees.map((emp) => {
         const days: Record<string, RosterAssignment | null> = {};
         for (const d of dates) {

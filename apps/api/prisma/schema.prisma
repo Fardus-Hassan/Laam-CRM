@@ -101,6 +101,9 @@ model Organization {
   payrollLines             PayrollLine[]
   payrollOrgSettings       PayrollOrgSettings?
   payrollAllowanceTypes    PayrollAllowanceType[]
+  staffProductPurchases    StaffProductPurchase[]
+  employeeCareerEvents     EmployeeCareerEvent[]
+  employeeAssets           EmployeeAsset[]
 }
 
 /// Per-tenant courier credentials (Pathao, etc.). Secrets stored encrypted.
@@ -1982,8 +1985,18 @@ model AttendanceEmployee {
   designation    String?
   /// YYYY-MM-DD
   joiningDate    String?
-  /// full_time | part_time | contract | intern
+  /// full_time | part_time | contract | intern | trainee
   employmentType String?
+  /// probation | intern | trainee | permanent | contract
+  careerTrack    String?
+  /// YYYY-MM-DD — when track ends (permanent conversion / contract end)
+  careerTrackEndsOn String?
+  /// Days before careerTrackEndsOn to notify HR
+  careerRemindDaysBefore Int?
+  /// YYYY-MM-DD — next promotion review
+  nextPromotionOn String?
+  /// Days before nextPromotionOn to notify HR
+  promotionRemindDaysBefore Int?
   /// YYYY-MM-DD
   dateOfBirth    String?
   gender         String?
@@ -2013,15 +2026,71 @@ model AttendanceEmployee {
   rosterAssignments RosterAssignment[]
   salaryProfiles EmployeeSalaryProfile[]
   payrollLines   PayrollLine[]
+  staffProductPurchases StaffProductPurchase[]
+  careerEvents   EmployeeCareerEvent[]
+  assets         EmployeeAsset[]
 
   @@unique([organizationId, devicePin])
   @@unique([organizationId, userId])
   @@index([organizationId, isActive])
   @@index([organizationId, department])
   @@index([organizationId, designation])
+  @@index([organizationId, careerTrackEndsOn])
+  @@index([organizationId, nextPromotionOn])
   @@index([userId])
   @@index([managerUserId])
   @@map("AttendanceEmployees")
+}
+
+/// Hire → permanent / promotion timeline (auditable).
+model EmployeeCareerEvent {
+  id                  String             @id @default(cuid())
+  organizationId      String
+  organization        Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employeeId          String
+  employee            AttendanceEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  /// track_set | track_extended | made_permanent | promotion_scheduled | promotion_completed | designation_changed | note
+  kind                String
+  /// YYYY-MM-DD
+  effectiveDate       String
+  previousTrack       String?
+  nextTrack           String?
+  previousDate        String?
+  nextDate            String?
+  previousDesignation String?
+  nextDesignation     String?
+  notes               String?
+  createdByUserId     String?
+  createdAt           DateTime           @default(now())
+
+  @@index([organizationId, employeeId, createdAt])
+  @@index([organizationId, kind, effectiveDate])
+  @@map("EmployeeCareerEvents")
+}
+
+/// Company assets issued to an employee (laptop, phone, SIM, etc.).
+model EmployeeAsset {
+  id             String             @id @default(cuid())
+  organizationId String
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employeeId     String
+  employee       AttendanceEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  name           String
+  /// laptop | phone | sim | id_card | accessory | other
+  category       String             @default("other")
+  serialNumber   String?
+  /// YYYY-MM-DD
+  assignedOn     String
+  /// YYYY-MM-DD
+  returnedOn     String?
+  /// assigned | returned | lost
+  status         String             @default("assigned")
+  notes          String?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@index([organizationId, employeeId, status])
+  @@map("EmployeeAssets")
 }
 
 /// Org-defined HR directory options (department / designation).
@@ -2108,6 +2177,19 @@ model PayrollOrgSettings {
   lateEveryDays     Int          @default(3)
   /// Pay-days cut per lateEveryDays chunk (e.g. 7 late / 7 every × 2 deduct = 2 days)
   lateDeductDays    Float        @default(1)
+  /// Every N early-leave days → deduct earlyLeaveDeductDays (0 = early-leave cut disabled)
+  earlyLeaveEveryDays  Int       @default(0)
+  earlyLeaveDeductDays Float     @default(1)
+  /// Pay overtime beyond shift end (after grace)
+  overtimeEnabled      Boolean   @default(false)
+  /// Minutes past schedule end before OT starts counting
+  overtimeGraceMinutes Int       @default(15)
+  /// Hours in a pay-day used to derive hourly rate from day-rate
+  overtimeHoursPerDay  Float     @default(8)
+  /// OT hourly = (dayRate / overtimeHoursPerDay) * overtimeMultiplier
+  overtimeMultiplier   Float     @default(1.5)
+  /// Staff purchase approve must be a different user than creator
+  ppcRequireSeparateApprover Boolean @default(true)
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 
@@ -2140,13 +2222,17 @@ model EmployeeSalaryProfile {
   employeeId           String
   employee             AttendanceEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   basicBdt             Float              @default(0)
+  /// Contractual gross; when > 0 with basicPercent, basic = gross * basicPercent/100
+  grossBdt             Float              @default(0)
+  /// Percent of gross used as basic (e.g. 50 → basic = 50% of gross)
+  basicPercent         Float?
   /// Legacy fixed columns — kept in sync when possible; prefer allowancesJson
   houseRentBdt         Float              @default(0)
   medicalBdt           Float              @default(0)
   conveyanceBdt        Float              @default(0)
   lunchBdt             Float              @default(0)
   otherAllowanceBdt    Float              @default(0)
-  /// { [allowanceTypeId]: amountBdt }
+  /// { [allowanceTypeId]: amountBdt | { mode, amountBdt?, percent? } }
   allowancesJson       Json?
   expectedWorkingDays  Int                @default(26)
   latePenaltyBdt       Float              @default(0)
@@ -2218,6 +2304,11 @@ model PayrollLine {
   absentDeductionBdt      Float              @default(0)
   unpaidLeaveDeductionBdt Float              @default(0)
   latePenaltyBdt          Float              @default(0)
+  earlyLeaveDeductionBdt  Float              @default(0)
+  overtimeMinutes         Int                @default(0)
+  overtimePayBdt          Float              @default(0)
+  /// Staff product purchase (PPC) deduction for this period
+  productPurchaseDeductionBdt Float           @default(0)
   grossBdt                Float              @default(0)
   deductionsBdt           Float              @default(0)
   netBdt                  Float              @default(0)
@@ -2230,6 +2321,37 @@ model PayrollLine {
   @@index([organizationId, periodId])
   @@index([employeeId])
   @@map("PayrollLines")
+}
+
+/// Staff buys company products; deducted from salary when approved & payroll generated.
+model StaffProductPurchase {
+  id               String             @id @default(cuid())
+  organizationId   String
+  organization     Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employeeId       String
+  employee         AttendanceEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  /// YYYY-MM payroll month this purchase applies to
+  yearMonth        String
+  /// draft | approved | cancelled | deducted
+  status           String             @default("draft")
+  /// Array of { productId, variantId?, productName, variantLabel?, unitPriceBdt, qty, discountType, discountValue, lineTotalBdt }
+  linesJson        Json
+  subtotalBdt      Float              @default(0)
+  discountTotalBdt Float              @default(0)
+  totalBdt         Float              @default(0)
+  notes            String?
+  createdByUserId  String
+  approvedByUserId String?
+  approvedAt       DateTime?
+  /// Inventory was cut on approve (restored on cancel if still approved)
+  stockAdjusted    Boolean            @default(false)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@index([organizationId, yearMonth])
+  @@index([organizationId, employeeId])
+  @@index([organizationId, status])
+  @@map("StaffProductPurchases")
 }
 
 /// Raw punch / check events from devices (append-mostly; unique for idempotency).

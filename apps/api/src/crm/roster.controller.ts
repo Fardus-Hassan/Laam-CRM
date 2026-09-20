@@ -46,7 +46,6 @@ export class RosterController {
     'attendance.view',
     'attendance.manage',
     'settings.manage',
-    'dashboard.view',
   )
   listTemplates(@CurrentUser() user: AuthUserPayload) {
     this.roster.requireOrg(user.organizationId);
@@ -99,12 +98,18 @@ export class RosterController {
     @Query('from') from: string,
     @Query('to') to: string,
     @Query('employeeId') employeeId?: string,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
   ) {
     this.roster.requireOrg(user.organizationId);
     return this.roster.getBoard(user.organizationId!, {
       from,
       to,
       employeeId: employeeId || undefined,
+      q: q?.trim() || undefined,
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
     });
   }
 
@@ -205,25 +210,21 @@ export class RosterController {
     const target =
       date?.trim() || formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
 
-    const [dailyRows, employees] = await Promise.all([
+    const [dailyRaw, activeEmployeeIds] = await Promise.all([
       this.attendance.listDaily(orgId, { from: target, to: target }),
-      this.attendance.listEmployees(orgId),
+      this.attendance.listActiveEmployeeIds(orgId),
     ]);
+    const dailyRows = Array.isArray(dailyRaw) ? dailyRaw : dailyRaw.items;
 
     return this.roster.listMismatches(orgId, {
       date: target,
       dailyRows,
-      activeEmployeeIds: employees.filter((e) => e.isActive).map((e) => e.id),
+      activeEmployeeIds,
     });
   }
 
   @Get('me/assignments')
-  @RequirePermissions(
-    'dashboard.view',
-    'attendance.view',
-    'attendance.manage',
-    'settings.manage',
-  )
+  @RequirePermissions('attendance.self')
   myAssignments(
     @CurrentUser() user: AuthUserPayload,
     @Query('from') from: string,

@@ -15,6 +15,7 @@ describe('AttendanceService', () => {
       getAttendanceOffDays: jest.fn().mockResolvedValue({
         holidays: new Set(),
         leaveByEmployee: new Map(),
+        leaveMetaByEmployee: new Map(),
       }),
       ...leave,
     } as never);

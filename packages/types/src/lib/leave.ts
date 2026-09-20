@@ -66,6 +66,36 @@ export const leaveBalanceSchema = z.object({
 });
 export type LeaveBalance = z.infer<typeof leaveBalanceSchema>;
 
+export const listLeaveBalancesQuerySchema = z.object({
+  employeeId: z.string().min(1).optional(),
+  year: z.coerce.number().int().min(2000).max(2200).optional(),
+  /** Employee / leave type name search (server-side). */
+  q: z.string().trim().max(120).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(1).max(200).optional(),
+});
+export type ListLeaveBalancesQuery = z.infer<
+  typeof listLeaveBalancesQuerySchema
+>;
+
+export const leaveBalanceListResultSchema = z.object({
+  items: z.array(leaveBalanceSchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+});
+export type LeaveBalanceListResult = z.infer<
+  typeof leaveBalanceListResultSchema
+>;
+
+/** Lightweight KPI for HR leave dashboard — no full balance dump. */
+export const leaveBalancesSummarySchema = z.object({
+  year: z.number().int(),
+  remainingTotal: z.number(),
+  balanceRows: z.number().int().nonnegative(),
+});
+export type LeaveBalancesSummary = z.infer<typeof leaveBalancesSummarySchema>;
+
 export const updateLeaveBalanceEntitlementPayloadSchema = z.object({
   entitledDays: z.number().min(0).max(366),
 });
@@ -114,6 +144,33 @@ export const leaveRequestSchema = z.object({
   updatedAt: z.string(),
 });
 export type LeaveRequest = z.infer<typeof leaveRequestSchema>;
+
+export const listLeaveRequestsQuerySchema = z.object({
+  status: z
+    .union([leaveRequestStatusSchema, z.literal('all')])
+    .optional(),
+  employeeId: z.string().min(1).optional(),
+  /** Employee name / device pin / leave type search (server-side). */
+  q: z.string().trim().max(120).optional(),
+  /** Overlap window — requests touching [from, to] are returned. */
+  from: ymd.optional(),
+  to: ymd.optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(1).max(200).optional(),
+});
+export type ListLeaveRequestsQuery = z.infer<
+  typeof listLeaveRequestsQuerySchema
+>;
+
+export const leaveRequestListResultSchema = z.object({
+  items: z.array(leaveRequestSchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+});
+export type LeaveRequestListResult = z.infer<
+  typeof leaveRequestListResultSchema
+>;
 
 const attachmentFields = {
   attachmentNames: z.array(z.string().trim().min(1).max(200)).max(5).optional(),
@@ -243,3 +300,22 @@ export const leaveActivitySchema = z.object({
   createdAt: z.string(),
 });
 export type LeaveActivity = z.infer<typeof leaveActivitySchema>;
+
+export const listLeaveActivitiesQuerySchema = z.object({
+  leaveRequestId: z.string().min(1).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(1).max(100).optional(),
+});
+export type ListLeaveActivitiesQuery = z.infer<
+  typeof listLeaveActivitiesQuerySchema
+>;
+
+export const leaveActivityListResultSchema = z.object({
+  items: z.array(leaveActivitySchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+});
+export type LeaveActivityListResult = z.infer<
+  typeof leaveActivityListResultSchema
+>;

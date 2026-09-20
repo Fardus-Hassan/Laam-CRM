@@ -43,6 +43,7 @@ const EMPLOYMENT_OPTIONS: Array<{ value: EmploymentType | ''; label: string }> =
     { value: 'part_time', label: 'Part time' },
     { value: 'contract', label: 'Contract' },
     { value: 'intern', label: 'Intern' },
+    { value: 'trainee', label: 'Trainee' },
   ];
 
 const GENDER_OPTIONS: Array<{ value: EmployeeGender | ''; label: string }> = [
@@ -58,6 +59,7 @@ const EMPLOYMENT_LABEL: Record<string, string> = {
   part_time: 'Part time',
   contract: 'Contract',
   intern: 'Intern',
+  trainee: 'Trainee',
 };
 
 type Draft = {

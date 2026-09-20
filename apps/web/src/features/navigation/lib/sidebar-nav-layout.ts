@@ -1,6 +1,7 @@
 import type { SidebarNavLayout } from '@laam/types';
 import {
   BarChart3,
+  Briefcase,
   CheckSquare,
   Folder,
   LayoutDashboard,
@@ -127,6 +128,24 @@ function takeMany(
   return out;
 }
 
+/** Registry leaf ids that belong under HRM & Payroll by default. */
+const HRM_LEAF_IDS = [
+  'hr-employees',
+  'hr-attendance',
+  'hr-roster',
+  'hr-leave',
+  'hr-payroll',
+  'hr-staff-purchases',
+  'incentive',
+  'my-attendance',
+  'my-roster',
+  'my-leave',
+  'my-payslip',
+] as const;
+
+/** Parent module + leaves — any of these belong under folder:hrm. */
+const HRM_NAV_ID_SET = new Set<string>(['hrm', ...HRM_LEAF_IDS]);
+
 /** Registry ids for the All Orders queue leaf (`orders-all` after buildOrdersNav). */
 const ALL_ORDERS_LEAF_IDS = new Set([
   'all',
@@ -147,9 +166,12 @@ const ICON_BY_HINT: Record<string, LucideIcon> = {
   courier: Truck,
   inventory: Package,
   people: Users,
+  hrm: Briefcase,
+  payroll: Wallet,
   marketing: Megaphone,
   accounting: Wallet,
   finance: Wallet,
+  incentive: BarChart3,
   reports: BarChart3,
   work: CheckSquare,
   settings: Settings,
@@ -287,7 +309,7 @@ export function buildDefaultSidebarNavLayout(
       id: 'folder:hrm',
       sectionId: 'section:business',
       label: 'HRM & Payroll',
-      iconFromId: 'incentive',
+      iconFromId: 'hrm',
     },
     {
       id: 'folder:reports',
@@ -341,18 +363,15 @@ export function buildDefaultSidebarNavLayout(
       ? customersChildren
       : takeMany(index, used, [['customers']]),
     'folder:finance': takeMany(index, used, [['accounting']]),
-    'folder:hrm': takeMany(index, used, [
-      ['hr-employees'],
-      ['hr-attendance'],
-      ['hr-roster'],
-      ['hr-leave'],
-      ['hr-payroll'],
-      ['incentive'],
-      ['my-attendance'],
-      ['my-roster'],
-      ['my-leave'],
-      ['my-payslip'],
-    ]),
+    'folder:hrm': (() => {
+      const moduleId = takeMany(index, used, [['hrm']]);
+      if (moduleId.length) return moduleId;
+      return takeMany(
+        index,
+        used,
+        HRM_LEAF_IDS.map((id) => [id]),
+      );
+    })(),
     'folder:reports': takeMany(index, used, [['reports']]),
     'folder:workspace': takeMany(index, used, [
       ['tasks'],
@@ -733,10 +752,54 @@ export function normalizeSidebarNavLayout(
     childrenByFolderId['folder:pending-orders'] = pendingFolderIds;
   }
 
+  // Migrate HR pages into HRM & Payroll (even if an older Brand layout put them
+  // under People Management / Work / elsewhere, or left folder:hrm empty).
+  let foldersWithHrm = folders;
+  if (!foldersWithHrm.some((f) => f.id === 'folder:hrm')) {
+    const defaultHrm = defaults.folders.find((f) => f.id === 'folder:hrm');
+    const financeIdx = foldersWithHrm.findIndex((f) => f.id === 'folder:finance');
+    const insertAt = financeIdx >= 0 ? financeIdx + 1 : foldersWithHrm.length;
+    foldersWithHrm = [
+      ...foldersWithHrm.slice(0, insertAt),
+      defaultHrm ?? {
+        id: 'folder:hrm',
+        sectionId: 'section:business',
+        label: 'HRM & Payroll',
+        iconFromId: 'hrm',
+      },
+      ...foldersWithHrm.slice(insertAt),
+    ];
+  }
+
+  const collectedHrm: string[] = [];
+  for (const [folderId, ids] of Object.entries(childrenByFolderId)) {
+    const kept: string[] = [];
+    for (const id of ids) {
+      if (HRM_NAV_ID_SET.has(id)) {
+        if (!collectedHrm.includes(id)) collectedHrm.push(id);
+      } else {
+        kept.push(id);
+      }
+    }
+    childrenByFolderId[folderId] = kept;
+  }
+  const defaultHrmOrder = defaults.childrenByFolderId['folder:hrm'] ?? ['hrm'];
+  // Prefer a single `hrm` module placement when available.
+  const preferModule =
+    collectedHrm.includes('hrm') || defaultHrmOrder.includes('hrm');
+  const orderedHrm = preferModule
+    ? ['hrm']
+    : [
+        ...defaultHrmOrder.filter((id) => collectedHrm.includes(id)),
+        ...collectedHrm.filter((id) => !defaultHrmOrder.includes(id)),
+        ...defaultHrmOrder.filter((id) => !collectedHrm.includes(id)),
+      ].filter((id) => id !== 'hrm');
+  childrenByFolderId['folder:hrm'] = [...new Set(orderedHrm)];
+
   return {
     version: 1,
     sections: saved.sections,
-    folders,
+    folders: foldersWithHrm,
     childrenByFolderId,
     hiddenIds: [...new Set(saved.hiddenIds ?? [])],
   };

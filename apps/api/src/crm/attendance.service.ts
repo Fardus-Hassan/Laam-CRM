@@ -195,6 +195,11 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     managerUserId?: string | null;
     workStartTime?: string | null;
     workEndTime?: string | null;
+    careerTrack?: string | null;
+    careerTrackEndsOn?: string | null;
+    careerRemindDaysBefore?: number | null;
+    nextPromotionOn?: string | null;
+    promotionRemindDaysBefore?: number | null;
     isActive: boolean;
     createdAt: Date;
     updatedAt: Date;
@@ -205,8 +210,17 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       row.employmentType === 'full_time' ||
       row.employmentType === 'part_time' ||
       row.employmentType === 'contract' ||
-      row.employmentType === 'intern'
+      row.employmentType === 'intern' ||
+      row.employmentType === 'trainee'
         ? row.employmentType
+        : null;
+    const careerTrack =
+      row.careerTrack === 'probation' ||
+      row.careerTrack === 'intern' ||
+      row.careerTrack === 'trainee' ||
+      row.careerTrack === 'permanent' ||
+      row.careerTrack === 'contract'
+        ? row.careerTrack
         : null;
     const gender =
       row.gender === 'male' ||
@@ -242,6 +256,11 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       managerEmail: row.manager?.email ?? null,
       workStartTime: row.workStartTime ?? null,
       workEndTime: row.workEndTime ?? null,
+      careerTrack,
+      careerTrackEndsOn: row.careerTrackEndsOn ?? null,
+      careerRemindDaysBefore: row.careerRemindDaysBefore ?? null,
+      nextPromotionOn: row.nextPromotionOn ?? null,
+      promotionRemindDaysBefore: row.promotionRemindDaysBefore ?? null,
       isActive: row.isActive,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
@@ -551,14 +570,25 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     return { total, active, inactive: total - active };
   }
 
+  async listActiveEmployeeIds(organizationId: string): Promise<string[]> {
+    const rows = await this.prisma.attendanceEmployee.findMany({
+      where: { organizationId, isActive: true },
+      select: { id: true },
+      orderBy: { name: 'asc' },
+    });
+    return rows.map((r) => r.id);
+  }
+
   async listEmployees(
     organizationId: string,
     filters?: ListAttendanceEmployeesQuery,
   ): Promise<AttendanceEmployee[]> {
+    // Internal/compat helper only — never used by HTTP list endpoints.
+    // Caps hard so accidental callers cannot dump the full org.
     const result = await this.listEmployeesPage(organizationId, {
       ...filters,
       page: 1,
-      pageSize: 100_000,
+      pageSize: Math.min(200, filters?.pageSize ?? 200),
     });
     return result.items;
   }
@@ -579,7 +609,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     const crmAccess = filters?.crmAccess ?? 'all';
     const page = Math.max(1, filters?.page ?? 1);
     const pageSize = Math.min(
-      100_000,
+      200,
       Math.max(1, filters?.pageSize ?? 25),
     );
     const sortBy = filters?.sortBy ?? 'name';
@@ -654,6 +684,17 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  async getEmployee(
+    organizationId: string,
+    employeeId: string,
+  ): Promise<AttendanceEmployee | null> {
+    const row = await this.prisma.attendanceEmployee.findFirst({
+      where: { id: employeeId, organizationId },
+      include: this.employeeInclude,
+    });
+    return row ? this.mapEmployee(row) : null;
+  }
+
   async createEmployee(
     organizationId: string,
     payload: CreateAttendanceEmployeePayload,
@@ -715,6 +756,11 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           designation: payload.designation?.trim() || null,
           joiningDate: payload.joiningDate?.trim() || null,
           employmentType: payload.employmentType ?? null,
+          careerTrack: payload.careerTrack ?? null,
+          careerTrackEndsOn: payload.careerTrackEndsOn?.trim() || null,
+          careerRemindDaysBefore: payload.careerRemindDaysBefore ?? null,
+          nextPromotionOn: payload.nextPromotionOn?.trim() || null,
+          promotionRemindDaysBefore: payload.promotionRemindDaysBefore ?? null,
           dateOfBirth: payload.dateOfBirth?.trim() || null,
           gender: payload.gender ?? null,
           nid: payload.nid?.trim() || null,
@@ -773,6 +819,11 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           designation: payload.designation?.trim() || null,
           joiningDate: payload.joiningDate?.trim() || null,
           employmentType: payload.employmentType ?? null,
+          careerTrack: payload.careerTrack ?? null,
+          careerTrackEndsOn: payload.careerTrackEndsOn?.trim() || null,
+          careerRemindDaysBefore: payload.careerRemindDaysBefore ?? null,
+          nextPromotionOn: payload.nextPromotionOn?.trim() || null,
+          promotionRemindDaysBefore: payload.promotionRemindDaysBefore ?? null,
           dateOfBirth: payload.dateOfBirth?.trim() || null,
           gender: payload.gender ?? null,
           nid: payload.nid?.trim() || null,
@@ -913,6 +964,23 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
             : {}),
           ...(payload.employmentType !== undefined
             ? { employmentType: payload.employmentType ?? null }
+            : {}),
+          ...(payload.careerTrack !== undefined
+            ? { careerTrack: payload.careerTrack ?? null }
+            : {}),
+          ...(payload.careerTrackEndsOn !== undefined
+            ? { careerTrackEndsOn: payload.careerTrackEndsOn?.trim() || null }
+            : {}),
+          ...(payload.careerRemindDaysBefore !== undefined
+            ? { careerRemindDaysBefore: payload.careerRemindDaysBefore }
+            : {}),
+          ...(payload.nextPromotionOn !== undefined
+            ? { nextPromotionOn: payload.nextPromotionOn?.trim() || null }
+            : {}),
+          ...(payload.promotionRemindDaysBefore !== undefined
+            ? {
+                promotionRemindDaysBefore: payload.promotionRemindDaysBefore,
+              }
             : {}),
           ...(payload.dateOfBirth !== undefined
             ? { dateOfBirth: payload.dateOfBirth?.trim() || null }
@@ -1670,8 +1738,21 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       employeeId?: string;
       teamId?: string;
       customRoleId?: string;
+      q?: string;
+      status?: string;
+      page?: number;
+      pageSize?: number;
+      sortDir?: 'asc' | 'desc';
     },
-  ): Promise<AttendanceDailyRow[]> {
+  ): Promise<
+    | AttendanceDailyRow[]
+    | {
+        items: AttendanceDailyRow[];
+        total: number;
+        page: number;
+        pageSize: number;
+      }
+  > {
     const from = options.from.trim();
     const to = options.to.trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
@@ -1688,12 +1769,32 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
 
     const teamId = options.teamId?.trim() || undefined;
     const customRoleId = options.customRoleId?.trim() || undefined;
+    const q = options.q?.trim();
+    const statusFilter = options.status?.trim() || 'all';
+    // Paginated shape only for table callers; summary/alerts/payroll keep arrays.
+    const paginate =
+      options.page != null ||
+      options.pageSize != null ||
+      Boolean(q) ||
+      statusFilter !== 'all';
+    const page = Math.max(1, options.page ?? 1);
+    const pageSize = Math.min(500, Math.max(1, options.pageSize ?? 25));
 
     const employees = await this.prisma.attendanceEmployee.findMany({
       where: {
         organizationId,
         isActive: true,
         ...(options.employeeId ? { id: options.employeeId } : {}),
+        // Search is applied before rows are computed so large orgs stay cheap.
+        ...(q
+          ? {
+              OR: [
+                { name: { contains: q, mode: 'insensitive' as const } },
+                { devicePin: { contains: q, mode: 'insensitive' as const } },
+                { department: { contains: q, mode: 'insensitive' as const } },
+              ],
+            }
+          : {}),
         ...(teamId || customRoleId
           ? {
               user: {
@@ -1707,7 +1808,9 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       },
       orderBy: { name: 'asc' },
     });
-    if (!employees.length) return [];
+    if (!employees.length) {
+      return paginate ? { items: [], total: 0, page, pageSize } : [];
+    }
 
     const rangeStart = new Date(`${effectiveFrom}T00:00:00.000Z`);
     // Pad +2 days so overnight checkouts (next BD morning) are included.
@@ -1760,6 +1863,8 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       for (const date of dates) {
         const leavePart =
           off.leaveByEmployee.get(emp.id)?.get(date) ?? null;
+        const leaveMeta =
+          off.leaveMetaByEmployee?.get(emp.id)?.get(date) ?? null;
         const rosterDay = rosterMap.get(`${emp.id}:${date}`);
         const prevRoster = rosterMap.get(`${emp.id}:${addDaysYmd(date, -1)}`);
         const empPolicy = {
@@ -1811,6 +1916,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           policy: empPolicy,
           isHoliday: off.holidays.has(date),
           leaveDayPart: leavePart,
+          leaveMeta,
           isRosterOff: rosterDay?.isOff === true,
           rosteredOnDuty,
         });
@@ -1820,7 +1926,32 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    return rows;
+    // Status (incl. derived late / early-leave) can only be matched on built rows.
+    const filtered =
+      statusFilter === 'all'
+        ? rows
+        : rows.filter((r) => {
+            if (statusFilter === 'late') return r.isLate;
+            if (statusFilter === 'early_leave') return r.isEarlyLeave;
+            return r.status === statusFilter;
+          });
+    if (!paginate) return filtered;
+
+    const sortDir = options.sortDir === 'asc' ? 'asc' : 'desc';
+    const sorted = filtered.slice().sort((a, b) => {
+      const dateCmp = a.date.localeCompare(b.date);
+      if (dateCmp !== 0) return sortDir === 'asc' ? dateCmp : -dateCmp;
+      return a.employeeName.localeCompare(b.employeeName, undefined, {
+        sensitivity: 'base',
+      });
+    });
+    const start = (page - 1) * pageSize;
+    return {
+      items: sorted.slice(start, start + pageSize),
+      total: sorted.length,
+      page,
+      pageSize,
+    };
   }
 
   async getPeriodSummary(
@@ -1840,7 +1971,6 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     }
     if (from > to) throw new BadRequestException('from must be <= to');
 
-    const policy = await this.getPolicy(organizationId);
     const clamped = clampRangeToToday(from, to, ATTENDANCE_TIMEZONE);
     if (!clamped) {
       return summarizeDailyRows([], from, from, options.employeeId);
@@ -1851,8 +1981,9 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       from: clamped.from,
       to: clamped.to,
     });
+    const flat = Array.isArray(rows) ? rows : rows.items;
     return summarizeDailyRows(
-      rows,
+      flat,
       clamped.from,
       clamped.to,
       options.employeeId,
@@ -1863,7 +1994,8 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     const today = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
     const policy = await this.getPolicy(organizationId);
     const rows = await this.listDaily(organizationId, { from: today, to: today });
-    return buildAttendanceTodayAlerts(rows, today, {
+    const flat = Array.isArray(rows) ? rows : rows.items;
+    return buildAttendanceTodayAlerts(flat, today, {
       alertWindowOpen: isPastAttendanceAlertCutoff(policy),
     });
   }

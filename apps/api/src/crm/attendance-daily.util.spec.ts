@@ -30,15 +30,16 @@ describe('attendance-daily.util', () => {
     expect(row.status).toBe('weekend');
   });
 
-  it('detects late check-in and early leave', () => {
+  it('detects overtime after schedule end', () => {
     const row = buildDailyRow({
       date: '2026-09-09',
       employeeId: 'e1',
       employeeName: 'Rafi',
       devicePin: '1001',
       punches: [
-        new Date('2026-09-09T04:30:00.000Z'),
-        new Date('2026-09-09T12:00:00.000Z'),
+        // 10:00 BD = 04:00Z, 20:00 BD = 14:00Z (1h past 19:00 end)
+        new Date('2026-09-09T04:00:00.000Z'),
+        new Date('2026-09-09T14:00:00.000Z'),
       ],
       policy: {
         ...FALLBACK_ATTENDANCE_POLICY,
@@ -49,10 +50,9 @@ describe('attendance-daily.util', () => {
       },
     });
     expect(row.status).toBe('present');
-    expect(row.isLate).toBe(true);
-    expect(row.lateMinutes).toBe(30);
-    expect(row.isEarlyLeave).toBe(true);
-    expect(row.earlyLeaveMinutes).toBe(60);
+    expect(row.isEarlyLeave).toBe(false);
+    expect(row.isOvertime).toBe(true);
+    expect(row.overtimeMinutes).toBe(60);
   });
 
   it('summarizes a period', () => {
@@ -70,6 +70,120 @@ describe('attendance-daily.util', () => {
     );
     const summary = summarizeDailyRows(rows, '2026-09-01', '2026-09-03');
     expect(summary.absentDays + summary.weekendDays).toBe(3);
+    expect(summary.totalPresent).toBe(summary.presentDays);
+    expect(summary.totalAbsent).toBe(summary.absentDays);
+    expect(summary.totalLate).toBe(summary.lateCheckIns);
+    expect(summary.totalEarlyLeave).toBe(summary.earlyCheckOuts);
+    expect(summary.earlyLeaveDays).toBe(summary.earlyCheckOuts);
+    expect(summary.overtimeDays).toBe(0);
+    expect(summary.totalOvertimeMinutes).toBe(0);
+  });
+
+  it('sets displayStatus for out-of-office and leave overlays', () => {
+    const absent = buildDailyRow({
+      date: '2026-09-09',
+      employeeId: 'e1',
+      employeeName: 'Rafi',
+      devicePin: '1001',
+      punches: [],
+      policy: { ...FALLBACK_ATTENDANCE_POLICY, weekendDays: [] },
+    });
+    expect(absent.status).toBe('absent');
+    expect(absent.displayStatus).toBe('Out · Absent');
+
+    const pending = buildDailyRow({
+      date: '2026-09-09',
+      employeeId: 'e1',
+      employeeName: 'Rafi',
+      devicePin: '1001',
+      punches: [],
+      policy: { ...FALLBACK_ATTENDANCE_POLICY, weekendDays: [] },
+      leaveMeta: {
+        dayPart: 'full',
+        leaveTypeName: 'Sick Leave',
+        leaveTypeCode: 'sick',
+        isUnpaid: false,
+        requestStatus: 'pending',
+      },
+    });
+    expect(pending.status).toBe('absent');
+    expect(pending.displayStatus).toBe('Out · Sick Leave · Applied');
+
+    const approved = buildDailyRow({
+      date: '2026-09-09',
+      employeeId: 'e1',
+      employeeName: 'Rafi',
+      devicePin: '1001',
+      punches: [],
+      policy: { ...FALLBACK_ATTENDANCE_POLICY, weekendDays: [] },
+      leaveDayPart: 'full',
+      leaveMeta: {
+        dayPart: 'full',
+        leaveTypeName: 'Sick Leave',
+        leaveTypeCode: 'sick',
+        isUnpaid: false,
+        requestStatus: 'approved',
+      },
+    });
+    expect(approved.status).toBe('leave');
+    expect(approved.displayStatus).toBe('Out · Sick Leave · Approved');
+  });
+
+  it('counts TAL / TUL / THDL in period summary', () => {
+    const paidFull = buildDailyRow({
+      date: '2026-09-07',
+      employeeId: 'e1',
+      employeeName: 'Rafi',
+      devicePin: '1',
+      punches: [],
+      policy: { ...FALLBACK_ATTENDANCE_POLICY, weekendDays: [] },
+      leaveDayPart: 'full',
+      leaveMeta: {
+        dayPart: 'full',
+        leaveTypeName: 'Casual',
+        isUnpaid: false,
+        requestStatus: 'approved',
+      },
+    });
+    const unpaidHalf = buildDailyRow({
+      date: '2026-09-08',
+      employeeId: 'e1',
+      employeeName: 'Rafi',
+      devicePin: '1',
+      punches: [],
+      policy: { ...FALLBACK_ATTENDANCE_POLICY, weekendDays: [] },
+      leaveDayPart: 'am',
+      leaveMeta: {
+        dayPart: 'am',
+        leaveTypeName: 'Unpaid',
+        isUnpaid: true,
+        requestStatus: 'approved',
+      },
+    });
+    const pendingOnly = buildDailyRow({
+      date: '2026-09-09',
+      employeeId: 'e1',
+      employeeName: 'Rafi',
+      devicePin: '1',
+      punches: [],
+      policy: { ...FALLBACK_ATTENDANCE_POLICY, weekendDays: [] },
+      leaveMeta: {
+        dayPart: 'full',
+        leaveTypeName: 'Sick',
+        isUnpaid: false,
+        requestStatus: 'pending',
+      },
+    });
+    const summary = summarizeDailyRows(
+      [paidFull, unpaidHalf, pendingOnly],
+      '2026-09-07',
+      '2026-09-09',
+    );
+    expect(summary.totalApprovedLeave).toBe(1);
+    expect(summary.totalUnpaidLeave).toBe(0.5);
+    expect(summary.totalHalfDayLeave).toBe(1);
+    expect(summary.totalAbsent).toBe(1); // pending stays unauthorized absent
+    expect(summary.totalWorkingDays).toBe(3);
   });
 
   it('clamps range to today and rejects fully-future ranges', () => {

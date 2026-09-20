@@ -3,7 +3,6 @@
 import * as React from 'react';
 import Link from 'next/link';
 import type {
-  AttendanceEmployee,
   LeaveActivity,
   LeaveBalance,
   LeaveCalendarItem,
@@ -28,6 +27,7 @@ import {
   monthRange,
 } from '@/features/attendance/components/attendance-shared';
 import { leaveApi } from '@/features/leave/api/leave-api';
+import { EmployeePicker } from '@/features/employees/components/employee-picker';
 import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
 import { downloadCsvText, type TableExportFormat } from '@/lib/export-csv';
 import {
@@ -38,7 +38,6 @@ import {
   LeaveSegmentedControl,
   LeaveStatusBadge,
 } from '@/features/leave/components/leave-ui';
-import { attendanceApi } from '@/features/settings/api/attendance-api';
 import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
@@ -56,12 +55,26 @@ export function HrLeavePage() {
   const canReviewAsManager = can('leave.view') || canManageLeave;
   const [yearMonth, setYearMonth] = React.useState(currentYearMonth);
   const [tab, setTab] = React.useState<HrTab>('inbox');
-  const [requests, setRequests] = React.useState<LeaveRequest[]>([]);
+  const [pendingRequests, setPendingRequests] = React.useState<LeaveRequest[]>([]);
+  const [approvedRequests, setApprovedRequests] = React.useState<LeaveRequest[]>([]);
+  const [pendingTotal, setPendingTotal] = React.useState(0);
+  const [approvedTotal, setApprovedTotal] = React.useState(0);
+  const [pendingManagerTotal, setPendingManagerTotal] = React.useState(0);
+  const [pendingHrTotal, setPendingHrTotal] = React.useState(0);
+  const [inboxPage, setInboxPage] = React.useState(1);
+  const inboxPageSize = 25;
+  const [inboxQuery, setInboxQuery] = React.useState('');
+  const [debouncedInboxQuery, setDebouncedInboxQuery] = React.useState('');
   const [balances, setBalances] = React.useState<LeaveBalance[]>([]);
+  const [balancesTotal, setBalancesTotal] = React.useState(0);
+  const [balancePage, setBalancePage] = React.useState(1);
+  const balancePageSize = 25;
   const [calendar, setCalendar] = React.useState<LeaveCalendarItem[]>([]);
   const [activities, setActivities] = React.useState<LeaveActivity[]>([]);
+  const [activitiesTotal, setActivitiesTotal] = React.useState(0);
+  const [auditPage, setAuditPage] = React.useState(1);
+  const auditPageSize = 25;
   const [types, setTypes] = React.useState<LeaveType[]>([]);
-  const [employees, setEmployees] = React.useState<AttendanceEmployee[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [showCreate, setShowCreate] = React.useState(false);
@@ -72,6 +85,8 @@ export function HrLeavePage() {
   const [reason, setReason] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
   const [balanceQuery, setBalanceQuery] = React.useState('');
+  const [debouncedBalanceQuery, setDebouncedBalanceQuery] = React.useState('');
+  const [remainingTotal, setRemainingTotal] = React.useState(0);
   const [reviewNote, setReviewNote] = React.useState('');
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [dayPart, setDayPart] = React.useState<'full' | 'am' | 'pm'>('full');
@@ -81,36 +96,101 @@ export function HrLeavePage() {
     decision: 'approve' | 'reject';
   } | null>(null);
 
+  React.useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedInboxQuery(inboxQuery.trim()), 300);
+    return () => window.clearTimeout(t);
+  }, [inboxQuery]);
+
+  React.useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedBalanceQuery(balanceQuery.trim()), 300);
+    return () => window.clearTimeout(t);
+  }, [balanceQuery]);
+
+  React.useEffect(() => {
+    setInboxPage(1);
+  }, [yearMonth, debouncedInboxQuery]);
+
+  React.useEffect(() => {
+    setBalancePage(1);
+  }, [debouncedBalanceQuery]);
+
   const refresh = React.useCallback(async () => {
     setLoading(true);
     const { from, to } = monthRange(yearMonth);
+    const inboxOpts = {
+      q: debouncedInboxQuery || undefined,
+      from,
+      to,
+      page: inboxPage,
+      pageSize: inboxPageSize,
+    };
     try {
-      const [reqs, bals, cal, acts, t, emps] = await Promise.all([
-        leaveApi.listRequests(),
-        leaveApi.listBalances(),
+      const [
+        pendingManager,
+        pendingHr,
+        approved,
+        bals,
+        cal,
+        acts,
+        t,
+        summary,
+      ] = await Promise.all([
+        leaveApi.listRequestsPaged({
+          ...inboxOpts,
+          status: 'pending_manager',
+        }),
+        leaveApi.listRequestsPaged({ ...inboxOpts, status: 'pending' }),
+        leaveApi.listRequestsPaged({ ...inboxOpts, status: 'approved' }),
+        leaveApi.listBalancesPaged({
+          q: debouncedBalanceQuery || undefined,
+          page: balancePage,
+          pageSize: balancePageSize,
+        }),
         leaveApi.calendar(from, to, {
           leaveTypeId: calendarTypeId || undefined,
         }),
-        leaveApi.listActivities({ take: 50 }),
+        leaveApi.listActivitiesPaged({
+          page: auditPage,
+          pageSize: auditPageSize,
+        }),
         leaveApi.listTypes(),
-        attendanceApi.listEmployees(),
+        leaveApi.balancesSummary(),
       ]);
-      setRequests(reqs);
-      setBalances(bals);
+      const pending = [...pendingManager.items, ...pendingHr.items].sort((a, b) =>
+        b.createdAt.localeCompare(a.createdAt),
+      );
+      setPendingRequests(pending);
+      setPendingTotal(pendingManager.total + pendingHr.total);
+      setPendingManagerTotal(pendingManager.total);
+      setPendingHrTotal(pendingHr.total);
+      setApprovedRequests(approved.items);
+      setApprovedTotal(approved.total);
+      setBalances(bals.items);
+      setBalancesTotal(bals.total);
       setCalendar(cal);
-      setActivities(acts);
+      setActivities(acts.items);
+      setActivitiesTotal(acts.total);
       const activeTypes = t.filter((x) => x.isActive);
       setTypes(activeTypes);
-      const activeEmps = emps.filter((e) => e.isActive);
-      setEmployees(activeEmps);
       setLeaveTypeId((prev) => prev || activeTypes[0]?.id || '');
-      setEmployeeId((prev) => prev || activeEmps[0]?.id || '');
+      setRemainingTotal(summary.remainingTotal);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to load leave');
     } finally {
       setLoading(false);
     }
-  }, [yearMonth, calendarTypeId]);
+  }, [
+    yearMonth,
+    calendarTypeId,
+    debouncedInboxQuery,
+    inboxPage,
+    inboxPageSize,
+    debouncedBalanceQuery,
+    balancePage,
+    balancePageSize,
+    auditPage,
+    auditPageSize,
+  ]);
 
   React.useEffect(() => {
     void refresh();
@@ -220,26 +300,13 @@ export function HrLeavePage() {
     }
   }
 
-  const pendingHr = requests.filter((r) => r.status === 'pending');
-  const pendingManager = requests.filter((r) => r.status === 'pending_manager');
-  const pending = [...pendingManager, ...pendingHr];
-  const approved = requests.filter((r) => r.status === 'approved');
-  const remainingTotal = balances.reduce((sum, b) => sum + b.remainingDays, 0);
   const balanceGroups = React.useMemo(() => {
-    const q = balanceQuery.trim().toLowerCase();
     const grouped = balances.reduce<Record<string, LeaveBalance[]>>((acc, b) => {
-      if (
-        q &&
-        !b.employeeName.toLowerCase().includes(q) &&
-        !b.leaveTypeName.toLowerCase().includes(q)
-      ) {
-        return acc;
-      }
       (acc[b.employeeName] ??= []).push(b);
       return acc;
     }, {});
     return Object.entries(grouped).sort(([a], [b]) => a.localeCompare(b));
-  }, [balances, balanceQuery]);
+  }, [balances]);
 
   return (
     <PageShell
@@ -293,8 +360,8 @@ export function HrLeavePage() {
         ) : (
           <>
             <LeaveKpiStrip
-              pending={pending.length}
-              onLeave={approved.length}
+              pending={pendingTotal}
+              onLeave={approvedTotal}
               remainingTotal={remainingTotal}
             />
 
@@ -307,13 +374,9 @@ export function HrLeavePage() {
                   <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
                     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
                       <FormField label="Employee">
-                        <FormSelect
+                        <EmployeePicker
                           value={employeeId}
                           onChange={setEmployeeId}
-                          options={employees.map((e) => ({
-                            value: e.id,
-                            label: e.name,
-                          }))}
                           placeholder="Select employee"
                         />
                       </FormField>
@@ -392,16 +455,24 @@ export function HrLeavePage() {
                 value={tab}
                 onChange={setTab}
                 options={[
-                  { value: 'inbox', label: 'Inbox', count: pending.length },
+                  { value: 'inbox', label: 'Inbox', count: pendingTotal },
                   { value: 'calendar', label: 'Calendar' },
-                  { value: 'balances', label: 'Balances', count: balances.length },
+                  { value: 'balances', label: 'Balances', count: balancesTotal },
                   { value: 'audit', label: 'Audit' },
                 ]}
               />
               {tab === 'inbox' ? (
-                <p className="text-xs text-muted-foreground">
-                  {approved.length} approved · {requests.length} total
-                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    className="h-8 max-w-xs"
+                    value={inboxQuery}
+                    onChange={(e) => setInboxQuery(e.target.value)}
+                    placeholder="Search employee or type…"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {approvedTotal} approved · {pendingTotal + approvedTotal} in range
+                  </p>
+                </div>
               ) : null}
             </div>
 
@@ -411,11 +482,11 @@ export function HrLeavePage() {
                   <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <CardTitle className="text-sm">
-                        Pending ({pending.length})
-                      {pendingManager.length > 0
-                        ? ` · ${pendingManager.length} manager`
+                        Pending ({pendingTotal})
+                      {pendingManagerTotal > 0
+                        ? ` · ${pendingManagerTotal} manager`
                         : ''}
-                      {pendingHr.length > 0 ? ` · ${pendingHr.length} HR` : ''}
+                      {pendingHrTotal > 0 ? ` · ${pendingHrTotal} HR` : ''}
                       </CardTitle>
                       <Can permission="leave.manage">
                         {selectedIds.size > 0 ? (
@@ -443,13 +514,13 @@ export function HrLeavePage() {
                     </div>
                   </CardHeader>
                   <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2')}>
-                    {pending.length === 0 ? (
+                    {pendingTotal === 0 ? (
                       <LeaveEmptyState
                         title="Inbox clear"
                         description="No leave waiting for review."
                       />
                     ) : (
-                      pending.map((r) => {
+                      pendingRequests.map((r) => {
                         const canActOnRow =
                           canManageLeave ||
                           (canReviewAsManager && r.status === 'pending_manager');
@@ -583,20 +654,47 @@ export function HrLeavePage() {
                         );
                       })
                     )}
+                    {pendingTotal > inboxPageSize ? (
+                      <div className="flex items-center justify-between gap-2 pt-2">
+                        <p className="text-xs text-muted-foreground">
+                          Page {inboxPage} · {pendingTotal} pending
+                        </p>
+                        <div className="flex gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={inboxPage <= 1}
+                            onClick={() => setInboxPage((p) => Math.max(1, p - 1))}
+                          >
+                            Previous
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={inboxPage * inboxPageSize >= pendingTotal}
+                            onClick={() => setInboxPage((p) => p + 1)}
+                          >
+                            Next
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
                   </CardContent>
                 </Card>
 
                 <Card className={ORDER_CARD_CLASS}>
                   <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
                     <CardTitle className="text-sm">
-                      Approved ({approved.length})
+                      Approved ({approvedTotal})
                     </CardTitle>
                   </CardHeader>
                   <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2')}>
-                    {approved.length === 0 ? (
+                    {approvedTotal === 0 ? (
                       <LeaveEmptyState title="No approved leave yet" />
                     ) : (
-                      approved.slice(0, 40).map((r) => (
+                      approvedRequests.map((r) => (
                         <div
                           key={r.id}
                           className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2.5"
@@ -629,6 +727,33 @@ export function HrLeavePage() {
                         </div>
                       ))
                     )}
+                    {approvedTotal > inboxPageSize ? (
+                      <div className="flex items-center justify-between gap-2 pt-2">
+                        <p className="text-xs text-muted-foreground">
+                          Page {inboxPage} · {approvedTotal} approved
+                        </p>
+                        <div className="flex gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={inboxPage <= 1}
+                            onClick={() => setInboxPage((p) => Math.max(1, p - 1))}
+                          >
+                            Previous
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={inboxPage * inboxPageSize >= approvedTotal}
+                            onClick={() => setInboxPage((p) => p + 1)}
+                          >
+                            Next
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
                   </CardContent>
                 </Card>
               </div>
@@ -662,7 +787,7 @@ export function HrLeavePage() {
                 <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <CardTitle className="text-sm">
-                      Team balances ({balanceGroups.length})
+                      Team balances ({balancesTotal})
                     </CardTitle>
                     <Input
                       className="h-8 max-w-xs"
@@ -673,7 +798,7 @@ export function HrLeavePage() {
                   </div>
                 </CardHeader>
                 <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
-                  {balances.length === 0 ? (
+                  {balancesTotal === 0 ? (
                     <LeaveEmptyState
                       title="No balances"
                       description="Employees get balances when leave types are active."
@@ -712,6 +837,33 @@ export function HrLeavePage() {
                       ))}
                     </div>
                   )}
+                  {balancesTotal > balancePageSize ? (
+                    <div className="flex items-center justify-between gap-2 pt-2">
+                      <p className="text-xs text-muted-foreground">
+                        Page {balancePage} · {balancesTotal} balance rows
+                      </p>
+                      <div className="flex gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={balancePage <= 1}
+                          onClick={() => setBalancePage((p) => Math.max(1, p - 1))}
+                        >
+                          Previous
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={balancePage * balancePageSize >= balancesTotal}
+                          onClick={() => setBalancePage((p) => p + 1)}
+                        >
+                          Next
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
                 </CardContent>
               </Card>
             ) : null}
@@ -719,10 +871,12 @@ export function HrLeavePage() {
             {tab === 'audit' ? (
               <Card className={ORDER_CARD_CLASS}>
                 <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-                  <CardTitle className="text-sm">Audit trail</CardTitle>
+                  <CardTitle className="text-sm">
+                    Audit trail ({activitiesTotal})
+                  </CardTitle>
                 </CardHeader>
                 <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2')}>
-                  {activities.length === 0 ? (
+                  {activitiesTotal === 0 ? (
                     <LeaveEmptyState title="No activity logged yet" />
                   ) : (
                     <div className="relative space-y-0">
@@ -748,6 +902,33 @@ export function HrLeavePage() {
                       ))}
                     </div>
                   )}
+                  {activitiesTotal > auditPageSize ? (
+                    <div className="flex items-center justify-between gap-2 pt-2">
+                      <p className="text-xs text-muted-foreground">
+                        Page {auditPage} · {activitiesTotal} events
+                      </p>
+                      <div className="flex gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={auditPage <= 1}
+                          onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
+                        >
+                          Previous
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={auditPage * auditPageSize >= activitiesTotal}
+                          onClick={() => setAuditPage((p) => p + 1)}
+                        >
+                          Next
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
                 </CardContent>
               </Card>
             ) : null}

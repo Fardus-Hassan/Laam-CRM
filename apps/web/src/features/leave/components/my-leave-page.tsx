@@ -39,11 +39,59 @@ import { cn } from '@/lib/utils';
 
 type RequestFilter = 'all' | 'pending' | 'approved' | 'history';
 
+async function fetchMyRequestsByFilter(
+  filter: RequestFilter,
+  page: number,
+  pageSize: number,
+) {
+  if (filter === 'approved') {
+    return leaveApi.myRequestsPaged({ status: 'approved', page, pageSize });
+  }
+  if (filter === 'all') {
+    return leaveApi.myRequestsPaged({ page, pageSize });
+  }
+  if (filter === 'pending') {
+    const [mgr, hr] = await Promise.all([
+      leaveApi.myRequestsPaged({ status: 'pending_manager', page, pageSize }),
+      leaveApi.myRequestsPaged({ status: 'pending', page, pageSize }),
+    ]);
+    return {
+      items: [...mgr.items, ...hr.items]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, pageSize),
+      total: mgr.total + hr.total,
+      page,
+      pageSize,
+    };
+  }
+  const [rejected, cancelled] = await Promise.all([
+    leaveApi.myRequestsPaged({ status: 'rejected', page, pageSize }),
+    leaveApi.myRequestsPaged({ status: 'cancelled', page, pageSize }),
+  ]);
+  return {
+    items: [...rejected.items, ...cancelled.items]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, pageSize),
+    total: rejected.total + cancelled.total,
+    page,
+    pageSize,
+  };
+}
+
 export function MyLeavePage() {
   const [yearMonth, setYearMonth] = React.useState(currentYearMonth);
   const [types, setTypes] = React.useState<LeaveType[]>([]);
   const [balances, setBalances] = React.useState<LeaveBalance[]>([]);
   const [requests, setRequests] = React.useState<LeaveRequest[]>([]);
+  const [requestsTotal, setRequestsTotal] = React.useState(0);
+  const [requestPage, setRequestPage] = React.useState(1);
+  const [requestPageSize] = React.useState(25);
+  const [filterCounts, setFilterCounts] = React.useState({
+    all: 0,
+    pending: 0,
+    approved: 0,
+    history: 0,
+  });
   const [calendar, setCalendar] = React.useState<LeaveCalendarItem[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [submitting, setSubmitting] = React.useState(false);
@@ -67,27 +115,43 @@ export function MyLeavePage() {
     [],
   );
 
+  React.useEffect(() => {
+    setRequestPage(1);
+  }, [filter]);
+
   const refresh = React.useCallback(async () => {
     setLoading(true);
     const { from, to } = monthRange(yearMonth);
     try {
-      const [t, b, r, c] = await Promise.all([
-        leaveApi.listTypes(),
-        leaveApi.myBalances(),
-        leaveApi.myRequests(),
-        leaveApi.myCalendar(from, to, calendarTypeId || undefined),
-      ]);
+      const [t, b, r, c, allCount, pendingCount, approvedCount, historyCount] =
+        await Promise.all([
+          leaveApi.listTypes(),
+          leaveApi.myBalances(),
+          fetchMyRequestsByFilter(filter, requestPage, requestPageSize),
+          leaveApi.myCalendar(from, to, calendarTypeId || undefined),
+          leaveApi.myRequestsPaged({ page: 1, pageSize: 1 }),
+          fetchMyRequestsByFilter('pending', 1, 1),
+          leaveApi.myRequestsPaged({ status: 'approved', page: 1, pageSize: 1 }),
+          fetchMyRequestsByFilter('history', 1, 1),
+        ]);
       setTypes(t.filter((x) => x.isActive));
       setBalances(b);
-      setRequests(r);
+      setRequests(r.items);
+      setRequestsTotal(r.total);
       setCalendar(c);
+      setFilterCounts({
+        all: allCount.total,
+        pending: pendingCount.total,
+        approved: approvedCount.total,
+        history: historyCount.total,
+      });
       setLeaveTypeId((prev) => prev || t.find((x) => x.isActive)?.id || '');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to load leave');
     } finally {
       setLoading(false);
     }
-  }, [yearMonth, calendarTypeId]);
+  }, [yearMonth, calendarTypeId, filter, requestPage, requestPageSize]);
 
   React.useEffect(() => {
     void refresh();
@@ -140,15 +204,6 @@ export function MyLeavePage() {
       setUploading(false);
     }
   }
-
-  const filtered = requests.filter((r) => {
-    if (filter === 'pending')
-      return r.status === 'pending' || r.status === 'pending_manager';
-    if (filter === 'approved') return r.status === 'approved';
-    if (filter === 'history')
-      return r.status === 'rejected' || r.status === 'cancelled';
-    return true;
-  });
 
   const selectedBalance = balances.find((b) => b.leaveTypeId === leaveTypeId);
 
@@ -342,41 +397,34 @@ export function MyLeavePage() {
                     value={filter}
                     onChange={setFilter}
                     options={[
-                      { value: 'all', label: 'All', count: requests.length },
+                      { value: 'all', label: 'All', count: filterCounts.all },
                       {
                         value: 'pending',
                         label: 'Pending',
-                        count: requests.filter(
-                          (r) =>
-                            r.status === 'pending' ||
-                            r.status === 'pending_manager',
-                        ).length,
+                        count: filterCounts.pending,
                       },
                       {
                         value: 'approved',
                         label: 'Approved',
-                        count: requests.filter((r) => r.status === 'approved').length,
+                        count: filterCounts.approved,
                       },
                       {
                         value: 'history',
                         label: 'History',
-                        count: requests.filter(
-                          (r) =>
-                            r.status === 'rejected' || r.status === 'cancelled',
-                        ).length,
+                        count: filterCounts.history,
                       },
                     ]}
                   />
                 </div>
               </CardHeader>
               <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2')}>
-                {filtered.length === 0 ? (
+                {requestsTotal === 0 ? (
                   <LeaveEmptyState
                     title="No requests here"
                     description="Submit a leave request to get started."
                   />
                 ) : (
-                  filtered.map((r) => {
+                  requests.map((r) => {
                     const canCancel =
                       r.status === 'pending' ||
                       r.status === 'pending_manager' ||
@@ -435,6 +483,33 @@ export function MyLeavePage() {
                     );
                   })
                 )}
+                {requestsTotal > requestPageSize ? (
+                  <div className="flex items-center justify-between gap-2 pt-2">
+                    <p className="text-xs text-muted-foreground">
+                      Page {requestPage} · {requestsTotal} requests
+                    </p>
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={requestPage <= 1}
+                        onClick={() => setRequestPage((p) => Math.max(1, p - 1))}
+                      >
+                        Previous
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={requestPage * requestPageSize >= requestsTotal}
+                        onClick={() => setRequestPage((p) => p + 1)}
+                      >
+                        Next
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
               </CardContent>
             </Card>
           </>

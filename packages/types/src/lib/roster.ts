@@ -286,6 +286,17 @@ export const rosterBoardEmployeeSchema = z.object({
 });
 export type RosterBoardEmployee = z.infer<typeof rosterBoardEmployeeSchema>;
 
+export const listRosterBoardQuerySchema = z.object({
+  from: ymd,
+  to: ymd,
+  employeeId: z.string().min(1).optional(),
+  /** Name / PIN / department / employee code (server-side). */
+  q: z.string().trim().max(120).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(1).max(100).optional(),
+});
+export type ListRosterBoardQuery = z.infer<typeof listRosterBoardQuerySchema>;
+
 export const rosterBoardSchema = z.object({
   from: ymd,
   to: ymd,
@@ -293,6 +304,12 @@ export const rosterBoardSchema = z.object({
   employees: z.array(rosterBoardEmployeeSchema),
   holidays: z.array(ymd),
   weekendDays: z.array(z.number().int().min(0).max(6)),
+  /** Matching active employees (after q / employeeId filters). */
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+  /** Assignment cells in range for all matching employees (not just this page). */
+  assignmentCount: z.number().int().nonnegative(),
 });
 export type RosterBoard = z.infer<typeof rosterBoardSchema>;
 

@@ -3,7 +3,6 @@
 import * as React from 'react';
 import Link from 'next/link';
 import type {
-  AttendanceEmployee,
   EmployeeSalaryProfile,
   PayrollAllowanceType,
   PayrollLine,
@@ -23,7 +22,10 @@ import {
 import { toast } from 'sonner';
 
 import { Can } from '@/components/auth/can';
-import { CrmDataTable, useClientPagedRows } from '@/components/data-table';
+import {
+  clampCrmPageSize,
+  CrmDataTable,
+} from '@/components/data-table';
 import { CRM_PAGE_SIZE_OPTIONS } from '@/components/data-table/page-size-options';
 import { ExportMenu } from '@/components/export-menu';
 import { PageShell } from '@/components/layout/page-shell';
@@ -32,12 +34,15 @@ import { FormSelect } from '@/components/form/form-select';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import {
   AttendanceMonthPicker,
   currentYearMonth,
 } from '@/features/attendance/components/attendance-shared';
+import { EmployeePicker } from '@/features/employees/components/employee-picker';
 import {
   LeaveEmptyState,
   LeaveSegmentedControl,
@@ -60,7 +65,6 @@ import {
   metricTypeLabel,
   parseIncentiveDetails,
 } from '@/features/payroll/lib/incentive-details';
-import { attendanceApi } from '@/features/settings/api/attendance-api';
 import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
 import { downloadCsvText, type TableExportFormat } from '@/lib/export-csv';
 import { downloadBrandedPdfSections } from '@/lib/export-pdf';
@@ -97,14 +101,33 @@ export function HrPayrollPage() {
   const [yearMonth, setYearMonth] = React.useState(currentYearMonth);
   const [periods, setPeriods] = React.useState<PayrollPeriod[]>([]);
   const [period, setPeriod] = React.useState<PayrollPeriod | null>(null);
+  const [lines, setLines] = React.useState<PayrollLine[]>([]);
+  const [linesTotal, setLinesTotal] = React.useState(0);
+  const [linesPage, setLinesPage] = React.useState(1);
+  const [linesPageSize, setLinesPageSize] = React.useState(25);
   const [profiles, setProfiles] = React.useState<EmployeeSalaryProfile[]>([]);
-  const [employees, setEmployees] = React.useState<AttendanceEmployee[]>([]);
+  const [profilesTotal, setProfilesTotal] = React.useState(0);
+  const [profilesPage, setProfilesPage] = React.useState(1);
+  const [profilesPageSize, setProfilesPageSize] = React.useState(25);
+  const [profilesQuery, setProfilesQuery] = React.useState('');
+  const [debouncedProfilesQuery, setDebouncedProfilesQuery] = React.useState('');
   const [loading, setLoading] = React.useState(true);
+  const [linesLoading, setLinesLoading] = React.useState(false);
+  const [profilesLoading, setProfilesLoading] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [query, setQuery] = React.useState('');
+  const [debouncedQuery, setDebouncedQuery] = React.useState('');
   const [editEmployeeId, setEditEmployeeId] = React.useState('');
   const [basicBdt, setBasicBdt] = React.useState('5600');
+  const [grossBdt, setGrossBdt] = React.useState('0');
+  const [basicPercent, setBasicPercent] = React.useState('');
   const [allowanceAmounts, setAllowanceAmounts] = React.useState<
+    Record<string, string>
+  >({});
+  const [allowanceModes, setAllowanceModes] = React.useState<
+    Record<string, 'fixed' | 'percent_basic' | 'percent_gross'>
+  >({});
+  const [allowancePercents, setAllowancePercents] = React.useState<
     Record<string, string>
   >({});
   const [expectedWorkingDays, setExpectedWorkingDays] = React.useState('26');
@@ -121,6 +144,13 @@ export function HrPayrollPage() {
     fixedWorkingDays: 26,
     lateEveryDays: 3,
     lateDeductDays: 1,
+    earlyLeaveEveryDays: 0,
+    earlyLeaveDeductDays: 1,
+    overtimeEnabled: false,
+    overtimeGraceMinutes: 15,
+    overtimeHoursPerDay: 8,
+    overtimeMultiplier: 1.5,
+    ppcRequireSeparateApprover: true,
   });
   const [allowanceTypes, setAllowanceTypes] = React.useState<
     PayrollAllowanceType[]
@@ -132,20 +162,36 @@ export function HrPayrollPage() {
     [allowanceTypes],
   );
 
+  React.useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedQuery(query.trim()), 300);
+    return () => window.clearTimeout(t);
+  }, [query]);
+
+  React.useEffect(() => {
+    const t = window.setTimeout(
+      () => setDebouncedProfilesQuery(profilesQuery.trim()),
+      300,
+    );
+    return () => window.clearTimeout(t);
+  }, [profilesQuery]);
+
+  React.useEffect(() => {
+    setLinesPage(1);
+  }, [yearMonth, debouncedQuery]);
+
+  React.useEffect(() => {
+    setProfilesPage(1);
+  }, [debouncedProfilesQuery]);
+
   const refresh = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [periodList, profileList, empList, orgSettings, types] =
-        await Promise.all([
-          payrollApi.listPeriods(),
-          payrollApi.listProfiles(),
-          attendanceApi.listEmployees(),
-          payrollApi.getSettings(),
-          payrollApi.listAllowanceTypes(),
-        ]);
+      const [periodList, orgSettings, types] = await Promise.all([
+        payrollApi.listPeriods(),
+        payrollApi.getSettings(),
+        payrollApi.listAllowanceTypes(),
+      ]);
       setPeriods(periodList);
-      setProfiles(profileList);
-      setEmployees(empList.filter((e) => e.isActive));
       setSettings(orgSettings);
       setAllowanceTypes(types);
       try {
@@ -161,30 +207,59 @@ export function HrPayrollPage() {
     }
   }, [yearMonth]);
 
+  const refreshLines = React.useCallback(async () => {
+    // Wait until period matches the selected month (avoids stale-month races).
+    if (!period || period.yearMonth !== yearMonth) {
+      setLines([]);
+      setLinesTotal(0);
+      return;
+    }
+    setLinesLoading(true);
+    try {
+      const paged = await payrollApi.listPeriodLinesPaged(yearMonth, {
+        q: debouncedQuery || undefined,
+        page: linesPage,
+        pageSize: linesPageSize,
+      });
+      setLines(paged.items);
+      setLinesTotal(paged.total);
+    } catch (e) {
+      setLines([]);
+      setLinesTotal(0);
+      toast.error(e instanceof Error ? e.message : 'Failed to load payslips');
+    } finally {
+      setLinesLoading(false);
+    }
+  }, [period, yearMonth, debouncedQuery, linesPage, linesPageSize]);
+
+  const refreshProfiles = React.useCallback(async () => {
+    setProfilesLoading(true);
+    try {
+      const paged = await payrollApi.listProfilesPaged({
+        q: debouncedProfilesQuery || undefined,
+        page: profilesPage,
+        pageSize: profilesPageSize,
+      });
+      setProfiles(paged.items);
+      setProfilesTotal(paged.total);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to load profiles');
+    } finally {
+      setProfilesLoading(false);
+    }
+  }, [debouncedProfilesQuery, profilesPage, profilesPageSize]);
+
   React.useEffect(() => {
     void refresh();
   }, [refresh]);
 
-  const lines = React.useMemo(() => {
-    const all = period?.lines ?? [];
-    const q = query.trim().toLowerCase();
-    if (!q) return all;
-    return all.filter(
-      (l) =>
-        l.employeeName.toLowerCase().includes(q) ||
-        (l.employeeCode ?? '').toLowerCase().includes(q) ||
-        (l.department ?? '').toLowerCase().includes(q),
-    );
-  }, [period, query]);
+  React.useEffect(() => {
+    void refreshLines();
+  }, [refreshLines]);
 
-  const linesPaged = useClientPagedRows(lines, {
-    initialPageSize: 25,
-    resetKey: `${yearMonth}|${query}`,
-  });
-
-  const profilesPaged = useClientPagedRows(profiles, {
-    initialPageSize: 25,
-  });
+  React.useEffect(() => {
+    if (tab === 'salaries') void refreshProfiles();
+  }, [tab, refreshProfiles]);
 
   const profileByEmployee = React.useMemo(() => {
     const map = new Map<string, EmployeeSalaryProfile>();
@@ -195,24 +270,51 @@ export function HrPayrollPage() {
   }, [profiles]);
 
   const loadProfileIntoForm = React.useCallback(
-    (employeeId: string) => {
+    async (employeeId: string) => {
       setEditEmployeeId(employeeId);
-      const p = profileByEmployee.get(employeeId);
+      let p = profileByEmployee.get(employeeId);
+      if (!p && employeeId) {
+        try {
+          const result = await payrollApi.listProfilesPaged({
+            employeeId,
+            page: 1,
+            pageSize: 5,
+          });
+          p = result.items.find((row) => row.employeeId === employeeId);
+        } catch {
+          // Form falls back to defaults below
+        }
+      }
       const next: Record<string, string> = {};
+      const modes: Record<string, 'fixed' | 'percent_basic' | 'percent_gross'> =
+        {};
+      const percents: Record<string, string> = {};
       for (const t of activeAllowanceTypes) {
         const fromProfile = p?.allowances?.find(
           (a) => a.allowanceTypeId === t.id,
         );
         next[t.id] = String(fromProfile?.amountBdt ?? 0);
+        modes[t.id] = fromProfile?.mode ?? 'fixed';
+        percents[t.id] = String(fromProfile?.percent ?? 0);
       }
       setAllowanceAmounts(next);
+      setAllowanceModes(modes);
+      setAllowancePercents(percents);
       if (!p) {
         setBasicBdt('5600');
+        setGrossBdt('0');
+        setBasicPercent('');
         setExpectedWorkingDays('26');
         setLatePenaltyBdt('0');
         return;
       }
       setBasicBdt(String(p.basicBdt));
+      setGrossBdt(String(p.grossBdt ?? 0));
+      setBasicPercent(
+        p.basicPercent != null && p.basicPercent !== undefined
+          ? String(p.basicPercent)
+          : '',
+      );
       setExpectedWorkingDays(String(p.expectedWorkingDays));
       setLatePenaltyBdt(String(p.latePenaltyBdt));
       setEffectiveFrom(p.effectiveFrom);
@@ -234,7 +336,7 @@ export function HrPayrollPage() {
         canManage,
         onEdit: (employeeId) => {
           setTab('salaries');
-          loadProfileIntoForm(employeeId);
+          void loadProfileIntoForm(employeeId);
         },
       }),
     [canManage, loadProfileIntoForm],
@@ -249,6 +351,13 @@ export function HrPayrollPage() {
         fixedWorkingDays: settings.fixedWorkingDays,
         lateEveryDays: settings.lateEveryDays,
         lateDeductDays: settings.lateDeductDays,
+        earlyLeaveEveryDays: settings.earlyLeaveEveryDays,
+        earlyLeaveDeductDays: settings.earlyLeaveDeductDays,
+        overtimeEnabled: settings.overtimeEnabled,
+        overtimeGraceMinutes: settings.overtimeGraceMinutes,
+        overtimeHoursPerDay: settings.overtimeHoursPerDay,
+        overtimeMultiplier: settings.overtimeMultiplier,
+        ppcRequireSeparateApprover: settings.ppcRequireSeparateApprover,
       });
       setSettings(next);
       toast.success('Payroll rules saved — regenerate draft to apply');
@@ -268,6 +377,7 @@ export function HrPayrollPage() {
         force ? `Regenerated ${yearMonth}` : `Generated ${yearMonth}`,
       );
       await refresh();
+      await refreshLines();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Generate failed');
     } finally {
@@ -312,7 +422,7 @@ export function HrPayrollPage() {
           ? `Seeded ${r.created} salary profile(s)`
           : 'All active employees already have profiles',
       );
-      await refresh();
+      await refreshProfiles();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Seed failed');
     } finally {
@@ -327,19 +437,36 @@ export function HrPayrollPage() {
     }
     setBusy(true);
     try {
+      const gross = Number(grossBdt) || 0;
+      const pct =
+        basicPercent.trim() === '' ? null : Number(basicPercent) || 0;
       await payrollApi.upsertProfile({
         employeeId: editEmployeeId,
         basicBdt: Number(basicBdt) || 0,
-        allowances: activeAllowanceTypes.map((t) => ({
-          allowanceTypeId: t.id,
-          amountBdt: Number(allowanceAmounts[t.id]) || 0,
-        })),
+        grossBdt: gross,
+        basicPercent: pct,
+        allowances: activeAllowanceTypes.map((t) => {
+          const mode = allowanceModes[t.id] ?? 'fixed';
+          if (mode === 'percent_basic' || mode === 'percent_gross') {
+            return {
+              allowanceTypeId: t.id,
+              amountBdt: 0,
+              mode,
+              percent: Number(allowancePercents[t.id]) || 0,
+            };
+          }
+          return {
+            allowanceTypeId: t.id,
+            amountBdt: Number(allowanceAmounts[t.id]) || 0,
+            mode: 'fixed' as const,
+          };
+        }),
         expectedWorkingDays: Number(expectedWorkingDays) || 26,
         latePenaltyBdt: Number(latePenaltyBdt) || 0,
         effectiveFrom,
       });
       toast.success('Salary profile saved');
-      await refresh();
+      await refreshProfiles();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Save failed');
     } finally {
@@ -408,10 +535,13 @@ export function HrPayrollPage() {
   return (
     <PageShell
       title="Payroll"
-      description="Monthly salary runs from attendance, unpaid leave, and approved incentive."
+      description="Monthly salary runs from attendance cuts, incentive, staff purchases (PPC), and OT when enabled."
     >
       <div className={cn('flex flex-col', ORDER_PAGE_GAP)}>
         <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button variant="outline" size="sm" asChild>
+            <Link href="/dashboard/hr/staff-purchases">Staff purchases</Link>
+          </Button>
           <Button variant="outline" size="sm" asChild>
             <Link href="/dashboard/hr/my-payslip">My payslip</Link>
           </Button>
@@ -655,7 +785,7 @@ export function HrPayrollPage() {
                 </div>
               </CardHeader>
               <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2')}>
-                {loading ? (
+                {loading || linesLoading ? (
                   <p className="text-sm text-muted-foreground">Loading…</p>
                 ) : !period ? (
                   <LeaveEmptyState
@@ -669,22 +799,25 @@ export function HrPayrollPage() {
                 ) : (
                   <CrmDataTable
                     columns={payrollLineColumns}
-                    data={linesPaged.pageRows}
+                    data={lines}
                     getRowId={(row) => row.id}
                     emptyMessage="No matching employees."
-                    isLoading={loading}
-                    minTableWidth={880}
+                    isLoading={linesLoading}
+                    minTableWidth={1040}
                     density="compact"
                     entityLabel="payslips"
                     enableRowSelection={false}
                     showToolbar={false}
-                    page={linesPaged.page}
-                    pageSize={linesPaged.pageSize}
-                    total={linesPaged.total}
+                    page={linesPage}
+                    pageSize={linesPageSize}
+                    total={linesTotal}
                     pageSizeOptions={[...CRM_PAGE_SIZE_OPTIONS]}
-                    onPageChange={linesPaged.setPage}
-                    onPageSizeChange={linesPaged.setPageSize}
-                    showPagination={linesPaged.showPagination}
+                    onPageChange={setLinesPage}
+                    onPageSizeChange={(size) => {
+                      setLinesPageSize(clampCrmPageSize(size, 25));
+                      setLinesPage(1);
+                    }}
+                    showPagination={linesTotal > 0}
                   />
                 )}
               </CardContent>
@@ -750,6 +883,19 @@ export function HrPayrollPage() {
                                   [
                                     'Late penalty',
                                     selectedLine.latePenaltyBdt,
+                                  ],
+                                  [
+                                    'Early leave deduction',
+                                    selectedLine.earlyLeaveDeductionBdt ?? 0,
+                                  ],
+                                  [
+                                    'Overtime pay',
+                                    selectedLine.overtimePayBdt ?? 0,
+                                  ],
+                                  [
+                                    'PPC deduction',
+                                    selectedLine.productPurchaseDeductionBdt ??
+                                      0,
                                   ],
                                   ['Gross', selectedLine.grossBdt],
                                   ['Net', selectedLine.netBdt],
@@ -819,8 +965,17 @@ export function HrPayrollPage() {
                         selectedLine.unpaidLeaveDeductionBdt,
                       ],
                       ['Late penalty', selectedLine.latePenaltyBdt],
+                      [
+                        'Early leave deduction',
+                        selectedLine.earlyLeaveDeductionBdt ?? 0,
+                      ],
+                      ['Overtime pay', selectedLine.overtimePayBdt ?? 0],
+                      [
+                        'PPC deduction',
+                        selectedLine.productPurchaseDeductionBdt ?? 0,
+                      ],
                       ['Late count', selectedLine.lateCount],
-                      ['Early leave', selectedLine.earlyLeaveCount],
+                      ['Early leave count', selectedLine.earlyLeaveCount],
                       ['Expected days', selectedLine.expectedWorkingDays],
                     ].map(([label, value]) => (
                       <div
@@ -830,13 +985,12 @@ export function HrPayrollPage() {
                         <p className="text-xs text-muted-foreground">{label}</p>
                         <p className="font-medium tabular-nums">
                           {typeof value === 'number' &&
-                          String(label).toLowerCase().includes('count') ===
-                            false &&
-                          String(label) !== 'Expected days' &&
-                          String(label) !== 'Early leave' &&
-                          String(label) !== 'Late count'
-                            ? `৳${money(value)}`
-                            : value}
+                          String(label).toLowerCase().includes('count')
+                            ? value
+                            : typeof value === 'number' &&
+                                String(label) !== 'Expected days'
+                              ? `৳${money(value)}`
+                              : value}
                         </p>
                       </div>
                     ))}
@@ -873,14 +1027,10 @@ export function HrPayrollPage() {
                 >
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     <FormField label="Employee">
-                      <FormSelect
+                      <EmployeePicker
                         value={editEmployeeId}
-                        onChange={(v) => loadProfileIntoForm(v)}
+                        onChange={(v) => void loadProfileIntoForm(v)}
                         placeholder="Select employee"
-                        options={employees.map((e) => ({
-                          value: e.id,
-                          label: e.name,
-                        }))}
                       />
                     </FormField>
                     <FormField label="Effective from">
@@ -890,7 +1040,7 @@ export function HrPayrollPage() {
                         onChange={(e) => setEffectiveFrom(e.target.value)}
                       />
                     </FormField>
-                    <FormField label="Expected working days">
+                    <FormField label="Expected working days (used for this employee's day-rate)">
                       <Input
                         type="number"
                         value={expectedWorkingDays}
@@ -898,40 +1048,145 @@ export function HrPayrollPage() {
                           setExpectedWorkingDays(e.target.value)
                         }
                       />
+                      <p className="text-[11px] text-muted-foreground">
+                        Overrides org fixed working days when set on this
+                        profile.
+                      </p>
+                    </FormField>
+                    <FormField label="Gross (BDT)">
+                      <Input
+                        type="number"
+                        value={grossBdt}
+                        onChange={(e) => {
+                          const nextGross = e.target.value;
+                          setGrossBdt(nextGross);
+                          if (
+                            Number(nextGross) > 0 &&
+                            basicPercent.trim() !== ''
+                          ) {
+                            const pct = Number(basicPercent) || 0;
+                            setBasicBdt(
+                              String(
+                                Math.round(
+                                  ((Number(nextGross) || 0) * pct) / 100,
+                                ),
+                              ),
+                            );
+                          }
+                        }}
+                      />
+                    </FormField>
+                    <FormField label="Basic % of gross">
+                      <Input
+                        type="number"
+                        min={0}
+                        max={100}
+                        placeholder="e.g. 50"
+                        value={basicPercent}
+                        onChange={(e) => {
+                          const nextPct = e.target.value;
+                          setBasicPercent(nextPct);
+                          if (
+                            Number(grossBdt) > 0 &&
+                            nextPct.trim() !== ''
+                          ) {
+                            const pct = Number(nextPct) || 0;
+                            setBasicBdt(
+                              String(
+                                Math.round(
+                                  ((Number(grossBdt) || 0) * pct) / 100,
+                                ),
+                              ),
+                            );
+                          }
+                        }}
+                      />
                     </FormField>
                     <FormField label="Basic (BDT)">
                       <Input
                         type="number"
                         value={basicBdt}
                         onChange={(e) => setBasicBdt(e.target.value)}
+                        disabled={
+                          Number(grossBdt) > 0 && basicPercent.trim() !== ''
+                        }
                       />
                     </FormField>
-                    {activeAllowanceTypes.map((t) => (
-                      <FormField key={t.id} label={t.name}>
-                        <Input
-                          type="number"
-                          min={0}
-                          value={allowanceAmounts[t.id] ?? '0'}
-                          onChange={(e) =>
-                            setAllowanceAmounts((prev) => ({
-                              ...prev,
-                              [t.id]: e.target.value,
-                            }))
-                          }
-                        />
-                      </FormField>
-                    ))}
-                    <FormField label="Late penalty / day (legacy)">
+                    {activeAllowanceTypes.map((t) => {
+                      const mode = allowanceModes[t.id] ?? 'fixed';
+                      return (
+                        <div key={t.id} className="space-y-2 sm:col-span-2 lg:col-span-1">
+                          <FormField label={t.name}>
+                            <FormSelect
+                              value={mode}
+                              onChange={(v) =>
+                                setAllowanceModes((prev) => ({
+                                  ...prev,
+                                  [t.id]: v as
+                                    | 'fixed'
+                                    | 'percent_basic'
+                                    | 'percent_gross',
+                                }))
+                              }
+                              options={[
+                                { value: 'fixed', label: 'Fixed ৳' },
+                                {
+                                  value: 'percent_basic',
+                                  label: '% of basic',
+                                },
+                                {
+                                  value: 'percent_gross',
+                                  label: '% of gross',
+                                },
+                              ]}
+                            />
+                          </FormField>
+                          {mode === 'fixed' ? (
+                            <Input
+                              type="number"
+                              min={0}
+                              value={allowanceAmounts[t.id] ?? '0'}
+                              onChange={(e) =>
+                                setAllowanceAmounts((prev) => ({
+                                  ...prev,
+                                  [t.id]: e.target.value,
+                                }))
+                              }
+                            />
+                          ) : (
+                            <Input
+                              type="number"
+                              min={0}
+                              max={100}
+                              placeholder="Percent"
+                              value={allowancePercents[t.id] ?? '0'}
+                              onChange={(e) =>
+                                setAllowancePercents((prev) => ({
+                                  ...prev,
+                                  [t.id]: e.target.value,
+                                }))
+                              }
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+                    <FormField label="Late flat penalty per late day (BDT)">
                       <Input
                         type="number"
                         value={latePenaltyBdt}
                         onChange={(e) => setLatePenaltyBdt(e.target.value)}
                       />
+                      <p className="text-[11px] text-muted-foreground">
+                        If &gt; 0, overrides org late chunk rule for this
+                        employee.
+                      </p>
                     </FormField>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Allowance names come from Rules → Org allowances. Add Mobile,
-                    House rent, etc. there (max {PAYROLL_MAX_ALLOWANCE_TYPES}).
+                    Set gross + basic % to derive basic automatically. Allowances
+                    can be fixed ৳ or % of basic/gross. Names come from Rules →
+                    Org allowances (max {PAYROLL_MAX_ALLOWANCE_TYPES}).
                   </p>
                   <Button
                     size="sm"
@@ -946,20 +1201,37 @@ export function HrPayrollPage() {
 
             <Card className={ORDER_CARD_CLASS}>
               <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-                <CardTitle className="text-sm">
-                  Salary profiles ({profiles.length})
-                </CardTitle>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <CardTitle className="text-sm">
+                    Salary profiles ({profilesTotal})
+                  </CardTitle>
+                  <Input
+                    className="h-8 max-w-xs"
+                    placeholder="Search employee…"
+                    value={profilesQuery}
+                    onChange={(e) => setProfilesQuery(e.target.value)}
+                  />
+                </div>
               </CardHeader>
               <CardContent className={cn(ORDER_SECTION_BODY_CLASS)}>
-                {profiles.length === 0 ? (
+                {profilesLoading ? (
+                  <p className="text-sm text-muted-foreground">Loading…</p>
+                ) : !profilesLoading &&
+                  profilesTotal === 0 &&
+                  !debouncedProfilesQuery ? (
                   <LeaveEmptyState
                     title="No salary profiles"
                     description="Seed from the org incentive template or add per employee."
                   />
+                ) : !profilesLoading && profilesTotal === 0 ? (
+                  <LeaveEmptyState
+                    title="No matches"
+                    description="Try clearing search."
+                  />
                 ) : (
                   <CrmDataTable
                     columns={salaryProfileColumns}
-                    data={profilesPaged.pageRows}
+                    data={profiles}
                     getRowId={(row) => row.id}
                     emptyMessage="No salary profiles."
                     minTableWidth={720}
@@ -967,13 +1239,17 @@ export function HrPayrollPage() {
                     entityLabel="profiles"
                     enableRowSelection={false}
                     showToolbar={false}
-                    page={profilesPaged.page}
-                    pageSize={profilesPaged.pageSize}
-                    total={profilesPaged.total}
+                    isLoading={profilesLoading}
+                    page={profilesPage}
+                    pageSize={profilesPageSize}
+                    total={profilesTotal}
                     pageSizeOptions={[...CRM_PAGE_SIZE_OPTIONS]}
-                    onPageChange={profilesPaged.setPage}
-                    onPageSizeChange={profilesPaged.setPageSize}
-                    showPagination={profilesPaged.showPagination}
+                    onPageChange={setProfilesPage}
+                    onPageSizeChange={(size) => {
+                      setProfilesPageSize(clampCrmPageSize(size, 25));
+                      setProfilesPage(1);
+                    }}
+                    showPagination={profilesTotal > 0}
                   />
                 )}
               </CardContent>
@@ -992,8 +1268,8 @@ export function HrPayrollPage() {
               <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-4')}>
                 <p className="text-sm text-muted-foreground">
                   Absent, unpaid leave, and half-day cuts use these rules. Gross =
-                  basic + allowances (incentive is never cut). Late converts to
-                  pay-days using the same day rate.
+                  basic + allowances (incentive is never cut). Late, early leave,
+                  overtime pay, and staff purchase (PPC) rules apply on regenerate.
                 </p>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <FormField label="Cut from">
@@ -1086,6 +1362,151 @@ export function HrPayrollPage() {
                   <strong>{settings.lateDeductDays || 0}</strong> day(s) of{' '}
                   {settings.deductionBase}. 0 late-every = no late pay cut.
                 </p>
+
+                <div className="space-y-3 border-t border-border/60 pt-4">
+                  <p className="text-sm font-medium">Early leave deduct</p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <FormField label="Every N early-leave days">
+                      <Input
+                        type="number"
+                        min={0}
+                        max={31}
+                        value={settings.earlyLeaveEveryDays}
+                        onChange={(e) =>
+                          setSettings((s) => ({
+                            ...s,
+                            earlyLeaveEveryDays: Number(e.target.value) || 0,
+                          }))
+                        }
+                      />
+                    </FormField>
+                    <FormField label="…cut this many pay-days">
+                      <Input
+                        type="number"
+                        min={0}
+                        max={31}
+                        step="0.5"
+                        value={settings.earlyLeaveDeductDays}
+                        onChange={(e) =>
+                          setSettings((s) => ({
+                            ...s,
+                            earlyLeaveDeductDays: Number(e.target.value) || 0,
+                          }))
+                        }
+                      />
+                    </FormField>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Same pattern as late: every{' '}
+                    <strong>{settings.earlyLeaveEveryDays || '—'}</strong>{' '}
+                    early leave → cut{' '}
+                    <strong>{settings.earlyLeaveDeductDays || 0}</strong>{' '}
+                    day(s) of {settings.deductionBase}. 0 every = disabled.
+                  </p>
+                </div>
+
+                <div className="space-y-3 border-t border-border/60 pt-4">
+                  <p className="text-sm font-medium">Overtime pay</p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <FormField label="Overtime enabled">
+                      <FormSelect
+                        value={settings.overtimeEnabled ? 'yes' : 'no'}
+                        onChange={(v) =>
+                          setSettings((s) => ({
+                            ...s,
+                            overtimeEnabled: v === 'yes',
+                          }))
+                        }
+                        options={[
+                          { value: 'no', label: 'Disabled' },
+                          { value: 'yes', label: 'Enabled' },
+                        ]}
+                        placeholder="Select"
+                        searchable={false}
+                      />
+                    </FormField>
+                    <FormField label="Grace minutes after shift end">
+                      <Input
+                        type="number"
+                        min={0}
+                        max={240}
+                        value={settings.overtimeGraceMinutes}
+                        disabled={!settings.overtimeEnabled}
+                        onChange={(e) =>
+                          setSettings((s) => ({
+                            ...s,
+                            overtimeGraceMinutes: Number(e.target.value) || 0,
+                          }))
+                        }
+                      />
+                    </FormField>
+                    <FormField label="Hours per day (for OT rate)">
+                      <Input
+                        type="number"
+                        min={1}
+                        max={24}
+                        step="0.5"
+                        value={settings.overtimeHoursPerDay}
+                        disabled={!settings.overtimeEnabled}
+                        onChange={(e) =>
+                          setSettings((s) => ({
+                            ...s,
+                            overtimeHoursPerDay: Number(e.target.value) || 8,
+                          }))
+                        }
+                      />
+                    </FormField>
+                    <FormField label="OT multiplier">
+                      <Input
+                        type="number"
+                        min={1}
+                        max={5}
+                        step="0.1"
+                        value={settings.overtimeMultiplier}
+                        disabled={!settings.overtimeEnabled}
+                        onChange={(e) =>
+                          setSettings((s) => ({
+                            ...s,
+                            overtimeMultiplier: Number(e.target.value) || 1.5,
+                          }))
+                        }
+                      />
+                    </FormField>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    OT pay = minutes past shift end (after grace) × (day rate ÷
+                    hours per day) × multiplier. Day rate uses the same base as
+                    absence cuts ({settings.deductionBase}).
+                  </p>
+                </div>
+
+                <div className="space-y-3 border-t border-border/60 pt-4">
+                  <p className="text-sm font-medium">Staff purchases</p>
+                  <div className="flex items-start gap-2">
+                    <Checkbox
+                      id="ppc-separate-approver"
+                      checked={settings.ppcRequireSeparateApprover}
+                      onCheckedChange={(checked) =>
+                        setSettings((s) => ({
+                          ...s,
+                          ppcRequireSeparateApprover: checked === true,
+                        }))
+                      }
+                    />
+                    <Label
+                      htmlFor="ppc-separate-approver"
+                      className="cursor-pointer text-sm font-normal leading-snug"
+                    >
+                      Require different approver than creator
+                    </Label>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    When enabled, the person who created a staff purchase cannot
+                    approve it. Approval cuts stock and adds a PPC deduction on
+                    payroll generate.
+                  </p>
+                </div>
+
                 <Can permission={['payroll.manage', 'attendance.manage']}>
                   <Button
                     size="sm"

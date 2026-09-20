@@ -22,6 +22,10 @@ import {
 import { toast } from 'sonner';
 
 import { Can } from '@/components/auth/can';
+import {
+  clampCrmPageSize,
+  CRM_PAGE_SIZE_OPTIONS,
+} from '@/components/data-table';
 import { PageShell } from '@/components/layout/page-shell';
 import { FormField } from '@/components/form/form-field';
 import { FormSelect } from '@/components/form/form-select';
@@ -117,6 +121,9 @@ export function HrRosterPage() {
     null | 'off' | 'clear' | string
   >(null);
   const [query, setQuery] = React.useState('');
+  const [debouncedQuery, setDebouncedQuery] = React.useState('');
+  const [boardPage, setBoardPage] = React.useState(1);
+  const [boardPageSize, setBoardPageSize] = React.useState(25);
   const [dutyDate, setDutyDate] = React.useState(todayInTimeZone());
   const [shiftForm, setShiftForm] = React.useState({
     name: '',
@@ -131,11 +138,24 @@ export function HrRosterPage() {
   const dates = React.useMemo(() => eachYmd(from, to), [from, to]);
   const today = todayInTimeZone();
 
+  React.useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedQuery(query.trim()), 300);
+    return () => window.clearTimeout(t);
+  }, [query]);
+
+  React.useEffect(() => {
+    setBoardPage(1);
+  }, [yearMonth, debouncedQuery]);
+
   const refresh = React.useCallback(async () => {
     setLoading(true);
     try {
       const [b, duty, miss, t] = await Promise.all([
-        rosterApi.getBoard(from, to),
+        rosterApi.getBoard(from, to, {
+          q: debouncedQuery || undefined,
+          page: boardPage,
+          pageSize: boardPageSize,
+        }),
         rosterApi.onDuty(dutyDate),
         rosterApi.mismatches(dutyDate),
         rosterApi.listTemplates(),
@@ -149,33 +169,15 @@ export function HrRosterPage() {
     } finally {
       setLoading(false);
     }
-  }, [from, to, dutyDate]);
+  }, [from, to, dutyDate, debouncedQuery, boardPage, boardPageSize]);
 
   React.useEffect(() => {
     void refresh();
   }, [refresh]);
 
-  const filteredEmployees = React.useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const rows = board?.employees ?? [];
-    if (!q) return rows;
-    return rows.filter(
-      (e) =>
-        e.employeeName.toLowerCase().includes(q) ||
-        e.devicePin.toLowerCase().includes(q) ||
-        (e.department ?? '').toLowerCase().includes(q),
-    );
-  }, [board, query]);
-
-  const assignedCount = React.useMemo(() => {
-    let n = 0;
-    for (const emp of board?.employees ?? []) {
-      for (const d of dates) {
-        if (emp.days[d]) n += 1;
-      }
-    }
-    return n;
-  }, [board, dates]);
+  const boardEmployees = board?.employees ?? [];
+  const boardTotal = board?.total ?? 0;
+  const assignedCount = board?.assignmentCount ?? 0;
 
   async function applyCell(employeeId: string, date: string) {
     if (!canManage) return;
@@ -315,8 +317,10 @@ export function HrRosterPage() {
             {
               id: 'people',
               label: 'People',
-              value: String(board?.employees.length ?? '—'),
-              hint: 'Active attendance employees',
+              value: String(boardTotal || '—'),
+              hint: debouncedQuery
+                ? 'Matching active employees'
+                : 'Active attendance employees',
               icon: Users,
               tone: 'bg-sky-500/10 text-sky-800 dark:text-sky-300',
             },
@@ -324,7 +328,7 @@ export function HrRosterPage() {
               id: 'assigned',
               label: 'Cells set',
               value: String(assignedCount),
-              hint: 'Assignments this month',
+              hint: 'Assignments this month (matched people)',
               icon: CalendarDays,
               tone: 'bg-[color-mix(in_oklab,var(--brand-primary,#127a3b)_12%,transparent)] text-[var(--brand-primary-dark,#0b4d2a)]',
             },
@@ -519,7 +523,7 @@ export function HrRosterPage() {
                           Loading roster…
                         </td>
                       </tr>
-                    ) : filteredEmployees.length === 0 ? (
+                    ) : boardEmployees.length === 0 ? (
                       <tr>
                         <td
                           colSpan={dates.length + 1}
@@ -530,7 +534,7 @@ export function HrRosterPage() {
                         </td>
                       </tr>
                     ) : (
-                      filteredEmployees.map((emp) => (
+                      boardEmployees.map((emp) => (
                         <tr key={emp.employeeId} className="hover:bg-muted/20">
                           <td className="sticky left-0 z-10 border-b border-r bg-background px-3 py-1.5">
                             <div className="max-w-[160px] truncate font-medium">
@@ -600,6 +604,52 @@ export function HrRosterPage() {
                   </tbody>
                 </table>
               </div>
+              {boardTotal > 0 ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs text-muted-foreground">
+                  <span>
+                    Showing {(boardPage - 1) * boardPageSize + 1}–
+                    {Math.min(boardPage * boardPageSize, boardTotal)} of{' '}
+                    {boardTotal} people
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <FormSelect
+                      value={String(boardPageSize)}
+                      onChange={(v) => {
+                        setBoardPageSize(clampCrmPageSize(Number(v), 25));
+                        setBoardPage(1);
+                      }}
+                      options={CRM_PAGE_SIZE_OPTIONS.map((n) => ({
+                        value: String(n),
+                        label: `${n} / page`,
+                      }))}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={boardPage <= 1 || loading}
+                      onClick={() => setBoardPage((p) => Math.max(1, p - 1))}
+                    >
+                      Previous
+                    </Button>
+                    <span className="tabular-nums">
+                      Page {boardPage} /{' '}
+                      {Math.max(1, Math.ceil(boardTotal / boardPageSize))}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={
+                        loading || boardPage * boardPageSize >= boardTotal
+                      }
+                      onClick={() => setBoardPage((p) => p + 1)}
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
             </CardContent>
           </Card>
         ) : null}

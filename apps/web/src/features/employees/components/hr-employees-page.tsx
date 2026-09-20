@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { useRouter } from 'next/navigation';
 import type {
   AttendanceEmployee,
   AttendanceEmployeeCounts,
@@ -35,7 +36,6 @@ import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { EmployeeDataTable } from '@/features/employees/components/employee-data-table';
 import { EmployeeFormDialog } from '@/features/employees/components/employee-form-dialog';
-import { EmployeeProfileViewDialog } from '@/features/employees/components/employee-profile-view-dialog';
 import { formatJobDuration } from '@/features/employees/lib/job-duration';
 import { LeaveEmptyState } from '@/features/leave/components/leave-ui';
 import {
@@ -74,6 +74,7 @@ function toApiSortBy(
 }
 
 export function HrEmployeesPage() {
+  const router = useRouter();
   const { can } = usePermissions();
   const canManage = can('attendance.manage') || can('settings.manage');
   const { confirm, confirmDialog } = useConfirmDialog();
@@ -105,7 +106,6 @@ export function HrEmployeesPage() {
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [formOpen, setFormOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<AttendanceEmployee | null>(null);
-  const [viewing, setViewing] = React.useState<AttendanceEmployee | null>(null);
   const [optionDialog, setOptionDialog] = React.useState<{
     kind: 'department' | 'designation';
   } | null>(null);
@@ -205,13 +205,12 @@ export function HrEmployeesPage() {
   }
 
   function openEdit(row: AttendanceEmployee) {
-    setViewing(null);
     setEditing(row);
     setFormOpen(true);
   }
 
   function openView(row: AttendanceEmployee) {
-    setViewing(row);
+    router.push(`/dashboard/hr/employees/${row.id}`);
   }
 
   async function handleDeactivate(row: AttendanceEmployee) {
@@ -622,14 +621,6 @@ export function HrEmployeesPage() {
           </CardContent>
         </Card>
       </div>
-
-      <EmployeeProfileViewDialog
-        open={Boolean(viewing)}
-        employee={viewing}
-        onClose={() => setViewing(null)}
-        canEdit={canManage}
-        onEdit={openEdit}
-      />
 
       <EmployeeFormDialog
         open={formOpen}

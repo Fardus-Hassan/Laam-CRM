@@ -2,10 +2,10 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import type {
   AttendanceCorrectionRequest,
   AttendanceDailyRow,
-  AttendanceEmployee,
   AttendancePeriodSummary,
   AttendancePunch,
   AttendanceTodayAlerts,
@@ -16,10 +16,10 @@ import { RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Can } from '@/components/auth/can';
+import { clampCrmPageSize } from '@/components/data-table';
 import { FormField } from '@/components/form/form-field';
 import { FormSelect } from '@/components/form/form-select';
 import { PageShell } from '@/components/layout/page-shell';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { HrCorrectionRequestsCard } from '@/features/attendance/components/attendance-correction-ui';
@@ -27,17 +27,21 @@ import {
   AttendanceDailyTable,
   AttendanceMonthPicker,
   AttendanceSummaryCards,
+  AttendanceTodayAlertsPanel,
   AttendanceTodayBoard,
   ATTENDANCE_TIMEZONE,
+  type AttendanceStatusFilter,
   currentYearMonth,
   monthRange,
   todayInTimeZone,
+  toApiAttendanceDailyStatus,
 } from '@/features/attendance/components/attendance-shared';
 import {
   deleteManualPunchSafe,
   HrManualPunchesCard,
 } from '@/features/attendance/components/hr-manual-punches-card';
 import { ManualAttendancePunchDialog } from '@/features/attendance/components/manual-attendance-punch-dialog';
+import { EmployeePicker } from '@/features/employees/components/employee-picker';
 import { useAuth } from '@/features/auth/hooks/use-auth';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { rbacApi } from '@/features/rbac/api/rbac-api';
@@ -51,22 +55,38 @@ import {
 import { cn } from '@/lib/utils';
 
 export function HrAttendancePage() {
+  const searchParams = useSearchParams();
   const { user } = useAuth();
   const { can } = usePermissions();
   const canCorrect = can('attendance.manage') || can('settings.manage');
   const organizationId = user?.organizationId ?? '';
 
   const [yearMonth, setYearMonth] = React.useState(currentYearMonth);
-  const [employeeId, setEmployeeId] = React.useState('');
+  const [employeeId, setEmployeeId] = React.useState(
+    () => searchParams.get('employeeId')?.trim() || '',
+  );
   const [teamId, setTeamId] = React.useState('');
   const [customRoleId, setCustomRoleId] = React.useState('');
-  const [employees, setEmployees] = React.useState<AttendanceEmployee[]>([]);
   const [teams, setTeams] = React.useState<OrgTeam[]>([]);
   const [roles, setRoles] = React.useState<CustomRole[]>([]);
   const [summary, setSummary] = React.useState<AttendancePeriodSummary | null>(null);
   const [rows, setRows] = React.useState<AttendanceDailyRow[]>([]);
+  const [rowsTotal, setRowsTotal] = React.useState(0);
+  const [monthPage, setMonthPage] = React.useState(1);
+  const [monthPageSize, setMonthPageSize] = React.useState(25);
+  const [monthSearch, setMonthSearch] = React.useState('');
+  const [debouncedMonthSearch, setDebouncedMonthSearch] = React.useState('');
+  const [monthStatus, setMonthStatus] = React.useState<AttendanceStatusFilter>('');
+  const [monthSortDir, setMonthSortDir] = React.useState<'asc' | 'desc'>('desc');
   const [todayRows, setTodayRows] = React.useState<AttendanceDailyRow[]>([]);
+  const [todayTotal, setTodayTotal] = React.useState(0);
+  const [todayPage, setTodayPage] = React.useState(1);
+  const [todayPageSize, setTodayPageSize] = React.useState(25);
+  const [todaySearch, setTodaySearch] = React.useState('');
+  const [debouncedTodaySearch, setDebouncedTodaySearch] = React.useState('');
   const [loading, setLoading] = React.useState(true);
+  const [monthLoading, setMonthLoading] = React.useState(false);
+  const [todayLoading, setTodayLoading] = React.useState(false);
   const [logView, setLogView] = React.useState<'today' | 'month'>('today');
   const [manualOpen, setManualOpen] = React.useState(false);
   const [corrections, setCorrections] = React.useState<
@@ -78,6 +98,37 @@ export function HrAttendancePage() {
   const [deletingPunchId, setDeletingPunchId] = React.useState<string | null>(
     null,
   );
+
+  React.useEffect(() => {
+    const fromUrl = searchParams.get('employeeId')?.trim() || '';
+    setEmployeeId((prev) => (prev === fromUrl ? prev : fromUrl));
+  }, [searchParams]);
+
+  React.useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedMonthSearch(monthSearch.trim()), 300);
+    return () => window.clearTimeout(t);
+  }, [monthSearch]);
+
+  React.useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedTodaySearch(todaySearch.trim()), 300);
+    return () => window.clearTimeout(t);
+  }, [todaySearch]);
+
+  React.useEffect(() => {
+    setMonthPage(1);
+  }, [
+    yearMonth,
+    employeeId,
+    teamId,
+    customRoleId,
+    debouncedMonthSearch,
+    monthStatus,
+    monthSortDir,
+  ]);
+
+  React.useEffect(() => {
+    setTodayPage(1);
+  }, [employeeId, teamId, customRoleId, debouncedTodaySearch]);
 
   React.useEffect(() => {
     if (!organizationId) return;
@@ -95,34 +146,29 @@ export function HrAttendancePage() {
       });
   }, [organizationId]);
 
-  const refresh = React.useCallback(async () => {
-    setLoading(true);
-    const { from, to } = monthRange(yearMonth);
-    const query = {
+  const scopeFilters = React.useMemo(
+    () => ({
       employeeId: employeeId || undefined,
       teamId: teamId || undefined,
       customRoleId: customRoleId || undefined,
-    };
-    const today = todayInTimeZone(ATTENDANCE_TIMEZONE);
+    }),
+    [employeeId, teamId, customRoleId],
+  );
+
+  const refreshCore = React.useCallback(async () => {
+    setLoading(true);
+    const { from, to } = monthRange(yearMonth);
     try {
       const results = await Promise.allSettled([
-        attendanceApi.listEmployees(),
-        attendanceApi.summary(from, to, query),
-        attendanceApi.listDaily(from, to, query),
-        attendanceApi.listDaily(today, today, query),
+        attendanceApi.summary(from, to, scopeFilters),
         attendanceApi.listCorrectionRequests(),
         attendanceApi.todayAlerts(),
         canCorrect
           ? attendanceApi.listPunches({ limit: 30, manualOnly: true })
           : Promise.resolve([] as AttendancePunch[]),
       ]);
-      const [empsR, sumR, dailyR, todayR, corrR, alertsR, manualR] = results;
-      if (empsR.status === 'fulfilled') {
-        setEmployees(empsR.value.filter((e) => e.isActive));
-      }
+      const [sumR, corrR, alertsR, manualR] = results;
       if (sumR.status === 'fulfilled') setSummary(sumR.value);
-      if (dailyR.status === 'fulfilled') setRows(dailyR.value);
-      if (todayR.status === 'fulfilled') setTodayRows(todayR.value);
       if (corrR.status === 'fulfilled') setCorrections(corrR.value);
       if (alertsR.status === 'fulfilled') setAlerts(alertsR.value);
       if (manualR.status === 'fulfilled') setManualPunches(manualR.value);
@@ -138,11 +184,80 @@ export function HrAttendancePage() {
     } finally {
       setLoading(false);
     }
-  }, [yearMonth, employeeId, teamId, customRoleId, canCorrect]);
+  }, [yearMonth, scopeFilters, canCorrect]);
+
+  const refreshMonthRows = React.useCallback(async () => {
+    setMonthLoading(true);
+    const { from, to } = monthRange(yearMonth);
+    try {
+      const paged = await attendanceApi.listDailyPaged({
+        from,
+        to,
+        ...scopeFilters,
+        q: debouncedMonthSearch || undefined,
+        status: toApiAttendanceDailyStatus(monthStatus),
+        page: monthPage,
+        pageSize: monthPageSize,
+        sortDir: monthSortDir,
+      });
+      setRows(paged.items);
+      setRowsTotal(paged.total);
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Failed to load month log',
+      );
+    } finally {
+      setMonthLoading(false);
+    }
+  }, [
+    yearMonth,
+    scopeFilters,
+    debouncedMonthSearch,
+    monthStatus,
+    monthPage,
+    monthPageSize,
+    monthSortDir,
+  ]);
+
+  const refreshTodayRows = React.useCallback(async () => {
+    setTodayLoading(true);
+    const today = todayInTimeZone(ATTENDANCE_TIMEZONE);
+    try {
+      const paged = await attendanceApi.listDailyPaged({
+        from: today,
+        to: today,
+        ...scopeFilters,
+        q: debouncedTodaySearch || undefined,
+        page: todayPage,
+        pageSize: todayPageSize,
+        sortDir: 'asc',
+      });
+      setTodayRows(paged.items);
+      setTodayTotal(paged.total);
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Failed to load today board',
+      );
+    } finally {
+      setTodayLoading(false);
+    }
+  }, [scopeFilters, debouncedTodaySearch, todayPage, todayPageSize]);
+
+  const refresh = React.useCallback(async () => {
+    await Promise.all([refreshCore(), refreshMonthRows(), refreshTodayRows()]);
+  }, [refreshCore, refreshMonthRows, refreshTodayRows]);
 
   React.useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    void refreshCore();
+  }, [refreshCore]);
+
+  React.useEffect(() => {
+    void refreshMonthRows();
+  }, [refreshMonthRows]);
+
+  React.useEffect(() => {
+    void refreshTodayRows();
+  }, [refreshTodayRows]);
 
   async function handleUndoManualPunch(id: string) {
     setDeletingPunchId(id);
@@ -183,6 +298,16 @@ export function HrAttendancePage() {
     }
   }
 
+  const todaySummaryCounts = React.useMemo(() => {
+    if (!summary) return undefined;
+    return {
+      present: summary.totalPresent ?? summary.presentDays ?? 0,
+      late: summary.totalLate ?? summary.lateCheckIns ?? 0,
+      absent: summary.totalAbsent ?? summary.absentDays ?? 0,
+      weekend: summary.weekendDays ?? 0,
+    };
+  }, [summary]);
+
   return (
     <PageShell
       title="Attendance"
@@ -193,78 +318,90 @@ export function HrAttendancePage() {
       ]}
     >
       <div className={ORDER_PAGE_GAP}>
-        <div className="flex flex-wrap items-end gap-2">
-          <FormField label="Month" className="w-auto">
-            <AttendanceMonthPicker value={yearMonth} onChange={setYearMonth} />
-          </FormField>
-          <FormField label="Team" className="w-[180px]">
-            <FormSelect
-              value={teamId}
-              onChange={setTeamId}
-              placeholder="All teams"
-              searchPlaceholder="Search teams…"
-              options={[
-                { value: '', label: 'All teams' },
-                ...teams.map((team) => ({ value: team.id, label: team.name })),
-              ]}
-              portal
-            />
-          </FormField>
-          <FormField label="Role" className="w-[180px]">
-            <FormSelect
-              value={customRoleId}
-              onChange={setCustomRoleId}
-              placeholder="All roles"
-              searchPlaceholder="Search roles…"
-              options={[
-                { value: '', label: 'All roles' },
-                ...roles.map((role) => ({ value: role.id, label: role.name })),
-              ]}
-              portal
-            />
-          </FormField>
-          <FormField label="Employee" className="min-w-[220px] flex-1">
-            <FormSelect
-              value={employeeId}
-              onChange={setEmployeeId}
-              placeholder="All employees"
-              searchPlaceholder="Search employee…"
-              options={[
-                { value: '', label: 'All employees' },
-                ...employees.map((e) => ({
-                  value: e.id,
-                  label: e.name,
-                  description: `PIN ${e.devicePin}`,
-                })),
-              ]}
-              portal
-            />
-          </FormField>
-          <Button type="button" size="sm" variant="outline" onClick={() => void refresh()}>
-            <RefreshCw className="size-3.5" />
-            Refresh
-          </Button>
-          {canCorrect ? (
-            <Button type="button" size="sm" variant="outline" onClick={() => setManualOpen(true)}>
-              Add punch
-            </Button>
-          ) : null}
-          <Can permission={['attendance.manage', 'settings.manage']}>
-            <Button type="button" size="sm" variant="outline" asChild>
-              <Link href="/dashboard/settings/attendance">Attendance setup</Link>
-            </Button>
-          </Can>
-          <Can permission={['settings.manage']}>
-            <Button type="button" size="sm" variant="outline" asChild>
-              <Link href="/dashboard/settings/integrations/attendance-devices">
-                Devices & PIN map
-              </Link>
-            </Button>
-          </Can>
-          <Button type="button" size="sm" variant="outline" asChild>
-            <Link href="/dashboard/hr/my-attendance">My attendance</Link>
-          </Button>
-        </div>
+        <Card className={ORDER_CARD_CLASS}>
+          <CardContent
+            className={cn(
+              ORDER_SECTION_BODY_CLASS,
+              'flex flex-col gap-3 py-3 sm:flex-row sm:flex-wrap sm:items-end',
+            )}
+          >
+            <FormField label="Month" className="w-auto">
+              <AttendanceMonthPicker value={yearMonth} onChange={setYearMonth} />
+            </FormField>
+            <FormField label="Team" className="w-[180px]">
+              <FormSelect
+                value={teamId}
+                onChange={setTeamId}
+                placeholder="All teams"
+                searchPlaceholder="Search teams…"
+                options={[
+                  { value: '', label: 'All teams' },
+                  ...teams.map((team) => ({ value: team.id, label: team.name })),
+                ]}
+                portal
+              />
+            </FormField>
+            <FormField label="Role" className="w-[180px]">
+              <FormSelect
+                value={customRoleId}
+                onChange={setCustomRoleId}
+                placeholder="All roles"
+                searchPlaceholder="Search roles…"
+                options={[
+                  { value: '', label: 'All roles' },
+                  ...roles.map((role) => ({ value: role.id, label: role.name })),
+                ]}
+                portal
+              />
+            </FormField>
+            <FormField label="Employee" className="min-w-[220px] flex-1">
+              <EmployeePicker
+                value={employeeId}
+                onChange={setEmployeeId}
+                allowEmpty
+                emptyLabel="All employees"
+                placeholder="All employees"
+                searchPlaceholder="Search employee…"
+                portal
+              />
+            </FormField>
+            <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void refresh()}
+              >
+                <RefreshCw className="size-3.5" />
+                Refresh
+              </Button>
+              {canCorrect ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setManualOpen(true)}
+                >
+                  Add punch
+                </Button>
+              ) : null}
+              <Can permission={['attendance.manage', 'settings.manage']}>
+                <Button type="button" size="sm" variant="outline" asChild>
+                  <Link href="/dashboard/settings/attendance">Setup</Link>
+                </Button>
+              </Can>
+              <Can permission={['settings.manage']}>
+                <Button type="button" size="sm" variant="outline" asChild>
+                  <Link href="/dashboard/settings/integrations/attendance-devices">
+                    Devices
+                  </Link>
+                </Button>
+              </Can>
+              <Button type="button" size="sm" variant="ghost" asChild>
+                <Link href="/dashboard/hr/my-attendance">My attendance</Link>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
 
         {(teamId || customRoleId) && (
           <p className="text-xs text-muted-foreground">
@@ -279,66 +416,10 @@ export function HrAttendancePage() {
             <AttendanceSummaryCards summary={summary} />
 
             {alerts && alerts.total > 0 ? (
-              <Card className={ORDER_CARD_CLASS}>
-                <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-                  <CardTitle className="text-sm">
-                    Today&apos;s alerts
-                    {!alerts.alertWindowOpen &&
-                    alerts.lateCount + alerts.absentCount > 0
-                      ? ' (late/absent preview before grace)'
-                      : ''}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2')}>
-                  <p className="text-xs text-muted-foreground">
-                    {alerts.absentCount} absent · {alerts.lateCount} late ·{' '}
-                    {alerts.earlyLeaveCount} early leave
-                    {alerts.badgeCount > 0
-                      ? ` · ${alerts.badgeCount} confirmed (nav + inbox)`
-                      : ' · waiting for start + grace before late/absent notify'}
-                  </p>
-                  <div className="space-y-2">
-                    {alerts.items.map((item) => (
-                      <div
-                        key={`${item.employeeId}-${item.kind}`}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2"
-                      >
-                        <div>
-                          <p className="text-sm font-medium">{item.employeeName}</p>
-                          <p className="text-[11px] text-muted-foreground">
-                            PIN {item.devicePin}
-                            {item.kind === 'late' && item.lateMinutes
-                              ? ` · ${item.lateMinutes} min late`
-                              : ''}
-                            {item.kind === 'early_leave' && item.earlyLeaveMinutes
-                              ? ` · ${item.earlyLeaveMinutes} min early`
-                              : ''}
-                          </p>
-                        </div>
-                        {item.kind === 'absent' ? (
-                          <Badge variant="destructive" className="text-[10px]">
-                            Absent
-                          </Badge>
-                        ) : item.kind === 'early_leave' ? (
-                          <Badge
-                            variant="secondary"
-                            className="bg-sky-500/15 text-[10px] text-sky-700"
-                          >
-                            Early leave
-                          </Badge>
-                        ) : (
-                          <Badge
-                            variant="secondary"
-                            className="bg-amber-500/15 text-[10px] text-amber-700"
-                          >
-                            Late
-                          </Badge>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
+              <AttendanceTodayAlertsPanel
+                alerts={alerts}
+                onOpenToday={() => setLogView('today')}
+              />
             ) : null}
 
             <HrCorrectionRequestsCard
@@ -391,16 +472,45 @@ export function HrAttendancePage() {
               <CardContent className={cn(ORDER_SECTION_BODY_CLASS)}>
                 {logView === 'today' ? (
                   <AttendanceTodayBoard
+                    mode="server"
                     rows={todayRows}
+                    total={todayTotal}
+                    page={todayPage}
+                    pageSize={todayPageSize}
+                    search={todaySearch}
+                    onSearchChange={setTodaySearch}
+                    onPageChange={setTodayPage}
+                    onPageSizeChange={(size) => {
+                      setTodayPageSize(clampCrmPageSize(size, 25));
+                      setTodayPage(1);
+                    }}
                     timezone={ATTENDANCE_TIMEZONE}
                     showEmployee={!employeeId}
                     embedded
+                    isLoading={todayLoading}
+                    summaryCounts={todaySummaryCounts}
                   />
                 ) : (
                   <AttendanceDailyTable
+                    mode="server"
                     rows={rows}
+                    total={rowsTotal}
+                    page={monthPage}
+                    pageSize={monthPageSize}
+                    search={monthSearch}
+                    status={monthStatus}
+                    sortDir={monthSortDir}
+                    onSearchChange={setMonthSearch}
+                    onStatusChange={setMonthStatus}
+                    onPageChange={setMonthPage}
+                    onPageSizeChange={(size) => {
+                      setMonthPageSize(clampCrmPageSize(size, 25));
+                      setMonthPage(1);
+                    }}
+                    onSortDirChange={setMonthSortDir}
                     showEmployee={!employeeId}
                     timezone={ATTENDANCE_TIMEZONE}
+                    isLoading={monthLoading}
                   />
                 )}
               </CardContent>
@@ -412,7 +522,6 @@ export function HrAttendancePage() {
       <ManualAttendancePunchDialog
         open={manualOpen}
         onOpenChange={setManualOpen}
-        employees={employees}
         defaultEmployeeId={employeeId || undefined}
         onSaved={refresh}
       />

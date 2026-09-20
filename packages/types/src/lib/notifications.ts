@@ -14,6 +14,8 @@ export const notificationTypeSchema = z.enum([
   'leave_request',
   /** Employee-facing leave approve / reject / revoke */
   'leave_update',
+  /** Probation/intern/trainee end or promotion review approaching */
+  'hr_career_due',
 ]);
 export type NotificationType = z.infer<typeof notificationTypeSchema>;
 
@@ -28,6 +30,7 @@ export const NOTIFICATION_TYPES: NotificationType[] = [
   'attendance_alert',
   'leave_request',
   'leave_update',
+  'hr_career_due',
 ];
 
 export const appNotificationSchema = z.object({
@@ -59,6 +62,7 @@ export const NOTIFICATION_TYPE_PERMISSION: Record<NotificationType, Permission> 
   attendance_alert: 'notifications.attendance',
   leave_request: 'leave.manage',
   leave_update: 'leave.view',
+  hr_career_due: 'attendance.manage',
 };
 
 export function permissionForNotificationType(type: NotificationType): Permission {
