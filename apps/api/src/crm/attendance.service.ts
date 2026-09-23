@@ -1920,8 +1920,21 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           isRosterOff: rosterDay?.isOff === true,
           rosteredOnDuty,
         });
-        // Future days: show leave/holiday/weekend/present only — never invent absent.
-        if (date > todayBd && row.status === 'absent') continue;
+        // Future duty days: keep the row (full month calendar) but do not mark absent.
+        if (date > todayBd && row.status === 'absent') {
+          rows.push({
+            ...row,
+            status: 'upcoming',
+            lateMinutes: 0,
+            earlyLeaveMinutes: 0,
+            overtimeMinutes: 0,
+            isLate: false,
+            isEarlyLeave: false,
+            isOvertime: false,
+            displayStatus: '—',
+          });
+          continue;
+        }
         rows.push(row);
       }
     }

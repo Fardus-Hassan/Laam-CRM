@@ -29,6 +29,7 @@ import {
   DensePanel,
   DenseRow,
   DenseSection,
+  EmptyHint as ChromeEmptyHint,
 } from '@/features/employees/components/employee-profile-chrome';
 import { LeaveStatusBadge } from '@/features/leave/components/leave-ui';
 import { leaveApi } from '@/features/leave/api/leave-api';
@@ -62,7 +63,7 @@ function TabLink({ href, children }: { href: string; children: React.ReactNode }
 }
 
 function EmptyHint({ children }: { children: React.ReactNode }) {
-  return <p className="text-[12px] text-muted-foreground">{children}</p>;
+  return <ChromeEmptyHint>{children}</ChromeEmptyHint>;
 }
 
 function LoadingHint({ children }: { children: React.ReactNode }) {
@@ -133,24 +134,39 @@ export function EmployeeLeaveTab({ employeeId }: { employeeId: string }) {
         {balances.length === 0 ? (
           <EmptyHint>No balances yet.</EmptyHint>
         ) : (
-          <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-            {balances.map((b) => (
-              <div
-                key={b.id}
-                className="rounded-md border bg-muted/20 px-2.5 py-1.5"
-              >
-                <p className="text-[13px] font-medium leading-snug">
-                  {b.leaveTypeName}
-                </p>
-                <p className="mt-0.5 text-[11px] tabular-nums text-muted-foreground">
-                  <span className="font-medium text-foreground">
-                    {b.remainingDays}
-                  </span>{' '}
-                  left · used {b.usedDays} · pending {b.pendingDays} · entitled{' '}
-                  {b.entitledDays}
-                </p>
-              </div>
-            ))}
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {balances.map((b) => {
+              const entitled = Math.max(1, Number(b.entitledDays) || 1);
+              const remaining = Number(b.remainingDays) || 0;
+              const pct = Math.min(100, Math.round((remaining / entitled) * 100));
+              return (
+                <div
+                  key={b.id}
+                  className="rounded-md border bg-muted/15 px-3 py-2.5"
+                >
+                  <div className="flex items-baseline justify-between gap-2">
+                    <p className="text-[13px] font-semibold leading-snug">
+                      {b.leaveTypeName}
+                    </p>
+                    <p className="text-[15px] font-semibold tabular-nums">
+                      {remaining}
+                      <span className="text-[11px] font-normal text-muted-foreground">
+                        /{entitled}
+                      </span>
+                    </p>
+                  </div>
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-primary/70"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  <p className="mt-1.5 text-[11px] tabular-nums text-muted-foreground">
+                    Used {b.usedDays} · Pending {b.pendingDays}
+                  </p>
+                </div>
+              );
+            })}
           </div>
         )}
       </DensePanel>

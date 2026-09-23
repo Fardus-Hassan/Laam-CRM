@@ -9,14 +9,25 @@ import type {
   AttendancePeriodSummary,
   EmployeeCareerEvent,
   EmployeeCareerTrack,
+  EmployeeGender,
+  EmploymentType,
   HrOrgOption,
   TenantUser,
+  UpdateAttendanceEmployeePayload,
 } from '@laam/types';
 import {
   ArrowLeft,
   Briefcase,
+  Building2,
   CalendarClock,
+  Camera,
+  Check,
+  IdCard,
+  Mail,
+  MapPin,
   Pencil,
+  Phone,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -25,7 +36,6 @@ import { clampCrmPageSize } from '@/components/data-table';
 import { FormField } from '@/components/form/form-field';
 import { FormSelect } from '@/components/form/form-select';
 import { PageShell } from '@/components/layout/page-shell';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -39,14 +49,14 @@ import {
   monthRange,
   toApiAttendanceDailyStatus,
 } from '@/features/attendance/components/attendance-shared';
-import { EmployeeFormDialog } from '@/features/employees/components/employee-form-dialog';
 import {
   DenseField,
   DensePanel,
   DenseRow,
   DenseSection,
-  FactChip,
+  EditableDenseField,
   ProfileTabBar,
+  StatStrip,
 } from '@/features/employees/components/employee-profile-chrome';
 import {
   EmployeeAccessTab,
@@ -87,6 +97,71 @@ const EMPLOYMENT_LABEL: Record<string, string> = {
   intern: 'Intern',
   trainee: 'Trainee',
 };
+
+const EMPLOYMENT_OPTIONS: Array<{ value: EmploymentType | ''; label: string }> = [
+  { value: '', label: 'Not set' },
+  { value: 'full_time', label: 'Full time' },
+  { value: 'part_time', label: 'Part time' },
+  { value: 'contract', label: 'Contract' },
+  { value: 'intern', label: 'Intern' },
+  { value: 'trainee', label: 'Trainee' },
+];
+
+const GENDER_OPTIONS: Array<{ value: EmployeeGender | ''; label: string }> = [
+  { value: '', label: 'Not set' },
+  { value: 'male', label: 'Male' },
+  { value: 'female', label: 'Female' },
+  { value: 'other', label: 'Other' },
+  { value: 'prefer_not_to_say', label: 'Prefer not to say' },
+];
+
+type ProfileDraft = {
+  devicePin: string;
+  name: string;
+  employeeCode: string;
+  phone: string;
+  email: string;
+  department: string;
+  designation: string;
+  joiningDate: string;
+  employmentType: EmploymentType | '';
+  dateOfBirth: string;
+  gender: EmployeeGender | '';
+  nid: string;
+  address: string;
+  emergencyContactName: string;
+  emergencyContactPhone: string;
+  managerUserId: string;
+  userId: string;
+  workStartTime: string;
+  workEndTime: string;
+  isActive: boolean;
+};
+
+function toProfileDraft(employee: AttendanceEmployee): ProfileDraft {
+  return {
+    devicePin: employee.devicePin ?? '',
+    name: employee.name ?? '',
+    employeeCode: employee.employeeCode ?? '',
+    phone: employee.phone ?? '',
+    email: employee.email ?? '',
+    department: employee.department ?? '',
+    designation: employee.designation ?? '',
+    joiningDate: employee.joiningDate ?? '',
+    employmentType: employee.employmentType ?? '',
+    dateOfBirth: employee.dateOfBirth ?? '',
+    gender: employee.gender ?? '',
+    nid: employee.nid ?? '',
+    address: employee.address ?? '',
+    emergencyContactName: employee.emergencyContactName ?? '',
+    emergencyContactPhone: employee.emergencyContactPhone ?? '',
+    managerUserId: employee.managerUserId ?? '',
+    userId: employee.userId ?? '',
+    workStartTime: employee.workStartTime ?? '',
+    workEndTime: employee.workEndTime ?? '',
+    isActive: employee.isActive,
+  };
+}
 
 type ProfileTab =
   | 'overview'
@@ -157,8 +232,12 @@ export function EmployeeProfilePage({ employeeId }: Props) {
   const [departments, setDepartments] = React.useState<HrOrgOption[]>([]);
   const [designations, setDesignations] = React.useState<HrOrgOption[]>([]);
   const [loading, setLoading] = React.useState(true);
-  const [editOpen, setEditOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState(false);
+  const [draft, setDraft] = React.useState<ProfileDraft | null>(null);
   const [saving, setSaving] = React.useState(false);
+  const [photoFile, setPhotoFile] = React.useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = React.useState<string | null>(null);
+  const photoInputRef = React.useRef<HTMLInputElement>(null);
 
   const [track, setTrack] = React.useState<EmployeeCareerTrack>('probation');
   const [trackEndsOn, setTrackEndsOn] = React.useState('');
@@ -255,13 +334,157 @@ export function EmployeeProfilePage({ employeeId }: Props) {
   }, [tab, loadAttendance]);
 
   function setTab(next: ProfileTab) {
+    if (editing && next !== 'overview') {
+      toast.message('Save or cancel edits first');
+      return;
+    }
     const q = new URLSearchParams(searchParams.toString());
     q.set('tab', next);
     router.replace(`?${q.toString()}`);
   }
 
-  async function handleSetTrack() {
+  function patchDraft<K extends keyof ProfileDraft>(key: K, value: ProfileDraft[K]) {
+    setDraft((d) => (d ? { ...d, [key]: value } : d));
+  }
+
+  function startEditing() {
+    if (!employee) return;
+    setDraft(toProfileDraft(employee));
+    setPhotoFile(null);
+    setPhotoPreview(employee.imageUrl ?? null);
+    setEditing(true);
+    setTab('overview');
+  }
+
+  function cancelEditing() {
+    if (photoPreview?.startsWith('blob:')) URL.revokeObjectURL(photoPreview);
+    setEditing(false);
+    setDraft(null);
+    setPhotoFile(null);
+    setPhotoPreview(null);
+  }
+
+  function onPickPhoto(file: File | undefined) {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Only image files are allowed');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error('Photo must be 2MB or smaller');
+      return;
+    }
+    if (photoPreview?.startsWith('blob:')) URL.revokeObjectURL(photoPreview);
+    setPhotoFile(file);
+    setPhotoPreview(URL.createObjectURL(file));
+  }
+
+  async function saveEditing() {
+    if (!employee || !draft) return;
+    if (!draft.devicePin.trim()) {
+      toast.error('Device PIN is required');
+      return;
+    }
+    if (!draft.name.trim()) {
+      toast.error('Name is required');
+      return;
+    }
+    if (
+      (draft.workStartTime && !draft.workEndTime) ||
+      (!draft.workStartTime && draft.workEndTime)
+    ) {
+      toast.error('Set both shift start and end, or leave both empty');
+      return;
+    }
+
+    const payload: UpdateAttendanceEmployeePayload = {
+      devicePin: draft.devicePin.trim(),
+      name: draft.name.trim(),
+      employeeCode: draft.employeeCode.trim() || null,
+      phone: draft.phone.trim() || null,
+      email: draft.email.trim() || null,
+      department: draft.department.trim() || null,
+      designation: draft.designation.trim() || null,
+      joiningDate: draft.joiningDate.trim() || null,
+      employmentType: draft.employmentType || null,
+      dateOfBirth: draft.dateOfBirth.trim() || null,
+      gender: draft.gender || null,
+      nid: draft.nid.trim() || null,
+      address: draft.address.trim() || null,
+      emergencyContactName: draft.emergencyContactName.trim() || null,
+      emergencyContactPhone: draft.emergencyContactPhone.trim() || null,
+      managerUserId: draft.managerUserId || null,
+      userId: draft.userId || null,
+      workStartTime: draft.workStartTime.trim() || null,
+      workEndTime: draft.workEndTime.trim() || null,
+      isActive: draft.isActive,
+    };
+
     setSaving(true);
+    try {
+      await attendanceApi.updateEmployee(employee.id, payload);
+      if (photoFile) {
+        await attendanceApi.uploadEmployeePhoto(employee.id, photoFile);
+      }
+      toast.success('Employee updated');
+      if (photoPreview?.startsWith('blob:')) URL.revokeObjectURL(photoPreview);
+      setEditing(false);
+      setDraft(null);
+      setPhotoFile(null);
+      setPhotoPreview(null);
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Save failed');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const managerOptions = React.useMemo(
+    () => [
+      { value: '', label: 'No manager' },
+      ...users.map((u) => ({
+        value: u.id,
+        label: `${u.name}${u.email ? ` (${u.email})` : ''}`,
+      })),
+    ],
+    [users],
+  );
+
+  const userOptions = React.useMemo(
+    () => [
+      { value: '', label: 'No CRM login' },
+      ...users.map((u) => ({
+        value: u.id,
+        label: `${u.name}${u.email ? ` (${u.email})` : ''}`,
+      })),
+    ],
+    [users],
+  );
+
+  const departmentOptions = React.useMemo(() => {
+    const labels = new Set(departments.map((d) => d.label));
+    if (draft?.department.trim()) labels.add(draft.department.trim());
+    return [
+      { value: '', label: 'Not set' },
+      ...Array.from(labels)
+        .sort((a, b) => a.localeCompare(b))
+        .map((label) => ({ value: label, label })),
+    ];
+  }, [departments, draft?.department]);
+
+  const designationOptions = React.useMemo(() => {
+    const labels = new Set(designations.map((d) => d.label));
+    if (draft?.designation.trim()) labels.add(draft.designation.trim());
+    return [
+      { value: '', label: 'Not set' },
+      ...Array.from(labels)
+        .sort((a, b) => a.localeCompare(b))
+        .map((label) => ({ value: label, label })),
+    ];
+  }, [designations, draft?.designation]);
+
+  async function handleSetTrack() {    setSaving(true);
     try {
       await attendanceApi.setCareerTrack(employeeId, {
         track,
@@ -376,112 +599,264 @@ export function EmployeeProfilePage({ employeeId }: Props) {
     );
   }
 
+  const view = editing && draft ? draft : null;
+  const displayName = view?.name.trim() || employee.name;
+  const displayDesignation = view?.designation || employee.designation;
+  const displayDepartment = view?.department || employee.department;
+  const displayPhone = view?.phone || employee.phone;
+  const displayCode = view?.employeeCode || employee.employeeCode;
+  const displayPin = view?.devicePin || employee.devicePin;
+  const displayJoined = view?.joiningDate || employee.joiningDate;
+  const displayActive = view ? view.isActive : employee.isActive;
+  const displayEmployment = view?.employmentType || employee.employmentType;
+
+  const displayEmail = view?.email || employee.email;
+  const displayAddress = view?.address || employee.address;
+  const displayNid = view?.nid || employee.nid;
+  const photoSrc = editing
+    ? photoPreview || employee.imageUrl
+    : employee.imageUrl;
+
   return (
     <PageShell
-      title={employee.name}
-      description={[employee.designation, employee.department]
+      title={displayName}
+      description={[displayDesignation, displayDepartment]
         .filter(Boolean)
         .join(' · ') || 'Employee profile'}
     >
       <div className="space-y-3">
-        {/* Compact identity strip */}
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex min-w-0 items-start gap-3">
-            <Avatar className="size-11 shrink-0 ring-1 ring-border">
-              {employee.imageUrl ? (
-                <AvatarImage src={employee.imageUrl} alt={employee.name} />
-              ) : null}
-              <AvatarFallback className="text-xs font-semibold">
-                {initials(employee.name)}
-              </AvatarFallback>
-            </Avatar>
-            <div className="min-w-0 space-y-1.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <h2 className="truncate text-[15px] font-semibold leading-none tracking-tight">
-                  {employee.name}
-                </h2>
-                {employee.employeeCode ? (
-                  <span className="font-mono text-[11px] text-muted-foreground">
-                    #{employee.employeeCode}
-                  </span>
-                ) : null}
-                <Badge
-                  variant={employee.isActive ? 'default' : 'secondary'}
-                  className="h-5 px-1.5 text-[10px]"
-                >
-                  {employee.isActive ? 'Active' : 'Inactive'}
-                </Badge>
-                {employee.careerTrack ? (
-                  <Badge variant="outline" className="h-5 px-1.5 text-[10px]">
-                    {TRACK_LABEL[employee.careerTrack]}
-                  </Badge>
-                ) : null}
-                {employee.employmentType ? (
-                  <Badge variant="outline" className="h-5 px-1.5 text-[10px]">
-                    {EMPLOYMENT_LABEL[employee.employmentType] ??
-                      employee.employmentType}
-                  </Badge>
-                ) : null}
-              </div>
-              <p className="text-[12px] leading-snug text-muted-foreground">
-                {[employee.designation, employee.department, employee.phone]
-                  .filter(Boolean)
-                  .join(' · ') || '—'}
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                <FactChip
-                  label="Joined"
-                  value={
-                    employee.joiningDate
-                      ? `${employee.joiningDate}`
-                      : '—'
-                  }
-                />
-                {employee.joiningDate ? (
-                  <FactChip
-                    label="Tenure"
-                    value={formatJobDuration(employee.joiningDate)}
+        {/* CV-style identity card */}
+        <section
+          className={
+            editing
+              ? 'overflow-hidden rounded-xl border border-primary/30 bg-card shadow-sm ring-1 ring-primary/15'
+              : 'overflow-hidden rounded-xl border bg-card shadow-sm'
+          }
+        >
+          <div className="flex flex-col gap-4 p-4 sm:flex-row sm:gap-5 sm:p-5">
+            {/* Passport photo — 35×45mm ratio (ICAO) */}
+            <div className="flex shrink-0 flex-col items-center gap-2 sm:items-start">
+              <div className="relative aspect-[35/45] w-[7.25rem] overflow-hidden rounded-sm border border-border bg-muted shadow-sm sm:w-32">
+                {photoSrc ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={photoSrc}
+                    alt={displayName}
+                    className="size-full object-cover object-[center_20%]"
                   />
-                ) : null}
-                {employee.careerTrackEndsOn ? (
-                  <FactChip
-                    label="Track ends"
-                    value={employee.careerTrackEndsOn}
-                    tone="warn"
-                  />
-                ) : null}
-                {employee.nextPromotionOn ? (
-                  <FactChip
-                    label="Next review"
-                    value={employee.nextPromotionOn}
-                    tone="ok"
-                  />
+                ) : (
+                  <div className="flex size-full items-center justify-center bg-gradient-to-b from-muted to-muted/50">
+                    <span className="text-base font-semibold tracking-tight text-foreground/65">
+                      {initials(displayName)}
+                    </span>
+                  </div>
+                )}
+                {editing ? (
+                  <>
+                    <input
+                      ref={photoInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="sr-only"
+                      onChange={(e) => onPickPhoto(e.target.files?.[0])}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => photoInputRef.current?.click()}
+                      className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-black/65 py-1.5 text-[10px] font-medium text-white backdrop-blur-sm"
+                    >
+                      <Camera className="size-3" />
+                      {photoSrc ? 'Change' : 'Add photo'}
+                    </button>
+                  </>
                 ) : null}
               </div>
             </div>
+
+            {/* CV body */}
+            <div className="min-w-0 flex-1 space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  {editing && draft ? (
+                    <Input
+                      className="h-10 max-w-lg text-lg font-semibold tracking-tight"
+                      value={draft.name}
+                      onChange={(e) => patchDraft('name', e.target.value)}
+                      placeholder="Full name"
+                    />
+                  ) : (
+                    <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">
+                      {displayName}
+                    </h2>
+                  )}
+                  <p className="text-[13px] font-medium text-foreground/90">
+                    {displayDesignation || 'Designation not set'}
+                    {displayDepartment ? (
+                      <span className="font-normal text-muted-foreground">
+                        {' '}
+                        · {displayDepartment}
+                      </span>
+                    ) : null}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <Badge
+                      variant={displayActive ? 'default' : 'secondary'}
+                      className="h-5 px-1.5 text-[10px]"
+                    >
+                      {displayActive ? 'Active' : 'Inactive'}
+                    </Badge>
+                    {displayCode ? (
+                      <Badge variant="outline" className="h-5 px-1.5 font-mono text-[10px]">
+                        #{displayCode}
+                      </Badge>
+                    ) : null}
+                    {employee.careerTrack ? (
+                      <Badge variant="outline" className="h-5 px-1.5 text-[10px]">
+                        {TRACK_LABEL[employee.careerTrack]}
+                      </Badge>
+                    ) : null}
+                    {displayEmployment ? (
+                      <Badge variant="outline" className="h-5 px-1.5 text-[10px]">
+                        {EMPLOYMENT_LABEL[displayEmployment] ?? displayEmployment}
+                      </Badge>
+                    ) : null}
+                    {displayPin ? (
+                      <Badge variant="outline" className="h-5 px-1.5 font-mono text-[10px]">
+                        PIN {displayPin}
+                      </Badge>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {!editing ? (
+                    <>
+                      <Button asChild variant="ghost" size="sm" className="h-8 px-2 text-xs">
+                        <Link href="/dashboard/hr/employees">
+                          <ArrowLeft className="mr-1 size-3.5" />
+                          Back
+                        </Link>
+                      </Button>
+                      <Button asChild variant="outline" size="sm" className="h-8 px-2.5 text-xs">
+                        <Link href="/dashboard/hr/payroll?tab=salaries">Salary</Link>
+                      </Button>
+                      <Can permission="attendance.manage">
+                        <Button
+                          size="sm"
+                          className="h-8 px-2.5 text-xs"
+                          onClick={startEditing}
+                        >
+                          <Pencil className="mr-1 size-3.5" />
+                          Edit
+                        </Button>
+                      </Can>
+                    </>
+                  ) : (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 px-2.5 text-xs"
+                        disabled={saving}
+                        onClick={cancelEditing}
+                      >
+                        <X className="mr-1 size-3.5" />
+                        Cancel
+                      </Button>
+                      <Button
+                        size="sm"
+                        className="h-8 px-2.5 text-xs"
+                        disabled={saving}
+                        onClick={() => void saveEditing()}
+                      >
+                        <Check className="mr-1 size-3.5" />
+                        {saving ? 'Saving…' : 'Save'}
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Contact grid — CV style */}
+              <div className="grid gap-x-4 gap-y-1.5 border-t border-border/70 pt-3 text-[12px] sm:grid-cols-2">
+                <div className="flex min-w-0 items-center gap-2 text-muted-foreground">
+                  <Phone className="size-3.5 shrink-0" />
+                  <span className="truncate text-foreground">
+                    {displayPhone || '—'}
+                  </span>
+                </div>
+                <div className="flex min-w-0 items-center gap-2 text-muted-foreground">
+                  <Mail className="size-3.5 shrink-0" />
+                  <span className="truncate text-foreground">
+                    {displayEmail || '—'}
+                  </span>
+                </div>
+                <div className="flex min-w-0 items-center gap-2 text-muted-foreground">
+                  <Building2 className="size-3.5 shrink-0" />
+                  <span className="truncate text-foreground">
+                    {[displayDepartment, displayDesignation]
+                      .filter(Boolean)
+                      .join(' · ') || '—'}
+                  </span>
+                </div>
+                <div className="flex min-w-0 items-center gap-2 text-muted-foreground">
+                  <IdCard className="size-3.5 shrink-0" />
+                  <span className="truncate text-foreground">
+                    NID {displayNid || '—'}
+                  </span>
+                </div>
+                <div className="flex min-w-0 items-start gap-2 text-muted-foreground sm:col-span-2">
+                  <MapPin className="mt-0.5 size-3.5 shrink-0" />
+                  <span className="text-foreground">
+                    {displayAddress || '—'}
+                  </span>
+                </div>
+              </div>
+
+              {editing ? (
+                <p className="text-[11px] font-medium text-primary">
+                  Editing on this page — update passport photo & fields below, then Save
+                </p>
+              ) : null}
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button asChild variant="ghost" size="sm" className="h-8 px-2 text-xs">
-              <Link href="/dashboard/hr/employees">
-                <ArrowLeft className="mr-1 size-3.5" />
-                Back
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="sm" className="h-8 px-2.5 text-xs">
-              <Link href="/dashboard/hr/payroll?tab=salaries">Salary</Link>
-            </Button>
-            <Can permission="attendance.manage">
-              <Button
-                size="sm"
-                className="h-8 px-2.5 text-xs"
-                onClick={() => setEditOpen(true)}
-              >
-                <Pencil className="mr-1 size-3.5" />
-                Edit
-              </Button>
-            </Can>
+
+          {/* CV meta footer */}
+          <div className="border-t bg-muted/25 px-4 py-3 sm:px-5">
+            <StatStrip
+              items={[
+                {
+                  label: 'Joined',
+                  value: displayJoined || '—',
+                },
+                {
+                  label: 'Tenure',
+                  value: displayJoined
+                    ? formatJobDuration(displayJoined)
+                    : '—',
+                },
+                {
+                  label: 'Code',
+                  value: displayCode || '—',
+                },
+                {
+                  label: 'PIN',
+                  value: displayPin || '—',
+                },
+                {
+                  label: 'Track ends',
+                  value: employee.careerTrackEndsOn || '—',
+                  tone: employee.careerTrackEndsOn ? 'warn' : 'default',
+                },
+                {
+                  label: 'Next review',
+                  value: employee.nextPromotionOn || '—',
+                  tone: employee.nextPromotionOn ? 'ok' : 'default',
+                },
+              ]}
+            />
           </div>
-        </div>
+        </section>
 
         <ProfileTabBar
           value={tab}
@@ -490,51 +865,359 @@ export function EmployeeProfilePage({ employeeId }: Props) {
         />
 
         {tab === 'overview' ? (
-          <div className="grid gap-3 lg:grid-cols-2">
-            <DensePanel title="Contact">
-              <DenseSection cols="tight">
-                <DenseField label="Phone" value={employee.phone} />
-                <DenseField label="Email" value={employee.email} />
-                <DenseField label="NID" value={employee.nid} />
-                <DenseField
-                  label="Address"
-                  value={employee.address}
-                  className="sm:col-span-2"
-                  wrap
-                />
-                <DenseField
-                  label="Emergency"
-                  value={[
-                    employee.emergencyContactName,
-                    employee.emergencyContactPhone,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                  className="sm:col-span-2"
-                  wrap
-                />
-              </DenseSection>
-            </DensePanel>
-            <DensePanel title="Work">
-              <DenseSection cols="tight">
-                <DenseField label="Designation" value={employee.designation} />
-                <DenseField label="Department" value={employee.department} />
-                <DenseField label="Manager" value={employee.managerName} />
-                <DenseField
-                  label="CRM login"
-                  value={employee.userEmail || employee.userName}
-                />
-                <DenseField label="Device PIN" value={employee.devicePin} />
-                <DenseField
-                  label="Shift"
-                  value={
-                    employee.workStartTime && employee.workEndTime
-                      ? `${employee.workStartTime}–${employee.workEndTime}`
-                      : 'Org default'
-                  }
-                />
-              </DenseSection>
-            </DensePanel>
+          <div className="space-y-3">
+            <div className="grid gap-3 lg:grid-cols-3">
+              <DensePanel title="Contact" className="lg:col-span-1">
+                <DenseSection cols="pair">
+                  <EditableDenseField
+                    label="Phone"
+                    editing={editing}
+                    value={view?.phone ?? employee.phone}
+                    onChange={(v) => patchDraft('phone', v)}
+                  />
+                  <EditableDenseField
+                    label="Email"
+                    editing={editing}
+                    type="email"
+                    value={view?.email ?? employee.email}
+                    onChange={(v) => patchDraft('email', v)}
+                  />
+                  <EditableDenseField
+                    label="NID"
+                    editing={editing}
+                    value={view?.nid ?? employee.nid}
+                    onChange={(v) => patchDraft('nid', v)}
+                  />
+                  <EditableDenseField
+                    label="Date of birth"
+                    editing={editing}
+                    type="date"
+                    value={view?.dateOfBirth ?? employee.dateOfBirth}
+                    onChange={(v) => patchDraft('dateOfBirth', v)}
+                  />
+                  <EditableDenseField
+                    label="Gender"
+                    editing={editing}
+                    value={view?.gender ?? employee.gender}
+                  >
+                    {editing && draft ? (
+                      <FormSelect
+                        value={draft.gender}
+                        onChange={(v) =>
+                          patchDraft('gender', v as EmployeeGender | '')
+                        }
+                        options={GENDER_OPTIONS}
+                      />
+                    ) : null}
+                  </EditableDenseField>
+                  <EditableDenseField
+                    label="Emergency name"
+                    editing={editing}
+                    value={
+                      view?.emergencyContactName ?? employee.emergencyContactName
+                    }
+                    onChange={(v) => patchDraft('emergencyContactName', v)}
+                  />
+                  <EditableDenseField
+                    label="Emergency phone"
+                    editing={editing}
+                    value={
+                      view?.emergencyContactPhone ??
+                      employee.emergencyContactPhone
+                    }
+                    onChange={(v) => patchDraft('emergencyContactPhone', v)}
+                  />
+                  <EditableDenseField
+                    label="Address"
+                    editing={editing}
+                    value={view?.address ?? employee.address}
+                    onChange={(v) => patchDraft('address', v)}
+                    className="sm:col-span-2"
+                    wrap
+                  />
+                </DenseSection>
+              </DensePanel>
+
+              <DensePanel title="Work" className="lg:col-span-1">
+                <DenseSection cols="pair">
+                  <EditableDenseField
+                    label="Designation"
+                    editing={editing}
+                    value={view?.designation ?? employee.designation}
+                  >
+                    {editing && draft ? (
+                      <FormSelect
+                        value={draft.designation}
+                        onChange={(v) => patchDraft('designation', v)}
+                        options={designationOptions}
+                      />
+                    ) : null}
+                  </EditableDenseField>
+                  <EditableDenseField
+                    label="Department"
+                    editing={editing}
+                    value={view?.department ?? employee.department}
+                  >
+                    {editing && draft ? (
+                      <FormSelect
+                        value={draft.department}
+                        onChange={(v) => patchDraft('department', v)}
+                        options={departmentOptions}
+                      />
+                    ) : null}
+                  </EditableDenseField>
+                  <EditableDenseField
+                    label="Manager"
+                    editing={editing}
+                    value={
+                      editing
+                        ? managerOptions.find(
+                            (o) => o.value === (draft?.managerUserId ?? ''),
+                          )?.label
+                        : employee.managerName
+                    }
+                  >
+                    {editing && draft ? (
+                      <FormSelect
+                        value={draft.managerUserId}
+                        onChange={(v) => patchDraft('managerUserId', v)}
+                        options={managerOptions}
+                      />
+                    ) : null}
+                  </EditableDenseField>
+                  <EditableDenseField
+                    label="CRM login"
+                    editing={editing}
+                    value={
+                      editing
+                        ? userOptions.find(
+                            (o) => o.value === (draft?.userId ?? ''),
+                          )?.label
+                        : employee.userEmail || employee.userName
+                    }
+                  >
+                    {editing && draft ? (
+                      <FormSelect
+                        value={draft.userId}
+                        onChange={(v) => patchDraft('userId', v)}
+                        options={userOptions}
+                      />
+                    ) : null}
+                  </EditableDenseField>
+                  <EditableDenseField
+                    label="Device PIN"
+                    editing={editing}
+                    value={view?.devicePin ?? employee.devicePin}
+                    onChange={(v) => patchDraft('devicePin', v)}
+                  />
+                  <EditableDenseField
+                    label="Employee code"
+                    editing={editing}
+                    value={view?.employeeCode ?? employee.employeeCode}
+                    onChange={(v) => patchDraft('employeeCode', v)}
+                  />
+                  {editing ? (
+                    <>
+                      <EditableDenseField
+                        label="Shift start"
+                        editing
+                        type="time"
+                        value={draft?.workStartTime ?? ''}
+                        onChange={(v) => patchDraft('workStartTime', v)}
+                      />
+                      <EditableDenseField
+                        label="Shift end"
+                        editing
+                        type="time"
+                        value={draft?.workEndTime ?? ''}
+                        onChange={(v) => patchDraft('workEndTime', v)}
+                      />
+                    </>
+                  ) : (
+                    <DenseField
+                      label="Shift"
+                      value={
+                        employee.workStartTime && employee.workEndTime
+                          ? `${employee.workStartTime}–${employee.workEndTime}`
+                          : 'Org default'
+                      }
+                      className="sm:col-span-2"
+                    />
+                  )}
+                  <EditableDenseField
+                    label="Employment"
+                    editing={editing}
+                    value={
+                      EMPLOYMENT_LABEL[
+                        (view?.employmentType ||
+                          employee.employmentType ||
+                          '') as string
+                      ] ??
+                      view?.employmentType ??
+                      employee.employmentType
+                    }
+                  >
+                    {editing && draft ? (
+                      <FormSelect
+                        value={draft.employmentType}
+                        onChange={(v) =>
+                          patchDraft('employmentType', v as EmploymentType | '')
+                        }
+                        options={EMPLOYMENT_OPTIONS}
+                      />
+                    ) : null}
+                  </EditableDenseField>
+                  <EditableDenseField
+                    label="Status"
+                    editing={editing}
+                    value={displayActive ? 'Active' : 'Inactive'}
+                  >
+                    {editing && draft ? (
+                      <FormSelect
+                        value={draft.isActive ? 'active' : 'inactive'}
+                        onChange={(v) =>
+                          patchDraft('isActive', v === 'active')
+                        }
+                        options={[
+                          { value: 'active', label: 'Active' },
+                          { value: 'inactive', label: 'Inactive' },
+                        ]}
+                      />
+                    ) : null}
+                  </EditableDenseField>
+                  <DenseField
+                    label="Career track"
+                    value={
+                      employee.careerTrack
+                        ? TRACK_LABEL[employee.careerTrack]
+                        : null
+                    }
+                  />
+                  <EditableDenseField
+                    label="Joined"
+                    editing={editing}
+                    type="date"
+                    value={view?.joiningDate ?? employee.joiningDate}
+                    onChange={(v) => patchDraft('joiningDate', v)}
+                  />
+                </DenseSection>
+              </DensePanel>
+
+              <DensePanel title="Career snapshot" className="lg:col-span-1">
+                <DenseSection cols="pair">
+                  <DenseField
+                    label="Track ends"
+                    value={employee.careerTrackEndsOn}
+                  />
+                  <DenseField
+                    label="Remind (days)"
+                    value={employee.careerRemindDaysBefore}
+                  />
+                  <DenseField
+                    label="Next promotion"
+                    value={employee.nextPromotionOn}
+                  />
+                  <DenseField
+                    label="Promo remind"
+                    value={employee.promotionRemindDaysBefore}
+                  />
+                  <DenseField
+                    label="Status"
+                    value={displayActive ? 'Active' : 'Inactive'}
+                  />
+                  <DenseField
+                    label="Employee code"
+                    value={displayCode}
+                  />
+                </DenseSection>
+                {!editing ? (
+                  <div className="mt-3 flex flex-wrap gap-1.5 border-t pt-3">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-[11px]"
+                      onClick={() => setTab('career')}
+                    >
+                      Open Career
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-[11px]"
+                      onClick={() => setTab('attendance')}
+                    >
+                      Attendance
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-[11px]"
+                      onClick={() => setTab('leave')}
+                    >
+                      Leave
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-[11px]"
+                      onClick={() => setTab('timeline')}
+                    >
+                      Timeline
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="mt-3 border-t pt-3 text-[11px] text-muted-foreground">
+                    Career track / promotion dates are edited in the Career tab
+                    after you save.
+                  </p>
+                )}
+              </DensePanel>
+            </div>
+
+            {!editing ? (
+              <DensePanel title="Quick links">
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                  {[
+                    {
+                      tab: 'salary' as const,
+                      label: 'Salary profile',
+                      hint: 'Payslips & basic',
+                    },
+                    {
+                      tab: 'roster' as const,
+                      label: 'Roster',
+                      hint: 'Upcoming shifts',
+                    },
+                    {
+                      tab: 'assets' as const,
+                      label: 'Assets',
+                      hint: 'Laptop / phone',
+                    },
+                    {
+                      tab: 'access' as const,
+                      label: 'Access',
+                      hint: 'CRM & manager',
+                    },
+                  ].map((item) => (
+                    <button
+                      key={item.tab}
+                      type="button"
+                      onClick={() => setTab(item.tab)}
+                      className="rounded-md border bg-muted/15 px-3 py-2.5 text-left transition-colors hover:bg-muted/30"
+                    >
+                      <p className="text-[13px] font-medium">{item.label}</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {item.hint}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              </DensePanel>
+            ) : null}
           </div>
         ) : null}
 
@@ -840,19 +1523,6 @@ export function EmployeeProfilePage({ employeeId }: Props) {
           </div>
         ) : null}
       </div>
-
-      <EmployeeFormDialog
-        open={editOpen}
-        onClose={() => setEditOpen(false)}
-        onSaved={() => {
-          setEditOpen(false);
-          void load();
-        }}
-        initial={employee}
-        users={users}
-        departments={departments}
-        designations={designations}
-      />
     </PageShell>
   );
 }

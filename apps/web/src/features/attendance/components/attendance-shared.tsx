@@ -157,7 +157,9 @@ function statusBadge(row: AttendanceDailyRow) {
             ? 'Weekend'
             : row.status === 'holiday'
               ? 'Holiday'
-              : row.status);
+              : row.status === 'upcoming'
+                ? '—'
+                : row.status);
 
   const isOutLeave =
     row.status === 'leave' ||
@@ -202,6 +204,16 @@ function statusBadge(row: AttendanceDailyRow) {
     return (
       <Badge variant="secondary" className="text-[10px]">
         {label}
+      </Badge>
+    );
+  }
+  if (row.status === 'upcoming') {
+    return (
+      <Badge
+        variant="outline"
+        className="text-[10px] font-normal text-muted-foreground"
+      >
+        —
       </Badge>
     );
   }
@@ -618,9 +630,31 @@ export function AttendanceDailyTable(
         accessorKey: 'date',
         header: 'Date',
         meta: { priority: 'primary', label: 'Date' },
-        cell: ({ row }) => (
-          <span className="whitespace-nowrap font-medium">{row.original.date}</span>
-        ),
+        cell: ({ row }) => {
+          const ymd = row.original.date;
+          let dayLabel = '';
+          try {
+            const [y, m, d] = ymd.split('-').map(Number);
+            if (y && m && d) {
+              dayLabel = new Intl.DateTimeFormat('en-US', {
+                weekday: 'short',
+                timeZone: 'UTC',
+              }).format(new Date(Date.UTC(y, m - 1, d)));
+            }
+          } catch {
+            dayLabel = '';
+          }
+          return (
+            <span className="whitespace-nowrap font-medium">
+              {ymd}
+              {dayLabel ? (
+                <span className="ml-1.5 font-normal text-muted-foreground">
+                  {dayLabel}
+                </span>
+              ) : null}
+            </span>
+          );
+        },
       },
     ];
     if (showEmployee) {

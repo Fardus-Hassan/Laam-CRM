@@ -431,6 +431,8 @@ export const attendanceDayStatusSchema = z.enum([
   'holiday',
   'leave',
   'no_shift',
+  /** Future duty day in month view — not absent yet */
+  'upcoming',
 ]);
 export type AttendanceDayStatus = z.infer<typeof attendanceDayStatusSchema>;
 
@@ -495,6 +497,7 @@ export const attendanceDailyStatusFilterSchema = z.enum([
   'holiday',
   'leave',
   'no_shift',
+  'upcoming',
   'late',
   'early_leave',
 ]);

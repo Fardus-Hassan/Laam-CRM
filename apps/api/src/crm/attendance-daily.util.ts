@@ -351,6 +351,7 @@ function computeDisplayStatus(
   if (status === 'weekend') return 'Weekend';
   if (status === 'holiday') return 'Holiday';
   if (status === 'no_shift') return 'no_shift';
+  if (status === 'upcoming') return '—';
 
   const typeName = leaveMeta?.leaveTypeName?.trim() || 'Leave';
   if (status === 'leave') {
@@ -403,7 +404,8 @@ export function summarizeDailyRows(
     if (
       row.status !== 'weekend' &&
       row.status !== 'holiday' &&
-      row.status !== 'no_shift'
+      row.status !== 'no_shift' &&
+      row.status !== 'upcoming'
     ) {
       totalWorkingDays += 1;
     }
