@@ -87,11 +87,6 @@ export const payrollApi = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
-  seedFromTemplate: () =>
-    apiRequest<{ created: number }>(`${base}/profiles/seed-from-template`, {
-      method: 'POST',
-      body: JSON.stringify({}),
-    }),
   listPeriods: () => apiRequest<PayrollPeriod[]>(`${base}/periods`),
   getPeriod: (yearMonth: string) =>
     apiRequest<PayrollPeriod>(

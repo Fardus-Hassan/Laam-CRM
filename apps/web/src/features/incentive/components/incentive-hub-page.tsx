@@ -14,7 +14,6 @@ import {
   Edit2,
   Lock,
   Plus,
-  RefreshCw,
   Save,
   Trash2,
   Unlock,
@@ -366,21 +365,6 @@ export function IncentiveHubPage() {
                   <Link href="/dashboard/users?view=team">Create teams in Users</Link>
                 </Button>
               ) : null}
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() =>
-                  void runAction(
-                    () => incentiveApi.seedSyncMissing(),
-                    'Missing seed plans attached; Users team members synced',
-                  )
-                }
-              >
-                <RefreshCw className="size-4" />
-                Sync teams & plans
-              </Button>
               <Button
                 type="button"
                 size="sm"
