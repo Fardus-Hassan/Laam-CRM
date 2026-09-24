@@ -1,0 +1,34 @@
+-- Early leave / OT payroll config + line fields + PPC stock flag
+
+ALTER TABLE "PayrollOrgSettings"
+  ADD COLUMN IF NOT EXISTS "earlyLeaveEveryDays" INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE "PayrollOrgSettings"
+  ADD COLUMN IF NOT EXISTS "earlyLeaveDeductDays" DOUBLE PRECISION NOT NULL DEFAULT 1;
+
+ALTER TABLE "PayrollOrgSettings"
+  ADD COLUMN IF NOT EXISTS "overtimeEnabled" BOOLEAN NOT NULL DEFAULT false;
+
+ALTER TABLE "PayrollOrgSettings"
+  ADD COLUMN IF NOT EXISTS "overtimeGraceMinutes" INTEGER NOT NULL DEFAULT 15;
+
+ALTER TABLE "PayrollOrgSettings"
+  ADD COLUMN IF NOT EXISTS "overtimeHoursPerDay" DOUBLE PRECISION NOT NULL DEFAULT 8;
+
+ALTER TABLE "PayrollOrgSettings"
+  ADD COLUMN IF NOT EXISTS "overtimeMultiplier" DOUBLE PRECISION NOT NULL DEFAULT 1.5;
+
+ALTER TABLE "PayrollOrgSettings"
+  ADD COLUMN IF NOT EXISTS "ppcRequireSeparateApprover" BOOLEAN NOT NULL DEFAULT true;
+
+ALTER TABLE "PayrollLines"
+  ADD COLUMN IF NOT EXISTS "earlyLeaveDeductionBdt" DOUBLE PRECISION NOT NULL DEFAULT 0;
+
+ALTER TABLE "PayrollLines"
+  ADD COLUMN IF NOT EXISTS "overtimeMinutes" INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE "PayrollLines"
+  ADD COLUMN IF NOT EXISTS "overtimePayBdt" DOUBLE PRECISION NOT NULL DEFAULT 0;
+
+ALTER TABLE "StaffProductPurchases"
+  ADD COLUMN IF NOT EXISTS "stockAdjusted" BOOLEAN NOT NULL DEFAULT false;

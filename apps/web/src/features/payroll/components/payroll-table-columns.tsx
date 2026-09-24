@@ -101,6 +101,52 @@ export function buildPayrollLineColumns(actions: {
       ),
     },
     {
+      id: 'elDed',
+      header: 'EL',
+      meta: {
+        priority: 'hidden-mobile',
+        label: 'Early leave deduction',
+        align: 'middle',
+      },
+      cell: ({ row }) => {
+        const n = row.original.earlyLeaveDeductionBdt ?? 0;
+        if (!n) return <span className="text-muted-foreground">—</span>;
+        return (
+          <span className="tabular-nums text-amber-800 dark:text-amber-300">
+            ৳{money(n)}
+          </span>
+        );
+      },
+    },
+    {
+      id: 'otPay',
+      header: 'OT',
+      meta: { priority: 'hidden-mobile', label: 'Overtime pay', align: 'middle' },
+      cell: ({ row }) => {
+        const n = row.original.overtimePayBdt ?? 0;
+        if (!n) return <span className="text-muted-foreground">—</span>;
+        return (
+          <span className="tabular-nums text-emerald-800 dark:text-emerald-300">
+            ৳{money(n)}
+          </span>
+        );
+      },
+    },
+    {
+      id: 'ppc',
+      header: 'PPC',
+      meta: { priority: 'hidden-mobile', label: 'PPC', align: 'middle' },
+      cell: ({ row }) => {
+        const n = row.original.productPurchaseDeductionBdt ?? 0;
+        if (!n) return <span className="text-muted-foreground">—</span>;
+        return (
+          <span className="tabular-nums text-amber-800 dark:text-amber-300">
+            ৳{money(n)}
+          </span>
+        );
+      },
+    },
+    {
       id: 'net',
       accessorKey: 'netBdt',
       header: 'Net',

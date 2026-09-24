@@ -2,6 +2,7 @@ import type {
   AttendanceAlertItem,
   AttendanceDailyRow,
   AttendanceDayStatus,
+  AttendanceLeaveDayMeta,
   AttendancePeriodSummary,
   AttendancePolicy,
   AttendanceTodayAlerts,
@@ -198,6 +199,11 @@ export function buildDailyRow(input: {
    * `full` | `am` | `pm`. Omit/undefined = not on leave.
    */
   leaveDayPart?: 'full' | 'am' | 'pm' | null;
+  /**
+   * Leave overlay (approved or pending) for display / period leave counts.
+   * Pending never drives attendance status — only displayStatus.
+   */
+  leaveMeta?: AttendanceLeaveDayMeta | null;
   /** Roster marked this day as off / no duty. */
   isRosterOff?: boolean;
   /**
@@ -220,7 +226,12 @@ export function buildDailyRow(input: {
   const sorted = [...input.punches].sort((a, b) => a.getTime() - b.getTime());
   const checkIn = sorted[0] ?? null;
   const checkOut = sorted.length > 1 ? sorted[sorted.length - 1]! : null;
-  const leavePart = input.leaveDayPart ?? null;
+  // Only approved leave affects day status (payroll / absence).
+  const leavePart =
+    input.leaveDayPart ??
+    (input.leaveMeta?.requestStatus === 'approved'
+      ? input.leaveMeta.dayPart
+      : null);
   let startMin = parseHmToMinutes(policy.workStartTime);
   let endMin = parseHmToMinutes(policy.workEndTime);
   const overnight = endMin <= startMin;
@@ -259,6 +270,7 @@ export function buildDailyRow(input: {
 
   let lateMinutes = 0;
   let earlyLeaveMinutes = 0;
+  let overtimeMinutes = 0;
   let workedMinutes = 0;
 
   // Effective schedule for late/early when half-day leave applies.
@@ -287,6 +299,7 @@ export function buildDailyRow(input: {
     );
     const end = effectiveEnd - policy.earlyLeaveGraceMinutes;
     earlyLeaveMinutes = Math.max(0, end - outMin);
+    overtimeMinutes = Math.max(0, outMin - effectiveEnd);
     if (checkIn) {
       workedMinutes = Math.max(
         0,
@@ -296,6 +309,13 @@ export function buildDailyRow(input: {
   } else if (checkIn && sorted.length === 1) {
     workedMinutes = 0;
   }
+
+  const leaveMeta = input.leaveMeta ?? null;
+  const leaveTypeName = leaveMeta?.leaveTypeName ?? null;
+  const leaveRequestStatus =
+    leaveMeta?.requestStatus ?? (leavePart ? ('approved' as const) : null);
+  const leaveDayPartOut = leaveMeta?.dayPart ?? leavePart ?? null;
+  const leaveIsUnpaid = leaveMeta?.isUnpaid ?? false;
 
   return {
     date: input.date,
@@ -310,10 +330,43 @@ export function buildDailyRow(input: {
     workedMinutes,
     lateMinutes,
     earlyLeaveMinutes,
+    overtimeMinutes,
     isLate: status === 'present' && lateMinutes > 0,
     isEarlyLeave: status === 'present' && earlyLeaveMinutes > 0 && !!checkOut,
+    isOvertime: status === 'present' && overtimeMinutes > 0 && !!checkOut,
     punchCount: sorted.length,
+    leaveTypeName,
+    leaveRequestStatus,
+    leaveDayPart: leaveDayPartOut,
+    leaveIsUnpaid,
+    displayStatus: computeDisplayStatus(status, leaveMeta),
   };
+}
+
+function computeDisplayStatus(
+  status: AttendanceDayStatus,
+  leaveMeta: AttendanceLeaveDayMeta | null,
+): string {
+  if (status === 'present') return 'Present';
+  if (status === 'weekend') return 'Weekend';
+  if (status === 'holiday') return 'Holiday';
+  if (status === 'no_shift') return 'no_shift';
+  if (status === 'upcoming') return '—';
+
+  const typeName = leaveMeta?.leaveTypeName?.trim() || 'Leave';
+  if (status === 'leave') {
+    return `Out · ${typeName} · Approved`;
+  }
+  if (status === 'absent') {
+    if (leaveMeta?.requestStatus === 'pending') {
+      return `Out · ${typeName} · Applied`;
+    }
+    if (leaveMeta?.requestStatus === 'approved') {
+      return `Out · ${typeName} · Approved`;
+    }
+    return 'Out · Absent';
+  }
+  return status;
 }
 
 export function summarizeDailyRows(
@@ -327,7 +380,13 @@ export function summarizeDailyRows(
   let weekendDays = 0;
   let lateCheckIns = 0;
   let earlyCheckOuts = 0;
+  let overtimeDays = 0;
+  let totalOvertimeMinutes = 0;
   let totalWorkedMinutes = 0;
+  let totalWorkingDays = 0;
+  let totalApprovedLeave = 0;
+  let totalUnpaidLeave = 0;
+  let totalHalfDayLeave = 0;
 
   for (const row of rows) {
     if (row.status === 'present') presentDays += 1;
@@ -335,7 +394,36 @@ export function summarizeDailyRows(
     if (row.status === 'weekend') weekendDays += 1;
     if (row.isLate) lateCheckIns += 1;
     if (row.isEarlyLeave) earlyCheckOuts += 1;
+    const ot = row.overtimeMinutes ?? 0;
+    if (ot > 0 || row.isOvertime) {
+      overtimeDays += 1;
+      totalOvertimeMinutes += ot;
+    }
     totalWorkedMinutes += row.workedMinutes;
+
+    if (
+      row.status !== 'weekend' &&
+      row.status !== 'holiday' &&
+      row.status !== 'no_shift' &&
+      row.status !== 'upcoming'
+    ) {
+      totalWorkingDays += 1;
+    }
+
+    // Leave day counts use approved leave meta only (pending is display-only).
+    if (
+      row.leaveRequestStatus === 'approved' &&
+      (row.leaveDayPart === 'full' ||
+        row.leaveDayPart === 'am' ||
+        row.leaveDayPart === 'pm')
+    ) {
+      const days = row.leaveDayPart === 'full' ? 1 : 0.5;
+      if (row.leaveIsUnpaid) totalUnpaidLeave += days;
+      else totalApprovedLeave += days;
+      if (row.leaveDayPart === 'am' || row.leaveDayPart === 'pm') {
+        totalHalfDayLeave += 1;
+      }
+    }
   }
 
   return {
@@ -349,6 +437,19 @@ export function summarizeDailyRows(
     earlyCheckOuts,
     totalWorkedMinutes,
     workingDays: presentDays + absentDays,
+    totalWorkingDays,
+    totalPresent: presentDays,
+    totalAbsent: absentDays,
+    totalApprovedLeave,
+    totalUnpaidLeave,
+    totalHalfDayLeave,
+    totalLate: lateCheckIns,
+    totalEarlyLeave: earlyCheckOuts,
+    earlyLeaveDays: earlyCheckOuts,
+    overtimeDays,
+    totalOvertimeMinutes,
+    /** @deprecated alias of overtimeDays */
+    extraDutyDays: overtimeDays,
   };
 }
 

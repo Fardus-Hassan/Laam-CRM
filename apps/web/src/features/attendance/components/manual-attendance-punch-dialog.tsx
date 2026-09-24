@@ -1,12 +1,10 @@
 'use client';
 
 import * as React from 'react';
-import type { AttendanceEmployee } from '@laam/types';
 import { toast } from 'sonner';
 
 import { FormField } from '@/components/form/form-field';
 import { FormInput } from '@/components/form/form-input';
-import { FormSelect } from '@/components/form/form-select';
 import { FormTextarea } from '@/components/form/form-textarea';
 import { Button } from '@/components/ui/button';
 import {
@@ -21,18 +19,17 @@ import {
   formatHmAmPm,
   todayInTimeZone,
 } from '@/features/attendance/components/attendance-shared';
+import { EmployeePicker } from '@/features/employees/components/employee-picker';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
 
 export function ManualAttendancePunchDialog({
   open,
   onOpenChange,
-  employees,
   defaultEmployeeId,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  employees: AttendanceEmployee[];
   defaultEmployeeId?: string;
   onSaved?: () => void | Promise<void>;
 }) {
@@ -51,13 +48,13 @@ export function ManualAttendancePunchDialog({
     setNote('');
   }, [open, defaultEmployeeId, today]);
 
-  async function handleSave() {
+  async function submit() {
     if (!employeeId) {
       toast.error('Select an employee');
       return;
     }
     if (note.trim().length < 3) {
-      toast.error('Add a short reason (min 3 characters)');
+      toast.error('Note must be at least 3 characters');
       return;
     }
     setSaving(true);
@@ -68,7 +65,7 @@ export function ManualAttendancePunchDialog({
         time,
         note: note.trim(),
       });
-      toast.success('Manual punch added');
+      toast.success(`Punch added · ${formatHmAmPm(time)}`);
       onOpenChange(false);
       await onSaved?.();
     } catch (error) {
@@ -85,50 +82,33 @@ export function ManualAttendancePunchDialog({
           <DialogTitle>Add manual punch</DialogTitle>
         </DialogHeader>
         <div className="space-y-3 py-1">
-          <p className="text-xs text-muted-foreground">
-            Bangladesh time ({ATTENDANCE_TIMEZONE}). Use this to correct a missing
-            check-in/out. Reason is required for audit.
-          </p>
-          <FormField label="Employee" required>
-            <FormSelect
+          <FormField label="Employee">
+            <EmployeePicker
               value={employeeId}
               onChange={setEmployeeId}
               placeholder="Select employee"
-              searchPlaceholder="Search employee…"
-              options={employees.map((e) => ({
-                value: e.id,
-                label: e.name,
-                description: `PIN ${e.devicePin}`,
-              }))}
-              portal
             />
           </FormField>
-          <div className="grid grid-cols-2 gap-3">
-            <FormField label="Date" required>
-              <FormInput
-                type="date"
-                value={date}
-                max={today}
-                onChange={(e) => setDate(e.target.value)}
-              />
-            </FormField>
-            <FormField label="Time" required>
-              <FormInput
-                type="time"
-                value={time}
-                onChange={(e) => setTime(e.target.value)}
-              />
-              <p className="text-[11px] text-muted-foreground">
-                Shows as {formatHmAmPm(time)}
-              </p>
-            </FormField>
-          </div>
-          <FormField label="Reason / note" required>
+          <FormField label="Date">
+            <FormInput
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+          </FormField>
+          <FormField label="Time">
+            <FormInput
+              type="time"
+              value={time}
+              onChange={(e) => setTime(e.target.value)}
+            />
+          </FormField>
+          <FormField label="Note">
             <FormTextarea
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="e.g. Device missed check-out — confirmed with manager"
-              rows={3}
+              rows={2}
+              placeholder="Forgot to punch / device offline…"
             />
           </FormField>
         </div>
@@ -141,8 +121,8 @@ export function ManualAttendancePunchDialog({
           >
             Cancel
           </Button>
-          <Button type="button" onClick={() => void handleSave()} disabled={saving}>
-            {saving ? 'Saving…' : 'Add punch'}
+          <Button type="button" onClick={() => void submit()} disabled={saving}>
+            {saving ? 'Saving…' : 'Save punch'}
           </Button>
         </DialogFooter>
       </DialogContent>

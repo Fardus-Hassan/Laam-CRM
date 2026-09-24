@@ -98,6 +98,10 @@ import { RosterController } from './roster.controller';
 import { RosterService } from './roster.service';
 import { PayrollController } from './payroll.controller';
 import { PayrollService } from './payroll.service';
+import { StaffProductPurchaseController } from './staff-product-purchase.controller';
+import { StaffProductPurchaseService } from './staff-product-purchase.service';
+import { EmployeeCareerService } from './employee-career.service';
+import { EmployeeAssetService } from './employee-asset.service';
 import { ZktecoAdmsController } from './zkteco-adms.controller';
 
 @Module({
@@ -153,6 +157,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     LeaveKioskController,
     RosterController,
     PayrollController,
+    StaffProductPurchaseController,
     ZktecoAdmsController,
   ],
   providers: [
@@ -175,6 +180,9 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     LeaveService,
     RosterService,
     PayrollService,
+    StaffProductPurchaseService,
+    EmployeeCareerService,
+    EmployeeAssetService,
     AttendanceService,
     HrPeopleService,
     OrdersService,

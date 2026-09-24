@@ -1,6 +1,7 @@
 import type {
   AttendanceConnectionInfo,
   AttendanceCorrectionRequest,
+  AttendanceDailyListResult,
   AttendanceDailyRow,
   AttendanceDevice,
   AttendanceEmployee,
@@ -9,40 +10,51 @@ import type {
   AttendancePolicy,
   AttendancePunch,
   AttendanceTodayAlerts,
+  CompleteEmployeePromotionPayload,
   CreateAttendanceCorrectionRequestPayload,
   CreateAttendanceDevicePayload,
   CreateAttendanceEmployeePayload,
+  CreateEmployeeAssetPayload,
   CreateHrOrgOptionPayload,
   CreateManualAttendancePunchPayload,
+  EmployeeAsset,
+  EmployeeCareerDueItem,
+  EmployeeCareerEvent,
+  ExtendEmployeeCareerTrackPayload,
   HrOrgOption,
   HrOrgOptionKind,
+  ListAttendanceDailyQuery,
   ListAttendanceEmployeesQuery,
   AttendanceEmployeeListResult,
+  MakeEmployeePermanentPayload,
   ReviewAttendanceCorrectionRequestPayload,
+  SetEmployeeCareerTrackPayload,
+  SetEmployeePromotionReviewPayload,
   SimulateAttendancePunchPayload,
   UpdateAttendanceDevicePayload,
   UpdateAttendanceEmployeePayload,
   UpdateAttendancePolicyPayload,
+  UpdateEmployeeAssetPayload,
   UpdateHrOrgOptionPayload,
 } from '@laam/types';
 
 import { apiRequest } from '@/lib/api/client';
+import { coercePagedResult } from '@/lib/api/paged-result';
 
 const base = '/crm/attendance';
 
-function rangeQuery(
-  from: string,
-  to: string,
-  filters?: {
-    employeeId?: string;
-    teamId?: string;
-    customRoleId?: string;
-  },
-) {
-  const q = new URLSearchParams({ from, to });
-  if (filters?.employeeId) q.set('employeeId', filters.employeeId);
-  if (filters?.teamId) q.set('teamId', filters.teamId);
-  if (filters?.customRoleId) q.set('customRoleId', filters.customRoleId);
+function dailyQuery(filters: ListAttendanceDailyQuery): string {
+  const q = new URLSearchParams({ from: filters.from, to: filters.to });
+  if (filters.employeeId) q.set('employeeId', filters.employeeId);
+  if (filters.teamId) q.set('teamId', filters.teamId);
+  if (filters.customRoleId) q.set('customRoleId', filters.customRoleId);
+  if (filters.q?.trim()) q.set('q', filters.q.trim());
+  if (filters.status && filters.status !== 'all') {
+    q.set('status', filters.status);
+  }
+  if (filters.page != null) q.set('page', String(filters.page));
+  if (filters.pageSize != null) q.set('pageSize', String(filters.pageSize));
+  if (filters.sortDir) q.set('sortDir', filters.sortDir);
   return `?${q.toString()}`;
 }
 
@@ -74,18 +86,20 @@ export const attendanceApi = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
-  listDaily: (
-    from: string,
-    to: string,
-    filters?: {
-      employeeId?: string;
-      teamId?: string;
-      customRoleId?: string;
-    },
-  ) =>
-    apiRequest<AttendanceDailyRow[]>(
-      `${base}/daily${rangeQuery(from, to, filters)}`,
+  listDaily: (filters: ListAttendanceDailyQuery) =>
+    apiRequest<AttendanceDailyRow[] | AttendanceDailyListResult>(
+      `${base}/daily${dailyQuery(filters)}`,
     ),
+  listDailyPaged: async (filters: ListAttendanceDailyQuery) => {
+    const page = filters.page ?? 1;
+    const pageSize = filters.pageSize ?? 25;
+    const result = await attendanceApi.listDaily({
+      ...filters,
+      page,
+      pageSize,
+    });
+    return coercePagedResult(result, page, pageSize);
+  },
   summary: (
     from: string,
     to: string,
@@ -94,18 +108,25 @@ export const attendanceApi = {
       teamId?: string;
       customRoleId?: string;
     },
-  ) =>
-    apiRequest<AttendancePeriodSummary>(
-      `${base}/summary${rangeQuery(from, to, filters)}`,
-    ),
+  ) => {
+    const q = new URLSearchParams({ from, to });
+    if (filters?.employeeId) q.set('employeeId', filters.employeeId);
+    if (filters?.teamId) q.set('teamId', filters.teamId);
+    if (filters?.customRoleId) q.set('customRoleId', filters.customRoleId);
+    return apiRequest<AttendancePeriodSummary>(`${base}/summary?${q.toString()}`);
+  },
   todayAlerts: () =>
     apiRequest<AttendanceTodayAlerts>(`${base}/alerts/today`),
-  myDaily: (from: string, to: string) =>
-    apiRequest<AttendanceDailyRow[]>(`${base}/me/daily${rangeQuery(from, to)}`),
-  mySummary: (from: string, to: string) =>
-    apiRequest<AttendancePeriodSummary>(
-      `${base}/me/summary${rangeQuery(from, to)}`,
-    ),
+  myDaily: (from: string, to: string) => {
+    const q = new URLSearchParams({ from, to });
+    return apiRequest<AttendanceDailyRow[]>(`${base}/me/daily?${q.toString()}`);
+  },
+  mySummary: (from: string, to: string) => {
+    const q = new URLSearchParams({ from, to });
+    return apiRequest<AttendancePeriodSummary>(
+      `${base}/me/summary?${q.toString()}`,
+    );
+  },
   myProfile: () =>
     apiRequest<{ linked: boolean; employee: AttendanceEmployee | null }>(
       `${base}/me/profile`,
@@ -172,19 +193,15 @@ export const attendanceApi = {
         body: JSON.stringify(payload ?? {}),
       },
     ),
-  listEmployees: (filters?: ListAttendanceEmployeesQuery) =>
-    apiRequest<AttendanceEmployee[]>(
-      `${base}/employees${employeeListQuery(
-        filters
-          ? {
-              ...filters,
-              // Omit page params so API returns the classic array shape.
-              page: undefined,
-              pageSize: undefined,
-            }
-          : undefined,
-      )}`,
-    ),
+  listEmployees: async (filters?: ListAttendanceEmployeesQuery) => {
+    // Always paged on the server — return first page items for rare legacy callers.
+    const result = await attendanceApi.listEmployeesPaged({
+      page: 1,
+      pageSize: 200,
+      ...filters,
+    });
+    return result.items;
+  },
   listEmployeesPaged: (filters?: ListAttendanceEmployeesQuery) =>
     apiRequest<AttendanceEmployeeListResult>(
       `${base}/employees${employeeListQuery({
@@ -195,6 +212,8 @@ export const attendanceApi = {
     ),
   employeeCounts: () =>
     apiRequest<AttendanceEmployeeCounts>(`${base}/employees/counts`),
+  getEmployee: (id: string) =>
+    apiRequest<AttendanceEmployee>(`${base}/employees/${id}`),
   syncEmployeesFromUsers: () =>
     apiRequest<{
       created: number;
@@ -255,4 +274,85 @@ export const attendanceApi = {
     const suffix = q.toString() ? `?${q.toString()}` : '';
     return apiRequest<AttendancePunch[]>(`${base}/punches${suffix}`);
   },
+  listCareerEvents: (employeeId: string) =>
+    apiRequest<EmployeeCareerEvent[]>(
+      `${base}/employees/${employeeId}/career-events`,
+    ),
+  listAssets: (employeeId: string) =>
+    apiRequest<EmployeeAsset[]>(`${base}/employees/${employeeId}/assets`),
+  createAsset: (employeeId: string, payload: CreateEmployeeAssetPayload) =>
+    apiRequest<EmployeeAsset>(`${base}/employees/${employeeId}/assets`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateAsset: (
+    employeeId: string,
+    assetId: string,
+    payload: UpdateEmployeeAssetPayload,
+  ) =>
+    apiRequest<EmployeeAsset>(
+      `${base}/employees/${employeeId}/assets/${assetId}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+    ),
+  deleteAsset: (employeeId: string, assetId: string) =>
+    apiRequest<{ ok: true }>(
+      `${base}/employees/${employeeId}/assets/${assetId}`,
+      { method: 'DELETE' },
+    ),
+  setCareerTrack: (employeeId: string, payload: SetEmployeeCareerTrackPayload) =>
+    apiRequest<{ ok: true }>(`${base}/employees/${employeeId}/career-track`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  extendCareerTrack: (
+    employeeId: string,
+    payload: ExtendEmployeeCareerTrackPayload,
+  ) =>
+    apiRequest<{ ok: true }>(
+      `${base}/employees/${employeeId}/career-track/extend`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
+  makePermanent: (employeeId: string, payload: MakeEmployeePermanentPayload) =>
+    apiRequest<{ ok: true }>(`${base}/employees/${employeeId}/make-permanent`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  setPromotionReview: (
+    employeeId: string,
+    payload: SetEmployeePromotionReviewPayload,
+  ) =>
+    apiRequest<{ ok: true }>(
+      `${base}/employees/${employeeId}/promotion-review`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+    ),
+  completePromotion: (
+    employeeId: string,
+    payload: CompleteEmployeePromotionPayload,
+  ) =>
+    apiRequest<{ ok: true }>(
+      `${base}/employees/${employeeId}/promotion/complete`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
+  listCareerDue: (withinDays?: number) => {
+    const q = new URLSearchParams();
+    if (withinDays != null) q.set('withinDays', String(withinDays));
+    const suffix = q.toString() ? `?${q.toString()}` : '';
+    return apiRequest<EmployeeCareerDueItem[]>(`${base}/career-due${suffix}`);
+  },
+  notifyCareerDue: () =>
+    apiRequest<{ sent: number }>(`${base}/career-due/notify`, {
+      method: 'POST',
+    }),
 };

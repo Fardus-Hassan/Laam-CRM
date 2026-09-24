@@ -20,6 +20,7 @@ import { FormSelect } from '@/components/form/form-select';
 import { PageShell } from '@/components/layout/page-shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
 import { formatAttendanceDateTime } from '@/features/attendance/components/attendance-shared';
 import {
@@ -45,6 +46,11 @@ export function AttendanceDevicesSettingsPage() {
   const [connection, setConnection] = React.useState<AttendanceConnectionInfo | null>(null);
   const [devices, setDevices] = React.useState<AttendanceDevice[]>([]);
   const [employees, setEmployees] = React.useState<AttendanceEmployee[]>([]);
+  const [employeesTotal, setEmployeesTotal] = React.useState(0);
+  const [pinPage, setPinPage] = React.useState(1);
+  const [pinPageSize, setPinPageSize] = React.useState(25);
+  const [pinQuery, setPinQuery] = React.useState('');
+  const [debouncedPinQuery, setDebouncedPinQuery] = React.useState('');
   const [punches, setPunches] = React.useState<AttendancePunch[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [savingDevice, setSavingDevice] = React.useState(false);
@@ -60,18 +66,25 @@ export function AttendanceDevicesSettingsPage() {
   const [simulating, setSimulating] = React.useState(false);
   const [deletingPunchId, setDeletingPunchId] = React.useState<string | null>(null);
 
+  React.useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedPinQuery(pinQuery.trim()), 280);
+    return () => window.clearTimeout(t);
+  }, [pinQuery]);
+
+  React.useEffect(() => {
+    setPinPage(1);
+  }, [debouncedPinQuery]);
+
   const refresh = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [c, d, e, p] = await Promise.all([
+      const [c, d, p] = await Promise.all([
         attendanceApi.connection(),
         attendanceApi.listDevices(),
-        attendanceApi.listEmployees({ status: 'active' }),
         attendanceApi.listPunches({ limit: 40 }),
       ]);
       setConnection(c);
       setDevices(d);
-      setEmployees(e);
       setPunches(p);
       setSimDeviceId((prev) => prev || d[0]?.id || '');
     } catch (error) {
@@ -81,9 +94,30 @@ export function AttendanceDevicesSettingsPage() {
     }
   }, []);
 
+  const refreshPins = React.useCallback(async () => {
+    try {
+      const result = await attendanceApi.listEmployeesPaged({
+        status: 'active',
+        q: debouncedPinQuery || undefined,
+        page: pinPage,
+        pageSize: pinPageSize,
+        sortBy: 'name',
+        sortDir: 'asc',
+      });
+      setEmployees(result.items);
+      setEmployeesTotal(result.total);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to load PINs');
+    }
+  }, [debouncedPinQuery, pinPage, pinPageSize]);
+
   React.useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  React.useEffect(() => {
+    void refreshPins();
+  }, [refreshPins]);
 
   async function handleAddDevice(event: React.FormEvent) {
     event.preventDefault();
@@ -177,7 +211,6 @@ export function AttendanceDevicesSettingsPage() {
   );
 
   const devicesPaged = useClientPagedRows(devices, { initialPageSize: 10 });
-  const pinsPaged = useClientPagedRows(employees, { initialPageSize: 25 });
   const punchesPaged = useClientPagedRows(punches, { initialPageSize: 10 });
 
   const deviceColumns = React.useMemo(
@@ -358,17 +391,25 @@ export function AttendanceDevicesSettingsPage() {
               <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <CardTitle className="text-sm">
-                    Active PINs ({employees.length})
+                    Active PINs ({employeesTotal})
                   </CardTitle>
-                  <Button asChild size="sm" variant="outline">
-                    <Link href="/dashboard/hr/employees">Manage in Employees</Link>
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      className="h-8 w-48"
+                      value={pinQuery}
+                      onChange={(e) => setPinQuery(e.target.value)}
+                      placeholder="Search name / PIN…"
+                    />
+                    <Button asChild size="sm" variant="outline">
+                      <Link href="/dashboard/hr/employees">Manage in Employees</Link>
+                    </Button>
+                  </div>
                 </div>
               </CardHeader>
               <CardContent className={ORDER_SECTION_BODY_CLASS}>
                 <CrmDataTable
                   columns={pinColumns}
-                  data={pinsPaged.pageRows}
+                  data={employees}
                   getRowId={(row) => row.id}
                   emptyMessage="No employees yet. Add people from Employees first."
                   minTableWidth={480}
@@ -376,13 +417,16 @@ export function AttendanceDevicesSettingsPage() {
                   entityLabel="PINs"
                   enableRowSelection={false}
                   showToolbar={false}
-                  page={pinsPaged.page}
-                  pageSize={pinsPaged.pageSize}
-                  total={pinsPaged.total}
+                  page={pinPage}
+                  pageSize={pinPageSize}
+                  total={employeesTotal}
                   pageSizeOptions={[...CRM_PAGE_SIZE_OPTIONS]}
-                  onPageChange={pinsPaged.setPage}
-                  onPageSizeChange={pinsPaged.setPageSize}
-                  showPagination={pinsPaged.showPagination}
+                  onPageChange={setPinPage}
+                  onPageSizeChange={(size) => {
+                    setPinPageSize(size);
+                    setPinPage(1);
+                  }}
+                  showPagination={employeesTotal > pinPageSize}
                 />
               </CardContent>
             </Card>

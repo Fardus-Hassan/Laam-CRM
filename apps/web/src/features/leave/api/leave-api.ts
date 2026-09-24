@@ -4,9 +4,15 @@ import type {
   CreateLeaveTypePayload,
   CreateOrgHolidayPayload,
   LeaveActivity,
+  LeaveActivityListResult,
   LeaveBalance,
+  LeaveBalanceListResult,
   LeaveCalendarItem,
   LeaveRequest,
+  LeaveRequestListResult,
+  ListLeaveActivitiesQuery,
+  ListLeaveBalancesQuery,
+  ListLeaveRequestsQuery,
   LeaveType,
   OrgHoliday,
   ReviewLeaveRequestPayload,
@@ -14,8 +20,42 @@ import type {
 } from '@laam/types';
 
 import { apiRequest } from '@/lib/api/client';
+import { coercePagedResult } from '@/lib/api/paged-result';
 
 const base = '/crm/leave';
+
+function requestsQuery(opts: ListLeaveRequestsQuery = {}): string {
+  const q = new URLSearchParams();
+  if (opts.status && opts.status !== 'all') q.set('status', opts.status);
+  if (opts.employeeId) q.set('employeeId', opts.employeeId);
+  if (opts.q?.trim()) q.set('q', opts.q.trim());
+  if (opts.from) q.set('from', opts.from);
+  if (opts.to) q.set('to', opts.to);
+  if (opts.page != null) q.set('page', String(opts.page));
+  if (opts.pageSize != null) q.set('pageSize', String(opts.pageSize));
+  const qs = q.toString();
+  return qs ? `?${qs}` : '';
+}
+
+function balancesQuery(opts: ListLeaveBalancesQuery = {}): string {
+  const q = new URLSearchParams();
+  if (opts.employeeId) q.set('employeeId', opts.employeeId);
+  if (opts.year != null) q.set('year', String(opts.year));
+  if (opts.q?.trim()) q.set('q', opts.q.trim());
+  if (opts.page != null) q.set('page', String(opts.page));
+  if (opts.pageSize != null) q.set('pageSize', String(opts.pageSize));
+  const qs = q.toString();
+  return qs ? `?${qs}` : '';
+}
+
+function activitiesQuery(opts: ListLeaveActivitiesQuery = {}): string {
+  const q = new URLSearchParams();
+  if (opts.leaveRequestId) q.set('leaveRequestId', opts.leaveRequestId);
+  if (opts.page != null) q.set('page', String(opts.page));
+  if (opts.pageSize != null) q.set('pageSize', String(opts.pageSize));
+  const qs = q.toString();
+  return qs ? `?${qs}` : '';
+}
 
 export const leaveApi = {
   listTypes: () => apiRequest<LeaveType[]>(`${base}/types`),
@@ -29,12 +69,25 @@ export const leaveApi = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
-  listBalances: (opts?: { employeeId?: string; year?: number }) => {
+  listBalances: (opts?: ListLeaveBalancesQuery) =>
+    apiRequest<LeaveBalance[] | LeaveBalanceListResult>(
+      `${base}/balances${balancesQuery(opts)}`,
+    ),
+  listBalancesPaged: async (opts?: ListLeaveBalancesQuery) => {
+    const page = opts?.page ?? 1;
+    const pageSize = opts?.pageSize ?? 25;
+    const result = await leaveApi.listBalances({ ...opts, page, pageSize });
+    return coercePagedResult(result, page, pageSize);
+  },
+  balancesSummary: (year?: number) => {
     const q = new URLSearchParams();
-    if (opts?.employeeId) q.set('employeeId', opts.employeeId);
-    if (opts?.year) q.set('year', String(opts.year));
+    if (year != null) q.set('year', String(year));
     const qs = q.toString();
-    return apiRequest<LeaveBalance[]>(`${base}/balances${qs ? `?${qs}` : ''}`);
+    return apiRequest<{
+      year: number;
+      remainingTotal: number;
+      balanceRows: number;
+    }>(`${base}/balances/summary${qs ? `?${qs}` : ''}`);
   },
   updateBalanceEntitlement: (
     id: string,
@@ -45,15 +98,19 @@ export const leaveApi = {
       body: JSON.stringify(payload),
     }),
   myBalances: () => apiRequest<LeaveBalance[]>(`${base}/me/balances`),
-  listRequests: (opts?: { status?: string; employeeId?: string }) => {
-    const q = new URLSearchParams();
-    if (opts?.status) q.set('status', opts.status);
-    if (opts?.employeeId) q.set('employeeId', opts.employeeId);
-    const qs = q.toString();
-    return apiRequest<LeaveRequest[]>(`${base}/requests${qs ? `?${qs}` : ''}`);
+  listRequests: (opts?: ListLeaveRequestsQuery) =>
+    apiRequest<LeaveRequest[] | LeaveRequestListResult>(
+      `${base}/requests${requestsQuery(opts)}`,
+    ),
+  listRequestsPaged: async (opts?: ListLeaveRequestsQuery) => {
+    const page = opts?.page ?? 1;
+    const pageSize = opts?.pageSize ?? 25;
+    const result = await leaveApi.listRequests({ ...opts, page, pageSize });
+    return coercePagedResult(result, page, pageSize);
   },
-  exportRequestsCsv: async (opts?: { status?: string; employeeId?: string }) => {
+  exportRequestsCsv: async (opts?: ListLeaveRequestsQuery) => {
     const rows = await leaveApi.listRequests(opts);
+    const items = Array.isArray(rows) ? rows : rows.items;
     const header =
       'id,employee,devicePin,leaveType,fromDate,toDate,dayPart,days,status,reason,reviewNote,createdAt';
     const esc = (v: string | number | null | undefined) => {
@@ -62,7 +119,7 @@ export const leaveApi = {
     };
     return `${[
       header,
-      ...rows.map((r) =>
+      ...items.map((r) =>
         [
           r.id,
           r.employeeName,
@@ -82,7 +139,30 @@ export const leaveApi = {
       ),
     ].join('\n')}\n`;
   },
-  myRequests: () => apiRequest<LeaveRequest[]>(`${base}/me/requests`),
+  myRequests: (opts?: {
+    status?: string;
+    page?: number;
+    pageSize?: number;
+  }) => {
+    const q = new URLSearchParams();
+    if (opts?.status && opts.status !== 'all') q.set('status', opts.status);
+    if (opts?.page != null) q.set('page', String(opts.page));
+    if (opts?.pageSize != null) q.set('pageSize', String(opts.pageSize));
+    const qs = q.toString();
+    return apiRequest<LeaveRequest[] | LeaveRequestListResult>(
+      `${base}/me/requests${qs ? `?${qs}` : ''}`,
+    );
+  },
+  myRequestsPaged: async (opts?: {
+    status?: string;
+    page?: number;
+    pageSize?: number;
+  }) => {
+    const page = opts?.page ?? 1;
+    const pageSize = opts?.pageSize ?? 25;
+    const result = await leaveApi.myRequests({ ...opts, page, pageSize });
+    return coercePagedResult(result, page, pageSize);
+  },
   createMyRequest: (payload: CreateLeaveRequestPayload) =>
     apiRequest<LeaveRequest>(`${base}/me/requests`, {
       method: 'POST',
@@ -164,13 +244,14 @@ export const leaveApi = {
     if (leaveTypeId) q.set('leaveTypeId', leaveTypeId);
     return apiRequest<LeaveCalendarItem[]>(`${base}/me/calendar?${q}`);
   },
-  listActivities: (opts?: { leaveRequestId?: string; take?: number }) => {
-    const q = new URLSearchParams();
-    if (opts?.leaveRequestId) q.set('leaveRequestId', opts.leaveRequestId);
-    if (opts?.take) q.set('take', String(opts.take));
-    const qs = q.toString();
-    return apiRequest<LeaveActivity[]>(
-      `${base}/activities${qs ? `?${qs}` : ''}`,
-    );
+  listActivities: (opts?: ListLeaveActivitiesQuery) =>
+    apiRequest<LeaveActivity[] | LeaveActivityListResult>(
+      `${base}/activities${activitiesQuery(opts)}`,
+    ),
+  listActivitiesPaged: async (opts?: ListLeaveActivitiesQuery) => {
+    const page = opts?.page ?? 1;
+    const pageSize = opts?.pageSize ?? 25;
+    const result = await leaveApi.listActivities({ ...opts, page, pageSize });
+    return coercePagedResult(result, page, pageSize);
   },
 };

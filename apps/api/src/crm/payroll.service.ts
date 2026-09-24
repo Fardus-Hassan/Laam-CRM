@@ -7,6 +7,8 @@ import type {
   CreatePayrollAllowanceTypePayload,
   EmployeeSalaryProfile,
   GeneratePayrollPeriodPayload,
+  ListPayrollLinesQuery,
+  ListPayrollProfilesQuery,
   PayrollAllowanceType,
   PayrollLine,
   PayrollOrgSettings,
@@ -26,10 +28,11 @@ import {
 } from './attendance-daily.util';
 import { AttendanceService } from './attendance.service';
 import { LeaveService } from './leave.service';
-
-function roundMoney(n: number): number {
-  return Math.round((n + Number.EPSILON) * 100) / 100;
-}
+import {
+  calcPayrollLineAmounts,
+  resolveBasicFromGross,
+  roundMoney,
+} from './payroll-line-calc.util';
 
 function monthBounds(yearMonth: string): { from: string; to: string; daysInMonth: number } {
   if (!/^\d{4}-\d{2}$/.test(yearMonth)) {
@@ -46,11 +49,36 @@ function monthBounds(yearMonth: string): { from: string; to: string; daysInMonth
 
 function parseAllowancesJson(
   raw: unknown,
-): Record<string, number> {
+): Record<
+  string,
+  { mode: 'fixed' | 'percent_basic' | 'percent_gross'; amountBdt: number; percent?: number }
+> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-  const out: Record<string, number> = {};
+  const out: Record<
+    string,
+    { mode: 'fixed' | 'percent_basic' | 'percent_gross'; amountBdt: number; percent?: number }
+  > = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) out[k] = v;
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+      out[k] = { mode: 'fixed', amountBdt: v };
+      continue;
+    }
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      const obj = v as Record<string, unknown>;
+      const mode =
+        obj.mode === 'percent_basic' || obj.mode === 'percent_gross'
+          ? obj.mode
+          : 'fixed';
+      const amountBdt =
+        typeof obj.amountBdt === 'number' && Number.isFinite(obj.amountBdt)
+          ? Math.max(0, obj.amountBdt)
+          : 0;
+      const percent =
+        typeof obj.percent === 'number' && Number.isFinite(obj.percent)
+          ? Math.min(100, Math.max(0, obj.percent))
+          : undefined;
+      out[k] = { mode, amountBdt, ...(percent !== undefined ? { percent } : {}) };
+    }
   }
   return out;
 }
@@ -69,6 +97,13 @@ const DEFAULT_PAYROLL_SETTINGS: PayrollOrgSettings = {
   fixedWorkingDays: 26,
   lateEveryDays: 3,
   lateDeductDays: 1,
+  earlyLeaveEveryDays: 0,
+  earlyLeaveDeductDays: 1,
+  overtimeEnabled: false,
+  overtimeGraceMinutes: 15,
+  overtimeHoursPerDay: 8,
+  overtimeMultiplier: 1.5,
+  ppcRequireSeparateApprover: true,
 };
 
 @Injectable()
@@ -89,6 +124,13 @@ export class PayrollService {
     fixedWorkingDays: number;
     lateEveryDays: number;
     lateDeductDays: number;
+    earlyLeaveEveryDays: number;
+    earlyLeaveDeductDays: number;
+    overtimeEnabled: boolean;
+    overtimeGraceMinutes: number;
+    overtimeHoursPerDay: number;
+    overtimeMultiplier: number;
+    ppcRequireSeparateApprover: boolean;
     updatedAt?: Date;
   }): PayrollOrgSettings {
     return {
@@ -99,6 +141,13 @@ export class PayrollService {
       fixedWorkingDays: row.fixedWorkingDays,
       lateEveryDays: row.lateEveryDays,
       lateDeductDays: row.lateDeductDays,
+      earlyLeaveEveryDays: row.earlyLeaveEveryDays,
+      earlyLeaveDeductDays: row.earlyLeaveDeductDays,
+      overtimeEnabled: row.overtimeEnabled,
+      overtimeGraceMinutes: row.overtimeGraceMinutes,
+      overtimeHoursPerDay: row.overtimeHoursPerDay,
+      overtimeMultiplier: row.overtimeMultiplier,
+      ppcRequireSeparateApprover: row.ppcRequireSeparateApprover,
       updatedAt: row.updatedAt?.toISOString(),
     };
   }
@@ -127,6 +176,13 @@ export class PayrollService {
         fixedWorkingDays: payload.fixedWorkingDays,
         lateEveryDays: payload.lateEveryDays,
         lateDeductDays: payload.lateDeductDays,
+        earlyLeaveEveryDays: payload.earlyLeaveEveryDays,
+        earlyLeaveDeductDays: payload.earlyLeaveDeductDays,
+        overtimeEnabled: payload.overtimeEnabled,
+        overtimeGraceMinutes: payload.overtimeGraceMinutes,
+        overtimeHoursPerDay: payload.overtimeHoursPerDay,
+        overtimeMultiplier: payload.overtimeMultiplier,
+        ppcRequireSeparateApprover: payload.ppcRequireSeparateApprover,
       },
       update: {
         deductionBase: payload.deductionBase,
@@ -134,6 +190,13 @@ export class PayrollService {
         fixedWorkingDays: payload.fixedWorkingDays,
         lateEveryDays: payload.lateEveryDays,
         lateDeductDays: payload.lateDeductDays,
+        earlyLeaveEveryDays: payload.earlyLeaveEveryDays,
+        earlyLeaveDeductDays: payload.earlyLeaveDeductDays,
+        overtimeEnabled: payload.overtimeEnabled,
+        overtimeGraceMinutes: payload.overtimeGraceMinutes,
+        overtimeHoursPerDay: payload.overtimeHoursPerDay,
+        overtimeMultiplier: payload.overtimeMultiplier,
+        ppcRequireSeparateApprover: payload.ppcRequireSeparateApprover,
       },
     });
     return this.mapSettings(row);
@@ -292,6 +355,7 @@ export class PayrollService {
   /**
    * Resolve named allowance lines for a profile.
    * Prefers allowancesJson; falls back to legacy columns mapped onto seeded types.
+   * Percent modes resolve against basicBdt / contractualGrossBdt.
    */
   private resolveAllowances(
     profile: {
@@ -302,7 +366,8 @@ export class PayrollService {
       otherAllowanceBdt: number;
       allowancesJson: unknown;
     },
-    types: Array<{ id: string; name: string; code: string | null; isActive: boolean }>,
+    types: Array<{ id: string; name: string; code?: string | null; isActive: boolean }>,
+    bases: { basicBdt: number; grossBdt: number },
   ): { lines: SalaryAllowanceAmount[]; total: number; byTypeId: Record<string, number> } {
     const json = parseAllowancesJson(profile.allowancesJson);
     const hasJson = Object.keys(json).length > 0;
@@ -314,40 +379,108 @@ export class PayrollService {
       other: profile.otherAllowanceBdt,
     };
 
+    const resolveEntry = (
+      entry:
+        | { mode: 'fixed' | 'percent_basic' | 'percent_gross'; amountBdt: number; percent?: number }
+        | undefined,
+      legacyAmount: number,
+    ): SalaryAllowanceAmount & { rawAmount: number } => {
+      if (!entry) {
+        return {
+          allowanceTypeId: '',
+          amountBdt: Math.max(0, legacyAmount),
+          mode: 'fixed',
+          rawAmount: Math.max(0, legacyAmount),
+        };
+      }
+      if (entry.mode === 'percent_basic') {
+        const pct = entry.percent ?? 0;
+        const amount = roundMoney((bases.basicBdt * pct) / 100);
+        return {
+          allowanceTypeId: '',
+          amountBdt: amount,
+          mode: 'percent_basic',
+          percent: pct,
+          rawAmount: amount,
+        };
+      }
+      if (entry.mode === 'percent_gross') {
+        const pct = entry.percent ?? 0;
+        const amount = roundMoney((bases.grossBdt * pct) / 100);
+        return {
+          allowanceTypeId: '',
+          amountBdt: amount,
+          mode: 'percent_gross',
+          percent: pct,
+          rawAmount: amount,
+        };
+      }
+      return {
+        allowanceTypeId: '',
+        amountBdt: Math.max(0, entry.amountBdt),
+        mode: 'fixed',
+        rawAmount: Math.max(0, entry.amountBdt),
+      };
+    };
+
     const byTypeId: Record<string, number> = {};
     const lines: SalaryAllowanceAmount[] = [];
     for (const t of types.filter((x) => x.isActive)) {
-      let amount = 0;
+      let resolved: SalaryAllowanceAmount;
       if (hasJson && json[t.id] !== undefined) {
-        amount = json[t.id] ?? 0;
-      } else if (!hasJson && t.code && legacyByCode[t.code] !== undefined) {
-        amount = legacyByCode[t.code] ?? 0;
-      } else if (hasJson) {
-        amount = json[t.id] ?? 0;
-      }
-      amount = Math.max(0, amount);
-      byTypeId[t.id] = amount;
-      if (amount > 0 || hasJson) {
-        lines.push({
+        const r = resolveEntry(json[t.id], 0);
+        resolved = {
           allowanceTypeId: t.id,
           name: t.name,
-          amountBdt: amount,
-        });
+          amountBdt: r.amountBdt,
+          mode: r.mode,
+          ...(r.percent !== undefined ? { percent: r.percent } : {}),
+        };
+      } else if (!hasJson && t.code && legacyByCode[t.code] !== undefined) {
+        resolved = {
+          allowanceTypeId: t.id,
+          name: t.name,
+          amountBdt: Math.max(0, legacyByCode[t.code] ?? 0),
+          mode: 'fixed',
+        };
+      } else if (hasJson) {
+        const r = resolveEntry(json[t.id], 0);
+        resolved = {
+          allowanceTypeId: t.id,
+          name: t.name,
+          amountBdt: r.amountBdt,
+          mode: r.mode,
+          ...(r.percent !== undefined ? { percent: r.percent } : {}),
+        };
+      } else {
+        resolved = {
+          allowanceTypeId: t.id,
+          name: t.name,
+          amountBdt: 0,
+          mode: 'fixed',
+        };
+      }
+      byTypeId[t.id] = resolved.amountBdt;
+      if (resolved.amountBdt > 0 || hasJson) {
+        lines.push(resolved);
       }
     }
     // Include orphan JSON keys (type deactivated) so totals stay honest
     if (hasJson) {
       const activeIds = new Set(types.filter((t) => t.isActive).map((t) => t.id));
-      for (const [typeId, amount] of Object.entries(json)) {
+      for (const [typeId, entry] of Object.entries(json)) {
         if (activeIds.has(typeId)) continue;
         const inactive = types.find((t) => t.id === typeId);
-        if (amount > 0) {
+        const r = resolveEntry(entry, 0);
+        if (r.amountBdt > 0) {
           lines.push({
             allowanceTypeId: typeId,
             name: inactive?.name ?? 'Inactive allowance',
-            amountBdt: amount,
+            amountBdt: r.amountBdt,
+            mode: r.mode,
+            ...(r.percent !== undefined ? { percent: r.percent } : {}),
           });
-          byTypeId[typeId] = amount;
+          byTypeId[typeId] = r.amountBdt;
         }
       }
     }
@@ -355,11 +488,21 @@ export class PayrollService {
     return { lines, total, byTypeId };
   }
 
+  private resolveBasicAndGross(row: {
+    basicBdt: number;
+    grossBdt?: number | null;
+    basicPercent?: number | null;
+  }): { basicBdt: number; contractualGrossBdt: number } {
+    return resolveBasicFromGross(row);
+  }
+
   private mapProfile(
     row: {
       id: string;
       employeeId: string;
       basicBdt: number;
+      grossBdt?: number | null;
+      basicPercent?: number | null;
       houseRentBdt: number;
       medicalBdt: number;
       conveyanceBdt: number;
@@ -379,16 +522,22 @@ export class PayrollService {
         department: string | null;
       };
     },
-    types: Array<{ id: string; name: string; code: string | null; isActive: boolean }>,
+    types: Array<{ id: string; name: string; code?: string | null; isActive: boolean }>,
   ): EmployeeSalaryProfile {
-    const resolved = this.resolveAllowances(row, types);
+    const { basicBdt, contractualGrossBdt } = this.resolveBasicAndGross(row);
+    const resolved = this.resolveAllowances(row, types, {
+      basicBdt,
+      grossBdt: contractualGrossBdt > 0 ? contractualGrossBdt : basicBdt,
+    });
+    const computedGross = roundMoney(basicBdt + resolved.total);
     return {
       id: row.id,
       employeeId: row.employeeId,
       employeeName: row.employee.name,
       employeeCode: row.employee.employeeCode,
       department: row.employee.department,
-      basicBdt: row.basicBdt,
+      basicBdt,
+      basicPercent: row.basicPercent ?? null,
       houseRentBdt: row.houseRentBdt,
       medicalBdt: row.medicalBdt,
       conveyanceBdt: row.conveyanceBdt,
@@ -396,7 +545,7 @@ export class PayrollService {
       otherAllowanceBdt: row.otherAllowanceBdt,
       allowances: resolved.lines,
       allowancesTotalBdt: resolved.total,
-      grossBdt: roundMoney(row.basicBdt + resolved.total),
+      grossBdt: contractualGrossBdt > 0 ? contractualGrossBdt : computedGross,
       expectedWorkingDays: row.expectedWorkingDays,
       latePenaltyBdt: row.latePenaltyBdt,
       effectiveFrom: row.effectiveFrom,
@@ -427,6 +576,10 @@ export class PayrollService {
     absentDeductionBdt: number;
     unpaidLeaveDeductionBdt: number;
     latePenaltyBdt: number;
+    earlyLeaveDeductionBdt?: number;
+    overtimeMinutes?: number;
+    overtimePayBdt?: number;
+    productPurchaseDeductionBdt?: number;
     grossBdt: number;
     deductionsBdt: number;
     netBdt: number;
@@ -452,6 +605,10 @@ export class PayrollService {
       absentDeductionBdt: row.absentDeductionBdt,
       unpaidLeaveDeductionBdt: row.unpaidLeaveDeductionBdt,
       latePenaltyBdt: row.latePenaltyBdt,
+      earlyLeaveDeductionBdt: row.earlyLeaveDeductionBdt ?? 0,
+      overtimeMinutes: row.overtimeMinutes ?? 0,
+      overtimePayBdt: row.overtimePayBdt ?? 0,
+      productPurchaseDeductionBdt: row.productPurchaseDeductionBdt ?? 0,
       grossBdt: row.grossBdt,
       deductionsBdt: row.deductionsBdt,
       netBdt: row.netBdt,
@@ -505,18 +662,124 @@ export class PayrollService {
     };
   }
 
-  async listProfiles(organizationId: string): Promise<EmployeeSalaryProfile[]> {
+  async listProfiles(
+    organizationId: string,
+    query: ListPayrollProfilesQuery = {},
+  ): Promise<
+    | EmployeeSalaryProfile[]
+    | {
+        items: EmployeeSalaryProfile[];
+        total: number;
+        page: number;
+        pageSize: number;
+      }
+  > {
     const types = await this.ensureAllowanceTypes(organizationId);
-    const rows = await this.prisma.employeeSalaryProfile.findMany({
-      where: { organizationId },
-      include: {
-        employee: {
-          select: { name: true, employeeCode: true, department: true },
+    const q = query.q?.trim();
+    const page = Math.max(1, query.page ?? 1);
+    const pageSize = Math.min(200, Math.max(1, query.pageSize ?? 50));
+    const paginate = query.page != null || query.pageSize != null || Boolean(q);
+
+    const where = {
+      organizationId,
+      ...(query.employeeId ? { employeeId: query.employeeId } : {}),
+      ...(q
+        ? {
+            OR: [
+              {
+                employee: {
+                  name: { contains: q, mode: 'insensitive' as const },
+                },
+              },
+              {
+                employee: {
+                  employeeCode: { contains: q, mode: 'insensitive' as const },
+                },
+              },
+              {
+                employee: {
+                  department: { contains: q, mode: 'insensitive' as const },
+                },
+              },
+            ],
+          }
+        : {}),
+    };
+
+    const [total, rows] = await Promise.all([
+      this.prisma.employeeSalaryProfile.count({ where }),
+      this.prisma.employeeSalaryProfile.findMany({
+        where,
+        include: {
+          employee: {
+            select: { name: true, employeeCode: true, department: true },
+          },
+        },
+        orderBy: [{ employee: { name: 'asc' } }, { effectiveFrom: 'desc' }],
+        ...(paginate
+          ? { skip: (page - 1) * pageSize, take: pageSize }
+          : {}),
+      }),
+    ]);
+    const items = rows.map((r) => this.mapProfile(r, types));
+    if (!paginate) return items;
+    return { items, total, page, pageSize };
+  }
+
+  async listPeriodLines(
+    organizationId: string,
+    query: ListPayrollLinesQuery,
+  ): Promise<{
+    items: PayrollLine[];
+    total: number;
+    page: number;
+    pageSize: number;
+  }> {
+    const period = await this.prisma.payrollPeriod.findUnique({
+      where: {
+        organizationId_yearMonth: {
+          organizationId,
+          yearMonth: query.yearMonth,
         },
       },
-      orderBy: [{ employee: { name: 'asc' } }, { effectiveFrom: 'desc' }],
+      select: { id: true },
     });
-    return rows.map((r) => this.mapProfile(r, types));
+    if (!period) throw new NotFoundException('Payroll period not found');
+
+    const q = query.q?.trim();
+    const page = Math.max(1, query.page ?? 1);
+    const pageSize = Math.min(200, Math.max(1, query.pageSize ?? 25));
+
+    const where = {
+      organizationId,
+      periodId: period.id,
+      ...(q
+        ? {
+            OR: [
+              { employeeName: { contains: q, mode: 'insensitive' as const } },
+              { employeeCode: { contains: q, mode: 'insensitive' as const } },
+              { department: { contains: q, mode: 'insensitive' as const } },
+            ],
+          }
+        : {}),
+    };
+
+    const [total, rows] = await Promise.all([
+      this.prisma.payrollLine.count({ where }),
+      this.prisma.payrollLine.findMany({
+        where,
+        orderBy: { employeeName: 'asc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+    ]);
+
+    return {
+      items: rows.map((l) => this.mapLine(l)),
+      total,
+      page,
+      pageSize,
+    };
   }
 
   async upsertProfile(
@@ -541,7 +804,23 @@ export class PayrollService {
     const activeTypes = types.filter((t) => t.isActive);
     const activeIds = new Set(activeTypes.map((t) => t.id));
 
-    let allowancesJson: Record<string, number> | null = null;
+    const contractualGrossBdt = Math.max(0, payload.grossBdt ?? 0);
+    const basicPercent =
+      payload.basicPercent === null || payload.basicPercent === undefined
+        ? null
+        : payload.basicPercent;
+    const derivedBasic =
+      contractualGrossBdt > 0 && basicPercent != null
+        ? roundMoney((contractualGrossBdt * basicPercent) / 100)
+        : payload.basicBdt;
+
+    type AllowanceJsonEntry = {
+      mode: 'fixed' | 'percent_basic' | 'percent_gross';
+      amountBdt: number;
+      percent?: number;
+    };
+    let allowancesJson: Record<string, AllowanceJsonEntry | number> | null =
+      null;
     let houseRentBdt = payload.houseRentBdt ?? 0;
     let medicalBdt = payload.medicalBdt ?? 0;
     let conveyanceBdt = payload.conveyanceBdt ?? 0;
@@ -556,31 +835,70 @@ export class PayrollService {
             `Unknown or inactive allowance type: ${a.allowanceTypeId}`,
           );
         }
-        allowancesJson[a.allowanceTypeId] = Math.max(0, a.amountBdt);
+        const mode = a.mode ?? 'fixed';
+        if (mode === 'percent_basic' || mode === 'percent_gross') {
+          allowancesJson[a.allowanceTypeId] = {
+            mode,
+            amountBdt: 0,
+            percent: a.percent ?? 0,
+          };
+        } else {
+          allowancesJson[a.allowanceTypeId] = {
+            mode: 'fixed',
+            amountBdt: Math.max(0, a.amountBdt ?? 0),
+          };
+        }
       }
-      // Keep legacy columns synced when matching codes exist (compat / reports)
+      // Keep legacy columns synced with resolved fixed amounts (compat / reports)
+      const resolvedPreview = this.resolveAllowances(
+        {
+          houseRentBdt,
+          medicalBdt,
+          conveyanceBdt,
+          lunchBdt,
+          otherAllowanceBdt,
+          allowancesJson,
+        },
+        activeTypes,
+        {
+          basicBdt: derivedBasic,
+          grossBdt:
+            contractualGrossBdt > 0 ? contractualGrossBdt : derivedBasic,
+        },
+      );
       const byCode = Object.fromEntries(
         activeTypes.filter((t) => t.code).map((t) => [t.code as string, t.id]),
       );
-      houseRentBdt = allowancesJson[byCode['house_rent'] ?? ''] ?? 0;
-      medicalBdt = allowancesJson[byCode['medical'] ?? ''] ?? 0;
-      conveyanceBdt = allowancesJson[byCode['conveyance'] ?? ''] ?? 0;
-      lunchBdt = allowancesJson[byCode['lunch'] ?? ''] ?? 0;
-      otherAllowanceBdt = allowancesJson[byCode['other'] ?? ''] ?? 0;
+      houseRentBdt = resolvedPreview.byTypeId[byCode['house_rent'] ?? ''] ?? 0;
+      medicalBdt = resolvedPreview.byTypeId[byCode['medical'] ?? ''] ?? 0;
+      conveyanceBdt =
+        resolvedPreview.byTypeId[byCode['conveyance'] ?? ''] ?? 0;
+      lunchBdt = resolvedPreview.byTypeId[byCode['lunch'] ?? ''] ?? 0;
+      otherAllowanceBdt = resolvedPreview.byTypeId[byCode['other'] ?? ''] ?? 0;
     } else {
       // Legacy payload → build JSON from seeded codes
       allowancesJson = {};
       for (const t of activeTypes) {
-        if (t.code === 'house_rent') allowancesJson[t.id] = houseRentBdt;
-        else if (t.code === 'medical') allowancesJson[t.id] = medicalBdt;
-        else if (t.code === 'conveyance') allowancesJson[t.id] = conveyanceBdt;
-        else if (t.code === 'lunch') allowancesJson[t.id] = lunchBdt;
-        else if (t.code === 'other') allowancesJson[t.id] = otherAllowanceBdt;
+        if (t.code === 'house_rent')
+          allowancesJson[t.id] = { mode: 'fixed', amountBdt: houseRentBdt };
+        else if (t.code === 'medical')
+          allowancesJson[t.id] = { mode: 'fixed', amountBdt: medicalBdt };
+        else if (t.code === 'conveyance')
+          allowancesJson[t.id] = { mode: 'fixed', amountBdt: conveyanceBdt };
+        else if (t.code === 'lunch')
+          allowancesJson[t.id] = { mode: 'fixed', amountBdt: lunchBdt };
+        else if (t.code === 'other')
+          allowancesJson[t.id] = {
+            mode: 'fixed',
+            amountBdt: otherAllowanceBdt,
+          };
       }
     }
 
     const data = {
-      basicBdt: payload.basicBdt,
+      basicBdt: derivedBasic,
+      grossBdt: contractualGrossBdt,
+      basicPercent,
       houseRentBdt,
       medicalBdt,
       conveyanceBdt,
@@ -951,7 +1269,7 @@ export class PayrollService {
 
     const { from, to, daysInMonth } = monthBounds(yearMonth);
     const settings = await this.getSettings(organizationId);
-    const expected =
+    const orgExpectedWorkingDays =
       settings.workingDaysMode === 'calendar'
         ? daysInMonth
         : settings.fixedWorkingDays || 26;
@@ -965,7 +1283,11 @@ export class PayrollService {
       this.leave.getAttendanceOffDays(organizationId, from, to),
     ]);
 
-    const daily = await this.attendance.listDaily(organizationId, { from, to });
+    const dailyRaw = await this.attendance.listDaily(organizationId, {
+      from,
+      to,
+    });
+    const daily = Array.isArray(dailyRaw) ? dailyRaw : dailyRaw.items;
     const unpaidMap = await this.unpaidLeaveDaysByEmployee(
       organizationId,
       from,
@@ -979,6 +1301,57 @@ export class PayrollService {
       employees.map((e) => ({ id: e.id, userId: e.userId, name: e.name })),
     );
     const allowanceTypes = await this.ensureAllowanceTypes(organizationId);
+
+    const approvedPpcRows = await this.prisma.staffProductPurchase.findMany({
+      where: {
+        organizationId,
+        yearMonth,
+        status: 'approved',
+      },
+      select: { employeeId: true },
+    });
+    const ppcEmployeesMissingProfile: string[] = [];
+    for (const empId of new Set(approvedPpcRows.map((p) => p.employeeId))) {
+      const profile = await this.resolveProfileForMonth(
+        organizationId,
+        empId,
+        yearMonth,
+      );
+      if (!profile) ppcEmployeesMissingProfile.push(empId);
+    }
+    if (ppcEmployeesMissingProfile.length > 0) {
+      const names = await this.prisma.attendanceEmployee.findMany({
+        where: {
+          organizationId,
+          id: { in: ppcEmployeesMissingProfile },
+        },
+        select: { name: true },
+        orderBy: { name: 'asc' },
+      });
+      throw new BadRequestException(
+        `Cannot generate payroll: approved staff product purchases exist for employees without salary profiles: ${names.map((n) => n.name).join(', ')}`,
+      );
+    }
+
+    const ppcRows = await this.prisma.staffProductPurchase.findMany({
+      where: {
+        organizationId,
+        yearMonth,
+        // On regenerate include previously deducted so they re-apply atomically in the txn.
+        status: existing ? { in: ['approved', 'deducted'] } : 'approved',
+        employee: { isActive: true },
+      },
+      select: { id: true, employeeId: true, totalBdt: true },
+    });
+    const ppcByEmployee = new Map<string, { total: number; ids: string[] }>();
+    for (const p of ppcRows) {
+      const cur = ppcByEmployee.get(p.employeeId) ?? { total: 0, ids: [] };
+      cur.total += p.totalBdt;
+      cur.ids.push(p.id);
+      ppcByEmployee.set(p.employeeId, cur);
+    }
+    const deductedPurchaseIds: string[] = [];
+    const ppcIdsForUnlock = ppcRows.map((p) => p.id);
 
     type LineCreate = {
       organizationId: string;
@@ -1000,6 +1373,10 @@ export class PayrollService {
       absentDeductionBdt: number;
       unpaidLeaveDeductionBdt: number;
       latePenaltyBdt: number;
+      earlyLeaveDeductionBdt: number;
+      overtimeMinutes: number;
+      overtimePayBdt: number;
+      productPurchaseDeductionBdt: number;
       grossBdt: number;
       deductionsBdt: number;
       netBdt: number;
@@ -1020,39 +1397,52 @@ export class PayrollService {
       const lateCount = rows.filter((r) => r.isLate).length;
       const earlyLeaveCount = rows.filter((r) => r.isEarlyLeave).length;
       const unpaidLeaveDays = unpaidMap.get(emp.id) ?? 0;
-      const resolved = this.resolveAllowances(profile, allowanceTypes);
+      const { basicBdt, contractualGrossBdt } = this.resolveBasicAndGross(profile);
+      const resolved = this.resolveAllowances(profile, allowanceTypes, {
+        basicBdt,
+        grossBdt: contractualGrossBdt > 0 ? contractualGrossBdt : basicBdt,
+      });
       const allowancesBdt = resolved.total;
-      /** Deduction base excludes incentive (Option 1). */
-      const deductionPoolBdt =
-        settings.deductionBase === 'gross'
-          ? roundMoney(profile.basicBdt + allowancesBdt)
-          : profile.basicBdt;
-      const dayRate = expected > 0 ? deductionPoolBdt / expected : 0;
-      const absentDeductionBdt = roundMoney(dayRate * absentDays);
-      const unpaidLeaveDeductionBdt = roundMoney(dayRate * unpaidLeaveDays);
-      const lateChunks =
-        settings.lateEveryDays > 0
-          ? Math.floor(lateCount / settings.lateEveryDays)
-          : 0;
-      const latePayDays = lateChunks * (settings.lateDeductDays || 0);
-      const latePenaltyBdt = roundMoney(dayRate * latePayDays);
+      const expectedWorkingDays =
+        profile.expectedWorkingDays >= 1
+          ? profile.expectedWorkingDays
+          : orgExpectedWorkingDays;
       const inc = incentiveMap.get(emp.id) ?? {
         incentiveBdt: 0,
         attendanceBonusBdt: 0,
         specialBonusBdt: 0,
         details: [],
       };
-      const deductionsBdt = roundMoney(
-        absentDeductionBdt + unpaidLeaveDeductionBdt + latePenaltyBdt,
+      const ppc = ppcByEmployee.get(emp.id);
+      if (ppc?.ids.length) deductedPurchaseIds.push(...ppc.ids);
+      const lineCalc = calcPayrollLineAmounts(
+        {
+          basicBdt,
+          allowancesBdt,
+          expectedWorkingDays,
+          latePenaltyFlatBdt: profile.latePenaltyBdt,
+          absentDays,
+          unpaidLeaveDays,
+          lateCount,
+          earlyLeaveCount,
+          overtimeMinutesByDay: rows.map((r) => r.overtimeMinutes ?? 0),
+          incentiveBdt: inc.incentiveBdt,
+          attendanceBonusBdt: inc.attendanceBonusBdt,
+          specialBonusBdt: inc.specialBonusBdt,
+          productPurchaseDeductionBdt: ppc?.total ?? 0,
+        },
+        {
+          deductionBase: settings.deductionBase,
+          lateEveryDays: settings.lateEveryDays,
+          lateDeductDays: settings.lateDeductDays,
+          earlyLeaveEveryDays: settings.earlyLeaveEveryDays,
+          earlyLeaveDeductDays: settings.earlyLeaveDeductDays,
+          overtimeEnabled: settings.overtimeEnabled,
+          overtimeGraceMinutes: settings.overtimeGraceMinutes,
+          overtimeHoursPerDay: settings.overtimeHoursPerDay,
+          overtimeMultiplier: settings.overtimeMultiplier,
+        },
       );
-      const grossBdt = roundMoney(
-        profile.basicBdt +
-          allowancesBdt +
-          inc.incentiveBdt +
-          inc.attendanceBonusBdt +
-          inc.specialBonusBdt,
-      );
-      const netBdt = roundMoney(grossBdt - deductionsBdt);
 
       lineData.push({
         organizationId,
@@ -1061,7 +1451,7 @@ export class PayrollService {
         employeeName: emp.name,
         employeeCode: emp.employeeCode,
         department: emp.department,
-        basicBdt: profile.basicBdt,
+        basicBdt,
         allowancesBdt,
         incentiveBdt: roundMoney(inc.incentiveBdt),
         attendanceBonusBdt: roundMoney(inc.attendanceBonusBdt),
@@ -1070,24 +1460,49 @@ export class PayrollService {
         unpaidLeaveDays,
         lateCount,
         earlyLeaveCount,
-        expectedWorkingDays: expected,
-        absentDeductionBdt,
-        unpaidLeaveDeductionBdt,
-        latePenaltyBdt,
-        grossBdt,
-        deductionsBdt,
-        netBdt,
+        expectedWorkingDays,
+        absentDeductionBdt: lineCalc.absentDeductionBdt,
+        unpaidLeaveDeductionBdt: lineCalc.unpaidLeaveDeductionBdt,
+        latePenaltyBdt: lineCalc.latePenaltyBdt,
+        earlyLeaveDeductionBdt: lineCalc.earlyLeaveDeductionBdt,
+        overtimeMinutes: lineCalc.overtimeMinutes,
+        overtimePayBdt: lineCalc.overtimePayBdt,
+        productPurchaseDeductionBdt: lineCalc.productPurchaseDeductionBdt,
+        grossBdt: lineCalc.grossBdt,
+        deductionsBdt: lineCalc.deductionsBdt,
+        netBdt: lineCalc.netBdt,
         breakdown: {
           yearMonth,
           from,
           to,
-          dayRate: roundMoney(dayRate),
+          dayRate: roundMoney(lineCalc.dayRate),
           deductionBase: settings.deductionBase,
-          deductionPoolBdt,
+          deductionPoolBdt: lineCalc.deductionPoolBdt,
           workingDaysMode: settings.workingDaysMode,
+          orgExpectedWorkingDays,
+          expectedWorkingDays,
           lateEveryDays: settings.lateEveryDays,
           lateDeductDays: settings.lateDeductDays,
-          latePayDays,
+          latePenaltyMode:
+            profile.latePenaltyBdt > 0 ? 'flat_per_late' : 'org_chunks',
+          earlyLeaveEveryDays: settings.earlyLeaveEveryDays,
+          earlyLeaveDeductDays: settings.earlyLeaveDeductDays,
+          earlyLeaveDeductionBdt: lineCalc.earlyLeaveDeductionBdt,
+          overtimeEnabled: settings.overtimeEnabled,
+          overtimeGraceMinutes: settings.overtimeGraceMinutes,
+          overtimeHoursPerDay: settings.overtimeHoursPerDay,
+          overtimeMultiplier: settings.overtimeMultiplier,
+          overtimeMinutes: lineCalc.overtimeMinutes,
+          overtimePayBdt: lineCalc.overtimePayBdt,
+          allowanceByType: resolved.byTypeId,
+          allowances: resolved.lines.map((l) => ({
+            allowanceTypeId: l.allowanceTypeId,
+            name: l.name,
+            amountBdt: l.amountBdt,
+            mode: l.mode,
+            percent: l.percent,
+          })),
+          productPurchaseIds: ppc?.ids ?? [],
           profileId: profile.id,
           presentDays: rows.filter((r) => r.status === 'present').length,
           leaveDays: rows.filter((r) => r.status === 'leave').length,
@@ -1095,16 +1510,7 @@ export class PayrollService {
           weekendDays: rows.filter((r) => r.status === 'weekend').length,
           noShiftDays: rows.filter((r) => r.status === 'no_shift').length,
           incentiveImported: Boolean(incentiveMap.has(emp.id)),
-          allowanceLines: resolved.lines
-            .filter((l) => l.amountBdt > 0)
-            .map((l) => ({
-              allowanceTypeId: l.allowanceTypeId,
-              name: l.name ?? 'Allowance',
-              amountBdt: l.amountBdt,
-            })),
-          ...(inc.details.length
-            ? { incentiveDetails: inc.details }
-            : {}),
+          ...(inc.details.length ? { incentiveDetails: inc.details } : {}),
         },
       });
     }
@@ -1129,10 +1535,20 @@ export class PayrollService {
 
     const period = await this.prisma.$transaction(async (tx) => {
       if (existing) {
+        if (ppcIdsForUnlock.length > 0) {
+          await tx.staffProductPurchase.updateMany({
+            where: {
+              organizationId,
+              id: { in: ppcIdsForUnlock },
+              status: 'deducted',
+            },
+            data: { status: 'approved' },
+          });
+        }
         await tx.payrollLine.deleteMany({ where: { periodId: existing.id } });
         await tx.payrollPeriod.delete({ where: { id: existing.id } });
       }
-      return tx.payrollPeriod.create({
+      const created = await tx.payrollPeriod.create({
         data: {
           organizationId,
           yearMonth,
@@ -1144,10 +1560,21 @@ export class PayrollService {
           lineCount: lineData.length,
           calculatedAt: new Date(),
           notes: payload.notes?.trim() || null,
-          lines: { create: lineData },
+          lines: { create: lineData as never },
         },
         include: { lines: { orderBy: { employeeName: 'asc' } } },
       });
+      if (deductedPurchaseIds.length > 0) {
+        await tx.staffProductPurchase.updateMany({
+          where: {
+            organizationId,
+            id: { in: deductedPurchaseIds },
+            status: 'approved',
+          },
+          data: { status: 'deducted' },
+        });
+      }
+      return created;
     });
 
     return this.mapPeriod(period, true);
@@ -1245,12 +1672,17 @@ export class PayrollService {
       'incentive',
       'attendanceBonus',
       'specialBonus',
+      'overtimePay',
       'absentDays',
       'unpaidLeaveDays',
       'lateCount',
+      'earlyLeaveCount',
+      'overtimeMinutes',
       'absentDeduction',
       'unpaidLeaveDeduction',
       'latePenalty',
+      'earlyLeaveDeduction',
+      'productPurchaseDeduction',
       'gross',
       'deductions',
       'net',
@@ -1271,12 +1703,17 @@ export class PayrollService {
           l.incentiveBdt,
           l.attendanceBonusBdt,
           l.specialBonusBdt,
+          l.overtimePayBdt ?? 0,
           l.absentDays,
           l.unpaidLeaveDays,
           l.lateCount,
+          l.earlyLeaveCount,
+          l.overtimeMinutes ?? 0,
           l.absentDeductionBdt,
           l.unpaidLeaveDeductionBdt,
           l.latePenaltyBdt,
+          l.earlyLeaveDeductionBdt ?? 0,
+          l.productPurchaseDeductionBdt ?? 0,
           l.grossBdt,
           l.deductionsBdt,
           l.netBdt,

@@ -43,10 +43,13 @@ const PERMISSION_CATALOG = [
   'campaigns.manage_budget',
   'incentive.view',
   'incentive.manage',
+  'attendance.self',
   'attendance.view',
   'attendance.manage',
+  'leave.self',
   'leave.view',
   'leave.manage',
+  'payroll.self',
   'payroll.view',
   'payroll.manage',
   'tasks.view',
@@ -152,10 +155,13 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'campaigns.view',
     'incentive.view',
     'incentive.manage',
+    'attendance.self',
     'attendance.view',
     'attendance.manage',
+    'leave.self',
     'leave.view',
     'leave.manage',
+    'payroll.self',
     'payroll.view',
     'payroll.manage',
     'tasks.view',
@@ -223,6 +229,11 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'orders.assign',
     'orders.confirm',
     'incentive.view',
+    'attendance.self',
+    'attendance.view',
+    'leave.self',
+    'leave.view',
+    'payroll.self',
     'tasks.view',
     'tasks.assign',
     'activities.view',
@@ -234,8 +245,6 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'notifications.view',
     'notifications.system',
     'notifications.overdue_followup',
-    'attendance.view',
-    'leave.view',
     'notifications.attendance',
   ],
   sales_manager: [
@@ -263,6 +272,15 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'orders.export',
     'incentive.view',
     'incentive.manage',
+    'attendance.self',
+    'attendance.view',
+    'attendance.manage',
+    'leave.self',
+    'leave.view',
+    'leave.manage',
+    'payroll.self',
+    'payroll.view',
+    'payroll.manage',
     'tasks.view',
     'tasks.create',
     'activities.view',
@@ -296,12 +314,6 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'notifications.overdue_followup',
     'notifications.courier_update',
     'notifications.ticket',
-    'attendance.view',
-    'attendance.manage',
-    'leave.view',
-    'leave.manage',
-    'payroll.view',
-    'payroll.manage',
     'notifications.attendance',
   ],
   sales_rep: [
@@ -317,6 +329,9 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'orders.create',
     'orders.confirm',
     'incentive.view',
+    'attendance.self',
+    'leave.self',
+    'payroll.self',
     'tasks.view',
     'tasks.create',
     'activities.view',
@@ -344,6 +359,9 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'campaigns.create',
     'campaigns.edit',
     'campaigns.manage_budget',
+    'attendance.self',
+    'leave.self',
+    'payroll.self',
     'activities.view',
     'activities.create',
     'activities.edit',
@@ -361,6 +379,9 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'contacts.edit',
     'orders.view',
     'orders.cancel',
+    'attendance.self',
+    'leave.self',
+    'payroll.self',
     'tasks.view',
     'tasks.create',
     'activities.view',
@@ -389,17 +410,28 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'reports.view',
     'reports.export',
     'incentive.view',
+    'attendance.self',
+    'attendance.view',
+    'leave.self',
+    'leave.view',
+    'payroll.self',
+    'payroll.view',
+    'payroll.manage',
     'tasks.view',
     'notifications.view',
     'notifications.system',
     'notifications.payment_due',
-    'attendance.view',
-    'leave.view',
-    'payroll.view',
-    'payroll.manage',
     'notifications.attendance',
   ],
-  viewer: ['dashboard.view', 'reports.view', 'notifications.view', 'notifications.system'],
+  viewer: [
+    'dashboard.view',
+    'reports.view',
+    'attendance.self',
+    'leave.self',
+    'payroll.self',
+    'notifications.view',
+    'notifications.system',
+  ],
 };
 
 const PERMISSION_SET = new Set<string>(PERMISSION_CATALOG);
@@ -449,52 +481,74 @@ export function resolveUserPermissions(user: {
   for (const grant of grants) {
     effective.add(grant);
   }
-  // Stale custom roles/presets must not hide KPI self-view for roles that include it.
+  // Stale custom roles/presets must not hide role-preset HR grants after override.
   if (roleBase.includes('incentive.view')) {
     effective.add('incentive.view');
   }
-  // Same for attendance — roles that should see HR attendance keep it after custom-role override.
-  if (roleBase.includes('attendance.view')) {
-    effective.add('attendance.view');
+  for (const p of [
+    'attendance.self',
+    'attendance.view',
+    'attendance.manage',
+    'leave.self',
+    'leave.view',
+    'leave.manage',
+    'payroll.self',
+    'payroll.view',
+    'payroll.manage',
+    'notifications.attendance',
+  ] as const) {
+    if (roleBase.includes(p)) {
+      effective.add(p);
+    }
   }
-  if (roleBase.includes('attendance.manage')) {
-    effective.add('attendance.manage');
-  }
-  if (roleBase.includes('leave.view')) {
-    effective.add('leave.view');
-  }
-  if (roleBase.includes('leave.manage')) {
+  // Stale custom roles with attendance.manage keep leave + payroll manage (same HR module).
+  if (effective.has('attendance.manage')) {
     effective.add('leave.manage');
-  }
-  if (roleBase.includes('payroll.view')) {
     effective.add('payroll.view');
-  }
-  if (roleBase.includes('payroll.manage')) {
     effective.add('payroll.manage');
   }
-  // Stale custom roles with attendance should also get leave (same HR module).
   if (effective.has('attendance.view')) {
     effective.add('leave.view');
   }
-  if (effective.has('attendance.manage')) {
-    effective.add('leave.manage');
-  }
-  // Payroll manage implies view; HR managers with attendance manage get payroll manage.
-  if (effective.has('payroll.manage')) {
-    effective.add('payroll.view');
-  }
-  if (effective.has('attendance.manage')) {
-    effective.add('payroll.view');
-    effective.add('payroll.manage');
-  }
-  if (roleBase.includes('notifications.attendance')) {
-    effective.add('notifications.attendance');
-  }
+  applyHrPermissionImplications(effective);
   for (const deny of denies) {
     effective.delete(deny);
   }
 
   return [...effective];
+}
+
+/**
+ * Production HR model (kept in sync with @laam/types):
+ * - *.self = employee self-service (own data only)
+ * - *.view / *.manage = HR / manager org scope
+ */
+function applyHrPermissionImplications(effective: Set<Permission>): void {
+  if (effective.has('attendance.view') || effective.has('attendance.manage')) {
+    effective.add('attendance.self');
+  }
+  if (effective.has('leave.view') || effective.has('leave.manage')) {
+    effective.add('leave.self');
+  }
+  if (effective.has('payroll.view') || effective.has('payroll.manage')) {
+    effective.add('payroll.self');
+  }
+  if (effective.has('attendance.manage')) {
+    effective.add('attendance.view');
+  }
+  if (effective.has('leave.manage')) {
+    effective.add('leave.view');
+  }
+  if (effective.has('payroll.manage')) {
+    effective.add('payroll.view');
+  }
+  // Authenticated CRM users with dashboard access get employee self-service
+  // unless explicitly denied (legacy custom roles without *.self grants).
+  if (effective.has('dashboard.view')) {
+    effective.add('attendance.self');
+    effective.add('leave.self');
+    effective.add('payroll.self');
+  }
 }
 
 export function hasPermission(

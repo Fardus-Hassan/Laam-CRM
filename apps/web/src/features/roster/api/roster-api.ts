@@ -31,10 +31,31 @@ export const rosterApi = {
     apiRequest<ShiftTemplate>(`${base}/templates/${id}`, {
       method: 'DELETE',
     }),
-  getBoard: (from: string, to: string, employeeId?: string) => {
+  getBoard: (
+    from: string,
+    to: string,
+    opts?: {
+      employeeId?: string;
+      q?: string;
+      page?: number;
+      pageSize?: number;
+    },
+  ) => {
     const q = new URLSearchParams({ from, to });
-    if (employeeId) q.set('employeeId', employeeId);
+    if (opts?.employeeId) q.set('employeeId', opts.employeeId);
+    if (opts?.q?.trim()) q.set('q', opts.q.trim());
+    if (opts?.page != null) q.set('page', String(opts.page));
+    if (opts?.pageSize != null) q.set('pageSize', String(opts.pageSize));
     return apiRequest<RosterBoard>(`${base}/board?${q}`);
+  },
+  listAssignments: (
+    from: string,
+    to: string,
+    opts?: { employeeId?: string },
+  ) => {
+    const q = new URLSearchParams({ from, to });
+    if (opts?.employeeId) q.set('employeeId', opts.employeeId);
+    return apiRequest<RosterAssignment[]>(`${base}/assignments?${q}`);
   },
   upsertAssignment: (payload: UpsertRosterAssignmentPayload) =>
     apiRequest<RosterAssignment>(`${base}/assignments`, {

@@ -2,10 +2,14 @@ import type {
   CreatePayrollAllowanceTypePayload,
   EmployeeSalaryProfile,
   GeneratePayrollPeriodPayload,
+  ListPayrollLinesQuery,
+  ListPayrollProfilesQuery,
   PayrollAllowanceType,
   PayrollLine,
+  PayrollLineListResult,
   PayrollOrgSettings,
   PayrollPeriod,
+  PayrollProfileListResult,
   UpdatePayrollAllowanceTypePayload,
   UpdatePayrollOrgSettingsPayload,
   UpsertEmployeeSalaryProfilePayload,
@@ -13,10 +17,30 @@ import type {
 
 import { env } from '@/config/env';
 import { apiRequest } from '@/lib/api/client';
+import { coercePagedResult } from '@/lib/api/paged-result';
 import { getStoredAccessToken } from '@/lib/auth-token';
 import { getTenantSlugFromHost } from '@/lib/tenant';
 
 const base = '/crm/payroll';
+
+function profilesQuery(params: ListPayrollProfilesQuery = {}): string {
+  const q = new URLSearchParams();
+  if (params.employeeId) q.set('employeeId', params.employeeId);
+  if (params.q?.trim()) q.set('q', params.q.trim());
+  if (params.page != null) q.set('page', String(params.page));
+  if (params.pageSize != null) q.set('pageSize', String(params.pageSize));
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+function periodLinesQuery(params: ListPayrollLinesQuery): string {
+  const q = new URLSearchParams();
+  if (params.q?.trim()) q.set('q', params.q.trim());
+  if (params.page != null) q.set('page', String(params.page));
+  if (params.pageSize != null) q.set('pageSize', String(params.pageSize));
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
 
 export const payrollApi = {
   getSettings: () => apiRequest<PayrollOrgSettings>(`${base}/settings`),
@@ -48,8 +72,16 @@ export const payrollApi = {
       `${base}/allowance-types/${encodeURIComponent(id)}/deactivate`,
       { method: 'PATCH' },
     ),
-  listProfiles: () =>
-    apiRequest<EmployeeSalaryProfile[]>(`${base}/profiles`),
+  listProfiles: (query: ListPayrollProfilesQuery = {}) =>
+    apiRequest<EmployeeSalaryProfile[] | PayrollProfileListResult>(
+      `${base}/profiles${profilesQuery(query)}`,
+    ),
+  listProfilesPaged: async (query: ListPayrollProfilesQuery = {}) => {
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 25;
+    const result = await payrollApi.listProfiles({ ...query, page, pageSize });
+    return coercePagedResult(result, page, pageSize);
+  },
   upsertProfile: (payload: UpsertEmployeeSalaryProfilePayload) =>
     apiRequest<EmployeeSalaryProfile>(`${base}/profiles`, {
       method: 'PUT',
@@ -65,6 +97,29 @@ export const payrollApi = {
     apiRequest<PayrollPeriod>(
       `${base}/periods/${encodeURIComponent(yearMonth)}`,
     ),
+  listPeriodLines: (
+    yearMonth: string,
+    query: Omit<ListPayrollLinesQuery, 'yearMonth'> = {},
+  ) =>
+    apiRequest<PayrollLine[] | PayrollLineListResult>(
+      `${base}/periods/${encodeURIComponent(yearMonth)}/lines${periodLinesQuery({
+        yearMonth,
+        ...query,
+      })}`,
+    ),
+  listPeriodLinesPaged: async (
+    yearMonth: string,
+    query: Omit<ListPayrollLinesQuery, 'yearMonth'> = {},
+  ) => {
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 25;
+    const result = await payrollApi.listPeriodLines(yearMonth, {
+      ...query,
+      page,
+      pageSize,
+    });
+    return coercePagedResult(result, page, pageSize);
+  },
   generate: (payload: GeneratePayrollPeriodPayload) =>
     apiRequest<PayrollPeriod>(`${base}/periods/generate`, {
       method: 'POST',

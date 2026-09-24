@@ -29,6 +29,13 @@ type FormComboboxProps = {
   emptyMessage?: string;
   disabled?: boolean;
   searchable?: boolean;
+  /**
+   * When false, options are shown as provided (server already filtered).
+   * Pair with `onQueryChange` for async search.
+   */
+  clientFilter?: boolean;
+  /** Fires whenever the search box text changes (including clear). */
+  onQueryChange?: (query: string) => void;
   /** Allow selecting free-text query as a new option (e.g. custom order status). */
   allowCustom?: boolean;
   customOptionLabel?: (query: string) => string;
@@ -51,6 +58,8 @@ export function FormCombobox({
   emptyMessage = 'No results found',
   disabled,
   searchable = true,
+  clientFilter = true,
+  onQueryChange,
   allowCustom = false,
   customOptionLabel = (query) => `Use “${query}”`,
   className,
@@ -62,7 +71,7 @@ export function FormCombobox({
   const selected = options.find((option) => option.value === value);
 
   const filtered = React.useMemo(() => {
-    if (!searchable) {
+    if (!searchable || !clientFilter) {
       return options;
     }
 
@@ -77,7 +86,7 @@ export function FormCombobox({
         option.value.toLowerCase().includes(q) ||
         option.description?.toLowerCase().includes(q),
     );
-  }, [options, query, searchable]);
+  }, [options, query, searchable, clientFilter]);
 
   const trimmedQuery = query.trim();
   const showCustom =
@@ -94,6 +103,12 @@ export function FormCombobox({
     onChange(nextValue);
     setOpen(false);
     setQuery('');
+    onQueryChange?.('');
+  }
+
+  function handleQueryChange(next: string) {
+    setQuery(next);
+    onQueryChange?.(next);
   }
 
   return (
@@ -142,7 +157,7 @@ export function FormCombobox({
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
               <input
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => handleQueryChange(event.target.value)}
                 placeholder={searchPlaceholder}
                 className={cn(
                   FORM_CONTROL_HEIGHT_CLASS,

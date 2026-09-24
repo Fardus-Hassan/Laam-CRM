@@ -25,6 +25,7 @@ const TYPE_PERMISSION: Record<NotificationType, Permission> = {
   attendance_alert: 'notifications.attendance',
   leave_request: 'leave.manage',
   leave_update: 'leave.view',
+  hr_career_due: 'attendance.manage',
 };
 
 const RETENTION_DAYS = 30;

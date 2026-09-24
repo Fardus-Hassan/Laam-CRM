@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+import {
+  employeeCareerTrackSchema,
+  type EmployeeCareerTrack,
+} from './employee-career.js';
 import { userRoleSchema } from './roles.js';
 
 export const attendanceDeviceSchema = z.object({
@@ -54,8 +58,11 @@ export const employmentTypeSchema = z.enum([
   'part_time',
   'contract',
   'intern',
+  'trainee',
 ]);
 export type EmploymentType = z.infer<typeof employmentTypeSchema>;
+
+export { employeeCareerTrackSchema, type EmployeeCareerTrack };
 
 export const employeeGenderSchema = z.enum([
   'male',
@@ -94,6 +101,14 @@ export const attendanceEmployeeSchema = z.object({
   /** Null = inherit org attendance policy. */
   workStartTime: z.string().nullable().optional(),
   workEndTime: z.string().nullable().optional(),
+  /** probation | intern | trainee | permanent | contract */
+  careerTrack: employeeCareerTrackSchema.nullable().optional(),
+  /** When track ends (become permanent / contract end). YYYY-MM-DD */
+  careerTrackEndsOn: z.string().nullable().optional(),
+  careerRemindDaysBefore: z.number().int().nullable().optional(),
+  /** Next promotion review date YYYY-MM-DD */
+  nextPromotionOn: z.string().nullable().optional(),
+  promotionRemindDaysBefore: z.number().int().nullable().optional(),
   isActive: z.boolean(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -118,6 +133,17 @@ const employeeProfileFields = {
   managerUserId: z.string().uuid().optional().nullable(),
   workStartTime: hmTime,
   workEndTime: hmTime,
+  careerTrack: employeeCareerTrackSchema.optional().nullable(),
+  careerTrackEndsOn: ymdOptional,
+  careerRemindDaysBefore: z.number().int().min(1).max(180).optional().nullable(),
+  nextPromotionOn: ymdOptional,
+  promotionRemindDaysBefore: z
+    .number()
+    .int()
+    .min(1)
+    .max(180)
+    .optional()
+    .nullable(),
   isActive: z.boolean().optional(),
 };
 
@@ -405,8 +431,35 @@ export const attendanceDayStatusSchema = z.enum([
   'holiday',
   'leave',
   'no_shift',
+  /** Future duty day in month view — not absent yet */
+  'upcoming',
 ]);
 export type AttendanceDayStatus = z.infer<typeof attendanceDayStatusSchema>;
+
+export const attendanceLeaveRequestStatusSchema = z.enum([
+  'approved',
+  'pending',
+]);
+export type AttendanceLeaveRequestStatus = z.infer<
+  typeof attendanceLeaveRequestStatusSchema
+>;
+
+export const attendanceLeaveDayPartSchema = z.enum(['full', 'am', 'pm']);
+export type AttendanceLeaveDayPart = z.infer<
+  typeof attendanceLeaveDayPartSchema
+>;
+
+/** Per-day leave overlay for attendance daily rows (approved + pending). */
+export const attendanceLeaveDayMetaSchema = z.object({
+  dayPart: attendanceLeaveDayPartSchema,
+  leaveTypeName: z.string(),
+  leaveTypeCode: z.string().nullable().optional(),
+  isUnpaid: z.boolean(),
+  requestStatus: attendanceLeaveRequestStatusSchema,
+});
+export type AttendanceLeaveDayMeta = z.infer<
+  typeof attendanceLeaveDayMetaSchema
+>;
 
 export const attendanceDailyRowSchema = z.object({
   date: z.string(),
@@ -421,23 +474,103 @@ export const attendanceDailyRowSchema = z.object({
   workedMinutes: z.number().int().nonnegative(),
   lateMinutes: z.number().int().nonnegative(),
   earlyLeaveMinutes: z.number().int().nonnegative(),
+  overtimeMinutes: z.number().int().nonnegative().optional().default(0),
   isLate: z.boolean(),
   isEarlyLeave: z.boolean(),
+  isOvertime: z.boolean().optional().default(false),
   punchCount: z.number().int().nonnegative(),
+  leaveTypeName: z.string().nullable().optional(),
+  leaveRequestStatus: attendanceLeaveRequestStatusSchema.nullable().optional(),
+  leaveDayPart: attendanceLeaveDayPartSchema.nullable().optional(),
+  leaveIsUnpaid: z.boolean().optional(),
+  /** Server-computed label for UI, e.g. "Out · Sick Leave · Approved". */
+  displayStatus: z.string().optional(),
 });
 export type AttendanceDailyRow = z.infer<typeof attendanceDailyRowSchema>;
+
+/** Day status plus derived late / early-leave flags, or 'all' for no filter. */
+export const attendanceDailyStatusFilterSchema = z.enum([
+  'all',
+  'present',
+  'absent',
+  'weekend',
+  'holiday',
+  'leave',
+  'no_shift',
+  'upcoming',
+  'late',
+  'early_leave',
+]);
+export type AttendanceDailyStatusFilter = z.infer<
+  typeof attendanceDailyStatusFilterSchema
+>;
+
+export const listAttendanceDailyQuerySchema = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
+  employeeId: z.string().min(1).optional(),
+  teamId: z.string().min(1).optional(),
+  customRoleId: z.string().min(1).optional(),
+  /** Employee name / device pin / department search (server-side). */
+  q: z.string().trim().max(120).optional(),
+  status: attendanceDailyStatusFilterSchema.optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(1).max(500).optional(),
+  /** Date sort direction (default desc — newest first). */
+  sortDir: z.enum(['asc', 'desc']).optional(),
+});
+export type ListAttendanceDailyQuery = z.infer<
+  typeof listAttendanceDailyQuerySchema
+>;
+
+export const attendanceDailyListResultSchema = z.object({
+  items: z.array(attendanceDailyRowSchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+});
+export type AttendanceDailyListResult = z.infer<
+  typeof attendanceDailyListResultSchema
+>;
 
 export const attendancePeriodSummarySchema = z.object({
   from: z.string(),
   to: z.string(),
   employeeId: z.string().nullable().optional(),
+  /** @deprecated Prefer totalPresent (TP). */
   presentDays: z.number().int().nonnegative(),
+  /** @deprecated Prefer totalAbsent (TA). */
   absentDays: z.number().int().nonnegative(),
   weekendDays: z.number().int().nonnegative(),
+  /** @deprecated Prefer totalLate (TL). */
   lateCheckIns: z.number().int().nonnegative(),
+  /** @deprecated Prefer totalEarlyLeave / earlyLeaveDays. */
   earlyCheckOuts: z.number().int().nonnegative(),
   totalWorkedMinutes: z.number().int().nonnegative(),
+  /** @deprecated Prefer totalWorkingDays (TWD). Legacy = present + absent. */
   workingDays: z.number().int().nonnegative(),
+  /** TWD — duty days excluding weekend / holiday / no_shift. */
+  totalWorkingDays: z.number().int().nonnegative(),
+  /** TP */
+  totalPresent: z.number().int().nonnegative(),
+  /** TA — unauthorized absent (no approved leave). */
+  totalAbsent: z.number().int().nonnegative(),
+  /** TAL — approved paid leave days (full=1, half=0.5). */
+  totalApprovedLeave: z.number().nonnegative(),
+  /** TUL — approved unpaid leave days. */
+  totalUnpaidLeave: z.number().nonnegative(),
+  /** THDL — count of half-day leave occurrences. */
+  totalHalfDayLeave: z.number().int().nonnegative(),
+  /** TL */
+  totalLate: z.number().int().nonnegative(),
+  /** Early leave count (EL). */
+  totalEarlyLeave: z.number().int().nonnegative(),
+  earlyLeaveDays: z.number().int().nonnegative(),
+  /** Overtime days (checkout after schedule end). */
+  overtimeDays: z.number().int().nonnegative().optional().default(0),
+  totalOvertimeMinutes: z.number().int().nonnegative().optional().default(0),
+  /** @deprecated Prefer overtimeDays — was Extra Duty stub. */
+  extraDutyDays: z.number().nonnegative(),
 });
 export type AttendancePeriodSummary = z.infer<
   typeof attendancePeriodSummarySchema

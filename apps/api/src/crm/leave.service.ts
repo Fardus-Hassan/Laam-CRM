@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type {
+  AttendanceLeaveDayMeta,
   BulkReviewLeaveRequestsPayload,
   CreateLeaveRequestPayload,
   CreateLeaveTypePayload,
@@ -664,8 +665,19 @@ export class LeaveService {
       employeeId?: string;
       year?: number;
       actorUserId?: string;
+      q?: string;
+      page?: number;
+      pageSize?: number;
     } = {},
-  ): Promise<LeaveBalance[]> {
+  ): Promise<
+    | LeaveBalance[]
+    | {
+        items: LeaveBalance[];
+        total: number;
+        page: number;
+        pageSize: number;
+      }
+  > {
     const year =
       options.year ??
       Number(formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE).slice(0, 4));
@@ -673,15 +685,26 @@ export class LeaveService {
       organizationId,
       options.actorUserId,
     );
+    const emptyPage = () => {
+      if (options.page != null || options.pageSize != null || options.q) {
+        return {
+          items: [] as LeaveBalance[],
+          total: 0,
+          page: Math.max(1, options.page ?? 1),
+          pageSize: Math.min(200, Math.max(1, options.pageSize ?? 50)),
+        };
+      }
+      return [] as LeaveBalance[];
+    };
     if (!scope.unrestricted && scope.employeeIds.length === 0) {
-      return [];
+      return emptyPage();
     }
     if (
       options.employeeId &&
       !scope.unrestricted &&
       !scope.employeeIds.includes(options.employeeId)
     ) {
-      return [];
+      return emptyPage();
     }
 
     const employeeFilter = options.employeeId
@@ -692,35 +715,62 @@ export class LeaveService {
 
     if (options.employeeId) {
       await this.ensureBalancesForEmployee(organizationId, options.employeeId, year);
-    } else {
-      const employees = await this.prisma.attendanceEmployee.findMany({
-        where: {
-          organizationId,
-          isActive: true,
-          ...(!scope.unrestricted ? { id: { in: scope.employeeIds } } : {}),
-        },
-        select: { id: true },
-      });
-      for (const emp of employees) {
-        await this.ensureBalancesForEmployee(organizationId, emp.id, year);
-      }
     }
+    // Do not eagerly seed balances for every active employee on list/KPI loads.
+    // Rows are created on leave request, type setup, or single-employee ensure above.
 
-    const rows = await this.prisma.leaveBalance.findMany({
-      where: {
-        organizationId,
-        year,
-        ...employeeFilter,
-        employee: { isActive: true },
-      },
-      include: {
-        employee: { select: { name: true } },
-        leaveType: { select: { name: true, code: true } },
-      },
-      orderBy: [{ employee: { name: 'asc' } }, { leaveType: { sortOrder: 'asc' } }],
-    });
+    const q = options.q?.trim();
+    const page = Math.max(1, options.page ?? 1);
+    const pageSize = Math.min(200, Math.max(1, options.pageSize ?? 50));
+    const paginate =
+      options.page != null || options.pageSize != null || Boolean(q);
 
-    return rows.map((r) => ({
+    const where = {
+      organizationId,
+      year,
+      ...employeeFilter,
+      employee: { isActive: true },
+      ...(q
+        ? {
+            OR: [
+              {
+                employee: {
+                  name: { contains: q, mode: 'insensitive' as const },
+                },
+              },
+              {
+                leaveType: {
+                  name: { contains: q, mode: 'insensitive' as const },
+                },
+              },
+              {
+                leaveType: {
+                  code: { contains: q, mode: 'insensitive' as const },
+                },
+              },
+            ],
+          }
+        : {}),
+    };
+
+    const [total, rows] = await Promise.all([
+      this.prisma.leaveBalance.count({ where }),
+      this.prisma.leaveBalance.findMany({
+        where,
+        include: {
+          employee: { select: { name: true } },
+          leaveType: { select: { name: true, code: true } },
+        },
+        orderBy: [
+          { employee: { name: 'asc' } },
+          { leaveType: { sortOrder: 'asc' } },
+        ],
+        skip: paginate ? (page - 1) * pageSize : 0,
+        take: paginate ? pageSize : undefined,
+      }),
+    ]);
+
+    const items = rows.map((r) => ({
       id: r.id,
       employeeId: r.employeeId,
       employeeName: r.employee.name,
@@ -734,6 +784,60 @@ export class LeaveService {
       remainingDays: r.entitledDays - r.usedDays - r.pendingDays,
       entitlementOverride: Boolean(r.entitlementOverride),
     }));
+    if (!paginate) return items;
+    return { items, total, page, pageSize };
+  }
+
+  /**
+   * Org/manager-scoped remaining leave days for KPI cards.
+   * Uses SQL aggregate — never loads all balance rows into memory.
+   */
+  async balancesSummary(
+    organizationId: string,
+    options: { year?: number; actorUserId?: string } = {},
+  ): Promise<{ year: number; remainingTotal: number; balanceRows: number }> {
+    const year =
+      options.year ??
+      Number(formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE).slice(0, 4));
+    const scope = await this.resolveLeaveEmployeeScope(
+      organizationId,
+      options.actorUserId,
+    );
+    if (!scope.unrestricted && scope.employeeIds.length === 0) {
+      return { year, remainingTotal: 0, balanceRows: 0 };
+    }
+
+    const where = {
+      organizationId,
+      year,
+      employee: { isActive: true },
+      ...(!scope.unrestricted
+        ? { employeeId: { in: scope.employeeIds } }
+        : {}),
+    };
+
+    const [agg, balanceRows] = await Promise.all([
+      this.prisma.leaveBalance.aggregate({
+        where,
+        _sum: {
+          entitledDays: true,
+          usedDays: true,
+          pendingDays: true,
+        },
+      }),
+      this.prisma.leaveBalance.count({ where }),
+    ]);
+
+    const remainingTotal =
+      (agg._sum.entitledDays ?? 0) -
+      (agg._sum.usedDays ?? 0) -
+      (agg._sum.pendingDays ?? 0);
+
+    return {
+      year,
+      remainingTotal,
+      balanceRows,
+    };
   }
 
   async listMyBalances(organizationId: string, userId: string): Promise<LeaveBalance[]> {
@@ -741,10 +845,11 @@ export class LeaveService {
       where: { organizationId, userId, isActive: true },
     });
     if (!employee) return [];
-    return this.listBalances(organizationId, {
+    const result = await this.listBalances(organizationId, {
       employeeId: employee.id,
       actorUserId: userId,
     });
+    return Array.isArray(result) ? result : result.items;
   }
 
   async createMyRequest(
@@ -932,10 +1037,31 @@ export class LeaveService {
       actorUserId?: string;
       /** Own/my leave list — skip manager-only inbox filter. */
       asSelf?: boolean;
+      q?: string;
+      page?: number;
+      pageSize?: number;
+      from?: string;
+      to?: string;
     } = {},
-  ): Promise<LeaveRequest[]> {
+  ): Promise<
+    | LeaveRequest[]
+    | {
+        items: LeaveRequest[];
+        total: number;
+        page: number;
+        pageSize: number;
+      }
+  > {
+    const q = options.q?.trim();
+    const page = Math.max(1, options.page ?? 1);
+    const pageSize = Math.min(200, Math.max(1, options.pageSize ?? 50));
+    const paginate =
+      options.page != null || options.pageSize != null || Boolean(q);
+    const emptyResult = () =>
+      paginate ? { items: [], total: 0, page, pageSize } : [];
+
     if (!options.actorUserId && !options.asSelf) {
-      return [];
+      return emptyResult();
     }
     const canManage =
       options.asSelf
@@ -958,36 +1084,101 @@ export class LeaveService {
         },
         select: { id: true },
       });
-      if (!report) return [];
+      if (!report) return emptyResult();
     }
-    const rows = await this.prisma.leaveRequest.findMany({
-      where: {
-        organizationId,
-        ...(options.status ? { status: options.status } : {}),
-        ...(options.employeeId ? { employeeId: options.employeeId } : {}),
-        ...(!canManage && !options.asSelf && options.actorUserId
-          ? { employee: { managerUserId: options.actorUserId } }
-          : {}),
-      },
-      include: {
-        employee: { select: { name: true, devicePin: true } },
-        leaveType: { select: { name: true, code: true } },
-      },
-      orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
-      take: 500,
-    });
-    return rows.map((r) => this.mapRequest(r));
+
+    const where = {
+      organizationId,
+      ...(options.status && options.status !== 'all'
+        ? { status: options.status }
+        : {}),
+      ...(options.employeeId ? { employeeId: options.employeeId } : {}),
+      ...(!canManage && !options.asSelf && options.actorUserId
+        ? { employee: { managerUserId: options.actorUserId } }
+        : {}),
+      ...(options.from && options.to
+        ? {
+            AND: [
+              { fromDate: { lte: options.to } },
+              { toDate: { gte: options.from } },
+            ],
+          }
+        : {}),
+      ...(q
+        ? {
+            OR: [
+              {
+                employee: {
+                  name: { contains: q, mode: 'insensitive' as const },
+                },
+              },
+              {
+                employee: {
+                  devicePin: { contains: q, mode: 'insensitive' as const },
+                },
+              },
+              {
+                leaveType: {
+                  name: { contains: q, mode: 'insensitive' as const },
+                },
+              },
+            ],
+          }
+        : {}),
+    };
+
+    const [total, rows] = await Promise.all([
+      this.prisma.leaveRequest.count({ where }),
+      this.prisma.leaveRequest.findMany({
+        where,
+        include: {
+          employee: { select: { name: true, devicePin: true } },
+          leaveType: { select: { name: true, code: true } },
+        },
+        orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
+        skip: paginate ? (page - 1) * pageSize : 0,
+        take: paginate ? pageSize : 500,
+      }),
+    ]);
+    const items = rows.map((r) => this.mapRequest(r));
+    if (!paginate) return items;
+    return { items, total, page, pageSize };
   }
 
-  async listMyRequests(organizationId: string, userId: string): Promise<LeaveRequest[]> {
+  async listMyRequests(
+    organizationId: string,
+    userId: string,
+    options: { status?: string; page?: number; pageSize?: number } = {},
+  ): Promise<
+    | LeaveRequest[]
+    | {
+        items: LeaveRequest[];
+        total: number;
+        page: number;
+        pageSize: number;
+      }
+  > {
     const employee = await this.prisma.attendanceEmployee.findFirst({
       where: { organizationId, userId, isActive: true },
     });
-    if (!employee) return [];
+    if (!employee) {
+      if (options.page != null || options.pageSize != null) {
+        return {
+          items: [],
+          total: 0,
+          page: options.page ?? 1,
+          pageSize: options.pageSize ?? 50,
+        };
+      }
+      return [];
+    }
     return this.listRequests(organizationId, {
       employeeId: employee.id,
       actorUserId: userId,
       asSelf: true,
+      status: options.status,
+      page: options.page,
+      pageSize: options.pageSize,
     });
   }
 
@@ -1552,17 +1743,29 @@ export class LeaveService {
     organizationId: string,
     options: {
       leaveRequestId?: string;
+      page?: number;
+      pageSize?: number;
+      /** @deprecated Prefer page/pageSize */
       take?: number;
       actorUserId?: string;
     } = {},
-  ): Promise<LeaveActivity[]> {
-    const take = Math.min(Math.max(options.take ?? 50, 1), 200);
+  ): Promise<{
+    items: LeaveActivity[];
+    total: number;
+    page: number;
+    pageSize: number;
+  }> {
+    const page = Math.max(1, options.page ?? 1);
+    const pageSize = Math.min(
+      Math.max(options.pageSize ?? options.take ?? 25, 1),
+      100,
+    );
     const scope = await this.resolveLeaveEmployeeScope(
       organizationId,
       options.actorUserId,
     );
     if (!scope.unrestricted && scope.employeeIds.length === 0) {
-      return [];
+      return { items: [], total: 0, page, pageSize };
     }
 
     let leaveRequestIdFilter: string | { in: string[] } | undefined =
@@ -1575,36 +1778,47 @@ export class LeaveService {
           ...(options.leaveRequestId ? { id: options.leaveRequestId } : {}),
         },
         select: { id: true },
-        take: 500,
       });
       const ids = scopedRequests.map((r) => r.id);
       if (options.leaveRequestId && !ids.includes(options.leaveRequestId)) {
-        return [];
+        return { items: [], total: 0, page, pageSize };
       }
-      if (ids.length === 0) return [];
+      if (ids.length === 0) return { items: [], total: 0, page, pageSize };
       leaveRequestIdFilter = { in: ids };
     }
 
-    const rows = await this.prisma.leaveActivity.findMany({
-      where: {
-        organizationId,
-        ...(leaveRequestIdFilter ? { leaveRequestId: leaveRequestIdFilter } : {}),
-      },
-      orderBy: { createdAt: 'desc' },
-      take,
-    });
-    return rows.map((r) => ({
-      id: r.id,
-      entityType: r.entityType as LeaveActivity['entityType'],
-      entityId: r.entityId,
-      leaveRequestId: r.leaveRequestId,
-      action: r.action,
-      label: r.label,
-      description: r.description,
-      actorUserId: r.actorUserId,
-      actorName: r.actorName,
-      createdAt: r.createdAt.toISOString(),
-    }));
+    const where = {
+      organizationId,
+      ...(leaveRequestIdFilter ? { leaveRequestId: leaveRequestIdFilter } : {}),
+    };
+
+    const [total, rows] = await Promise.all([
+      this.prisma.leaveActivity.count({ where }),
+      this.prisma.leaveActivity.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+    ]);
+
+    return {
+      items: rows.map((r) => ({
+        id: r.id,
+        entityType: r.entityType as LeaveActivity['entityType'],
+        entityId: r.entityId,
+        leaveRequestId: r.leaveRequestId,
+        action: r.action,
+        label: r.label,
+        description: r.description,
+        actorUserId: r.actorUserId,
+        actorName: r.actorName,
+        createdAt: r.createdAt.toISOString(),
+      })),
+      total,
+      page,
+      pageSize,
+    };
   }
 
   async calendar(
@@ -1772,7 +1986,8 @@ export class LeaveService {
       actorUserId?: string;
     } = {},
   ): Promise<string> {
-    const rows = await this.listRequests(organizationId, options);
+    const result = await this.listRequests(organizationId, options);
+    const rows = Array.isArray(result) ? result : result.items;
     const header = [
       'id',
       'employee',
@@ -1816,9 +2031,53 @@ export class LeaveService {
     return `${lines.join('\n')}\n`;
   }
 
+  private mergeLeaveDayPart(
+    existing: LeaveDayPart | undefined,
+    next: LeaveDayPart,
+  ): LeaveDayPart {
+    if (!existing) return next;
+    if (existing === 'full' || next === 'full' || existing !== next) return 'full';
+    return existing;
+  }
+
+  private mergeLeaveDayMeta(
+    existing: AttendanceLeaveDayMeta | undefined,
+    next: AttendanceLeaveDayMeta,
+  ): AttendanceLeaveDayMeta {
+    if (!existing) return next;
+    // Approved wins over pending for display + payroll-facing status.
+    if (existing.requestStatus === 'approved' && next.requestStatus === 'pending') {
+      return {
+        ...existing,
+        dayPart: this.mergeLeaveDayPart(existing.dayPart, next.dayPart),
+      };
+    }
+    if (existing.requestStatus === 'pending' && next.requestStatus === 'approved') {
+      return {
+        ...next,
+        dayPart: this.mergeLeaveDayPart(existing.dayPart, next.dayPart),
+      };
+    }
+    const dayPart = this.mergeLeaveDayPart(existing.dayPart, next.dayPart);
+    // Prefer unpaid flag if either overlapping request is unpaid.
+    const isUnpaid = existing.isUnpaid || next.isUnpaid;
+    return {
+      ...existing,
+      dayPart,
+      isUnpaid,
+      leaveTypeName:
+        dayPart === 'full' && existing.dayPart !== 'full'
+          ? next.leaveTypeName || existing.leaveTypeName
+          : existing.leaveTypeName,
+      leaveTypeCode: existing.leaveTypeCode ?? next.leaveTypeCode ?? null,
+    };
+  }
+
   /**
    * For attendance daily: holiday dates + approved leave day-parts by employeeId/date.
+   * Also returns leave meta (approved + pending) for UI labels / period counts.
    * AM+PM on the same day merges to `full`.
+   * `leaveByEmployee` stays approved-only so payroll / roster callers are unchanged.
    */
   async getAttendanceOffDays(
     organizationId: string,
@@ -1827,35 +2086,59 @@ export class LeaveService {
   ): Promise<{
     holidays: Set<string>;
     leaveByEmployee: Map<string, Map<string, LeaveDayPart>>;
+    leaveMetaByEmployee: Map<string, Map<string, AttendanceLeaveDayMeta>>;
   }> {
     const holidays = await this.holidaySet(organizationId, from, to);
     const leaveByEmployee = new Map<string, Map<string, LeaveDayPart>>();
+    const leaveMetaByEmployee = new Map<
+      string,
+      Map<string, AttendanceLeaveDayMeta>
+    >();
     const leaves = await this.prisma.leaveRequest.findMany({
       where: {
         organizationId,
-        status: 'approved',
+        status: { in: ['approved', 'pending', 'pending_manager'] },
         fromDate: { lte: to },
         toDate: { gte: from },
       },
-      select: { employeeId: true, fromDate: true, toDate: true, dayPart: true },
+      select: {
+        employeeId: true,
+        fromDate: true,
+        toDate: true,
+        dayPart: true,
+        status: true,
+        leaveType: {
+          select: { name: true, code: true, isPaid: true },
+        },
+      },
     });
     for (const leave of leaves) {
       const part = this.normalizeDayPart(leave.dayPart);
+      const requestStatus =
+        leave.status === 'approved' ? ('approved' as const) : ('pending' as const);
+      const meta: AttendanceLeaveDayMeta = {
+        dayPart: part,
+        leaveTypeName: leave.leaveType.name,
+        leaveTypeCode: leave.leaveType.code,
+        isUnpaid: !leave.leaveType.isPaid,
+        requestStatus,
+      };
       const byDate = leaveByEmployee.get(leave.employeeId) ?? new Map();
+      const metaByDate = leaveMetaByEmployee.get(leave.employeeId) ?? new Map();
       for (const date of eachDateInclusive(
         leave.fromDate < from ? from : leave.fromDate,
         leave.toDate > to ? to : leave.toDate,
       )) {
-        const existing = byDate.get(date);
-        if (!existing) {
-          byDate.set(date, part);
-        } else if (existing === 'full' || part === 'full' || existing !== part) {
-          byDate.set(date, 'full');
+        metaByDate.set(date, this.mergeLeaveDayMeta(metaByDate.get(date), meta));
+        // Approved-only map for status / payroll (pending never marks day as leave).
+        if (requestStatus === 'approved') {
+          byDate.set(date, this.mergeLeaveDayPart(byDate.get(date), part));
         }
       }
-      leaveByEmployee.set(leave.employeeId, byDate);
+      leaveMetaByEmployee.set(leave.employeeId, metaByDate);
+      if (byDate.size) leaveByEmployee.set(leave.employeeId, byDate);
     }
-    return { holidays, leaveByEmployee };
+    return { holidays, leaveByEmployee, leaveMetaByEmployee };
   }
 
   async updateBalanceEntitlement(

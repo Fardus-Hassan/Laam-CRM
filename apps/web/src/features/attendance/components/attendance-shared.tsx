@@ -5,19 +5,28 @@ import type {
   AttendanceDailyRow,
   AttendancePeriodSummary,
   AttendancePolicy,
+  AttendanceTodayAlerts,
 } from '@laam/types';
 import {
   ArrowUpDown,
+  CalendarDays,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock3,
   Search,
+  Timer,
+  UserX,
+  Umbrella,
 } from 'lucide-react';
 
 import {
+  clampCrmPageSize,
   CrmDataTable,
   type CrmColumnDef,
   useClientPagedRows,
 } from '@/components/data-table';
+import { CRM_PAGE_SIZE_OPTIONS } from '@/components/data-table/page-size-options';
 import { DataTableEmptyValue } from '@/components/data-table/cells';
 import { ExportMenu } from '@/components/export-menu';
 import { Badge } from '@/components/ui/badge';
@@ -125,49 +134,92 @@ function formatMinutes(mins: number) {
 function statusBadge(row: AttendanceDailyRow) {
   if (row.status === 'present' && row.isLate) {
     return (
-      <Badge variant="secondary" className="bg-amber-500/15 text-[10px] text-amber-700">
+      <Badge
+        variant="secondary"
+        className="bg-amber-500/15 text-[10px] text-amber-700 dark:text-amber-300"
+      >
         Late
       </Badge>
     );
   }
+
+  const label =
+    row.displayStatus?.trim() ||
+    (row.status === 'present'
+      ? 'Present'
+      : row.status === 'absent'
+        ? 'Out · Absent'
+        : row.status === 'leave'
+          ? row.leaveTypeName
+            ? `Out · ${row.leaveTypeName} · Approved`
+            : 'Leave'
+          : row.status === 'weekend'
+            ? 'Weekend'
+            : row.status === 'holiday'
+              ? 'Holiday'
+              : row.status === 'upcoming'
+                ? '—'
+                : row.status);
+
+  const isOutLeave =
+    row.status === 'leave' ||
+    (row.status === 'absent' &&
+      (row.leaveRequestStatus === 'pending' ||
+        row.leaveRequestStatus === 'approved'));
+  const isApplied =
+    row.status === 'absent' && row.leaveRequestStatus === 'pending';
+  const isUnauthorizedAbsent =
+    row.status === 'absent' && !row.leaveRequestStatus;
+
   if (row.status === 'present') {
     return (
       <Badge variant="success" className="text-[10px]">
-        Present
+        {label}
       </Badge>
     );
   }
-  if (row.status === 'absent') {
+  if (isUnauthorizedAbsent) {
     return (
-      <Badge variant="destructive" className="text-[10px]">
-        Absent
+      <Badge variant="destructive" className="max-w-[14rem] truncate text-[10px]">
+        {label}
       </Badge>
     );
   }
-  if (row.status === 'weekend') {
+  if (isOutLeave) {
+    return (
+      <Badge
+        variant="secondary"
+        title={label}
+        className={
+          isApplied
+            ? 'max-w-[14rem] truncate bg-amber-500/15 text-[10px] text-amber-800 dark:text-amber-200'
+            : 'max-w-[14rem] truncate bg-sky-500/15 text-[10px] text-sky-800 dark:text-sky-200'
+        }
+      >
+        {label}
+      </Badge>
+    );
+  }
+  if (row.status === 'weekend' || row.status === 'holiday') {
     return (
       <Badge variant="secondary" className="text-[10px]">
-        Weekend
+        {label}
       </Badge>
     );
   }
-  if (row.status === 'holiday') {
+  if (row.status === 'upcoming') {
     return (
-      <Badge variant="secondary" className="text-[10px]">
-        Holiday
-      </Badge>
-    );
-  }
-  if (row.status === 'leave') {
-    return (
-      <Badge variant="secondary" className="bg-sky-500/15 text-[10px] text-sky-700">
-        Leave
+      <Badge
+        variant="outline"
+        className="text-[10px] font-normal text-muted-foreground"
+      >
+        —
       </Badge>
     );
   }
   return (
-    <Badge variant="secondary" className="text-[10px]">
-      {row.status}
+    <Badge variant="secondary" className="max-w-[14rem] truncate text-[10px]">
+      {label}
     </Badge>
   );
 }
@@ -195,6 +247,15 @@ export const ATTENDANCE_STATUS_FILTER_OPTIONS: Array<{
   { value: 'holiday', label: 'Holiday' },
   { value: 'weekend', label: 'Weekend' },
 ];
+
+/** Map table filter values to API `status` query param. */
+export function toApiAttendanceDailyStatus(
+  status: AttendanceStatusFilter,
+): import('@laam/types').AttendanceDailyStatusFilter | undefined {
+  if (!status) return undefined;
+  if (status === 'early') return 'early_leave';
+  return status;
+}
 
 export function matchesAttendanceStatusFilter(
   row: AttendanceDailyRow,
@@ -257,7 +318,7 @@ export function exportAttendanceRows(
         ? 'late'
         : row.isEarlyLeave && row.status === 'present'
           ? 'early_leave'
-          : row.status,
+          : row.displayStatus || row.status,
       formatScheduleLabel(row.scheduleLabel),
       row.checkInAt ? formatClock(row.checkInAt) : '',
       row.checkOutAt ? formatClock(row.checkOutAt) : '',
@@ -274,13 +335,23 @@ export function AttendanceSummaryCards({
 }: {
   summary: AttendancePeriodSummary | null;
 }) {
-  const present = summary?.presentDays ?? 0;
-  const absent = summary?.absentDays ?? 0;
+  const present = summary?.totalPresent ?? summary?.presentDays ?? 0;
+  const absent = summary?.totalAbsent ?? summary?.absentDays ?? 0;
   const weekends = summary?.weekendDays ?? 0;
-  const late = summary?.lateCheckIns ?? 0;
-  const early = summary?.earlyCheckOuts ?? 0;
+  const late = summary?.totalLate ?? summary?.lateCheckIns ?? 0;
+  const early =
+    summary?.totalEarlyLeave ??
+    summary?.earlyLeaveDays ??
+    summary?.earlyCheckOuts ??
+    0;
   const worked = formatMinutes(summary?.totalWorkedMinutes ?? 0);
   const onTime = Math.max(0, present - late);
+  const twd = summary?.totalWorkingDays ?? present + absent;
+  const tal = summary?.totalApprovedLeave ?? 0;
+  const tul = summary?.totalUnpaidLeave ?? 0;
+  const thd = summary?.totalHalfDayLeave ?? 0;
+  const ot = summary?.overtimeDays ?? 0;
+  const leaveDays = tal + tul;
   const rangeLabel =
     summary?.from && summary?.to
       ? summary.from === summary.to
@@ -288,170 +359,269 @@ export function AttendanceSummaryCards({
         : `${summary.from} → ${summary.to}`
       : null;
 
+  const dutyDenom = Math.max(1, twd);
+  const presentPct = Math.min(100, Math.round((present / dutyDenom) * 100));
+  const absentPct = Math.min(100, Math.round((absent / dutyDenom) * 100));
+  const leavePct = Math.min(
+    100 - presentPct,
+    Math.round((leaveDays / dutyDenom) * 100),
+  );
+
+  const metrics: Array<{
+    key: string;
+    label: string;
+    short: string;
+    value: string | number;
+    hint: string;
+    tone: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    {
+      key: 'present',
+      label: 'Present',
+      short: 'TP',
+      value: present,
+      hint: `${onTime} on-time · ${late} late`,
+      tone: 'text-emerald-700 dark:text-emerald-300',
+      icon: CheckCircle2,
+    },
+    {
+      key: 'absent',
+      label: 'Absent',
+      short: 'TA',
+      value: absent,
+      hint: absent > 0 ? 'Needs review' : 'Clear',
+      tone: 'text-rose-700 dark:text-rose-300',
+      icon: UserX,
+    },
+    {
+      key: 'leave',
+      label: 'Leave',
+      short: 'TAL',
+      value: leaveDays,
+      hint: `Paid ${tal} · Unpaid ${tul}${thd ? ` · Half ${thd}` : ''}`,
+      tone: 'text-sky-700 dark:text-sky-300',
+      icon: Umbrella,
+    },
+    {
+      key: 'late',
+      label: 'Late',
+      short: 'TL',
+      value: late,
+      hint: `${early} early leave`,
+      tone: 'text-amber-700 dark:text-amber-300',
+      icon: Clock3,
+    },
+    {
+      key: 'duty',
+      label: 'Duty days',
+      short: 'TWD',
+      value: twd,
+      hint: `${weekends} weekend days`,
+      tone: 'text-foreground',
+      icon: CalendarDays,
+    },
+    {
+      key: 'worked',
+      label: 'Worked',
+      short: 'Hrs',
+      value: worked,
+      hint: ot > 0 ? `${ot} OT days` : 'Total hours',
+      tone: 'text-[var(--brand-primary,#127a3b)]',
+      icon: Timer,
+    },
+  ];
+
   return (
-    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-      <div
+    <Card className={ORDER_CARD_CLASS}>
+      <CardHeader
         className={cn(
-          'flex min-h-[148px] flex-col justify-between rounded-xl p-4',
-          'bg-[color-mix(in_oklab,var(--brand-primary,#127a3b)_14%,white)]',
-          'text-[var(--brand-primary-dark,#0b4d2a)]',
+          ORDER_SECTION_HEADER_CLASS,
+          'flex-row flex-wrap items-center justify-between gap-2',
         )}
       >
-        <div className="flex items-start justify-between gap-2">
-          <p className="text-sm font-medium opacity-80">Present</p>
-          {rangeLabel ? (
-            <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-medium tabular-nums">
-              Period
-            </span>
-          ) : null}
-        </div>
         <div>
-          <p className="text-4xl font-semibold tracking-tight tabular-nums">
-            {present}
+          <CardTitle className="text-sm">Period pulse</CardTitle>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            One glance across duty, presence, leave, and hours
+            {rangeLabel ? ` · ${rangeLabel}` : ''}
           </p>
-          <p className="text-xs opacity-70">Employee-days</p>
         </div>
-        <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-black/10 pt-3 text-xs">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="size-1.5 rounded-full bg-[var(--brand-primary,#127a3b)]" />
-            {onTime} On-time
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="size-1.5 rounded-full bg-[var(--brand-accent,#ffd700)]" />
-            {late} Late
-          </span>
+        {absent > 0 ? (
+          <Badge
+            variant="secondary"
+            className="bg-rose-500/15 text-rose-800 dark:text-rose-300"
+          >
+            {absent} absent to review
+          </Badge>
+        ) : (
+          <Badge
+            variant="secondary"
+            className="bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+          >
+            Attendance healthy
+          </Badge>
+        )}
+      </CardHeader>
+      <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-4')}>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+          {metrics.map((m) => (
+            <div
+              key={m.key}
+              title={`${m.label} (${m.short})`}
+              className="rounded-xl border border-border/80 bg-muted/20 px-3 py-3 transition-colors hover:bg-muted/35"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-medium text-muted-foreground">
+                  {m.label}
+                </p>
+                <m.icon className={cn('size-3.5 opacity-70', m.tone)} />
+              </div>
+              <p
+                className={cn(
+                  'mt-1.5 text-2xl font-semibold tracking-tight tabular-nums',
+                  m.tone,
+                )}
+              >
+                {m.value}
+              </p>
+              <p className="mt-1 truncate text-[10px] text-muted-foreground">
+                {m.hint}
+              </p>
+            </div>
+          ))}
         </div>
-      </div>
 
-      <div
-        className={cn(
-          'flex min-h-[148px] flex-col justify-between rounded-xl p-4 text-white',
-          'bg-[color-mix(in_oklab,var(--brand-primary,#127a3b)_72%,var(--brand-primary-dark,#0b4d2a))]',
-        )}
-      >
-        <div className="flex items-start justify-between gap-2">
-          <p className="text-sm font-medium text-white/85">Weekends</p>
-          <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-medium">
-            Off days
-          </span>
-        </div>
-        <div>
-          <p className="text-4xl font-semibold tracking-tight tabular-nums">
-            {weekends}
-          </p>
-          <p className="text-xs text-white/70">Employee-days</p>
-        </div>
-        <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-white/15 pt-3 text-xs text-white/90">
-          <span>{early} Early leave</span>
-          <span>{worked} worked</span>
-        </div>
-      </div>
-
-      <div
-        className={cn(
-          'flex min-h-[148px] flex-col justify-between rounded-xl p-4 text-white',
-          'bg-[var(--brand-primary-dark,#0b4d2a)]',
-        )}
-      >
-        <div className="flex items-start justify-between gap-2">
-          <p className="text-sm font-medium text-white/85">Absent</p>
-          {absent > 0 ? (
-            <span className="rounded-full bg-[color-mix(in_oklab,var(--destructive)_35%,white)] px-2 py-0.5 text-[10px] font-medium text-[var(--brand-primary-dark,#0b4d2a)]">
-              Needs review
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+            <span>Duty mix (of {twd} working days)</span>
+            <span className="tabular-nums">
+              {presentPct}% present · {absentPct}% absent · {leavePct}% leave
             </span>
-          ) : (
-            <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-medium">
-              Clear
-            </span>
-          )}
-        </div>
-        <div>
-          <p className="text-4xl font-semibold tracking-tight tabular-nums">
-            {absent}
-          </p>
-          <p className="text-xs text-white/70">Employee-days</p>
-        </div>
-        <div className="border-t border-white/15 pt-3 text-xs text-white/80">
-          Working days without punch
-        </div>
-      </div>
-
-      <div
-        className={cn(
-          ORDER_CARD_CLASS,
-          'flex min-h-[148px] flex-col justify-between rounded-xl p-4',
-        )}
-      >
-        <div className="flex items-start justify-between gap-2">
-          <p className="text-sm font-medium text-foreground">Overview</p>
-          <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium text-secondary-foreground">
-            Hours
-          </span>
-        </div>
-        <div>
-          <p className="text-4xl font-semibold tracking-tight tabular-nums text-foreground">
-            {worked}
-          </p>
-          <p className="text-xs text-muted-foreground">Total worked</p>
-        </div>
-        <div className="grid grid-cols-3 gap-2 border-t border-border pt-3 text-center text-[11px]">
-          <div>
-            <p className="font-semibold tabular-nums text-foreground">{present}</p>
-            <p className="text-muted-foreground">Present</p>
           </div>
-          <div>
-            <p className="font-semibold tabular-nums text-foreground">{late}</p>
-            <p className="text-muted-foreground">Late</p>
+          <div
+            className="flex h-2.5 overflow-hidden rounded-full bg-muted"
+            role="img"
+            aria-label={`Present ${presentPct} percent, absent ${absentPct} percent, leave ${leavePct} percent`}
+          >
+            <span
+              className="bg-emerald-500/80"
+              style={{ width: `${presentPct}%` }}
+            />
+            <span
+              className="bg-rose-500/70"
+              style={{ width: `${absentPct}%` }}
+            />
+            <span
+              className="bg-sky-500/70"
+              style={{ width: `${leavePct}%` }}
+            />
           </div>
-          <div>
-            <p className="font-semibold tabular-nums text-foreground">{absent}</p>
-            <p className="text-muted-foreground">Absent</p>
+          <div className="flex flex-wrap gap-3 text-[10px] text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-1.5 rounded-full bg-emerald-500/80" />
+              Present
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-1.5 rounded-full bg-rose-500/70" />
+              Absent
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-1.5 rounded-full bg-sky-500/70" />
+              Leave
+            </span>
           </div>
         </div>
-      </div>
-    </div>
+      </CardContent>
+    </Card>
   );
 }
 
-export function AttendanceDailyTable({
-  rows,
-  showEmployee,
-  timezone = 'Asia/Dhaka',
-  enableFilters = true,
-  enableExport = true,
-}: {
+type AttendanceDailyTableBaseProps = {
   rows: AttendanceDailyRow[];
   showEmployee?: boolean;
   /** Policy timezone — used to hide dates that have not arrived yet. */
   timezone?: string;
   enableFilters?: boolean;
+  /** When filters are on, hide the name/PIN search (e.g. personal log). */
+  showSearch?: boolean;
   enableExport?: boolean;
-}) {
-  const [sortDir, setSortDir] = React.useState<'desc' | 'asc'>('desc');
-  const [status, setStatus] = React.useState<AttendanceStatusFilter>('');
-  const [search, setSearch] = React.useState('');
+  isLoading?: boolean;
+};
+
+type AttendanceDailyTableClientProps = AttendanceDailyTableBaseProps & {
+  mode?: 'client';
+};
+
+type AttendanceDailyTableServerProps = AttendanceDailyTableBaseProps & {
+  mode: 'server';
+  total: number;
+  page: number;
+  pageSize: number;
+  search: string;
+  status: AttendanceStatusFilter;
+  sortDir: 'asc' | 'desc';
+  onSearchChange: (value: string) => void;
+  onStatusChange: (status: AttendanceStatusFilter) => void;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (pageSize: number) => void;
+  onSortDirChange: (sortDir: 'asc' | 'desc') => void;
+};
+
+export function AttendanceDailyTable(
+  props: AttendanceDailyTableClientProps | AttendanceDailyTableServerProps,
+) {
+  const {
+    rows,
+    showEmployee,
+    timezone = 'Asia/Dhaka',
+    enableFilters = true,
+    showSearch = true,
+    enableExport = true,
+    isLoading = false,
+  } = props;
+  const isServer = props.mode === 'server';
+
+  const [clientSortDir, setClientSortDir] = React.useState<'desc' | 'asc'>(
+    'desc',
+  );
+  const [clientStatus, setClientStatus] =
+    React.useState<AttendanceStatusFilter>('');
+  const [clientSearch, setClientSearch] = React.useState('');
   const today = todayInTimeZone(timezone);
 
-  const visible = filterAttendanceRows(rows, {
-    today,
-    status,
-    search,
-    hideFuture: true,
-  })
-    .slice()
-    .sort((a, b) => {
-      const dateCmp = a.date.localeCompare(b.date);
-      if (dateCmp !== 0) return sortDir === 'asc' ? dateCmp : -dateCmp;
-      return a.employeeName.localeCompare(b.employeeName, undefined, {
-        sensitivity: 'base',
-      });
-    });
+  const sortDir = isServer ? props.sortDir : clientSortDir;
+  const status = isServer ? props.status : clientStatus;
+  const search = isServer ? props.search : clientSearch;
+
+  const visible = isServer
+    ? rows
+    : filterAttendanceRows(rows, {
+        today,
+        status,
+        search,
+        hideFuture: true,
+      })
+        .slice()
+        .sort((a, b) => {
+          const dateCmp = a.date.localeCompare(b.date);
+          if (dateCmp !== 0) return sortDir === 'asc' ? dateCmp : -dateCmp;
+          return a.employeeName.localeCompare(b.employeeName, undefined, {
+            sensitivity: 'base',
+          });
+        });
 
   const filterKey = `${status}|${search}|${sortDir}|${showEmployee ? 1 : 0}`;
-  const paged = useClientPagedRows(visible, {
+  const clientPaged = useClientPagedRows(isServer ? [] : visible, {
     initialPageSize: 25,
     resetKey: filterKey,
   });
+
+  const tableRows = isServer ? rows : clientPaged.pageRows;
+  const tablePage = isServer ? props.page : clientPaged.page;
+  const tablePageSize = isServer ? props.pageSize : clientPaged.pageSize;
+  const tableTotal = isServer ? props.total : clientPaged.total;
+  const showPagination = isServer ? props.total > 0 : clientPaged.showPagination;
 
   const columns = React.useMemo((): CrmColumnDef<AttendanceDailyRow>[] => {
     const cols: CrmColumnDef<AttendanceDailyRow>[] = [
@@ -460,9 +630,31 @@ export function AttendanceDailyTable({
         accessorKey: 'date',
         header: 'Date',
         meta: { priority: 'primary', label: 'Date' },
-        cell: ({ row }) => (
-          <span className="whitespace-nowrap font-medium">{row.original.date}</span>
-        ),
+        cell: ({ row }) => {
+          const ymd = row.original.date;
+          let dayLabel = '';
+          try {
+            const [y, m, d] = ymd.split('-').map(Number);
+            if (y && m && d) {
+              dayLabel = new Intl.DateTimeFormat('en-US', {
+                weekday: 'short',
+                timeZone: 'UTC',
+              }).format(new Date(Date.UTC(y, m - 1, d)));
+            }
+          } catch {
+            dayLabel = '';
+          }
+          return (
+            <span className="whitespace-nowrap font-medium">
+              {ymd}
+              {dayLabel ? (
+                <span className="ml-1.5 font-normal text-muted-foreground">
+                  {dayLabel}
+                </span>
+              ) : null}
+            </span>
+          );
+        },
       },
     ];
     if (showEmployee) {
@@ -572,37 +764,51 @@ export function AttendanceDailyTable({
             <FormField label="Status" className="w-[170px]">
               <FormSelect
                 value={status}
-                onChange={(v) => setStatus(v as AttendanceStatusFilter)}
+                onChange={(v) => {
+                  const next = v as AttendanceStatusFilter;
+                  if (isServer) props.onStatusChange(next);
+                  else setClientStatus(next);
+                }}
                 placeholder="All statuses"
                 searchable={false}
                 options={ATTENDANCE_STATUS_FILTER_OPTIONS}
                 portal
               />
             </FormField>
-            <FormField label="Search" className="min-w-[200px] flex-1">
-              <div className="relative">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                <FormInput
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Name or PIN…"
-                  className="pl-8"
-                />
-              </div>
-            </FormField>
+            {showSearch ? (
+              <FormField label="Search" className="min-w-[200px] flex-1">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <FormInput
+                    value={search}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      if (isServer) props.onSearchChange(next);
+                      else setClientSearch(next);
+                    }}
+                    placeholder="Name or PIN…"
+                    className="pl-8"
+                  />
+                </div>
+              </FormField>
+            ) : null}
           </>
         ) : null}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <p className="text-xs text-muted-foreground">
-            {visible.length
-              ? `${visible.length} row${visible.length === 1 ? '' : 's'}`
+            {tableTotal
+              ? `${tableTotal} row${tableTotal === 1 ? '' : 's'}`
               : 'No rows'}
           </p>
           <Button
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
+            onClick={() => {
+              const next = sortDir === 'desc' ? 'asc' : 'desc';
+              if (isServer) props.onSortDirChange(next);
+              else setClientSortDir(next);
+            }}
             aria-label={
               sortDir === 'desc'
                 ? 'Sort oldest dates first'
@@ -650,62 +856,109 @@ export function AttendanceDailyTable({
         </div>
       </div>
 
-      {!visible.length ? (
+      {!tableTotal && !isLoading ? (
         <p className="text-sm text-muted-foreground">
           No attendance rows match these filters.
         </p>
       ) : (
         <CrmDataTable
           columns={columns}
-          data={paged.pageRows}
+          data={tableRows}
           getRowId={(row) => `${row.employeeId}-${row.date}`}
           density="compact"
           entityLabel="rows"
           enableRowSelection={false}
           showToolbar={false}
           minTableWidth={960}
-          page={paged.page}
-          pageSize={paged.pageSize}
-          total={paged.total}
-          pageSizeOptions={paged.pageSizeOptions}
-          onPageChange={paged.setPage}
-          onPageSizeChange={paged.setPageSize}
-          showPagination={paged.showPagination}
+          isLoading={isLoading}
+          page={tablePage}
+          pageSize={tablePageSize}
+          total={tableTotal}
+          pageSizeOptions={[...CRM_PAGE_SIZE_OPTIONS]}
+          onPageChange={isServer ? props.onPageChange : clientPaged.setPage}
+          onPageSizeChange={
+            isServer
+              ? (size) => props.onPageSizeChange(clampCrmPageSize(size, 25))
+              : clientPaged.setPageSize
+          }
+          showPagination={showPagination}
         />
       )}
     </div>
   );
 }
 
-export function AttendanceTodayBoard({
-  rows,
-  timezone = 'Asia/Dhaka',
-  showEmployee = true,
-  embedded = false,
-}: {
+type AttendanceTodayBoardBaseProps = {
   rows: AttendanceDailyRow[];
   timezone?: string;
   showEmployee?: boolean;
   /** When true, render table only (parent supplies the card/tabs). */
   embedded?: boolean;
-}) {
-  const [search, setSearch] = React.useState('');
-  const today = todayInTimeZone(timezone);
-  const todayRows = filterAttendanceRows(rows, {
-    today,
-    onlyDate: today,
-    search,
-    hideFuture: true,
-  }).sort((a, b) =>
-    a.employeeName.localeCompare(b.employeeName, undefined, {
-      sensitivity: 'base',
-    }),
-  );
+  isLoading?: boolean;
+  /** Summary chips when server mode (full-day counts, not just current page). */
+  summaryCounts?: {
+    present: number;
+    late: number;
+    absent: number;
+    weekend: number;
+  };
+};
 
-  const paged = useClientPagedRows(todayRows, {
+type AttendanceTodayBoardClientProps = AttendanceTodayBoardBaseProps & {
+  mode?: 'client';
+};
+
+type AttendanceTodayBoardServerProps = AttendanceTodayBoardBaseProps & {
+  mode: 'server';
+  total: number;
+  page: number;
+  pageSize: number;
+  search: string;
+  onSearchChange: (value: string) => void;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (pageSize: number) => void;
+};
+
+export function AttendanceTodayBoard(
+  props: AttendanceTodayBoardClientProps | AttendanceTodayBoardServerProps,
+) {
+  const {
+    rows,
+    timezone = 'Asia/Dhaka',
+    showEmployee = true,
+    embedded = false,
+    isLoading = false,
+    summaryCounts,
+  } = props;
+  const isServer = props.mode === 'server';
+
+  const [clientSearch, setClientSearch] = React.useState('');
+  const today = todayInTimeZone(timezone);
+  const search = isServer ? props.search : clientSearch;
+
+  const todayRows = isServer
+    ? rows
+    : filterAttendanceRows(rows, {
+        today,
+        onlyDate: today,
+        search,
+        hideFuture: true,
+      }).sort((a, b) =>
+        a.employeeName.localeCompare(b.employeeName, undefined, {
+          sensitivity: 'base',
+        }),
+      );
+
+  const clientPaged = useClientPagedRows(isServer ? [] : todayRows, {
     initialPageSize: 25,
     resetKey: `${search}|${today}|${showEmployee ? 1 : 0}`,
   });
+
+  const tableRows = isServer ? rows : clientPaged.pageRows;
+  const tablePage = isServer ? props.page : clientPaged.page;
+  const tablePageSize = isServer ? props.pageSize : clientPaged.pageSize;
+  const tableTotal = isServer ? props.total : clientPaged.total;
+  const showPagination = isServer ? props.total > 0 : clientPaged.showPagination;
 
   const todayColumns = React.useMemo((): CrmColumnDef<AttendanceDailyRow>[] => {
     const cols: CrmColumnDef<AttendanceDailyRow>[] = [];
@@ -754,15 +1007,22 @@ export function AttendanceTodayBoard({
     return cols;
   }, [showEmployee]);
 
-  const allToday = filterAttendanceRows(rows, {
-    today,
-    onlyDate: today,
-    hideFuture: true,
-  });
-  const present = allToday.filter((r) => r.status === 'present').length;
-  const late = allToday.filter((r) => r.isLate).length;
-  const absent = allToday.filter((r) => r.status === 'absent').length;
-  const weekend = allToday.filter((r) => r.status === 'weekend').length;
+  const allToday = isServer
+    ? []
+    : filterAttendanceRows(rows, {
+        today,
+        onlyDate: today,
+        hideFuture: true,
+      });
+  const present =
+    summaryCounts?.present ??
+    allToday.filter((r) => r.status === 'present').length;
+  const late = summaryCounts?.late ?? allToday.filter((r) => r.isLate).length;
+  const absent =
+    summaryCounts?.absent ?? allToday.filter((r) => r.status === 'absent').length;
+  const weekend =
+    summaryCounts?.weekend ??
+    allToday.filter((r) => r.status === 'weekend').length;
 
   const chips = (
     <div className="flex flex-wrap gap-2 text-[11px]">
@@ -789,7 +1049,11 @@ export function AttendanceTodayBoard({
         <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <FormInput
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => {
+            const next = e.target.value;
+            if (isServer) props.onSearchChange(next);
+            else setClientSearch(next);
+          }}
           placeholder="Name or PIN…"
           className="pl-8"
         />
@@ -797,7 +1061,7 @@ export function AttendanceTodayBoard({
     </FormField>
   );
 
-  const body = !todayRows.length ? (
+  const body = !tableTotal && !isLoading ? (
     <p className="text-sm text-muted-foreground">
       {search.trim()
         ? 'No employees match this search for today.'
@@ -806,20 +1070,25 @@ export function AttendanceTodayBoard({
   ) : (
     <CrmDataTable
       columns={todayColumns}
-      data={paged.pageRows}
+      data={tableRows}
       getRowId={(row) => `${row.employeeId}-${row.date}`}
       density="compact"
       entityLabel="people"
       enableRowSelection={false}
       showToolbar={false}
       minTableWidth={640}
-      page={paged.page}
-      pageSize={paged.pageSize}
-      total={paged.total}
-      pageSizeOptions={paged.pageSizeOptions}
-      onPageChange={paged.setPage}
-      onPageSizeChange={paged.setPageSize}
-      showPagination={paged.showPagination}
+      isLoading={isLoading}
+      page={tablePage}
+      pageSize={tablePageSize}
+      total={tableTotal}
+      pageSizeOptions={[...CRM_PAGE_SIZE_OPTIONS]}
+      onPageChange={isServer ? props.onPageChange : clientPaged.setPage}
+      onPageSizeChange={
+        isServer
+          ? (size) => props.onPageSizeChange(clampCrmPageSize(size, 25))
+          : clientPaged.setPageSize
+      }
+      showPagination={showPagination}
     />
   );
 
@@ -860,53 +1129,211 @@ export function AttendanceTodayBoard({
   );
 }
 
-export function AttendanceMyTodayCard({
-  row,
-  timezone = 'Asia/Dhaka',
+export function AttendanceTodayAlertsPanel({
+  alerts,
+  onOpenToday,
+  initialVisible = 8,
 }: {
-  row: AttendanceDailyRow | null;
-  timezone?: string;
+  alerts: AttendanceTodayAlerts;
+  onOpenToday?: () => void;
+  initialVisible?: number;
 }) {
-  const today = todayInTimeZone(timezone);
+  const [expanded, setExpanded] = React.useState(false);
+  const items = alerts.items;
+  const visible = expanded ? items : items.slice(0, initialVisible);
+  const hidden = Math.max(0, items.length - visible.length);
 
   return (
     <Card className={ORDER_CARD_CLASS}>
-      <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-        <CardTitle className="text-sm">Today · {today}</CardTitle>
+      <CardHeader
+        className={cn(
+          ORDER_SECTION_HEADER_CLASS,
+          'flex-row flex-wrap items-center justify-between gap-2',
+        )}
+      >
+        <div>
+          <CardTitle className="text-sm">Today&apos;s alerts</CardTitle>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {!alerts.alertWindowOpen &&
+            alerts.lateCount + alerts.absentCount > 0
+              ? 'Preview before grace ends · '
+              : ''}
+            {alerts.badgeCount > 0
+              ? `${alerts.badgeCount} confirmed for nav + inbox`
+              : 'Waiting for start + grace before late/absent notify'}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge
+            variant="secondary"
+            className="bg-rose-500/15 text-rose-800 dark:text-rose-300"
+          >
+            {alerts.absentCount} absent
+          </Badge>
+          <Badge
+            variant="secondary"
+            className="bg-amber-500/15 text-amber-800 dark:text-amber-300"
+          >
+            {alerts.lateCount} late
+          </Badge>
+          <Badge
+            variant="secondary"
+            className="bg-sky-500/15 text-sky-800 dark:text-sky-300"
+          >
+            {alerts.earlyLeaveCount} early
+          </Badge>
+          {onOpenToday ? (
+            <Button type="button" size="sm" variant="outline" onClick={onOpenToday}>
+              Open today board
+            </Button>
+          ) : null}
+        </div>
       </CardHeader>
-      <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
+      <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2')}>
+        <div className="divide-y rounded-xl border border-border/80">
+          {visible.map((item) => (
+            <div
+              key={`${item.employeeId}-${item.kind}`}
+              className="flex items-center justify-between gap-3 px-3 py-2.5"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium">
+                  {item.employeeName}
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  PIN {item.devicePin}
+                  {item.kind === 'late' && item.lateMinutes
+                    ? ` · ${item.lateMinutes} min late`
+                    : ''}
+                  {item.kind === 'early_leave' && item.earlyLeaveMinutes
+                    ? ` · ${item.earlyLeaveMinutes} min early`
+                    : ''}
+                </p>
+              </div>
+              {item.kind === 'absent' ? (
+                <Badge variant="destructive" className="shrink-0 text-[10px]">
+                  Absent
+                </Badge>
+              ) : item.kind === 'early_leave' ? (
+                <Badge
+                  variant="secondary"
+                  className="shrink-0 bg-sky-500/15 text-[10px] text-sky-700 dark:text-sky-300"
+                >
+                  Early
+                </Badge>
+              ) : (
+                <Badge
+                  variant="secondary"
+                  className="shrink-0 bg-amber-500/15 text-[10px] text-amber-700 dark:text-amber-300"
+                >
+                  Late
+                </Badge>
+              )}
+            </div>
+          ))}
+        </div>
+        {hidden > 0 || expanded ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="w-full"
+            onClick={() => setExpanded((v) => !v)}
+          >
+            {expanded ? 'Show less' : `Show ${hidden} more`}
+          </Button>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function AttendanceMyTodayCard({
+  row,
+  timezone = 'Asia/Dhaka',
+  employeeName,
+  devicePin,
+}: {
+  row: AttendanceDailyRow | null;
+  timezone?: string;
+  employeeName?: string;
+  devicePin?: string;
+}) {
+  const today = todayInTimeZone(timezone);
+  const isProblem =
+    row &&
+    (row.status === 'absent' || row.isLate || row.isEarlyLeave);
+
+  return (
+    <Card
+      className={cn(
+        ORDER_CARD_CLASS,
+        'overflow-hidden',
+        isProblem && 'ring-1 ring-rose-500/25',
+      )}
+    >
+      <div
+        className={cn(
+          'border-b px-4 py-3 sm:px-5',
+          isProblem
+            ? 'bg-rose-500/10'
+            : 'bg-[color-mix(in_oklab,var(--brand-primary,#127a3b)_10%,transparent)]',
+        )}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+              Today · {today}
+            </p>
+            {employeeName ? (
+              <p className="mt-1 text-base font-semibold tracking-tight">
+                {employeeName}
+              </p>
+            ) : (
+              <CardTitle className="mt-1 text-base">Your day</CardTitle>
+            )}
+            {devicePin ? (
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                PIN {devicePin}
+              </p>
+            ) : null}
+          </div>
+          {row ? statusBadge(row) : null}
+        </div>
+      </div>
+      <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'py-4')}>
         {!row ? (
           <p className="text-sm text-muted-foreground">
             No attendance row for today yet.
           </p>
         ) : (
-          <>
-            <div className="flex flex-wrap items-center gap-2">
-              {statusBadge(row)}
-              <span className="text-xs text-muted-foreground">
+          <div className="grid gap-3 sm:grid-cols-4">
+            <div className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2.5">
+              <p className="text-[11px] text-muted-foreground">Shift</p>
+              <p className="mt-1 text-sm font-medium">
                 {formatScheduleLabel(row.scheduleLabel)}
-              </span>
+              </p>
             </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div>
-                <p className="text-[11px] text-muted-foreground">Check-in</p>
-                <p className="text-sm font-medium">{formatClock(row.checkInAt)}</p>
-              </div>
-              <div>
-                <p className="text-[11px] text-muted-foreground">Check-out</p>
-                <p className="text-sm font-medium">
-                  {formatClock(row.checkOutAt)}
-                </p>
-              </div>
-              <div>
-                <p className="text-[11px] text-muted-foreground">Worked</p>
-                <p className="text-sm font-medium">
-                  {formatMinutes(row.workedMinutes)}
-                </p>
-              </div>
+            <div className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2.5">
+              <p className="text-[11px] text-muted-foreground">Check-in</p>
+              <p className="mt-1 text-sm font-semibold tabular-nums">
+                {formatClock(row.checkInAt)}
+              </p>
+            </div>
+            <div className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2.5">
+              <p className="text-[11px] text-muted-foreground">Check-out</p>
+              <p className="mt-1 text-sm font-semibold tabular-nums">
+                {formatClock(row.checkOutAt)}
+              </p>
+            </div>
+            <div className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2.5">
+              <p className="text-[11px] text-muted-foreground">Worked</p>
+              <p className="mt-1 text-sm font-semibold tabular-nums">
+                {formatMinutes(row.workedMinutes)}
+              </p>
             </div>
             {(row.isLate || row.isEarlyLeave) && (
-              <p className="text-xs text-amber-700">
+              <p className="sm:col-span-4 text-xs text-amber-700 dark:text-amber-300">
                 {row.isLate ? `${formatMinutes(row.lateMinutes)} late` : null}
                 {row.isLate && row.isEarlyLeave ? ' · ' : null}
                 {row.isEarlyLeave
@@ -914,7 +1341,7 @@ export function AttendanceMyTodayCard({
                   : null}
               </p>
             )}
-          </>
+          </div>
         )}
       </CardContent>
     </Card>

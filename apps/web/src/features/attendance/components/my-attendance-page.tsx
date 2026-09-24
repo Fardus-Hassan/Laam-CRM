@@ -11,10 +11,11 @@ import type {
 import { RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { Can } from '@/components/auth/can';
 import { PageShell } from '@/components/layout/page-shell';
 import { FormField } from '@/components/form/form-field';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import {
   CorrectionRequestDialog,
   MyCorrectionRequestsCard,
@@ -34,17 +35,19 @@ import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
   ORDER_SECTION_BODY_CLASS,
-  ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
-import { Can } from '@/components/auth/can';
 import { cn } from '@/lib/utils';
 
 export function MyAttendancePage() {
   const [yearMonth, setYearMonth] = React.useState(currentYearMonth);
   const [profile, setProfile] = React.useState<AttendanceEmployee | null>(null);
-  const [summary, setSummary] = React.useState<AttendancePeriodSummary | null>(null);
+  const [summary, setSummary] = React.useState<AttendancePeriodSummary | null>(
+    null,
+  );
   const [rows, setRows] = React.useState<AttendanceDailyRow[]>([]);
-  const [todayRow, setTodayRow] = React.useState<AttendanceDailyRow | null>(null);
+  const [todayRow, setTodayRow] = React.useState<AttendanceDailyRow | null>(
+    null,
+  );
   const [corrections, setCorrections] = React.useState<
     AttendanceCorrectionRequest[]
   >([]);
@@ -89,20 +92,41 @@ export function MyAttendancePage() {
       ]}
     >
       <div className={ORDER_PAGE_GAP}>
-        <div className="flex flex-wrap items-end gap-2">
-          <FormField label="Month" className="w-auto">
-            <AttendanceMonthPicker value={yearMonth} onChange={setYearMonth} />
-          </FormField>
-          <Button type="button" size="sm" variant="outline" onClick={() => void refresh()}>
-            <RefreshCw className="size-3.5" />
-            Refresh
-          </Button>
-          <Can permission={['attendance.view', 'attendance.manage', 'settings.manage']}>
-            <Button type="button" size="sm" variant="outline" asChild>
-              <Link href="/dashboard/hr/attendance">HR attendance</Link>
+        <Card className={ORDER_CARD_CLASS}>
+          <CardContent
+            className={cn(
+              ORDER_SECTION_BODY_CLASS,
+              'flex flex-wrap items-end gap-2 py-3',
+            )}
+          >
+            <FormField label="Month" className="w-auto">
+              <AttendanceMonthPicker
+                value={yearMonth}
+                onChange={setYearMonth}
+              />
+            </FormField>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void refresh()}
+            >
+              <RefreshCw className="size-3.5" />
+              Refresh
             </Button>
-          </Can>
-        </div>
+            <Can
+              permission={[
+                'attendance.view',
+                'attendance.manage',
+                'settings.manage',
+              ]}
+            >
+              <Button type="button" size="sm" variant="ghost" asChild>
+                <Link href="/dashboard/hr/attendance">HR attendance</Link>
+              </Button>
+            </Can>
+          </CardContent>
+        </Card>
 
         {loading ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
@@ -118,19 +142,12 @@ export function MyAttendancePage() {
           </Card>
         ) : (
           <>
-            <Card className={ORDER_CARD_CLASS}>
-              <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-                <CardTitle className="text-sm">{profile.name}</CardTitle>
-              </CardHeader>
-              <CardContent className={ORDER_SECTION_BODY_CLASS}>
-                <p className="text-xs text-muted-foreground">
-                  PIN {profile.devicePin}
-                  {profile.employeeCode ? ` · ${profile.employeeCode}` : ''}
-                </p>
-              </CardContent>
-            </Card>
-
-            <AttendanceMyTodayCard row={todayRow} timezone={ATTENDANCE_TIMEZONE} />
+            <AttendanceMyTodayCard
+              row={todayRow}
+              timezone={ATTENDANCE_TIMEZONE}
+              employeeName={profile.name}
+              devicePin={profile.devicePin}
+            />
 
             <AttendanceSummaryCards summary={summary} />
 
@@ -140,11 +157,19 @@ export function MyAttendancePage() {
             />
 
             <Card className={ORDER_CARD_CLASS}>
-              <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-                <CardTitle className="text-sm">Daily log</CardTitle>
-              </CardHeader>
-              <CardContent className={ORDER_SECTION_BODY_CLASS}>
-                <AttendanceDailyTable rows={rows} timezone={ATTENDANCE_TIMEZONE} />
+              <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'pt-4')}>
+                <div className="mb-3">
+                  <h2 className="text-sm font-semibold">Daily log</h2>
+                  <p className="text-xs text-muted-foreground">
+                    Your punches for {yearMonth} — filter by status or export
+                  </p>
+                </div>
+                <AttendanceDailyTable
+                  rows={rows}
+                  timezone={ATTENDANCE_TIMEZONE}
+                  showEmployee={false}
+                  showSearch={false}
+                />
               </CardContent>
             </Card>
           </>

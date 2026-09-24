@@ -5,6 +5,7 @@ import {
   Delete,
   Get,
   MaxFileSizeValidator,
+  NotFoundException,
   Param,
   ParseFilePipe,
   Post,
@@ -16,18 +17,27 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  completeEmployeePromotionPayloadSchema,
   createAttendanceCorrectionRequestPayloadSchema,
   createAttendanceDevicePayloadSchema,
   createAttendanceEmployeePayloadSchema,
+  createEmployeeAssetPayloadSchema,
   createHrOrgOptionPayloadSchema,
   createManualAttendancePunchPayloadSchema,
+  extendEmployeeCareerTrackPayloadSchema,
+  listAttendanceDailyQuerySchema,
+  makeEmployeePermanentPayloadSchema,
   reviewAttendanceCorrectionRequestPayloadSchema,
+  setEmployeeCareerTrackPayloadSchema,
+  setEmployeePromotionReviewPayloadSchema,
   simulateAttendancePunchPayloadSchema,
   updateAttendanceDevicePayloadSchema,
   updateAttendanceEmployeePayloadSchema,
   updateAttendancePolicyPayloadSchema,
+  updateEmployeeAssetPayloadSchema,
   updateHrOrgOptionPayloadSchema,
 } from '@laam/types';
+import type { ListAttendanceEmployeesQuery } from '@laam/types';
 import { memoryStorage } from 'multer';
 
 import {
@@ -36,6 +46,8 @@ import {
   type AuthUserPayload,
 } from '../common/decorators';
 import { AttendanceService } from './attendance.service';
+import { EmployeeAssetService } from './employee-asset.service';
+import { EmployeeCareerService } from './employee-career.service';
 
 function parseBody<T>(schema: { parse: (data: unknown) => T }, body: unknown): T {
   return schema.parse(body);
@@ -51,7 +63,11 @@ function requireDateRange(from?: string, to?: string) {
 @ApiTags('CRM — Attendance')
 @Controller('crm/attendance')
 export class AttendanceController {
-  constructor(private readonly attendance: AttendanceService) {}
+  constructor(
+    private readonly attendance: AttendanceService,
+    private readonly career: EmployeeCareerService,
+    private readonly assets: EmployeeAssetService,
+  ) {}
 
   @Get('policy')
   @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
@@ -78,15 +94,26 @@ export class AttendanceController {
     @Query('employeeId') employeeId?: string,
     @Query('teamId') teamId?: string,
     @Query('customRoleId') customRoleId?: string,
+    @Query('q') q?: string,
+    @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('sortDir') sortDir?: string,
   ) {
     this.attendance.requireOrg(user.organizationId);
     const range = requireDateRange(from, to);
-    return this.attendance.listDaily(user.organizationId!, {
+    const query = listAttendanceDailyQuerySchema.parse({
       ...range,
       employeeId: employeeId || undefined,
       teamId: teamId || undefined,
       customRoleId: customRoleId || undefined,
+      q: q?.trim() || undefined,
+      status: status || undefined,
+      page: page || undefined,
+      pageSize: pageSize || undefined,
+      sortDir: sortDir || undefined,
     });
+    return this.attendance.listDaily(user.organizationId!, query);
   }
 
   @Get('summary')
@@ -118,16 +145,15 @@ export class AttendanceController {
   }
 
   @Get('me/daily')
-  @RequirePermissions(
-    'attendance.view',
-    'attendance.manage',
-    'dashboard.view',
-    'settings.manage',
-  )
+  @RequirePermissions('attendance.self')
   async myDaily(
     @CurrentUser() user: AuthUserPayload,
     @Query('from') from?: string,
     @Query('to') to?: string,
+    @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('sortDir') sortDir?: string,
   ) {
     this.attendance.requireOrg(user.organizationId);
     const range = requireDateRange(from, to);
@@ -136,19 +162,21 @@ export class AttendanceController {
       user.userId,
     );
     if (!emp) return [];
-    return this.attendance.listDaily(user.organizationId!, {
+    const query = listAttendanceDailyQuerySchema.parse({
       ...range,
+      status: status || undefined,
+      page: page || undefined,
+      pageSize: pageSize || undefined,
+      sortDir: sortDir || undefined,
+    });
+    return this.attendance.listDaily(user.organizationId!, {
+      ...query,
       employeeId: emp.id,
     });
   }
 
   @Get('me/summary')
-  @RequirePermissions(
-    'attendance.view',
-    'attendance.manage',
-    'dashboard.view',
-    'settings.manage',
-  )
+  @RequirePermissions('attendance.self')
   async mySummary(
     @CurrentUser() user: AuthUserPayload,
     @Query('from') from?: string,
@@ -171,6 +199,18 @@ export class AttendanceController {
         earlyCheckOuts: 0,
         totalWorkedMinutes: 0,
         workingDays: 0,
+        totalWorkingDays: 0,
+        totalPresent: 0,
+        totalAbsent: 0,
+        totalApprovedLeave: 0,
+        totalUnpaidLeave: 0,
+        totalHalfDayLeave: 0,
+        totalLate: 0,
+        totalEarlyLeave: 0,
+        earlyLeaveDays: 0,
+        overtimeDays: 0,
+        totalOvertimeMinutes: 0,
+        extraDutyDays: 0,
       };
     }
     return this.attendance.getPeriodSummary(user.organizationId!, {
@@ -180,12 +220,7 @@ export class AttendanceController {
   }
 
   @Get('me/profile')
-  @RequirePermissions(
-    'attendance.view',
-    'attendance.manage',
-    'dashboard.view',
-    'settings.manage',
-  )
+  @RequirePermissions('attendance.self')
   async myProfile(@CurrentUser() user: AuthUserPayload) {
     this.attendance.requireOrg(user.organizationId);
     const emp = await this.attendance.getEmployeeByUserId(
@@ -193,8 +228,10 @@ export class AttendanceController {
       user.userId,
     );
     if (!emp) return { linked: false as const, employee: null };
-    const list = await this.attendance.listEmployees(user.organizationId!);
-    const employee = list.find((e) => e.id === emp.id) ?? null;
+    const employee = await this.attendance.getEmployee(
+      user.organizationId!,
+      emp.id,
+    );
     return { linked: Boolean(employee), employee };
   }
 
@@ -277,12 +314,7 @@ export class AttendanceController {
   }
 
   @Get('me/correction-requests')
-  @RequirePermissions(
-    'attendance.view',
-    'attendance.manage',
-    'dashboard.view',
-    'settings.manage',
-  )
+  @RequirePermissions('attendance.self')
   listMyCorrectionRequests(@CurrentUser() user: AuthUserPayload) {
     this.attendance.requireOrg(user.organizationId);
     return this.attendance.listMyCorrectionRequests(
@@ -292,12 +324,7 @@ export class AttendanceController {
   }
 
   @Post('me/correction-requests')
-  @RequirePermissions(
-    'attendance.view',
-    'attendance.manage',
-    'dashboard.view',
-    'settings.manage',
-  )
+  @RequirePermissions('attendance.self')
   createMyCorrectionRequest(
     @CurrentUser() user: AuthUserPayload,
     @Body() body: unknown,
@@ -380,7 +407,7 @@ export class AttendanceController {
     @Query('sortDir') sortDir?: string,
   ) {
     this.attendance.requireOrg(user.organizationId);
-    const filters = {
+    const filters: ListAttendanceEmployeesQuery = {
       q: q?.trim() || undefined,
       status:
         status === 'all' || status === 'active' || status === 'inactive'
@@ -397,8 +424,8 @@ export class AttendanceController {
         crmAccess === 'linked'
           ? crmAccess
           : undefined,
-      page: page ? Number(page) : undefined,
-      pageSize: pageSize ? Number(pageSize) : undefined,
+      page: page ? Number(page) : 1,
+      pageSize: pageSize ? Number(pageSize) : 25,
       sortBy:
         sortBy === 'name' ||
         sortBy === 'joiningDate' ||
@@ -410,15 +437,11 @@ export class AttendanceController {
           : undefined,
       sortDir: sortDir === 'asc' || sortDir === 'desc' ? sortDir : undefined,
     };
-    // Paginated response when page/pageSize requested (Employees directory).
-    if (filters.page != null || filters.pageSize != null) {
-      return this.attendance.listEmployeesPage(user.organizationId!, {
-        ...filters,
-        page: filters.page ?? 1,
-        pageSize: filters.pageSize ?? 25,
-      });
-    }
-    return this.attendance.listEmployees(user.organizationId!, filters);
+    return this.attendance.listEmployeesPage(user.organizationId!, {
+      ...filters,
+      page: filters.page ?? 1,
+      pageSize: filters.pageSize ?? 25,
+    });
   }
 
   @Get('employees/counts')
@@ -426,6 +449,179 @@ export class AttendanceController {
   employeeCounts(@CurrentUser() user: AuthUserPayload) {
     this.attendance.requireOrg(user.organizationId);
     return this.attendance.employeeCounts(user.organizationId!);
+  }
+
+  @Get('career-due')
+  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  careerDue(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('withinDays') withinDays?: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const days = withinDays ? Number(withinDays) : 45;
+    return this.career.listDueSoon(
+      user.organizationId!,
+      Number.isFinite(days) ? days : 45,
+    );
+  }
+
+  @Post('career-due/notify')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  careerDueNotify(@CurrentUser() user: AuthUserPayload) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.career.notifyDueSoon(user.organizationId!);
+  }
+
+  @Get('employees/:id/career-events')
+  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  listCareerEvents(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.career.listEvents(user.organizationId!, id);
+  }
+
+  @Put('employees/:id/career-track')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  setCareerTrack(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.career.setTrack(
+      user.organizationId!,
+      id,
+      parseBody(setEmployeeCareerTrackPayloadSchema, body),
+      user.userId,
+    );
+  }
+
+  @Post('employees/:id/career-track/extend')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  extendCareerTrack(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.career.extendTrack(
+      user.organizationId!,
+      id,
+      parseBody(extendEmployeeCareerTrackPayloadSchema, body),
+      user.userId,
+    );
+  }
+
+  @Post('employees/:id/make-permanent')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  makePermanent(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.career.makePermanent(
+      user.organizationId!,
+      id,
+      parseBody(makeEmployeePermanentPayloadSchema, body),
+      user.userId,
+    );
+  }
+
+  @Put('employees/:id/promotion-review')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  setPromotionReview(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.career.setPromotionReview(
+      user.organizationId!,
+      id,
+      parseBody(setEmployeePromotionReviewPayloadSchema, body),
+      user.userId,
+    );
+  }
+
+  @Post('employees/:id/promotion/complete')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  completePromotion(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.career.completePromotion(
+      user.organizationId!,
+      id,
+      parseBody(completeEmployeePromotionPayloadSchema, body),
+      user.userId,
+    );
+  }
+
+  @Get('employees/:id/assets')
+  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  listAssets(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.assets.list(user.organizationId!, id);
+  }
+
+  @Post('employees/:id/assets')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  createAsset(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.assets.create(
+      user.organizationId!,
+      id,
+      parseBody(createEmployeeAssetPayloadSchema, body),
+    );
+  }
+
+  @Put('employees/:id/assets/:assetId')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  updateAsset(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Param('assetId') assetId: string,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.assets.update(
+      user.organizationId!,
+      id,
+      assetId,
+      parseBody(updateEmployeeAssetPayloadSchema, body),
+    );
+  }
+
+  @Delete('employees/:id/assets/:assetId')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  deleteAsset(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Param('assetId') assetId: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.assets.remove(user.organizationId!, id, assetId);
+  }
+
+  @Get('employees/:id')
+  @RequirePermissions('settings.manage', 'attendance.view', 'attendance.manage')
+  async getEmployee(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const row = await this.attendance.getEmployee(user.organizationId!, id);
+    if (!row) throw new NotFoundException('Employee not found');
+    return row;
   }
 
   @Get('hr-options')

@@ -7,12 +7,15 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   Res,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   createPayrollAllowanceTypePayloadSchema,
   generatePayrollPeriodPayloadSchema,
+  listPayrollLinesQuerySchema,
+  listPayrollProfilesQuerySchema,
   updatePayrollAllowanceTypePayloadSchema,
   updatePayrollOrgSettingsPayloadSchema,
   upsertEmployeeSalaryProfilePayloadSchema,
@@ -100,9 +103,25 @@ export class PayrollController {
 
   @Get('profiles')
   @RequirePermissions('payroll.view', 'payroll.manage', 'attendance.manage')
-  listProfiles(@CurrentUser() user: AuthUserPayload) {
+  listProfiles(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('employeeId') employeeId?: string,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
     this.payroll.requireOrg(user.organizationId);
-    return this.payroll.listProfiles(user.organizationId!);
+    const query = listPayrollProfilesQuerySchema.parse({
+      employeeId: employeeId || undefined,
+      q: q || undefined,
+      page: page || undefined,
+      pageSize: pageSize || undefined,
+    });
+    return this.payroll.listProfiles(user.organizationId!, {
+      ...query,
+      page: query.page ?? 1,
+      pageSize: query.pageSize ?? 50,
+    });
   }
 
   @Put('profiles')
@@ -127,6 +146,25 @@ export class PayrollController {
   listPeriods(@CurrentUser() user: AuthUserPayload) {
     this.payroll.requireOrg(user.organizationId);
     return this.payroll.listPeriods(user.organizationId!);
+  }
+
+  @Get('periods/:yearMonth/lines')
+  @RequirePermissions('payroll.view', 'payroll.manage', 'attendance.manage')
+  listPeriodLines(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('yearMonth') yearMonth: string,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    this.payroll.requireOrg(user.organizationId);
+    const query = listPayrollLinesQuerySchema.parse({
+      yearMonth,
+      q: q || undefined,
+      page: page || undefined,
+      pageSize: pageSize || undefined,
+    });
+    return this.payroll.listPeriodLines(user.organizationId!, query);
   }
 
   @Get('periods/:yearMonth')
@@ -197,12 +235,7 @@ export class PayrollController {
   }
 
   @Get('me/payslips')
-  @RequirePermissions(
-    'dashboard.view',
-    'payroll.view',
-    'attendance.view',
-    'attendance.manage',
-  )
+  @RequirePermissions('payroll.self')
   myPayslips(@CurrentUser() user: AuthUserPayload) {
     this.payroll.requireOrg(user.organizationId);
     return this.payroll.myPayslips(user.organizationId!, user.userId);
