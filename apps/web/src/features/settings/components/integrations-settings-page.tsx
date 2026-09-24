@@ -135,6 +135,7 @@ export function IntegrationsSettingsPage() {
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
+            <Can permission={['settings.manage', 'orders.view']} match="all">
             <Card className={ORDER_CARD_CLASS}>
               <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
                 <div className="flex items-center justify-between gap-2">
@@ -155,17 +156,17 @@ export function IntegrationsSettingsPage() {
                     Key: <span className="font-medium">{bdcourier.apiKeyMasked}</span>
                   </p>
                 ) : null}
-                <Can permission="settings.manage">
-                  <Button type="button" size="sm" asChild>
-                    <Link href="/dashboard/settings/integrations/bdcourier">
-                      <Plug className="size-3.5" />
-                      Configure BD Courier
-                    </Link>
-                  </Button>
-                </Can>
+                <Button type="button" size="sm" asChild>
+                  <Link href="/dashboard/settings/integrations/bdcourier">
+                    <Plug className="size-3.5" />
+                    Configure BD Courier
+                  </Link>
+                </Button>
               </CardContent>
             </Card>
+            </Can>
 
+            <Can permission={['settings.manage', 'orders.view']} match="all">
             <Card className={ORDER_CARD_CLASS}>
               <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
                 <div className="flex items-center justify-between gap-2">
@@ -186,17 +187,17 @@ export function IntegrationsSettingsPage() {
                     {pathao.storeId ? ` · Store ${pathao.storeId}` : ''}
                   </p>
                 ) : null}
-                <Can permission="settings.manage">
-                  <Button type="button" size="sm" asChild>
-                    <Link href="/dashboard/settings/integrations/pathao">
-                      <Plug className="size-3.5" />
-                      Configure Pathao
-                    </Link>
-                  </Button>
-                </Can>
+                <Button type="button" size="sm" asChild>
+                  <Link href="/dashboard/settings/integrations/pathao">
+                    <Plug className="size-3.5" />
+                    Configure Pathao
+                  </Link>
+                </Button>
               </CardContent>
             </Card>
+            </Can>
 
+            <Can permission={['settings.manage', 'orders.view']} match="all">
             <Card className={ORDER_CARD_CLASS}>
               <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
                 <div className="flex items-center justify-between gap-2">
@@ -217,17 +218,17 @@ export function IntegrationsSettingsPage() {
                     {carrybee.storeId ? ` · Store ${carrybee.storeId}` : ''}
                   </p>
                 ) : null}
-                <Can permission="settings.manage">
-                  <Button type="button" size="sm" asChild>
-                    <Link href="/dashboard/settings/integrations/carrybee">
-                      <Plug className="size-3.5" />
-                      Configure Carrybee
-                    </Link>
-                  </Button>
-                </Can>
+                <Button type="button" size="sm" asChild>
+                  <Link href="/dashboard/settings/integrations/carrybee">
+                    <Plug className="size-3.5" />
+                    Configure Carrybee
+                  </Link>
+                </Button>
               </CardContent>
             </Card>
+            </Can>
 
+            <Can permission={['settings.manage', 'orders.view']} match="all">
             <Card className={ORDER_CARD_CLASS}>
               <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
                 <div className="flex items-center justify-between gap-2">
@@ -242,17 +243,17 @@ export function IntegrationsSettingsPage() {
                 <p className="text-xs text-muted-foreground">
                   Custom HTTP SMS (Gennet / SSL / any). Send from order detail &amp; bulk actions.
                 </p>
-                <Can permission="settings.manage">
-                  <Button type="button" size="sm" asChild>
-                    <Link href="/dashboard/settings/integrations/sms">
-                      <Plug className="size-3.5" />
-                      Configure SMS
-                    </Link>
-                  </Button>
-                </Can>
+                <Button type="button" size="sm" asChild>
+                  <Link href="/dashboard/settings/integrations/sms">
+                    <Plug className="size-3.5" />
+                    Configure SMS
+                  </Link>
+                </Button>
               </CardContent>
             </Card>
+            </Can>
 
+            <Can permission={['settings.manage', 'orders.view']} match="all">
             <Card className={ORDER_CARD_CLASS}>
               <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
                 <div className="flex items-center justify-between gap-2">
@@ -272,17 +273,17 @@ export function IntegrationsSettingsPage() {
                     {websitesConnected} enabled store{websitesConnected === 1 ? '' : 's'}
                   </p>
                 ) : null}
-                <Can permission="settings.manage">
-                  <Button type="button" size="sm" asChild>
-                    <Link href="/dashboard/settings/integrations/websites">
-                      <Plug className="size-3.5" />
-                      Configure websites
-                    </Link>
-                  </Button>
-                </Can>
+                <Button type="button" size="sm" asChild>
+                  <Link href="/dashboard/settings/integrations/websites">
+                    <Plug className="size-3.5" />
+                    Configure websites
+                  </Link>
+                </Button>
               </CardContent>
             </Card>
+            </Can>
 
+            <Can permission={['settings.manage', 'attendance.manage']}>
             <Card className={ORDER_CARD_CLASS}>
               <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
                 <div className="flex items-center justify-between gap-2">
@@ -302,22 +303,22 @@ export function IntegrationsSettingsPage() {
                     {attendanceEnabled} enabled device{attendanceEnabled === 1 ? '' : 's'}
                   </p>
                 ) : null}
-                <Can permission="settings.manage">
-                  <div className="flex flex-wrap gap-2">
-                    <Button type="button" size="sm" asChild>
-                      <Link href="/dashboard/settings/integrations/attendance-devices">
-                        <Plug className="size-3.5" />
-                        Configure devices
-                      </Link>
-                    </Button>
-                    <Button type="button" size="sm" variant="outline" asChild>
-                      <Link href="/dashboard/settings/attendance">Shift policy</Link>
-                    </Button>
-                  </div>
-                </Can>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" size="sm" asChild>
+                    <Link href="/dashboard/settings/integrations/attendance-devices">
+                      <Plug className="size-3.5" />
+                      Configure devices
+                    </Link>
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" asChild>
+                    <Link href="/dashboard/settings/attendance">Shift policy</Link>
+                  </Button>
+                </div>
               </CardContent>
             </Card>
+            </Can>
 
+            <Can permission={['settings.manage', 'orders.view']} match="all">
             {COMING_SOON.map((item) => (
               <Card key={item.id} className={ORDER_CARD_CLASS}>
                 <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
@@ -336,6 +337,7 @@ export function IntegrationsSettingsPage() {
                 </CardContent>
               </Card>
             ))}
+            </Can>
           </div>
         )}
       </div>

@@ -1,10 +1,34 @@
-import type { DashboardTemplate, SessionUser } from '@laam/types';
-import { ROLE_DASHBOARD_TEMPLATE, ROLE_LABELS } from '@laam/types';
+import type { DashboardTemplate, Permission, SessionUser } from '@laam/types';
+import { hasPermission, ROLE_DASHBOARD_TEMPLATE, ROLE_LABELS } from '@laam/types';
 import type { UserRole } from '@laam/types';
 import { getRoleLabelForUser } from '@/features/auth/lib/role-label';
 
-export function resolveDashboardTemplate(user: SessionUser): DashboardTemplate {
-  return user.dashboardTemplate ?? ROLE_DASHBOARD_TEMPLATE[user.role] ?? 'default';
+const TEMPLATE_WIDGET_GATE: Partial<Record<DashboardTemplate, Permission>> = {
+  agent: 'dashboard.widget.orders',
+  sales_head: 'dashboard.widget.orders',
+  team_leader: 'dashboard.widget.orders',
+  marketing: 'dashboard.widget.marketing',
+  finance: 'dashboard.widget.revenue',
+  executive: 'dashboard.widget.revenue',
+};
+
+export function resolveDashboardTemplate(
+  user: SessionUser,
+  permissions?: readonly Permission[],
+): DashboardTemplate {
+  const raw =
+    user.dashboardTemplate ?? ROLE_DASHBOARD_TEMPLATE[user.role] ?? 'default';
+
+  if (!permissions?.length) {
+    return raw;
+  }
+
+  const required = TEMPLATE_WIDGET_GATE[raw];
+  if (required && !hasPermission(permissions, required)) {
+    return 'default';
+  }
+
+  return raw;
 }
 
 /** Maps dashboard template to mock API role for data fetching (prototype). */

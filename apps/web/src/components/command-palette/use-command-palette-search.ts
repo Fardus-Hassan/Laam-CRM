@@ -3,6 +3,9 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 
+import { useAuth } from '@/features/auth/hooks/use-auth';
+import { canAccessPath } from '@/features/auth/lib/path-permissions';
+import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { ordersApi } from '@/features/orders/api/orders-api';
 import {
   getStatusConfigBySlug,
@@ -27,7 +30,15 @@ const NAV_ACTIONS = [
   { id: 'calendar', label: 'Calendar', href: '/dashboard/calendar' },
   { id: 'merge', label: 'Merge customers', href: '/dashboard/customers/merge' },
   { id: 'failed', label: 'Failed orders', href: '/dashboard/orders/failed' },
-];
+  { id: 'employees', label: 'Employees', href: '/dashboard/hr/employees' },
+  { id: 'attendance', label: 'Attendance', href: '/dashboard/hr/attendance' },
+  { id: 'leave', label: 'Leave', href: '/dashboard/hr/leave' },
+  { id: 'roster', label: 'Roster', href: '/dashboard/hr/roster' },
+  { id: 'payroll', label: 'Payroll', href: '/dashboard/hr/payroll' },
+  { id: 'my-attendance', label: 'My attendance', href: '/dashboard/hr/my-attendance' },
+  { id: 'my-leave', label: 'My leave', href: '/dashboard/hr/my-leave' },
+  { id: 'notifications', label: 'Notifications', href: '/dashboard/notifications' },
+] as const;
 
 export type CommandPaletteItem = {
   type: 'nav' | 'queue' | 'order';
@@ -46,6 +57,9 @@ export function useCommandPaletteSearch({
   onClose: () => void;
 }) {
   const router = useRouter();
+  const { permissions } = useAuth();
+  const { can } = usePermissions();
+  const canSearchOrders = can('orders.view');
   const [query, setQuery] = React.useState('');
   const [orderResults, setOrderResults] = React.useState<
     Awaited<ReturnType<typeof ordersApi.quickSearchOrders>>
@@ -53,18 +67,29 @@ export function useCommandPaletteSearch({
   const [loading, setLoading] = React.useState(false);
   const [activeIndex, setActiveIndex] = React.useState(0);
 
+  const allowedNav = React.useMemo(
+    () => NAV_ACTIONS.filter((item) => canAccessPath(item.href, permissions)),
+    [permissions],
+  );
+
   const navMatches = React.useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return NAV_ACTIONS;
-    return NAV_ACTIONS.filter((item) => item.label.toLowerCase().includes(q));
-  }, [query]);
+    if (!q) return allowedNav;
+    return allowedNav.filter((item) => item.label.toLowerCase().includes(q));
+  }, [query, allowedNav]);
 
   const queueMatches = React.useMemo(() => {
+    if (!canSearchOrders) return [];
     const q = query.trim().toLowerCase();
-    const pages = MOCK_ORDER_QUEUE_PAGES.filter((p) => p.showInNav && p.kind === 'list');
+    const pages = MOCK_ORDER_QUEUE_PAGES.filter(
+      (p) =>
+        p.showInNav &&
+        p.kind === 'list' &&
+        canAccessPath(p.href, permissions),
+    );
     if (!q) return pages.slice(0, 5);
     return pages.filter((p) => p.label.toLowerCase().includes(q)).slice(0, 5);
-  }, [query]);
+  }, [query, canSearchOrders, permissions]);
 
   const allItems = React.useMemo(() => {
     const items: CommandPaletteItem[] = [];
@@ -101,7 +126,10 @@ export function useCommandPaletteSearch({
   }, [query]);
 
   React.useEffect(() => {
-    if (!open) return;
+    if (!open || !canSearchOrders) {
+      setOrderResults([]);
+      return;
+    }
     const q = query.trim();
     if (q.length < 2) {
       setOrderResults([]);
@@ -115,7 +143,7 @@ export function useCommandPaletteSearch({
       });
     }, 200);
     return () => window.clearTimeout(timer);
-  }, [query, open]);
+  }, [query, open, canSearchOrders]);
 
   const go = React.useCallback(
     (href: string) => {

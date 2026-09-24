@@ -12,7 +12,7 @@ import { isPlatformHost } from '@/lib/tenant';
 export function PermissionRouteGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { status, permissions, user } = useAuth();
+  const { status, permissions, user, roleLabel } = useAuth();
 
   const isPlatformRoute = Boolean(pathname?.startsWith('/dashboard/platform'));
   const platformAllowed =
@@ -32,7 +32,8 @@ export function PermissionRouteGate({ children }: { children: React.ReactNode })
       <div className="mx-auto flex max-w-lg flex-col items-start gap-4 py-16">
         <h1 className="text-xl font-semibold">Access denied</h1>
         <p className="text-sm text-muted-foreground">
-          Your role ({user?.role ?? 'unknown'}) does not have permission to view this page
+          Your role ({roleLabel ?? user?.role ?? 'unknown'}) does not have permission to view this
+          page
           {pathname ? (
             <>
               {' '}

@@ -24,7 +24,7 @@ type RoleDashboardProps = {
 };
 
 export function RoleDashboard({ initialData }: RoleDashboardProps) {
-  const { user, status } = useAuth();
+  const { user, status, permissions } = useAuth();
   const { isoRange } = useDashboardDate();
   const [data, setData] = React.useState<DashboardResponse | null>(
     initialData ?? null,
@@ -32,7 +32,7 @@ export function RoleDashboard({ initialData }: RoleDashboardProps) {
   const [loadError, setLoadError] = React.useState<string | null>(null);
 
   const template: DashboardTemplate | null = user
-    ? resolveDashboardTemplate(user)
+    ? resolveDashboardTemplate(user, permissions)
     : null;
   const userId = user?.id ?? null;
   const layoutRoleId = user ? resolveLayoutRoleId(user) : undefined;

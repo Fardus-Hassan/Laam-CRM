@@ -140,8 +140,8 @@ export function CommandPaletteTrigger({ className }: CommandPaletteTriggerProps)
               onChange={(e) => search.setQuery(e.target.value)}
               onFocus={() => setOpen(true)}
               onKeyDown={handleDesktopKeyDown}
-              placeholder="Search orders, phone, or jump to a queue…"
-              aria-label="Search orders and navigate"
+              placeholder="Search or jump to…"
+              aria-label="Search and navigate"
               className={searchInputClass}
             />
             <kbd className="pointer-events-none hidden shrink-0 rounded border border-border/70 bg-transparent px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground lg:inline">
@@ -179,8 +179,8 @@ export function CommandPaletteTrigger({ className }: CommandPaletteTriggerProps)
               value={search.query}
               onChange={(e) => search.setQuery(e.target.value)}
               onKeyDown={handleMobileKeyDown}
-              placeholder="Search orders, phone, or jump to a queue…"
-              aria-label="Search orders and navigate"
+              placeholder="Search or jump to…"
+              aria-label="Search and navigate"
               className={cn(searchInputClass, 'h-9 pl-8')}
             />
           </div>
