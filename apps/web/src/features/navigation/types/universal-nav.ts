@@ -6,6 +6,8 @@ export type NavChildDefinition = {
   title: string;
   url: string;
   permissions: Permission[];
+  /** Default `any`. Use `all` when settings.manage alone must not unlock domain admin pages. */
+  permissionMatch?: 'any' | 'all';
   badge?: number;
   children?: NavChildDefinition[];
 };

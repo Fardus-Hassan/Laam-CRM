@@ -18,7 +18,11 @@ function filterNavChild(
     ?.map((item) => filterNavChild(item, userPermissions))
     .filter((item): item is ResolvedNavChild => item !== null);
 
-  const canView = hasPermission(userPermissions, child.permissions);
+  const canView = hasPermission(
+    userPermissions,
+    child.permissions,
+    child.permissionMatch ?? 'any',
+  );
 
   if (canView && child.url) {
     return {

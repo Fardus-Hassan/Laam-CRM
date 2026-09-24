@@ -244,14 +244,14 @@ export class AttendanceController {
   }
 
   @Get('devices')
-  @RequirePermissions('settings.manage')
+  @RequirePermissions('settings.manage', 'attendance.manage')
   listDevices(@CurrentUser() user: AuthUserPayload) {
     this.attendance.requireOrg(user.organizationId);
     return this.attendance.listDevices(user.organizationId!);
   }
 
   @Post('devices')
-  @RequirePermissions('settings.manage')
+  @RequirePermissions('settings.manage', 'attendance.manage')
   createDevice(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
     this.attendance.requireOrg(user.organizationId);
     const payload = parseBody(createAttendanceDevicePayloadSchema, body);
@@ -259,7 +259,7 @@ export class AttendanceController {
   }
 
   @Put('devices/:id')
-  @RequirePermissions('settings.manage')
+  @RequirePermissions('settings.manage', 'attendance.manage')
   updateDevice(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
@@ -271,7 +271,7 @@ export class AttendanceController {
   }
 
   @Delete('devices/:id')
-  @RequirePermissions('settings.manage')
+  @RequirePermissions('settings.manage', 'attendance.manage')
   async deleteDevice(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
     this.attendance.requireOrg(user.organizationId);
     await this.attendance.deleteDevice(user.organizationId!, id);
@@ -279,7 +279,7 @@ export class AttendanceController {
   }
 
   @Post('devices/:id/simulate-punch')
-  @RequirePermissions('settings.manage')
+  @RequirePermissions('settings.manage', 'attendance.manage')
   @ApiOperation({ summary: 'Simulate a device punch (dev / smoke test)' })
   simulatePunch(
     @CurrentUser() user: AuthUserPayload,

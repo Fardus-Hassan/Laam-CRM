@@ -9,9 +9,8 @@ import { cn } from '@/lib/utils';
 
 type DashboardWidgetKey = keyof typeof DASHBOARD_WIDGET_PERMISSIONS;
 
-/** Phase A: demo dashboards render fully; widget ACL applies in Phase B. */
-const OPEN_DASHBOARD_WIDGETS =
-  env.isDev || env.enableRoleSwitch;
+/** Phase A demo bypass — never open widgets in production builds. */
+const OPEN_DASHBOARD_WIDGETS = env.isDev && env.enableRoleSwitch;
 
 export function useDashboardWidget() {
   const { can } = usePermissions();

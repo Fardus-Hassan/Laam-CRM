@@ -26,8 +26,7 @@ export function DefaultDashboardView({ data }: DefaultDashboardViewProps) {
         <ContentPanel className="min-h-[40vh] flex-1">
           <h3 className="text-base font-semibold">Welcome to Laam CRM</h3>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            Role-specific dashboards are being rolled out. Switch to Sales Manager
-            from the user menu to preview the Sales Head dashboard.
+            Your workspace is ready. Use the sidebar to open the tools your role can access.
           </p>
         </ContentPanel>
       ),
