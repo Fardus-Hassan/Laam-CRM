@@ -413,23 +413,6 @@ export function HrPayrollPage() {
     }
   }
 
-  async function handleSeed() {
-    setBusy(true);
-    try {
-      const r = await payrollApi.seedFromTemplate();
-      toast.success(
-        r.created > 0
-          ? `Seeded ${r.created} salary profile(s)`
-          : 'All active employees already have profiles',
-      );
-      await refreshProfiles();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Seed failed');
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function handleSaveProfile() {
     if (!editEmployeeId) {
       toast.error('Select an employee');
@@ -792,7 +775,7 @@ export function HrPayrollPage() {
                     title="No payroll for this month"
                     description={
                       canManage
-                        ? 'Seed salaries if needed, then generate a draft run.'
+                        ? 'Generate a draft payroll run for this month.'
                         : 'Ask HR to generate payroll for this month.'
                     }
                   />
@@ -1006,16 +989,6 @@ export function HrPayrollPage() {
         {tab === 'salaries' ? (
           <>
             <Can permission={['payroll.manage', 'attendance.manage']}>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() => void handleSeed()}
-                >
-                  Seed from incentive template
-                </Button>
-              </div>
               <Card className={ORDER_CARD_CLASS}>
                 <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
                   <CardTitle className="text-sm">
@@ -1221,7 +1194,7 @@ export function HrPayrollPage() {
                   !debouncedProfilesQuery ? (
                   <LeaveEmptyState
                     title="No salary profiles"
-                    description="Seed from the org incentive template or add per employee."
+                    description="Add a salary profile per employee above."
                   />
                 ) : !profilesLoading && profilesTotal === 0 ? (
                   <LeaveEmptyState
