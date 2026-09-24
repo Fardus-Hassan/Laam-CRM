@@ -7,6 +7,10 @@ import { toast } from 'sonner';
 import { FormField } from '@/components/form/form-field';
 import { FormInput } from '@/components/form/form-input';
 import { FormTextarea } from '@/components/form/form-textarea';
+import {
+  CrmDataTablePagination,
+  useClientPagedRows,
+} from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -264,6 +268,7 @@ export function HrCorrectionRequestsCard({
   canReview = true,
   onApprove,
   onReject,
+  className,
 }: {
   requests: AttendanceCorrectionRequest[];
   reviewingId: string | null;
@@ -271,72 +276,104 @@ export function HrCorrectionRequestsCard({
   canReview?: boolean;
   onApprove: (id: string) => void | Promise<void>;
   onReject: (id: string) => void | Promise<void>;
+  className?: string;
 }) {
   const pending = requests.filter((r) => r.status === 'pending');
+  const {
+    page,
+    pageSize,
+    pageRows,
+    total,
+    pageSizeOptions,
+    setPage,
+    setPageSize,
+    showPagination,
+  } = useClientPagedRows(requests, {
+    initialPageSize: 5,
+    pageSizeOptions: [5, 10, 25],
+    resetKey: requests.length,
+  });
 
   return (
-    <Card className={ORDER_CARD_CLASS}>
+    <Card className={cn(ORDER_CARD_CLASS, 'flex min-h-0 min-w-0 flex-col', className)}>
       <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
         <CardTitle className="text-sm">
           Correction requests
           {pending.length ? ` (${pending.length} pending)` : ''}
         </CardTitle>
       </CardHeader>
-      <CardContent className={cn(ORDER_SECTION_BODY_CLASS)}>
+      <CardContent
+        className={cn(ORDER_SECTION_BODY_CLASS, 'flex min-h-0 flex-1 flex-col gap-2')}
+      >
         {!requests.length ? (
           <p className="text-sm text-muted-foreground">
             No employee correction requests.
           </p>
         ) : (
-          <div className="space-y-2">
-            {requests.map((req) => (
-              <div
-                key={req.id}
-                className="flex flex-wrap items-start justify-between gap-3 rounded-md border px-3 py-2"
-              >
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-medium">{req.employeeName}</span>
-                    <span className="text-[11px] text-muted-foreground">
-                      PIN {req.devicePin}
-                    </span>
-                    {statusBadge(req.status)}
+          <>
+            <div className="min-h-0 flex-1 space-y-2 overflow-auto">
+              {pageRows.map((req) => (
+                <div
+                  key={req.id}
+                  className="flex flex-wrap items-start justify-between gap-2 rounded-md border px-3 py-2"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate text-sm font-medium">
+                        {req.employeeName}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        PIN {req.devicePin}
+                      </span>
+                      {statusBadge(req.status)}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {req.date}
+                      {req.checkInTime
+                        ? ` · In ${formatHmAmPm(req.checkInTime)}`
+                        : ''}
+                      {req.checkOutTime
+                        ? ` · Out ${formatHmAmPm(req.checkOutTime)}`
+                        : ''}
+                    </p>
+                    <p className="line-clamp-2 text-xs">{req.reason}</p>
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    {req.date}
-                    {req.checkInTime
-                      ? ` · In ${formatHmAmPm(req.checkInTime)}`
-                      : ''}
-                    {req.checkOutTime
-                      ? ` · Out ${formatHmAmPm(req.checkOutTime)}`
-                      : ''}
-                  </p>
-                  <p className="text-xs">{req.reason}</p>
+                  {canReview && req.status === 'pending' ? (
+                    <div className="flex shrink-0 gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={reviewingId === req.id}
+                        onClick={() => void onReject(req.id)}
+                      >
+                        Reject
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={reviewingId === req.id}
+                        onClick={() => void onApprove(req.id)}
+                      >
+                        Approve
+                      </Button>
+                    </div>
+                  ) : null}
                 </div>
-                {canReview && req.status === 'pending' ? (
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={reviewingId === req.id}
-                      onClick={() => void onReject(req.id)}
-                    >
-                      Reject
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={reviewingId === req.id}
-                      onClick={() => void onApprove(req.id)}
-                    >
-                      Approve
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+            {showPagination ? (
+              <CrmDataTablePagination
+                page={page}
+                pageSize={pageSize}
+                total={total}
+                pageSizeOptions={pageSizeOptions}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+                className="rounded-md border border-border/70 px-2"
+              />
+            ) : null}
+          </>
         )}
       </CardContent>
     </Card>
