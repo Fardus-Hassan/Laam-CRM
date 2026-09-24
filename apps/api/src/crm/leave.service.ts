@@ -353,6 +353,37 @@ export class LeaveService {
     return this.mapType(row);
   }
 
+  async deleteType(
+    organizationId: string,
+    typeId: string,
+    actorUserId?: string,
+  ): Promise<void> {
+    const existing = await this.prisma.leaveType.findFirst({
+      where: { id: typeId, organizationId },
+    });
+    if (!existing) throw new NotFoundException('Leave type not found');
+
+    const requestCount = await this.prisma.leaveRequest.count({
+      where: { organizationId, leaveTypeId: typeId },
+    });
+    if (requestCount > 0) {
+      throw new BadRequestException(
+        `Cannot delete “${existing.name}” — ${requestCount} leave request(s) use it. Deactivate instead.`,
+      );
+    }
+
+    await this.prisma.leaveType.delete({ where: { id: typeId } });
+    await this.recordActivity({
+      organizationId,
+      entityType: 'leave_type',
+      entityId: typeId,
+      action: 'deleted',
+      label: `Leave type deleted — ${existing.name}`,
+      description: existing.code,
+      actorUserId,
+    });
+  }
+
   private async actorName(userId: string | null | undefined): Promise<string | null> {
     if (!userId) return null;
     const user = await this.prisma.user.findUnique({

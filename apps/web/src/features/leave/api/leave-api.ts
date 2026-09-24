@@ -69,6 +69,8 @@ export const leaveApi = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
+  deleteType: (id: string) =>
+    apiRequest<{ ok: boolean }>(`${base}/types/${id}`, { method: 'DELETE' }),
   listBalances: (opts?: ListLeaveBalancesQuery) =>
     apiRequest<LeaveBalance[] | LeaveBalanceListResult>(
       `${base}/balances${balancesQuery(opts)}`,
