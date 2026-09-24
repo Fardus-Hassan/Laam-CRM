@@ -11,7 +11,6 @@ import {
   useClientPagedRows,
   type CrmColumnDef,
 } from '@/components/data-table';
-import { CRM_PAGE_SIZE_OPTIONS } from '@/components/data-table/page-size-options';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -91,10 +90,12 @@ export function HrManualPunchesCard({
   punches,
   deletingId,
   onDelete,
+  className,
 }: {
   punches: AttendancePunch[];
   deletingId: string | null;
   onDelete: (id: string) => void | Promise<void>;
+  className?: string;
 }) {
   const {
     page,
@@ -105,7 +106,10 @@ export function HrManualPunchesCard({
     setPage,
     setPageSize,
     showPagination,
-  } = useClientPagedRows(punches, { initialPageSize: 10 });
+  } = useClientPagedRows(punches, {
+    initialPageSize: 5,
+    pageSizeOptions: [5, 10, 25],
+  });
 
   const columns = React.useMemo(
     () =>
@@ -117,12 +121,14 @@ export function HrManualPunchesCard({
   );
 
   return (
-    <Card className={ORDER_CARD_CLASS}>
+    <Card className={cn(ORDER_CARD_CLASS, 'flex min-h-0 min-w-0 flex-col', className)}>
       <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
         <CardTitle className="text-sm">Recent manual punches</CardTitle>
       </CardHeader>
-      <CardContent className={cn(ORDER_SECTION_BODY_CLASS)}>
-        <p className="mb-3 text-xs text-muted-foreground">
+      <CardContent
+        className={cn(ORDER_SECTION_BODY_CLASS, 'flex min-h-0 flex-1 flex-col')}
+      >
+        <p className="mb-2 text-xs text-muted-foreground">
           Undo a wrong correction here. Device punches are never removed.
         </p>
         <CrmDataTable
@@ -130,7 +136,7 @@ export function HrManualPunchesCard({
           data={pageRows}
           getRowId={(row) => row.id}
           emptyMessage="No manual punches yet. Use Add punch or approve a correction request."
-          minTableWidth={560}
+          minTableWidth={420}
           density="compact"
           entityLabel="punches"
           enableRowSelection={false}
@@ -139,7 +145,7 @@ export function HrManualPunchesCard({
           pageSize={pageSize}
           total={total}
           pageSizeOptions={
-            pageSizeOptions.length ? pageSizeOptions : [...CRM_PAGE_SIZE_OPTIONS]
+            pageSizeOptions.length ? pageSizeOptions : [5, 10, 25]
           }
           onPageChange={setPage}
           onPageSizeChange={setPageSize}

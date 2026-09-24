@@ -23,6 +23,7 @@ import {
 import {
   clampCrmPageSize,
   CrmDataTable,
+  CrmDataTablePagination,
   type CrmColumnDef,
   useClientPagedRows,
 } from '@/components/data-table';
@@ -1132,28 +1133,38 @@ export function AttendanceTodayBoard(
 export function AttendanceTodayAlertsPanel({
   alerts,
   onOpenToday,
-  initialVisible = 8,
+  className,
 }: {
   alerts: AttendanceTodayAlerts;
   onOpenToday?: () => void;
-  initialVisible?: number;
+  className?: string;
 }) {
-  const [expanded, setExpanded] = React.useState(false);
-  const items = alerts.items;
-  const visible = expanded ? items : items.slice(0, initialVisible);
-  const hidden = Math.max(0, items.length - visible.length);
+  const {
+    page,
+    pageSize,
+    pageRows,
+    total,
+    pageSizeOptions,
+    setPage,
+    setPageSize,
+    showPagination,
+  } = useClientPagedRows(alerts.items, {
+    initialPageSize: 5,
+    pageSizeOptions: [5, 10, 25],
+    resetKey: alerts.date,
+  });
 
   return (
-    <Card className={ORDER_CARD_CLASS}>
+    <Card className={cn(ORDER_CARD_CLASS, 'flex min-h-0 min-w-0 flex-col', className)}>
       <CardHeader
         className={cn(
           ORDER_SECTION_HEADER_CLASS,
           'flex-row flex-wrap items-center justify-between gap-2',
         )}
       >
-        <div>
+        <div className="min-w-0">
           <CardTitle className="text-sm">Today&apos;s alerts</CardTitle>
-          <p className="mt-0.5 text-xs text-muted-foreground">
+          <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
             {!alerts.alertWindowOpen &&
             alerts.lateCount + alerts.absentCount > 0
               ? 'Preview before grace ends · '
@@ -1184,65 +1195,73 @@ export function AttendanceTodayAlertsPanel({
           </Badge>
           {onOpenToday ? (
             <Button type="button" size="sm" variant="outline" onClick={onOpenToday}>
-              Open today board
+              Today board
             </Button>
           ) : null}
         </div>
       </CardHeader>
-      <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2')}>
-        <div className="divide-y rounded-xl border border-border/80">
-          {visible.map((item) => (
-            <div
-              key={`${item.employeeId}-${item.kind}`}
-              className="flex items-center justify-between gap-3 px-3 py-2.5"
-            >
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium">
-                  {item.employeeName}
-                </p>
-                <p className="text-[11px] text-muted-foreground">
-                  PIN {item.devicePin}
-                  {item.kind === 'late' && item.lateMinutes
-                    ? ` · ${item.lateMinutes} min late`
-                    : ''}
-                  {item.kind === 'early_leave' && item.earlyLeaveMinutes
-                    ? ` · ${item.earlyLeaveMinutes} min early`
-                    : ''}
-                </p>
-              </div>
-              {item.kind === 'absent' ? (
-                <Badge variant="destructive" className="shrink-0 text-[10px]">
-                  Absent
-                </Badge>
-              ) : item.kind === 'early_leave' ? (
-                <Badge
-                  variant="secondary"
-                  className="shrink-0 bg-sky-500/15 text-[10px] text-sky-700 dark:text-sky-300"
+      <CardContent
+        className={cn(ORDER_SECTION_BODY_CLASS, 'flex min-h-0 flex-1 flex-col gap-2')}
+      >
+        {!alerts.items.length ? (
+          <p className="text-sm text-muted-foreground">No alerts for today.</p>
+        ) : (
+          <>
+            <div className="min-h-0 flex-1 divide-y overflow-auto rounded-xl border border-border/80">
+              {pageRows.map((item) => (
+                <div
+                  key={`${item.employeeId}-${item.kind}`}
+                  className="flex items-center justify-between gap-3 px-3 py-2"
                 >
-                  Early
-                </Badge>
-              ) : (
-                <Badge
-                  variant="secondary"
-                  className="shrink-0 bg-amber-500/15 text-[10px] text-amber-700 dark:text-amber-300"
-                >
-                  Late
-                </Badge>
-              )}
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">
+                      {item.employeeName}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      PIN {item.devicePin}
+                      {item.kind === 'late' && item.lateMinutes
+                        ? ` · ${item.lateMinutes} min late`
+                        : ''}
+                      {item.kind === 'early_leave' && item.earlyLeaveMinutes
+                        ? ` · ${item.earlyLeaveMinutes} min early`
+                        : ''}
+                    </p>
+                  </div>
+                  {item.kind === 'absent' ? (
+                    <Badge variant="destructive" className="shrink-0 text-[10px]">
+                      Absent
+                    </Badge>
+                  ) : item.kind === 'early_leave' ? (
+                    <Badge
+                      variant="secondary"
+                      className="shrink-0 bg-sky-500/15 text-[10px] text-sky-700 dark:text-sky-300"
+                    >
+                      Early
+                    </Badge>
+                  ) : (
+                    <Badge
+                      variant="secondary"
+                      className="shrink-0 bg-amber-500/15 text-[10px] text-amber-700 dark:text-amber-300"
+                    >
+                      Late
+                    </Badge>
+                  )}
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-        {hidden > 0 || expanded ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="w-full"
-            onClick={() => setExpanded((v) => !v)}
-          >
-            {expanded ? 'Show less' : `Show ${hidden} more`}
-          </Button>
-        ) : null}
+            {showPagination ? (
+              <CrmDataTablePagination
+                page={page}
+                pageSize={pageSize}
+                total={total}
+                pageSizeOptions={pageSizeOptions}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+                className="rounded-md border border-border/70 px-2"
+              />
+            ) : null}
+          </>
+        )}
       </CardContent>
     </Card>
   );

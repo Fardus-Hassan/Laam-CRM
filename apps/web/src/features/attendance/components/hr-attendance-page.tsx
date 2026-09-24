@@ -415,28 +415,45 @@ export function HrAttendancePage() {
           <>
             <AttendanceSummaryCards summary={summary} />
 
-            {alerts && alerts.total > 0 ? (
+            <div
+              className={cn(
+                'grid grid-cols-1 gap-4',
+                canCorrect
+                  ? 'lg:grid-cols-2 xl:grid-cols-3'
+                  : 'lg:grid-cols-2',
+              )}
+            >
               <AttendanceTodayAlertsPanel
-                alerts={alerts}
+                alerts={
+                  alerts ?? {
+                    date: todayInTimeZone(ATTENDANCE_TIMEZONE),
+                    lateCount: 0,
+                    absentCount: 0,
+                    earlyLeaveCount: 0,
+                    total: 0,
+                    badgeCount: 0,
+                    alertWindowOpen: false,
+                    items: [],
+                  }
+                }
                 onOpenToday={() => setLogView('today')}
               />
-            ) : null}
-
-            <HrCorrectionRequestsCard
-              requests={corrections}
-              reviewingId={reviewingId}
-              canReview={canCorrect}
-              onApprove={handleApprove}
-              onReject={handleReject}
-            />
-
-            {canCorrect ? (
-              <HrManualPunchesCard
-                punches={manualPunches}
-                deletingId={deletingPunchId}
-                onDelete={handleUndoManualPunch}
+              <HrCorrectionRequestsCard
+                requests={corrections}
+                reviewingId={reviewingId}
+                canReview={canCorrect}
+                onApprove={handleApprove}
+                onReject={handleReject}
               />
-            ) : null}
+              {canCorrect ? (
+                <HrManualPunchesCard
+                  punches={manualPunches}
+                  deletingId={deletingPunchId}
+                  onDelete={handleUndoManualPunch}
+                  className="lg:col-span-2 xl:col-span-1"
+                />
+              ) : null}
+            </div>
 
             <Card className={ORDER_CARD_CLASS}>
               <CardHeader
