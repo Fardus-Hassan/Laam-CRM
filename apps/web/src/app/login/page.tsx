@@ -141,7 +141,9 @@ function LoginPageContent() {
     return <SessionBootScreen message="Loading your workspace…" />;
   }
 
-  const hostLabel = platform ? 'Laam Platform' : tenantSlug ? `${tenantSlug}.localhost` : 'Workspace';
+  const hostLabel = platform
+    ? 'Laam Platform'
+    : brand.name?.trim() || tenantSlug || 'Workspace';
 
   return (
     <AuthBrandShell
