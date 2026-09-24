@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
 import { leaveApi } from '@/features/leave/api/leave-api';
 import {
   LeaveEmptyState,
@@ -27,6 +28,7 @@ import { cn } from '@/lib/utils';
 type SetupTab = 'types' | 'holidays';
 
 export function LeaveSetupPage() {
+  const { confirm, confirmDialog } = useConfirmDialog();
   const [tab, setTab] = React.useState<SetupTab>('types');
   const [types, setTypes] = React.useState<LeaveType[]>([]);
   const [holidays, setHolidays] = React.useState<OrgHoliday[]>([]);
@@ -158,6 +160,27 @@ export function LeaveSetupPage() {
     }
   }
 
+  async function deleteType(t: LeaveType) {
+    const ok = await confirm({
+      title: `Delete “${t.name}”?`,
+      description:
+        'This permanently removes the leave type and its balances. Existing leave requests block delete — deactivate those types instead.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (!ok) return;
+    setBusyId(t.id);
+    try {
+      await leaveApi.deleteType(t.id);
+      toast.success(`${t.name} deleted`);
+      await refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Delete failed');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function addHoliday() {
     try {
       await leaveApi.createHoliday({
@@ -178,6 +201,7 @@ export function LeaveSetupPage() {
   );
 
   return (
+    <>
     <PageShell
       title="Leave & holidays"
       description="Configure leave types and company holidays for attendance."
@@ -322,6 +346,15 @@ export function LeaveSetupPage() {
                         >
                           {t.isActive ? 'Deactivate' : 'Activate'}
                         </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="destructive"
+                          disabled={busyId === t.id}
+                          onClick={() => void deleteType(t)}
+                        >
+                          Delete
+                        </Button>
                       </div>
                     </div>
                   ))
@@ -462,5 +495,7 @@ export function LeaveSetupPage() {
         )}
       </div>
     </PageShell>
+    {confirmDialog}
+    </>
   );
 }

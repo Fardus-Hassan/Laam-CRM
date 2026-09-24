@@ -84,6 +84,14 @@ export class LeaveController {
     );
   }
 
+  @Delete('types/:id')
+  @RequirePermissions('leave.manage')
+  async deleteType(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
+    this.leave.requireOrg(user.organizationId);
+    await this.leave.deleteType(user.organizationId!, id, user.userId);
+    return { ok: true };
+  }
+
   @Get('balances')
   @RequirePermissions('leave.view', 'leave.manage')
   listBalances(
