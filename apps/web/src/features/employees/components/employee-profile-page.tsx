@@ -124,6 +124,7 @@ type ProfileDraft = {
   department: string;
   designation: string;
   joiningDate: string;
+  lastWorkingDate: string;
   employmentType: EmploymentType | '';
   dateOfBirth: string;
   gender: EmployeeGender | '';
@@ -148,6 +149,7 @@ function toProfileDraft(employee: AttendanceEmployee): ProfileDraft {
     department: employee.department ?? '',
     designation: employee.designation ?? '',
     joiningDate: employee.joiningDate ?? '',
+    lastWorkingDate: employee.lastWorkingDate ?? '',
     employmentType: employee.employmentType ?? '',
     dateOfBirth: employee.dateOfBirth ?? '',
     gender: employee.gender ?? '',
@@ -396,6 +398,14 @@ export function EmployeeProfilePage({ employeeId }: Props) {
       toast.error('Set both shift start and end, or leave both empty');
       return;
     }
+    if (
+      draft.joiningDate &&
+      draft.lastWorkingDate &&
+      draft.lastWorkingDate < draft.joiningDate
+    ) {
+      toast.error('Last working date cannot be before the joining date');
+      return;
+    }
 
     const payload: UpdateAttendanceEmployeePayload = {
       devicePin: draft.devicePin.trim(),
@@ -406,6 +416,7 @@ export function EmployeeProfilePage({ employeeId }: Props) {
       department: draft.department.trim() || null,
       designation: draft.designation.trim() || null,
       joiningDate: draft.joiningDate.trim() || null,
+      lastWorkingDate: draft.lastWorkingDate.trim() || null,
       employmentType: draft.employmentType || null,
       dateOfBirth: draft.dateOfBirth.trim() || null,
       gender: draft.gender || null,
@@ -1099,6 +1110,13 @@ export function EmployeeProfilePage({ employeeId }: Props) {
                     type="date"
                     value={view?.joiningDate ?? employee.joiningDate}
                     onChange={(v) => patchDraft('joiningDate', v)}
+                  />
+                  <EditableDenseField
+                    label="Last working day"
+                    editing={editing}
+                    type="date"
+                    value={view?.lastWorkingDate ?? employee.lastWorkingDate}
+                    onChange={(v) => patchDraft('lastWorkingDate', v)}
                   />
                 </DenseSection>
               </DensePanel>

@@ -82,6 +82,8 @@ export const attendanceEmployeeSchema = z.object({
   department: z.string().nullable().optional(),
   designation: z.string().nullable().optional(),
   joiningDate: z.string().nullable().optional(),
+  /** Last day on payroll (resigned / terminated). Null = still employed. */
+  lastWorkingDate: z.string().nullable().optional(),
   employmentType: employmentTypeSchema.nullable().optional(),
   dateOfBirth: z.string().nullable().optional(),
   gender: employeeGenderSchema.nullable().optional(),
@@ -122,6 +124,7 @@ const employeeProfileFields = {
   department: z.string().trim().max(80).optional().nullable(),
   designation: z.string().trim().max(80).optional().nullable(),
   joiningDate: ymdOptional,
+  lastWorkingDate: ymdOptional,
   employmentType: employmentTypeSchema.optional().nullable(),
   dateOfBirth: ymdOptional,
   gender: employeeGenderSchema.optional().nullable(),
@@ -433,6 +436,8 @@ export const attendanceDayStatusSchema = z.enum([
   'no_shift',
   /** Future duty day in month view — not absent yet */
   'upcoming',
+  /** Before joining date or after last working date — not a duty day */
+  'not_employed',
 ]);
 export type AttendanceDayStatus = z.infer<typeof attendanceDayStatusSchema>;
 
@@ -483,6 +488,8 @@ export const attendanceDailyRowSchema = z.object({
   leaveRequestStatus: attendanceLeaveRequestStatusSchema.nullable().optional(),
   leaveDayPart: attendanceLeaveDayPartSchema.nullable().optional(),
   leaveIsUnpaid: z.boolean().optional(),
+  /** Half-day leave but no punch in the other half → 0.5 day absent. */
+  halfDayAbsent: z.boolean().optional(),
   /** Server-computed label for UI, e.g. "Out · Sick Leave · Approved". */
   displayStatus: z.string().optional(),
 });
@@ -498,6 +505,7 @@ export const attendanceDailyStatusFilterSchema = z.enum([
   'leave',
   'no_shift',
   'upcoming',
+  'not_employed',
   'late',
   'early_leave',
 ]);
@@ -540,7 +548,7 @@ export const attendancePeriodSummarySchema = z.object({
   /** @deprecated Prefer totalPresent (TP). */
   presentDays: z.number().int().nonnegative(),
   /** @deprecated Prefer totalAbsent (TA). */
-  absentDays: z.number().int().nonnegative(),
+  absentDays: z.number().nonnegative(),
   weekendDays: z.number().int().nonnegative(),
   /** @deprecated Prefer totalLate (TL). */
   lateCheckIns: z.number().int().nonnegative(),
@@ -548,13 +556,13 @@ export const attendancePeriodSummarySchema = z.object({
   earlyCheckOuts: z.number().int().nonnegative(),
   totalWorkedMinutes: z.number().int().nonnegative(),
   /** @deprecated Prefer totalWorkingDays (TWD). Legacy = present + absent. */
-  workingDays: z.number().int().nonnegative(),
-  /** TWD — duty days excluding weekend / holiday / no_shift. */
+  workingDays: z.number().nonnegative(),
+  /** TWD — duty days excluding weekend / holiday / no_shift / not employed. */
   totalWorkingDays: z.number().int().nonnegative(),
   /** TP */
   totalPresent: z.number().int().nonnegative(),
-  /** TA — unauthorized absent (no approved leave). */
-  totalAbsent: z.number().int().nonnegative(),
+  /** TA — unauthorized absent (no approved leave); half-day gap = 0.5. */
+  totalAbsent: z.number().nonnegative(),
   /** TAL — approved paid leave days (full=1, half=0.5). */
   totalApprovedLeave: z.number().nonnegative(),
   /** TUL — approved unpaid leave days. */

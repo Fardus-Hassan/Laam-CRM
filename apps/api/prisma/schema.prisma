@@ -1985,6 +1985,8 @@ model AttendanceEmployee {
   designation    String?
   /// YYYY-MM-DD
   joiningDate    String?
+  /// YYYY-MM-DD — last day on payroll (resigned / terminated); null = still employed
+  lastWorkingDate String?
   /// full_time | part_time | contract | intern | trainee
   employmentType String?
   /// probation | intern | trainee | permanent | contract
@@ -2297,6 +2299,9 @@ model PayrollLine {
   attendanceBonusBdt      Float              @default(0)
   specialBonusBdt         Float              @default(0)
   absentDays              Float              @default(0)
+  /// Duty days before joining / after last working date (pro-rata cut)
+  notEmployedDays         Float              @default(0)
+  notEmployedDeductionBdt Float              @default(0)
   unpaidLeaveDays         Float              @default(0)
   lateCount               Int                @default(0)
   earlyLeaveCount         Int                @default(0)

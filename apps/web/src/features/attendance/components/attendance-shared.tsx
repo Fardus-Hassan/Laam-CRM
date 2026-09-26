@@ -160,7 +160,9 @@ function statusBadge(row: AttendanceDailyRow) {
               ? 'Holiday'
               : row.status === 'upcoming'
                 ? '—'
-                : row.status);
+                : row.status === 'not_employed'
+                  ? 'Not employed'
+                  : row.status);
 
   const isOutLeave =
     row.status === 'leave' ||
@@ -179,7 +181,7 @@ function statusBadge(row: AttendanceDailyRow) {
       </Badge>
     );
   }
-  if (isUnauthorizedAbsent) {
+  if (isUnauthorizedAbsent || row.halfDayAbsent) {
     return (
       <Badge variant="destructive" className="max-w-[14rem] truncate text-[10px]">
         {label}
@@ -215,6 +217,16 @@ function statusBadge(row: AttendanceDailyRow) {
         className="text-[10px] font-normal text-muted-foreground"
       >
         —
+      </Badge>
+    );
+  }
+  if (row.status === 'not_employed') {
+    return (
+      <Badge
+        variant="outline"
+        className="text-[10px] font-normal text-muted-foreground"
+      >
+        {label}
       </Badge>
     );
   }
@@ -266,6 +278,7 @@ export function matchesAttendanceStatusFilter(
   if (status === 'late') return row.isLate;
   if (status === 'early') return row.isEarlyLeave;
   if (status === 'present') return row.status === 'present' && !row.isLate;
+  if (status === 'absent') return row.status === 'absent' || !!row.halfDayAbsent;
   return row.status === status;
 }
 

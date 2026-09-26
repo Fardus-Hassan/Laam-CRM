@@ -40,6 +40,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   ATTENDANCE_TIMEZONE,
   addDaysYmd,
+  applyEmploymentWindow,
   buildAttendanceTodayAlerts,
   buildDailyRow,
   clampRangeToToday,
@@ -183,6 +184,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     department: string | null;
     designation?: string | null;
     joiningDate?: string | null;
+    lastWorkingDate?: string | null;
     employmentType?: string | null;
     dateOfBirth?: string | null;
     gender?: string | null;
@@ -239,6 +241,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       department: row.department,
       designation: row.designation ?? null,
       joiningDate: row.joiningDate ?? null,
+      lastWorkingDate: row.lastWorkingDate ?? null,
       employmentType,
       dateOfBirth: row.dateOfBirth ?? null,
       gender,
@@ -701,6 +704,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     invitedByUserId?: string | null,
   ): Promise<AttendanceEmployee> {
     let linkedUserId = payload.userId ?? null;
+    assertEmploymentWindow(payload.joiningDate, payload.lastWorkingDate);
 
     if (payload.inviteCrmLogin) {
       if (linkedUserId) {
@@ -755,6 +759,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           department: payload.department?.trim() || null,
           designation: payload.designation?.trim() || null,
           joiningDate: payload.joiningDate?.trim() || null,
+          lastWorkingDate: payload.lastWorkingDate?.trim() || null,
           employmentType: payload.employmentType ?? null,
           careerTrack: payload.careerTrack ?? null,
           careerTrackEndsOn: payload.careerTrackEndsOn?.trim() || null,
@@ -818,6 +823,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           department: payload.department?.trim() || null,
           designation: payload.designation?.trim() || null,
           joiningDate: payload.joiningDate?.trim() || null,
+          lastWorkingDate: payload.lastWorkingDate?.trim() || null,
           employmentType: payload.employmentType ?? null,
           careerTrack: payload.careerTrack ?? null,
           careerTrackEndsOn: payload.careerTrackEndsOn?.trim() || null,
@@ -929,6 +935,29 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         : current.workEndTime;
     assertEmployeeShiftOverride(nextStart, nextEnd);
 
+    const nextJoining =
+      payload.joiningDate !== undefined
+        ? payload.joiningDate?.trim() || null
+        : current.joiningDate;
+    let nextLastWorking =
+      payload.lastWorkingDate !== undefined
+        ? payload.lastWorkingDate?.trim() || null
+        : current.lastWorkingDate;
+    // Deactivating without an exit date: last day on payroll = today, so the
+    // final month's salary still generates for the days actually worked.
+    if (payload.isActive === false && current.isActive && !nextLastWorking) {
+      nextLastWorking = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
+    }
+    // Rehire: reactivating clears the old exit date unless a different one is sent.
+    if (
+      payload.isActive === true &&
+      !current.isActive &&
+      nextLastWorking === current.lastWorkingDate
+    ) {
+      nextLastWorking = null;
+    }
+    assertEmploymentWindow(nextJoining, nextLastWorking);
+
     try {
       const row = await this.prisma.attendanceEmployee.update({
         where: { id },
@@ -961,6 +990,9 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
             : {}),
           ...(payload.joiningDate !== undefined
             ? { joiningDate: payload.joiningDate?.trim() || null }
+            : {}),
+          ...(nextLastWorking !== current.lastWorkingDate
+            ? { lastWorkingDate: nextLastWorking }
             : {}),
           ...(payload.employmentType !== undefined
             ? { employmentType: payload.employmentType ?? null }
@@ -1071,7 +1103,12 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     await this.prisma.$transaction(async (tx) => {
       await tx.attendanceEmployee.update({
         where: { id },
-        data: { isActive: false },
+        data: {
+          isActive: false,
+          lastWorkingDate:
+            current.lastWorkingDate ??
+            formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE),
+        },
       });
       // Person left / deactivated → suspend CRM login (keep invited as invited)
       if (current.userId) {
@@ -1743,6 +1780,11 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       page?: number;
       pageSize?: number;
       sortDir?: 'asc' | 'desc';
+      /**
+       * Today with no punch before shift start + grace shows as upcoming, not absent.
+       * Today-alerts pass false so "not in yet" still lists before the window opens.
+       */
+      todayPendingAsUpcoming?: boolean;
     },
   ): Promise<
     | AttendanceDailyRow[]
@@ -1783,18 +1825,22 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     const employees = await this.prisma.attendanceEmployee.findMany({
       where: {
         organizationId,
-        isActive: true,
         ...(options.employeeId ? { id: options.employeeId } : {}),
-        // Search is applied before rows are computed so large orgs stay cheap.
-        ...(q
-          ? {
-              OR: [
-                { name: { contains: q, mode: 'insensitive' as const } },
-                { devicePin: { contains: q, mode: 'insensitive' as const } },
-                { department: { contains: q, mode: 'insensitive' as const } },
-              ],
-            }
-          : {}),
+        AND: [
+          employedDuringRangeWhere(effectiveFrom, effectiveTo),
+          // Search is applied before rows are computed so large orgs stay cheap.
+          ...(q
+            ? [
+                {
+                  OR: [
+                    { name: { contains: q, mode: 'insensitive' as const } },
+                    { devicePin: { contains: q, mode: 'insensitive' as const } },
+                    { department: { contains: q, mode: 'insensitive' as const } },
+                  ],
+                },
+              ]
+            : []),
+        ],
         ...(teamId || customRoleId
           ? {
               user: {
@@ -1906,22 +1952,30 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           rosterDay && !rosterDay.isOff && rosterDay.startTime && rosterDay.endTime,
         );
 
-        const row = buildDailyRow({
-          date,
-          employeeId: emp.id,
-          employeeName: emp.name,
-          devicePin: emp.devicePin,
-          department: emp.department,
-          punches: dayPunches,
-          policy: empPolicy,
-          isHoliday: off.holidays.has(date),
-          leaveDayPart: leavePart,
-          leaveMeta,
-          isRosterOff: rosterDay?.isOff === true,
-          rosteredOnDuty,
-        });
-        // Future duty days: keep the row (full month calendar) but do not mark absent.
-        if (date > todayBd && row.status === 'absent') {
+        const row = applyEmploymentWindow(
+          buildDailyRow({
+            date,
+            employeeId: emp.id,
+            employeeName: emp.name,
+            devicePin: emp.devicePin,
+            department: emp.department,
+            punches: dayPunches,
+            policy: empPolicy,
+            isHoliday: off.holidays.has(date),
+            leaveDayPart: leavePart,
+            leaveMeta,
+            isRosterOff: rosterDay?.isOff === true,
+            rosteredOnDuty,
+            dayClosed: date < todayBd,
+          }),
+          emp,
+        );
+        const todayNotDueYet =
+          date === todayBd &&
+          options.todayPendingAsUpcoming !== false &&
+          !isPastAttendanceAlertCutoff(empPolicy);
+        // Future duty days (and today before shift start + grace): keep the row but do not mark absent.
+        if ((date > todayBd || todayNotDueYet) && row.status === 'absent') {
           rows.push({
             ...row,
             status: 'upcoming',
@@ -1946,6 +2000,9 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         : rows.filter((r) => {
             if (statusFilter === 'late') return r.isLate;
             if (statusFilter === 'early_leave') return r.isEarlyLeave;
+            if (statusFilter === 'absent') {
+              return r.status === 'absent' || Boolean(r.halfDayAbsent);
+            }
             return r.status === statusFilter;
           });
     if (!paginate) return filtered;
@@ -2006,7 +2063,11 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
   async getTodayAlerts(organizationId: string): Promise<AttendanceTodayAlerts> {
     const today = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
     const policy = await this.getPolicy(organizationId);
-    const rows = await this.listDaily(organizationId, { from: today, to: today });
+    const rows = await this.listDaily(organizationId, {
+      from: today,
+      to: today,
+      todayPendingAsUpcoming: false,
+    });
     const flat = Array.isArray(rows) ? rows : rows.items;
     return buildAttendanceTodayAlerts(flat, today, {
       alertWindowOpen: isPastAttendanceAlertCutoff(policy),
@@ -2086,9 +2147,40 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
   }
 }
 
+/**
+ * Employees on the books for any day in [from, to]: active, or deactivated with a
+ * last working date inside/after the range; and joined on or before `to`.
+ */
+export function employedDuringRangeWhere(from: string, to: string) {
+  return {
+    AND: [
+      {
+        OR: [
+          { isActive: true, lastWorkingDate: null },
+          { lastWorkingDate: { gte: from } },
+        ],
+      },
+      { OR: [{ joiningDate: null }, { joiningDate: { lte: to } }] },
+    ],
+  };
+}
+
 function parseHm(hm: string): number {
   const [h, m] = hm.split(':').map(Number);
   return (h ?? 0) * 60 + (m ?? 0);
+}
+
+function assertEmploymentWindow(
+  joining: string | null | undefined,
+  lastWorking: string | null | undefined,
+): void {
+  const j = joining?.trim() || null;
+  const l = lastWorking?.trim() || null;
+  if (j && l && l < j) {
+    throw new BadRequestException(
+      'Last working date cannot be before the joining date',
+    );
+  }
 }
 
 /** Both blank = inherit org policy. If either set, both required and start < end. */

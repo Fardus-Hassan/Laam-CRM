@@ -26,10 +26,14 @@ import {
   eachDateInclusive,
   weekdayInTimeZone,
 } from './attendance-daily.util';
-import { AttendanceService } from './attendance.service';
+import {
+  AttendanceService,
+  employedDuringRangeWhere,
+} from './attendance.service';
 import { LeaveService } from './leave.service';
 import {
   calcPayrollLineAmounts,
+  countNotEmployedDays,
   resolveBasicFromGross,
   roundMoney,
 } from './payroll-line-calc.util';
@@ -569,11 +573,13 @@ export class PayrollService {
     attendanceBonusBdt: number;
     specialBonusBdt: number;
     absentDays: number;
+    notEmployedDays?: number;
     unpaidLeaveDays: number;
     lateCount: number;
     earlyLeaveCount: number;
     expectedWorkingDays: number;
     absentDeductionBdt: number;
+    notEmployedDeductionBdt?: number;
     unpaidLeaveDeductionBdt: number;
     latePenaltyBdt: number;
     earlyLeaveDeductionBdt?: number;
@@ -598,11 +604,13 @@ export class PayrollService {
       attendanceBonusBdt: row.attendanceBonusBdt,
       specialBonusBdt: row.specialBonusBdt,
       absentDays: row.absentDays,
+      notEmployedDays: row.notEmployedDays ?? 0,
       unpaidLeaveDays: row.unpaidLeaveDays,
       lateCount: row.lateCount,
       earlyLeaveCount: row.earlyLeaveCount,
       expectedWorkingDays: row.expectedWorkingDays,
       absentDeductionBdt: row.absentDeductionBdt,
+      notEmployedDeductionBdt: row.notEmployedDeductionBdt ?? 0,
       unpaidLeaveDeductionBdt: row.unpaidLeaveDeductionBdt,
       latePenaltyBdt: row.latePenaltyBdt,
       earlyLeaveDeductionBdt: row.earlyLeaveDeductionBdt ?? 0,
@@ -1276,7 +1284,7 @@ export class PayrollService {
 
     const [employees, policy, off] = await Promise.all([
       this.prisma.attendanceEmployee.findMany({
-        where: { organizationId, isActive: true },
+        where: { organizationId, ...employedDuringRangeWhere(from, to) },
         orderBy: { name: 'asc' },
       }),
       this.attendance.getPolicy(organizationId),
@@ -1339,7 +1347,7 @@ export class PayrollService {
         yearMonth,
         // On regenerate include previously deducted so they re-apply atomically in the txn.
         status: existing ? { in: ['approved', 'deducted'] } : 'approved',
-        employee: { isActive: true },
+        employee: employedDuringRangeWhere(from, to),
       },
       select: { id: true, employeeId: true, totalBdt: true },
     });
@@ -1366,11 +1374,13 @@ export class PayrollService {
       attendanceBonusBdt: number;
       specialBonusBdt: number;
       absentDays: number;
+      notEmployedDays: number;
       unpaidLeaveDays: number;
       lateCount: number;
       earlyLeaveCount: number;
       expectedWorkingDays: number;
       absentDeductionBdt: number;
+      notEmployedDeductionBdt: number;
       unpaidLeaveDeductionBdt: number;
       latePenaltyBdt: number;
       earlyLeaveDeductionBdt: number;
@@ -1393,7 +1403,9 @@ export class PayrollService {
       if (!profile) continue;
 
       const rows = daily.filter((r) => r.employeeId === emp.id);
-      const absentDays = rows.filter((r) => r.status === 'absent').length;
+      const absentDays =
+        rows.filter((r) => r.status === 'absent').length +
+        rows.filter((r) => r.halfDayAbsent).length * 0.5;
       const lateCount = rows.filter((r) => r.isLate).length;
       const earlyLeaveCount = rows.filter((r) => r.isEarlyLeave).length;
       const unpaidLeaveDays = unpaidMap.get(emp.id) ?? 0;
@@ -1407,6 +1419,18 @@ export class PayrollService {
         profile.expectedWorkingDays >= 1
           ? profile.expectedWorkingDays
           : orgExpectedWorkingDays;
+      const notEmployedDays = Math.min(
+        expectedWorkingDays,
+        countNotEmployedDays({
+          from,
+          to,
+          joiningDate: emp.joiningDate,
+          lastWorkingDate: emp.lastWorkingDate,
+          calendarMode: settings.workingDaysMode === 'calendar',
+          weekendDays: policy.weekendDays,
+          holidays: off.holidays,
+        }),
+      );
       const inc = incentiveMap.get(emp.id) ?? {
         incentiveBdt: 0,
         attendanceBonusBdt: 0,
@@ -1422,6 +1446,7 @@ export class PayrollService {
           expectedWorkingDays,
           latePenaltyFlatBdt: profile.latePenaltyBdt,
           absentDays,
+          notEmployedDays,
           unpaidLeaveDays,
           lateCount,
           earlyLeaveCount,
@@ -1457,11 +1482,13 @@ export class PayrollService {
         attendanceBonusBdt: roundMoney(inc.attendanceBonusBdt),
         specialBonusBdt: roundMoney(inc.specialBonusBdt),
         absentDays,
+        notEmployedDays,
         unpaidLeaveDays,
         lateCount,
         earlyLeaveCount,
         expectedWorkingDays,
         absentDeductionBdt: lineCalc.absentDeductionBdt,
+        notEmployedDeductionBdt: lineCalc.notEmployedDeductionBdt,
         unpaidLeaveDeductionBdt: lineCalc.unpaidLeaveDeductionBdt,
         latePenaltyBdt: lineCalc.latePenaltyBdt,
         earlyLeaveDeductionBdt: lineCalc.earlyLeaveDeductionBdt,
@@ -1476,6 +1503,10 @@ export class PayrollService {
           from,
           to,
           dayRate: roundMoney(lineCalc.dayRate),
+          joiningDate: emp.joiningDate ?? null,
+          lastWorkingDate: emp.lastWorkingDate ?? null,
+          notEmployedDays,
+          halfDayAbsentDays: rows.filter((r) => r.halfDayAbsent).length,
           deductionBase: settings.deductionBase,
           deductionPoolBdt: lineCalc.deductionPoolBdt,
           workingDaysMode: settings.workingDaysMode,
@@ -1674,11 +1705,13 @@ export class PayrollService {
       'specialBonus',
       'overtimePay',
       'absentDays',
+      'notEmployedDays',
       'unpaidLeaveDays',
       'lateCount',
       'earlyLeaveCount',
       'overtimeMinutes',
       'absentDeduction',
+      'notEmployedDeduction',
       'unpaidLeaveDeduction',
       'latePenalty',
       'earlyLeaveDeduction',
@@ -1705,11 +1738,13 @@ export class PayrollService {
           l.specialBonusBdt,
           l.overtimePayBdt ?? 0,
           l.absentDays,
+          l.notEmployedDays ?? 0,
           l.unpaidLeaveDays,
           l.lateCount,
           l.earlyLeaveCount,
           l.overtimeMinutes ?? 0,
           l.absentDeductionBdt,
+          l.notEmployedDeductionBdt ?? 0,
           l.unpaidLeaveDeductionBdt,
           l.latePenaltyBdt,
           l.earlyLeaveDeductionBdt ?? 0,

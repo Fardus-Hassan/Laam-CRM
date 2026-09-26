@@ -859,6 +859,16 @@ export function HrPayrollPage() {
                                     'Absent deduction',
                                     selectedLine.absentDeductionBdt,
                                   ],
+                                  ...((selectedLine.notEmployedDeductionBdt ??
+                                    0) > 0
+                                    ? ([
+                                        [
+                                          `Not employed (${selectedLine.notEmployedDays ?? 0} days)`,
+                                          selectedLine.notEmployedDeductionBdt ??
+                                            0,
+                                        ],
+                                      ] as [string, number][])
+                                    : []),
                                   [
                                     'Unpaid leave deduction',
                                     selectedLine.unpaidLeaveDeductionBdt,
@@ -943,6 +953,14 @@ export function HrPayrollPage() {
                       ['Attendance bonus', selectedLine.attendanceBonusBdt],
                       ['Special bonus', selectedLine.specialBonusBdt],
                       ['Absent deduction', selectedLine.absentDeductionBdt],
+                      ...((selectedLine.notEmployedDeductionBdt ?? 0) > 0
+                        ? ([
+                            [
+                              `Not employed (${selectedLine.notEmployedDays ?? 0} days)`,
+                              selectedLine.notEmployedDeductionBdt ?? 0,
+                            ],
+                          ] as [string, number][])
+                        : []),
                       [
                         'Unpaid leave deduction',
                         selectedLine.unpaidLeaveDeductionBdt,

@@ -84,6 +84,8 @@ const SAMPLE_PAYSLIPS: PayrollLine[] = [
     overtimePayBdt: 1200,
     productPurchaseDeductionBdt: 800,
     absentDeductionBdt: 1077,
+    notEmployedDays: 0,
+    notEmployedDeductionBdt: 0,
     unpaidLeaveDeductionBdt: 0,
     latePenaltyBdt: 200,
     grossBdt: 40400,
@@ -120,6 +122,8 @@ const SAMPLE_PAYSLIPS: PayrollLine[] = [
     overtimePayBdt: 0,
     productPurchaseDeductionBdt: 0,
     absentDeductionBdt: 0,
+    notEmployedDays: 0,
+    notEmployedDeductionBdt: 0,
     unpaidLeaveDeductionBdt: 538,
     latePenaltyBdt: 0,
     grossBdt: 39100,
@@ -328,6 +332,14 @@ export function MyPayslipPage() {
             ['Attendance bonus', line.attendanceBonusBdt],
             ['Special bonus', line.specialBonusBdt],
             ['Absent deduction', line.absentDeductionBdt],
+            ...((line.notEmployedDeductionBdt ?? 0) > 0
+              ? ([
+                  [
+                    `Not employed (${line.notEmployedDays ?? 0} days)`,
+                    line.notEmployedDeductionBdt ?? 0,
+                  ],
+                ] as [string, number][])
+              : []),
             ['Unpaid leave deduction', line.unpaidLeaveDeductionBdt],
             ['Late penalty', line.latePenaltyBdt],
             ['Early leave deduction', line.earlyLeaveDeductionBdt ?? 0],
