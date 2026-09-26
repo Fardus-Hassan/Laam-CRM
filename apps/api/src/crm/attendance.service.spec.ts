@@ -18,6 +18,10 @@ describe('AttendanceService', () => {
         leaveMetaByEmployee: new Map(),
       }),
       ...leave,
+    } as never, {
+      getEffectiveScheduleMap: jest.fn().mockResolvedValue(new Map()),
+    } as never, {} as never, {} as never, {} as never, {
+      recordHrEdit: jest.fn().mockResolvedValue(undefined),
     } as never);
   }
 

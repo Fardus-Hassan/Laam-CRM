@@ -1,0 +1,275 @@
+import { ConflictException } from '@nestjs/common';
+import {
+  DEFAULT_SELF_SERVICE_FIELD_MODES,
+  dateOfBirthError,
+  normalizeEmployeePhone,
+  normalizeNid,
+  updateMyProfilePayloadSchema,
+} from '@laam/types';
+
+import {
+  computeRequestWarnings,
+  diffProfileSnapshots,
+  EmployeeSelfServiceService,
+  isSelfServiceOpen,
+  normalizeFieldModes,
+  type ProfileSnapshot,
+} from './employee-self-service.service';
+
+const snapshot = (over: Partial<ProfileSnapshot> = {}): ProfileSnapshot => ({
+  phone: '01711111111',
+  address: 'House 1, Road 2, Dhaka',
+  emergencyContactName: 'Rahim',
+  emergencyContactPhone: null,
+  dateOfBirth: '1995-05-10',
+  gender: 'male',
+  nid: '1234567890',
+  imageUrl: null,
+  ...over,
+});
+
+describe('normalizeFieldModes', () => {
+  it('returns defaults for empty or invalid input', () => {
+    expect(normalizeFieldModes(null)).toEqual(DEFAULT_SELF_SERVICE_FIELD_MODES);
+    expect(normalizeFieldModes('x')).toEqual(DEFAULT_SELF_SERVICE_FIELD_MODES);
+  });
+
+  it('keeps valid modes and ignores unknown fields / bad values', () => {
+    const out = normalizeFieldModes({ phone: 'locked', nid: 'direct', gender: 'bogus', salary: 'direct' });
+    expect(out.phone).toBe('locked');
+    expect(out.nid).toBe('direct');
+    expect(out.gender).toBe(DEFAULT_SELF_SERVICE_FIELD_MODES.gender);
+    expect(out).not.toHaveProperty('salary');
+  });
+});
+
+describe('isSelfServiceOpen', () => {
+  const base = { enabled: true, openFrom: null, openUntil: null };
+
+  it('is closed without settings or when disabled', () => {
+    expect(isSelfServiceOpen(null, '2026-09-26')).toBe(false);
+    expect(isSelfServiceOpen({ ...base, enabled: false }, '2026-09-26')).toBe(false);
+  });
+
+  it('is open when enabled with no window', () => {
+    expect(isSelfServiceOpen(base, '2026-09-26')).toBe(true);
+  });
+
+  it('respects the inclusive date window', () => {
+    const row = { enabled: true, openFrom: '2026-09-10', openUntil: '2026-09-20' };
+    expect(isSelfServiceOpen(row, '2026-09-09')).toBe(false);
+    expect(isSelfServiceOpen(row, '2026-09-10')).toBe(true);
+    expect(isSelfServiceOpen(row, '2026-09-20')).toBe(true);
+    expect(isSelfServiceOpen(row, '2026-09-21')).toBe(false);
+  });
+});
+
+describe('field validation', () => {
+  it('normalizes BD mobiles and keeps foreign E.164', () => {
+    expect(normalizeEmployeePhone('01711-111 111')).toBe('01711111111');
+    expect(normalizeEmployeePhone('+8801711111111')).toBe('01711111111');
+    expect(normalizeEmployeePhone('8801711111111')).toBe('01711111111');
+    expect(normalizeEmployeePhone('+971501234567')).toBe('+971501234567');
+    expect(normalizeEmployeePhone('01211111111')).toBeNull();
+    expect(normalizeEmployeePhone('0171111111')).toBeNull();
+    expect(normalizeEmployeePhone('+880171')).toBeNull();
+    expect(normalizeEmployeePhone('abc')).toBeNull();
+  });
+
+  it('accepts 10/13/17-digit NIDs only', () => {
+    expect(normalizeNid('123 456 7890')).toBe('1234567890');
+    expect(normalizeNid('1234567890123')).toBe('1234567890123');
+    expect(normalizeNid('12345678901234567')).toBe('12345678901234567');
+    expect(normalizeNid('12345678901')).toBeNull();
+    expect(normalizeNid('12345abcde')).toBeNull();
+  });
+
+  it('rejects future, impossible and under-age dates of birth', () => {
+    const today = '2026-09-26';
+    expect(dateOfBirthError('1995-05-10', today)).toBeNull();
+    expect(dateOfBirthError('2027-01-01', today)).toMatch(/future/);
+    expect(dateOfBirthError('2023-02-30', today)).toMatch(/real date/);
+    expect(dateOfBirthError('2015-01-01', today)).toMatch(/at least 14/);
+    expect(dateOfBirthError('2012-09-26', today)).toBeNull();
+    expect(dateOfBirthError('2012-09-27', today)).toMatch(/at least 14/);
+    expect(dateOfBirthError('1899-12-31', today)).toMatch(/too far/);
+  });
+
+  it('payload schema normalizes values and turns blanks into null', () => {
+    const parsed = updateMyProfilePayloadSchema.parse({
+      phone: '+880 1711-111111',
+      nid: '123-456-7890',
+      address: '   ',
+    });
+    expect(parsed).toEqual({ phone: '01711111111', nid: '1234567890', address: null });
+  });
+
+  it('payload schema rejects bad formats and unknown keys', () => {
+    expect(updateMyProfilePayloadSchema.safeParse({ phone: '12345' }).success).toBe(false);
+    expect(updateMyProfilePayloadSchema.safeParse({ nid: '12' }).success).toBe(false);
+    expect(updateMyProfilePayloadSchema.safeParse({ salary: '1' }).success).toBe(false);
+  });
+});
+
+describe('diffProfileSnapshots', () => {
+  it('lists changed fields only, trimming blanks', () => {
+    const before = snapshot();
+    const after = snapshot({ phone: '01822222222', address: ' House 1, Road 2, Dhaka ', imageUrl: 'u' });
+    expect(diffProfileSnapshots(before, after)).toEqual([
+      { field: 'phone', from: '01711111111', to: '01822222222' },
+      { field: 'photo', from: null, to: 'u' },
+    ]);
+  });
+});
+
+describe('computeRequestWarnings', () => {
+  const modes = { ...DEFAULT_SELF_SERVICE_FIELD_MODES };
+
+  it('is empty when the profile still holds the old value', () => {
+    const changes = [{ field: 'nid' as const, from: '1234567890', to: '9999999999' }];
+    expect(computeRequestWarnings(changes, snapshot(), modes)).toEqual([]);
+  });
+
+  it('flags stale values (HR edited after the request)', () => {
+    const changes = [{ field: 'nid' as const, from: '1111111111', to: '9999999999' }];
+    expect(computeRequestWarnings(changes, snapshot(), modes)).toEqual([
+      { field: 'nid', kind: 'stale', current: '1234567890' },
+    ]);
+  });
+
+  it('does not flag when the profile already has the requested value', () => {
+    const changes = [{ field: 'nid' as const, from: '1111111111', to: '1234567890' }];
+    expect(computeRequestWarnings(changes, snapshot(), modes)).toEqual([]);
+  });
+
+  it('flags fields HR has since locked', () => {
+    const changes = [{ field: 'nid' as const, from: '1234567890', to: '9999999999' }];
+    expect(
+      computeRequestWarnings(changes, snapshot(), { ...modes, nid: 'locked' }),
+    ).toEqual([{ field: 'nid', kind: 'locked', current: '1234567890' }]);
+  });
+});
+
+describe('EmployeeSelfServiceService review', () => {
+  const pendingRow = {
+    id: 'r1',
+    organizationId: 'org-1',
+    employeeId: 'e1',
+    requestedByUserId: 'u-emp',
+    changes: [{ field: 'nid', from: '1234567890', to: '9999999999' }],
+    photoUrl: null,
+    photoKey: null,
+    status: 'pending',
+  };
+
+  function setup(opts: { claimCount?: number; employee?: Partial<ProfileSnapshot> } = {}) {
+    const employee = { id: 'e1', imageKey: null, ...snapshot(), ...opts.employee };
+    const tx = {
+      employeeProfileChangeRequest: {
+        updateMany: jest.fn().mockResolvedValue({ count: opts.claimCount ?? 1 }),
+      },
+      attendanceEmployee: {
+        findUniqueOrThrow: jest.fn().mockResolvedValue(employee),
+        update: jest.fn().mockResolvedValue(employee),
+      },
+    };
+    const prisma = {
+      employeeProfileChangeRequest: {
+        findFirst: jest.fn().mockResolvedValue(pendingRow),
+        findFirstOrThrow: jest.fn().mockResolvedValue({
+          ...pendingRow,
+          status: 'approved',
+          reviewNote: null,
+          reviewedByUserId: 'u-hr',
+          reviewedAt: new Date(),
+          createdAt: new Date(),
+          employee: { name: 'Karim', devicePin: '7', ...snapshot() },
+        }),
+        create: jest.fn().mockResolvedValue({}),
+      },
+      employeeSelfServiceSettings: { findUnique: jest.fn().mockResolvedValue(null) },
+      user: { findMany: jest.fn().mockResolvedValue([]) },
+      $transaction: jest.fn((cb: (t: typeof tx) => unknown) => cb(tx)),
+    };
+    const notifications = {
+      create: jest.fn().mockResolvedValue({}),
+      notifySafe: jest.fn(),
+    };
+    const storage = { deleteObject: jest.fn().mockResolvedValue(undefined) };
+    const service = new EmployeeSelfServiceService(
+      prisma as never,
+      storage as never,
+      notifications as never,
+    );
+    return { service, prisma, tx, notifications };
+  }
+
+  it('applies changes and notifies the employee on approve', async () => {
+    const { service, tx, notifications } = setup();
+    await service.review('org-1', 'r1', 'u-hr', 'approved');
+    expect(tx.attendanceEmployee.update).toHaveBeenCalledWith({
+      where: { id: 'e1' },
+      data: { nid: '9999999999' },
+    });
+    expect(notifications.create).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'u-emp', title: 'Profile change approved' }),
+    );
+  });
+
+  it('rejects a second concurrent review (claim count 0)', async () => {
+    const { service, tx } = setup({ claimCount: 0 });
+    await expect(service.review('org-1', 'r1', 'u-hr', 'approved')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(tx.attendanceEmployee.update).not.toHaveBeenCalled();
+  });
+
+  it('blocks approving stale data unless acknowledged', async () => {
+    const stale = setup({ employee: { nid: '5555555555' } });
+    await expect(
+      stale.service.review('org-1', 'r1', 'u-hr', 'approved'),
+    ).rejects.toThrow(/changed since the request/);
+    expect(stale.tx.attendanceEmployee.update).not.toHaveBeenCalled();
+
+    const ack = setup({ employee: { nid: '5555555555' } });
+    await ack.service.review('org-1', 'r1', 'u-hr', 'approved', { acknowledgeWarnings: true });
+    expect(ack.tx.attendanceEmployee.update).toHaveBeenCalled();
+  });
+
+  it('bulk approve skips requests with warnings', async () => {
+    const { service } = setup({ employee: { nid: '5555555555' } });
+    const res = await service.bulkApprove('org-1', 'u-hr', ['r1', 'r1']);
+    expect(res.approved).toEqual([]);
+    expect(res.skipped).toHaveLength(1);
+    expect(res.skipped[0].reason).toMatch(/changed since the request/);
+  });
+
+  it('records HR edits and notifies the linked employee', async () => {
+    const { service, prisma, notifications } = setup();
+    await service.recordHrEdit({
+      organizationId: 'org-1',
+      employeeId: 'e1',
+      employeeUserId: 'u-emp',
+      actorUserId: 'u-hr',
+      changes: [{ field: 'phone', from: 'a', to: 'b' }],
+    });
+    expect(prisma.employeeProfileChangeRequest.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ status: 'hr_updated', requestedByUserId: 'u-hr' }),
+    });
+    expect(notifications.create).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'u-emp', title: 'HR updated your profile' }),
+    );
+  });
+
+  it('skips HR edit audit when nothing changed', async () => {
+    const { service, prisma } = setup();
+    await service.recordHrEdit({
+      organizationId: 'org-1',
+      employeeId: 'e1',
+      employeeUserId: 'u-emp',
+      actorUserId: 'u-hr',
+      changes: [],
+    });
+    expect(prisma.employeeProfileChangeRequest.create).not.toHaveBeenCalled();
+  });
+});

@@ -49,6 +49,7 @@ export * from './lib/incentive.js';
 export * from './lib/attendance.js';
 export * from './lib/employee-career.js';
 export * from './lib/employee-assets.js';
+export * from './lib/employee-self-service.js';
 export * from './lib/leave.js';
 export * from './lib/roster.js';
 export * from './lib/payroll.js';

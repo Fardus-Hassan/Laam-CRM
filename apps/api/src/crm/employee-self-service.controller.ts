@@ -1,0 +1,175 @@
+import {
+  Body,
+  Controller,
+  Get,
+  MaxFileSizeValidator,
+  Param,
+  ParseFilePipe,
+  Post,
+  Put,
+  Query,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  bulkApproveProfileRequestsPayloadSchema,
+  reviewProfileChangeRequestPayloadSchema,
+  updateEmployeeSelfServiceSettingsPayloadSchema,
+  updateMyProfilePayloadSchema,
+} from '@laam/types';
+import { memoryStorage } from 'multer';
+
+import {
+  CurrentUser,
+  RequirePermissions,
+  type AuthUserPayload,
+} from '../common/decorators';
+import { AttendanceService } from './attendance.service';
+import { EmployeeSelfServiceService } from './employee-self-service.service';
+
+const PHOTO_MAX_BYTES = 2 * 1024 * 1024;
+
+@ApiTags('CRM — Employee self-service')
+@Controller('crm/hr/self-service')
+export class EmployeeSelfServiceController {
+  constructor(
+    private readonly selfService: EmployeeSelfServiceService,
+    private readonly attendance: AttendanceService,
+  ) {}
+
+  @Get('settings')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  getSettings(@CurrentUser() user: AuthUserPayload) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.selfService.getSettings(user.organizationId!);
+  }
+
+  @Put('settings')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  @ApiOperation({ summary: 'Open/close self-service and choose editable fields' })
+  updateSettings(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.selfService.updateSettings(
+      user.organizationId!,
+      user.userId,
+      updateEmployeeSelfServiceSettingsPayloadSchema.parse(body),
+    );
+  }
+
+  @Get('me')
+  @RequirePermissions('attendance.self')
+  @ApiOperation({ summary: 'Editable fields, open status and my change history' })
+  async me(@CurrentUser() user: AuthUserPayload) {
+    this.attendance.requireOrg(user.organizationId);
+    const [settings, requests] = await Promise.all([
+      this.selfService.getSettings(user.organizationId!),
+      this.selfService.listMyRequests(user.organizationId!, user.userId),
+    ]);
+    return { settings, requests };
+  }
+
+  @Put('me/profile')
+  @RequirePermissions('attendance.self')
+  updateMyProfile(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.selfService.updateMyProfile(
+      user.organizationId!,
+      user.userId,
+      updateMyProfilePayloadSchema.parse(body),
+    );
+  }
+
+  @Post('me/photo')
+  @RequirePermissions('attendance.self')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: PHOTO_MAX_BYTES },
+    }),
+  )
+  uploadMyPhoto(
+    @CurrentUser() user: AuthUserPayload,
+    @UploadedFile(
+      new ParseFilePipe({
+        validators: [new MaxFileSizeValidator({ maxSize: PHOTO_MAX_BYTES })],
+      }),
+    )
+    file: { buffer: Buffer; mimetype: string; size: number; originalname: string },
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.selfService.uploadMyPhoto(user.organizationId!, user.userId, file);
+  }
+
+  @Post('me/requests/:id/cancel')
+  @RequirePermissions('attendance.self')
+  cancelMyRequest(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.selfService.cancelMyRequest(user.organizationId!, user.userId, id);
+  }
+
+  @Get('requests')
+  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  listRequests(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('status') status?: string,
+    @Query('employeeId') employeeId?: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.selfService.listRequests(user.organizationId!, {
+      status: status || undefined,
+      employeeId: employeeId || undefined,
+    });
+  }
+
+  @Get('requests/pending-count')
+  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  async pendingCount(@CurrentUser() user: AuthUserPayload) {
+    this.attendance.requireOrg(user.organizationId);
+    return { count: await this.selfService.pendingCount(user.organizationId!) };
+  }
+
+  @Post('requests/bulk-approve')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  @ApiOperation({ summary: 'Approve many requests; ones with warnings are skipped' })
+  bulkApprove(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+    this.attendance.requireOrg(user.organizationId);
+    const { ids } = bulkApproveProfileRequestsPayloadSchema.parse(body);
+    return this.selfService.bulkApprove(user.organizationId!, user.userId, ids);
+  }
+
+  @Post('requests/:id/approve')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  approve(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.selfService.review(
+      user.organizationId!,
+      id,
+      user.userId,
+      'approved',
+      reviewProfileChangeRequestPayloadSchema.parse(body ?? {}),
+    );
+  }
+
+  @Post('requests/:id/reject')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  reject(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.selfService.review(
+      user.organizationId!,
+      id,
+      user.userId,
+      'rejected',
+      reviewProfileChangeRequestPayloadSchema.parse(body ?? {}),
+    );
+  }
+}

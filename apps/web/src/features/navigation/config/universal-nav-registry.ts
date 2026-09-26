@@ -387,6 +387,7 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
                 'attendance.manage',
                 'settings.manage',
               ],
+              badge: badges.profileRequests,
             },
             {
               id: 'hr-attendance',

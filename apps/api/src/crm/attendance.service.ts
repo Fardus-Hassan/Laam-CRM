@@ -52,6 +52,10 @@ import {
   selectPunchesForWorkDay,
   summarizeDailyRows,
 } from './attendance-daily.util';
+import {
+  diffProfileSnapshots,
+  EmployeeSelfServiceService,
+} from './employee-self-service.service';
 import { HrPeopleService } from './hr-people.service';
 import { LeaveService } from './leave.service';
 import { NotificationsService } from './notifications.service';
@@ -77,6 +81,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     private readonly hrPeople: HrPeopleService,
     @Inject(forwardRef(() => RbacService))
     private readonly rbac: RbacService,
+    private readonly selfService: EmployeeSelfServiceService,
   ) {}
 
   onModuleInit() {
@@ -1078,6 +1083,13 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       await Promise.all([
         this.ensureHrOption(organizationId, 'department', row.department),
         this.ensureHrOption(organizationId, 'designation', row.designation),
+        this.selfService.recordHrEdit({
+          organizationId,
+          employeeId: row.id,
+          employeeUserId: row.userId,
+          actorUserId: invitedByUserId,
+          changes: diffProfileSnapshots(current, row),
+        }),
       ]);
       return this.mapEmployee(
         await this.prisma.attendanceEmployee.findFirstOrThrow({
@@ -1133,6 +1145,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       size: number;
       originalname: string;
     },
+    actorUserId?: string | null,
   ): Promise<AttendanceEmployee> {
     const current = await this.prisma.attendanceEmployee.findFirst({
       where: { id, organizationId },
@@ -1153,6 +1166,13 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     if (previousKey && previousKey !== uploaded.key) {
       await this.storage.deleteObject(previousKey).catch(() => undefined);
     }
+    await this.selfService.recordHrEdit({
+      organizationId,
+      employeeId: row.id,
+      employeeUserId: row.userId,
+      actorUserId,
+      changes: diffProfileSnapshots(current, row),
+    });
     return this.mapEmployee(row);
   }
 
