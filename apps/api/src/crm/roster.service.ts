@@ -26,6 +26,21 @@ import {
   weekdayInTimeZone,
 } from './attendance-daily.util';
 import { LeaveService } from './leave.service';
+import {
+  groupPreferences,
+  preferenceDay,
+  preferenceOn,
+  type RosterPreferenceRow,
+} from './roster-preference.util';
+
+const PREFERENCE_SHIFT_SELECT = {
+  id: true,
+  name: true,
+  code: true,
+  startTime: true,
+  endTime: true,
+  color: true,
+} as const;
 
 const DEFAULT_SHIFTS: Array<{
   name: string;
@@ -169,6 +184,7 @@ export class RosterService {
       effectiveStartTime: hours.start,
       effectiveEndTime: hours.end,
       note: row.note,
+      source: 'hr',
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
@@ -417,6 +433,107 @@ export class RosterService {
     return { deleted: true };
   }
 
+  /**
+   * Employee-picked shifts / off days for [from, to]. Only employees with a
+   * preference are returned; HR rows are merged on top by the caller.
+   */
+  private async loadPreferenceDays(
+    organizationId: string,
+    from: string,
+    to: string,
+    employeeIds?: string[],
+  ) {
+    const rows = await this.prisma.employeeRosterPreference.findMany({
+      where: {
+        organizationId,
+        effectiveFrom: { lte: to },
+        ...(employeeIds ? { employeeId: { in: employeeIds } } : {}),
+        employee: { isActive: true },
+      },
+      include: { shiftTemplate: { select: PREFERENCE_SHIFT_SELECT } },
+    });
+    if (!rows.length) return [];
+    const [policy, employees] = await Promise.all([
+      this.prisma.attendancePolicy.findUnique({
+        where: { organizationId },
+        select: { weekendDays: true, workStartTime: true, workEndTime: true },
+      }),
+      this.prisma.attendanceEmployee.findMany({
+        where: { organizationId, id: { in: [...new Set(rows.map((r) => r.employeeId))] } },
+        select: {
+          id: true,
+          name: true,
+          devicePin: true,
+          department: true,
+          workStartTime: true,
+          workEndTime: true,
+        },
+      }),
+    ]);
+    const weekendDays = policy?.weekendDays?.length ? policy.weekendDays : [5, 6];
+    const empById = new Map(employees.map((e) => [e.id, e]));
+    const out: Array<{
+      employee: (typeof employees)[number];
+      date: string;
+      pref: RosterPreferenceRow;
+      day: NonNullable<ReturnType<typeof preferenceDay>>;
+      isOfficeWeekend: boolean;
+    }> = [];
+    const dates = eachDateInclusive(from, to);
+    for (const [employeeId, list] of groupPreferences(rows as RosterPreferenceRow[])) {
+      const employee = empById.get(employeeId);
+      if (!employee) continue;
+      const ctx = {
+        weekendDays,
+        fallbackStart: employee.workStartTime?.trim() || policy?.workStartTime || '10:00',
+        fallbackEnd: employee.workEndTime?.trim() || policy?.workEndTime || '19:00',
+      };
+      for (const date of dates) {
+        const pref = preferenceOn(list, date);
+        const day = preferenceDay(pref, date, ctx);
+        if (!pref || !day) continue;
+        const isOfficeWeekend = weekendDays.includes(
+          weekdayInTimeZone(date, ATTENDANCE_TIMEZONE),
+        );
+        out.push({ employee, date, pref, day, isOfficeWeekend });
+      }
+    }
+    return out;
+  }
+
+  /** Board-style rows for employee picks, skipping plain office-hour days. */
+  private async preferenceAssignments(
+    organizationId: string,
+    from: string,
+    to: string,
+    employeeIds?: string[],
+  ): Promise<RosterAssignment[]> {
+    const days = await this.loadPreferenceDays(organizationId, from, to, employeeIds);
+    return days
+      .filter(({ day, isOfficeWeekend }) => day.isOff || day.shift || isOfficeWeekend)
+      .map(({ employee, date, pref, day }) => ({
+        id: `pref:${employee.id}:${date}`,
+        employeeId: employee.id,
+        employeeName: employee.name,
+        devicePin: employee.devicePin,
+        department: employee.department,
+        date,
+        shiftTemplateId: day.isOff ? null : (day.shift?.id ?? null),
+        shiftTemplateName: day.isOff ? null : (day.shift?.name ?? null),
+        shiftTemplateCode: day.isOff ? null : (day.shift?.code ?? null),
+        shiftColor: day.isOff ? null : (day.shift?.color ?? null),
+        isOff: day.isOff,
+        startTime: null,
+        endTime: null,
+        effectiveStartTime: day.isOff ? null : day.startTime,
+        effectiveEndTime: day.isOff ? null : day.endTime,
+        note: null,
+        source: 'employee' as const,
+        createdAt: pref.createdAt.toISOString(),
+        updatedAt: pref.updatedAt.toISOString(),
+      }));
+  }
+
   async listAssignments(
     organizationId: string,
     options: {
@@ -424,6 +541,8 @@ export class RosterService {
       to: string;
       employeeId?: string;
       employeeIds?: string[];
+      /** Add employee-picked shifts / off days where HR has no entry. */
+      includePreferences?: boolean;
     },
   ): Promise<RosterAssignment[]> {
     const from = options.from.trim();
@@ -447,12 +566,24 @@ export class RosterService {
       include: this.assignmentInclude,
       orderBy: [{ date: 'asc' }, { employee: { name: 'asc' } }],
     });
-    return rows.map((r) => this.mapAssignment(r as AssignmentRow));
+    const hr = rows.map((r) => this.mapAssignment(r as AssignmentRow));
+    if (!options.includePreferences) return hr;
+    const scope = options.employeeId ? [options.employeeId] : options.employeeIds;
+    const taken = new Set(hr.map((a) => `${a.employeeId}:${a.date}`));
+    const picked = (await this.preferenceAssignments(organizationId, from, to, scope)).filter(
+      (a) => !taken.has(`${a.employeeId}:${a.date}`),
+    );
+    if (!picked.length) return hr;
+    return [...hr, ...picked].sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) || a.employeeName.localeCompare(b.employeeName),
+    );
   }
 
   /**
    * Map empId:date → effective hours for attendance daily calc.
-   * Only returns days that have a roster row.
+   * HR roster rows first; employee-picked shift / off days fill the rest.
+   * Days with neither are absent from the map (office rules apply).
    */
   async getEffectiveScheduleMap(
     organizationId: string,
@@ -490,6 +621,22 @@ export class RosterService {
         startTime: start,
         endTime: end,
       });
+    }
+    const picked = await this.loadPreferenceDays(
+      organizationId,
+      from,
+      to,
+      employeeIds?.length ? employeeIds : undefined,
+    );
+    for (const { employee, date, day } of picked) {
+      const key = `${employee.id}:${date}`;
+      if (map.has(key)) continue;
+      map.set(
+        key,
+        day.isOff
+          ? { isOff: true, startTime: null, endTime: null }
+          : { isOff: false, startTime: day.startTime, endTime: day.endTime },
+      );
     }
     return map;
   }
@@ -590,6 +737,7 @@ export class RosterService {
       from,
       to,
       employeeIds,
+      includePreferences: true,
     });
 
     const byKey = new Map(
@@ -634,6 +782,7 @@ export class RosterService {
     const rows = await this.listAssignments(organizationId, {
       from: day,
       to: day,
+      includePreferences: true,
     });
     return rows
       .filter((r) => !r.isOff && r.effectiveStartTime && r.effectiveEndTime)
@@ -682,6 +831,7 @@ export class RosterService {
     const assignments = await this.listAssignments(organizationId, {
       from: day,
       to: day,
+      includePreferences: true,
     });
     const byEmp = new Map(assignments.map((a) => [a.employeeId, a]));
     const dailyByEmp = new Map(
@@ -755,7 +905,7 @@ export class RosterService {
       // and only when the org already uses roster for someone that day.
       if (
         !assignment &&
-        assignments.length > 0 &&
+        assignments.some((a) => a.source !== 'employee') &&
         !isWeekend &&
         !isHoliday &&
         daily &&
@@ -845,6 +995,7 @@ export class RosterService {
       from,
       to,
       employeeId: emp.id,
+      includePreferences: true,
     });
   }
 }

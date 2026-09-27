@@ -18,6 +18,7 @@ import {
   reviewProfileChangeRequestPayloadSchema,
   updateEmployeeSelfServiceSettingsPayloadSchema,
   updateMyProfilePayloadSchema,
+  updateMyRosterPayloadSchema,
 } from '@laam/types';
 import { memoryStorage } from 'multer';
 
@@ -97,6 +98,26 @@ export class EmployeeSelfServiceController {
         setGross: (employeeId, gross) =>
           this.payroll.setGrossFromSelfService(orgId, employeeId, gross),
       },
+    );
+  }
+
+  @Get('me/roster')
+  @RequirePermissions('attendance.self')
+  @ApiOperation({ summary: 'My picked shift / off days and what I can choose from' })
+  getMyRoster(@CurrentUser() user: AuthUserPayload) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.selfService.getMyRoster(user.organizationId!, user.userId);
+  }
+
+  @Put('me/roster')
+  @RequirePermissions('attendance.self')
+  @ApiOperation({ summary: 'Pick my shift / weekly off days (starts tomorrow)' })
+  updateMyRoster(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.selfService.updateMyRoster(
+      user.organizationId!,
+      user.userId,
+      updateMyRosterPayloadSchema.parse(body),
     );
   }
 

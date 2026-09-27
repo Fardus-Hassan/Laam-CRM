@@ -58,9 +58,11 @@ describe('normalizeFieldModes', () => {
     const out = normalizeFieldModes(null);
     expect(out.phone).toBe('direct');
     expect(out.photo).toBe('direct');
-    for (const f of ['name', 'devicePin', 'salary', 'manager', 'shift'] as const) {
+    for (const f of ['name', 'devicePin', 'salary', 'manager'] as const) {
       expect(out[f]).toBe('locked');
     }
+    expect(out.rosterShift).toBe('direct');
+    expect(out.offDays).toBe('direct');
     expect(normalizeFieldModes({ salary: 'direct' }).salary).toBe('direct');
   });
 
@@ -140,29 +142,34 @@ describe('EmployeeSelfServiceService updateMyProfile', () => {
   });
 
   it('unlocked job fields save through the HR employee update + history', async () => {
-    const { service, prisma } = setup({ name: 'direct', devicePin: 'direct', shift: 'direct' });
+    const { service, prisma } = setup({ name: 'direct', devicePin: 'direct' });
     const a = appliers();
     const res = await service.updateMyProfile(
       'org-1',
       'u-emp',
-      { name: 'Karim Uddin', devicePin: '202', workStartTime: '10:00', workEndTime: '19:00', phone: '01822222222' },
+      { name: 'Karim Uddin', devicePin: '202', phone: '01822222222' },
       a,
     );
     expect(a.updateEmployee).toHaveBeenCalledWith('e1', {
       phone: '01822222222',
       name: 'Karim Uddin',
       devicePin: '202',
-      workStartTime: '10:00',
-      workEndTime: '19:00',
     });
     expect(prisma.attendanceEmployee.update).not.toHaveBeenCalled();
-    expect(res.applied).toEqual(['phone', 'name', 'devicePin', 'shift']);
+    expect(res.applied).toEqual(['phone', 'name', 'devicePin']);
     expect(prisma.employeeProfileChangeRequest.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         status: 'applied',
-        changes: expect.arrayContaining([{ field: 'shift', from: null, to: '10:00–19:00' }]),
+        changes: expect.arrayContaining([{ field: 'devicePin', from: '101', to: '202' }]),
       }),
     });
+  });
+
+  it('employees can no longer send their own shift hours', () => {
+    expect(
+      updateMyProfilePayloadSchema.safeParse({ workStartTime: '10:00', workEndTime: '19:00' })
+        .success,
+    ).toBe(false);
   });
 
   it('salary: blocked reason stops the save before anything is written', async () => {
@@ -274,14 +281,10 @@ describe('field validation', () => {
     expect(updateMyProfilePayloadSchema.safeParse({ devicePin: '12 3' }).success).toBe(false);
     expect(updateMyProfilePayloadSchema.safeParse({ email: 'nope' }).success).toBe(false);
     expect(updateMyProfilePayloadSchema.safeParse({ grossSalaryBdt: 100.5 }).success).toBe(false);
-    expect(updateMyProfilePayloadSchema.safeParse({ workStartTime: '10:00' }).success).toBe(false);
     expect(
       updateMyProfilePayloadSchema.safeParse({ joiningDate: '2025-05-01', lastWorkingDate: '2025-04-01' })
         .success,
     ).toBe(false);
-    expect(
-      updateMyProfilePayloadSchema.safeParse({ workStartTime: null, workEndTime: null }).success,
-    ).toBe(true);
   });
 });
 
@@ -445,5 +448,61 @@ describe('EmployeeSelfServiceService review', () => {
       changes: [],
     });
     expect(prisma.employeeProfileChangeRequest.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('EmployeeSelfServiceService updateMyRoster', () => {
+  function setup(opts: { maxOffPerDay: number | null; others: number[][] }) {
+    const prisma = {
+      employeeSelfServiceSettings: {
+        findUnique: jest.fn().mockResolvedValue({
+          enabled: true,
+          openFrom: null,
+          openUntil: null,
+          fieldModes: {},
+          maxOffDaysPerWeek: 2,
+          maxOffPerDay: opts.maxOffPerDay,
+          updatedAt: new Date(),
+        }),
+      },
+      attendanceEmployee: { findFirst: jest.fn().mockResolvedValue({ id: 'e1' }) },
+      employeeRosterPreference: {
+        findMany: jest.fn().mockImplementation(({ where }) =>
+          Promise.resolve(
+            where.employeeId?.not
+              ? opts.others.map((offDays, i) => ({
+                  employeeId: `o${i}`,
+                  effectiveFrom: '2026-01-01',
+                  offDays,
+                }))
+              : [],
+          ),
+        ),
+      },
+      shiftTemplate: { findFirst: jest.fn().mockResolvedValue(null) },
+      $transaction: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = new EmployeeSelfServiceService(prisma as never, {} as never, {} as never);
+    return { service, prisma };
+  }
+
+  it('blocks a weekday that is already full', async () => {
+    const { service, prisma } = setup({ maxOffPerDay: 2, others: [[5], [5, 6]] });
+    await expect(
+      service.updateMyRoster('org-1', 'u-emp', { shiftTemplateId: null, offDays: [5] }),
+    ).rejects.toThrow(/Fri is full/);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('allows a day below the limit and no limit at all', async () => {
+    const limited = setup({ maxOffPerDay: 2, others: [[5], [5, 6]] });
+    jest.spyOn(limited.service, 'getMyRoster').mockResolvedValue({} as never);
+    await limited.service.updateMyRoster('org-1', 'u-emp', { shiftTemplateId: null, offDays: [6] });
+    expect(limited.prisma.$transaction).toHaveBeenCalled();
+
+    const open = setup({ maxOffPerDay: null, others: [[5], [5], [5]] });
+    jest.spyOn(open.service, 'getMyRoster').mockResolvedValue({} as never);
+    await open.service.updateMyRoster('org-1', 'u-emp', { shiftTemplateId: null, offDays: [5] });
+    expect(open.prisma.$transaction).toHaveBeenCalled();
   });
 });

@@ -3,10 +3,12 @@ import type {
   EmployeeProfileChangeRequest,
   EmployeeSelfServiceSettings,
   MyProfileUpdateResult,
+  MyRosterSelection,
   ReviewProfileChangeRequestPayload,
   SelfServiceMeOptions,
   UpdateEmployeeSelfServiceSettingsPayload,
   UpdateMyProfilePayload,
+  UpdateMyRosterPayload,
 } from '@laam/types';
 
 import { apiRequest } from '@/lib/api/client';
@@ -28,6 +30,12 @@ export const selfServiceApi = {
     }>(`${base}/me`),
   updateMyProfile: (payload: UpdateMyProfilePayload) =>
     apiRequest<MyProfileUpdateResult>(`${base}/me/profile`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  myRoster: () => apiRequest<MyRosterSelection>(`${base}/me/roster`),
+  updateMyRoster: (payload: UpdateMyRosterPayload) =>
+    apiRequest<MyRosterSelection>(`${base}/me/roster`, {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),

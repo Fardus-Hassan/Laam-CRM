@@ -67,7 +67,11 @@ function addDays(ymd: string, days: number): string {
 function shiftLabel(a: RosterAssignment | undefined): string {
   if (!a) return 'Unassigned';
   if (a.isOff) return 'Off';
-  return a.shiftTemplateName || a.shiftTemplateCode || 'Custom';
+  return (
+    a.shiftTemplateName ||
+    a.shiftTemplateCode ||
+    (a.source === 'employee' ? 'Office hours' : 'Custom')
+  );
 }
 
 function hoursLabel(a: RosterAssignment | undefined): string | null {
@@ -140,7 +144,7 @@ export function MyRosterPage() {
   return (
     <PageShell
       title="My roster"
-      description="Your scheduled shifts for the selected month — glance the calendar, then drill into today."
+      description="Your scheduled shifts for the month. Pick your own shift and weekly off days from My profile — they fill in here from the next day."
       breadcrumbs={[
         { label: 'HR', href: '/dashboard/hr/attendance' },
         { label: 'My roster' },
