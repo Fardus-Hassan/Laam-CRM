@@ -24,11 +24,7 @@ import type {
 import { PAYROLL_MAX_ALLOWANCE_TYPES } from '@laam/types';
 
 import { PrismaService } from '../prisma/prisma.service';
-import {
-  ATTENDANCE_TIMEZONE,
-  eachDateInclusive,
-  weekdayInTimeZone,
-} from './attendance-daily.util';
+import { eachDateInclusive } from './attendance-daily.util';
 import {
   AttendanceService,
   employedDuringRangeWhere,
@@ -43,6 +39,7 @@ import {
   roundMoney,
   type SalaryStructureRule,
 } from './payroll-line-calc.util';
+import { loadRestDayCheck, type RestDayCheck } from './roster-schedule';
 
 type AllowanceTypeRef = {
   id: string;
@@ -1462,7 +1459,7 @@ export class PayrollService {
     organizationId: string,
     from: string,
     to: string,
-    weekendDays: number[],
+    isRestDay: RestDayCheck,
     holidays: Set<string>,
   ): Promise<Map<string, number>> {
     const requests = await this.prisma.leaveRequest.findMany({
@@ -1488,9 +1485,7 @@ export class PayrollService {
       let days = 0;
       for (const d of eachDateInclusive(start, end)) {
         if (holidays.has(d)) continue;
-        if (weekendDays.includes(weekdayInTimeZone(d, ATTENDANCE_TIMEZONE))) {
-          continue;
-        }
+        if (isRestDay(req.employeeId, d)) continue;
         if (req.dayPart === 'am' || req.dayPart === 'pm') days += 0.5;
         else days += 1;
       }
@@ -1665,12 +1660,11 @@ export class PayrollService {
         ? daysInMonth
         : settings.fixedWorkingDays || 26;
 
-    const [employees, policy, off] = await Promise.all([
+    const [employees, off] = await Promise.all([
       this.prisma.attendanceEmployee.findMany({
         where: { organizationId, ...employedDuringRangeWhere(from, to) },
         orderBy: { name: 'asc' },
       }),
-      this.attendance.getPolicy(organizationId),
       this.leave.getAttendanceOffDays(organizationId, from, to),
     ]);
 
@@ -1679,11 +1673,18 @@ export class PayrollService {
       to,
     });
     const daily = Array.isArray(dailyRaw) ? dailyRaw : dailyRaw.items;
+    const isRestDay = await loadRestDayCheck(
+      this.prisma,
+      organizationId,
+      from,
+      to,
+      employees.map((e) => e.id),
+    );
     const unpaidMap = await this.unpaidLeaveDaysByEmployee(
       organizationId,
       from,
       to,
-      policy.weekendDays,
+      isRestDay,
       off.holidays,
     );
     const incentiveMap = await this.incentiveByEmployee(
@@ -1813,7 +1814,7 @@ export class PayrollService {
           joiningDate: emp.joiningDate,
           lastWorkingDate: emp.lastWorkingDate,
           calendarMode: settings.workingDaysMode === 'calendar',
-          weekendDays: policy.weekendDays,
+          isRestDay: (ymd) => isRestDay(emp.id, ymd),
           holidays: off.holidays,
         }),
       );

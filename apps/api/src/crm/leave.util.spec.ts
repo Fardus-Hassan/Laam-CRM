@@ -23,6 +23,17 @@ describe('countLeaveWorkingDays', () => {
     );
     expect(days).toBe(2);
   });
+
+  it('uses a per-date rest check (employee roster / own off days)', () => {
+    // Own off day Mon only: Thu, Fri, Sat, Sun count; Mon 14th doesn't → 4
+    const days = countLeaveWorkingDays(
+      '2026-09-10',
+      '2026-09-14',
+      (date) => date === '2026-09-14',
+      [],
+    );
+    expect(days).toBe(4);
+  });
 });
 
 describe('leaveDayPartsConflict', () => {

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Pure payroll line math — shared by generate engine + unit tests.
  * Day-rate deductions exclude incentive; OT is an earning added to gross.
  */
@@ -101,7 +101,9 @@ export function countNotEmployedDays(input: {
   joiningDate?: string | null;
   lastWorkingDate?: string | null;
   calendarMode: boolean;
-  weekendDays: number[];
+  /** Per-employee rest day check; falls back to `weekendDays` (UTC weekday). */
+  isRestDay?: (ymd: string) => boolean;
+  weekendDays?: number[];
   holidays: Set<string>;
 }): number {
   const joining = input.joiningDate?.trim() || null;
@@ -115,9 +117,10 @@ export function countNotEmployedDays(input: {
     const outside =
       (joining != null && ymd < joining) || (last != null && ymd > last);
     if (outside) {
-      const dutyDay =
-        !input.weekendDays.includes(cursor.getUTCDay()) &&
-        !input.holidays.has(ymd);
+      const rest = input.isRestDay
+        ? input.isRestDay(ymd)
+        : (input.weekendDays ?? []).includes(cursor.getUTCDay());
+      const dutyDay = !rest && !input.holidays.has(ymd);
       if (input.calendarMode || dutyDay) count += 1;
     }
     cursor.setUTCDate(cursor.getUTCDate() + 1);

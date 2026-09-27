@@ -135,6 +135,13 @@ export const employeeSelfServiceSettingsSchema = z.object({
   maxOffDaysPerWeek: z.number().int(),
   /** Max employees off on the same weekday by their own pick. Null = no limit. */
   maxOffPerDay: z.number().int().nullable(),
+  /** HR view only: current picks, so a lower limit can be flagged before saving. */
+  rosterUsage: z
+    .object({
+      mostOffDaysPicked: z.number().int(),
+      busiestOffDay: z.object({ day: z.number().int(), count: z.number().int() }).nullable(),
+    })
+    .optional(),
   /** Server-computed: enabled and today inside the window. */
   isOpenNow: z.boolean(),
   updatedAt: z.string().nullable(),
@@ -538,6 +545,8 @@ export const myRosterSelectionSchema = z.object({
       startTime: z.string(),
       endTime: z.string(),
       color: z.string().nullable(),
+      /** False = HR retired it; only listed because this employee is still on it. */
+      isActive: z.boolean(),
     }),
   ),
   officeWeekendDays: z.array(z.number().int()),

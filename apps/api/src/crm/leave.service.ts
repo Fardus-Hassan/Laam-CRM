@@ -38,6 +38,7 @@ import {
   sumDaysByYear,
 } from './leave.util';
 import { NotificationsService } from './notifications.service';
+import { loadRestDayCheck } from './roster-schedule';
 
 type LeaveTx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
 
@@ -204,6 +205,7 @@ export class LeaveService {
   private async resolveRequestDaysByYear(
     organizationId: string,
     request: {
+      employeeId: string;
       fromDate: string;
       toDate: string;
       dayPart?: string | null;
@@ -214,6 +216,7 @@ export class LeaveService {
     if (frozen) return frozen;
     const raw = await this.workingDaysByYear(
       organizationId,
+      request.employeeId,
       request.fromDate,
       request.toDate,
     );
@@ -425,21 +428,30 @@ export class LeaveService {
     }
   }
 
-  private async weekendDays(organizationId: string): Promise<number[]> {
-    const policy = await this.prisma.attendancePolicy.findUnique({
-      where: { organizationId },
-    });
-    return policy?.weekendDays?.length ? policy.weekendDays : [5, 6];
+  /** The employee's rest days (HR roster → own pick → office weekend). */
+  private async employeeRestDays(
+    organizationId: string,
+    employeeId: string,
+    fromDate: string,
+    toDate: string,
+  ): Promise<(date: string) => boolean> {
+    const isRest = await loadRestDayCheck(this.prisma, organizationId, fromDate, toDate, [
+      employeeId,
+    ]);
+    return (date) => isRest(employeeId, date);
   }
 
   private async workingDaysByYear(
     organizationId: string,
+    employeeId: string,
     fromDate: string,
     toDate: string,
   ): Promise<Map<number, number>> {
-    const weekends = await this.weekendDays(organizationId);
-    const holidays = await this.holidaySet(organizationId, fromDate, toDate);
-    return countLeaveWorkingDaysByYear(fromDate, toDate, weekends, holidays);
+    const [restDays, holidays] = await Promise.all([
+      this.employeeRestDays(organizationId, employeeId, fromDate, toDate),
+      this.holidaySet(organizationId, fromDate, toDate),
+    ]);
+    return countLeaveWorkingDaysByYear(fromDate, toDate, restDays, holidays);
   }
 
   private async assertEnoughBalance(
@@ -928,27 +940,21 @@ export class LeaveService {
       throw new BadRequestException('Leave start date is too far in the future');
     }
 
-    const weekends = await this.weekendDays(organizationId);
-    const holidays = await this.holidaySet(
-      organizationId,
-      payload.fromDate,
-      payload.toDate,
-    );
     const dayPart = payload.dayPart ?? 'full';
     if (dayPart !== 'full' && payload.fromDate !== payload.toDate) {
       throw new BadRequestException('Half-day leave must be a single date');
     }
-    let byYear = countLeaveWorkingDaysByYear(
+    let byYear = await this.workingDaysByYear(
+      organizationId,
+      employee.id,
       payload.fromDate,
       payload.toDate,
-      weekends,
-      holidays,
     );
     byYear = applyLeaveDayPart(byYear, dayPart);
     const days = quantizeLeaveDays(sumDaysByYear(byYear));
     if (days <= 0) {
       throw new BadRequestException(
-        'Selected range has no working days (weekend/holiday only)',
+        'Selected range has no working days for this employee (off day / weekend / holiday only)',
       );
     }
 

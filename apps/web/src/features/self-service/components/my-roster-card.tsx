@@ -89,7 +89,10 @@ export function MyRosterCard({
 
   async function handleSave() {
     if (!data) return;
-    if (offDays.length > data.maxOffDaysPerWeek) {
+    const before = latest?.offDays ?? [];
+    const offChanged =
+      offDays.length !== before.length || offDays.some((d) => !before.includes(d));
+    if (offChanged && offDays.length > data.maxOffDaysPerWeek) {
       toast.error(`Pick at most ${data.maxOffDaysPerWeek} off days`);
       return;
     }
@@ -181,7 +184,7 @@ export function MyRosterCard({
                   },
                   ...data.shifts.map((s) => ({
                     value: s.id,
-                    label: `${s.name} (${hours(s.startTime, s.endTime)})`,
+                    label: `${s.name} (${hours(s.startTime, s.endTime)})${s.isActive ? '' : ' — no longer offered'}`,
                   })),
                 ]}
               />

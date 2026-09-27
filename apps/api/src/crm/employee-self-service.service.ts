@@ -318,7 +318,15 @@ export class EmployeeSelfServiceService {
     if (data.enabled && (!current.enabled || windowChanged)) {
       void this.announceWindow(organizationId, userId, data.openFrom, data.openUntil, today);
     }
-    return this.getSettings(organizationId);
+    return this.getHrSettings(organizationId);
+  }
+
+  async getHrSettings(organizationId: string): Promise<EmployeeSelfServiceSettings> {
+    const [settings, rosterUsage] = await Promise.all([
+      this.getSettings(organizationId),
+      this.rosterLimitUsage(organizationId),
+    ]);
+    return { ...settings, rosterUsage };
   }
 
   /** Tell every linked, active employee that editing is (or will be) open. */
@@ -571,9 +579,20 @@ export class EmployeeSelfServiceService {
     organizationId: string,
     exceptEmployeeId: string,
     maxOffPerDay: number | null,
+    db: Pick<PrismaService, 'employeeRosterPreference'> = this.prisma,
   ): Promise<number[]> {
     if (maxOffPerDay == null) return [];
-    const rows = await this.prisma.employeeRosterPreference.findMany({
+    const counts = await this.offDayCounts(organizationId, exceptEmployeeId, db);
+    return [...counts].filter(([, n]) => n >= maxOffPerDay).map(([day]) => day);
+  }
+
+  /** Weekday → how many active employees currently pick it as their off day. */
+  private async offDayCounts(
+    organizationId: string,
+    exceptEmployeeId: string,
+    db: Pick<PrismaService, 'employeeRosterPreference'> = this.prisma,
+  ): Promise<Map<number, number>> {
+    const rows = await db.employeeRosterPreference.findMany({
       where: {
         organizationId,
         employeeId: { not: exceptEmployeeId },
@@ -587,21 +606,52 @@ export class EmployeeSelfServiceService {
         counts.set(day, (counts.get(day) ?? 0) + 1);
       }
     }
-    return [...counts].filter(([, n]) => n >= maxOffPerDay).map(([day]) => day);
+    return counts;
+  }
+
+  /** How close today's picks are to the HR limits (for the settings screen). */
+  private async rosterLimitUsage(organizationId: string) {
+    const rows = await this.prisma.employeeRosterPreference.findMany({
+      where: { organizationId, employee: { isActive: true } },
+      select: { employeeId: true, effectiveFrom: true, offDays: true },
+    });
+    const counts = new Map<number, number>();
+    let mostOffDaysPicked = 0;
+    for (const list of groupPreferences(rows).values()) {
+      const offDays = list[list.length - 1]!.offDays;
+      mostOffDaysPicked = Math.max(mostOffDaysPicked, offDays.length);
+      for (const day of offDays) counts.set(day, (counts.get(day) ?? 0) + 1);
+    }
+    let busiestOffDay: { day: number; count: number } | null = null;
+    for (const [day, count] of counts) {
+      if (!busiestOffDay || count > busiestOffDay.count) busiestOffDay = { day, count };
+    }
+    return { mostOffDaysPicked, busiestOffDay };
   }
 
   async getMyRoster(organizationId: string, userId: string): Promise<MyRosterSelection> {
     const employee = await this.requireMyEmployee(organizationId, userId);
     const today = this.today();
-    const [settings, policy, shifts, rows] = await Promise.all([
+    const rows = await this.rosterPreferenceRows(organizationId, employee.id);
+    const keptShiftId = rows.at(-1)?.shiftTemplateId ?? null;
+    const [settings, policy, shifts] = await Promise.all([
       this.getSettings(organizationId),
       this.prisma.attendancePolicy.findUnique({ where: { organizationId } }),
       this.prisma.shiftTemplate.findMany({
-        where: { organizationId, isActive: true },
+        where: {
+          organizationId,
+          OR: [{ isActive: true }, ...(keptShiftId ? [{ id: keptShiftId }] : [])],
+        },
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-        select: { id: true, name: true, startTime: true, endTime: true, color: true },
+        select: {
+          id: true,
+          name: true,
+          startTime: true,
+          endTime: true,
+          color: true,
+          isActive: true,
+        },
       }),
-      this.rosterPreferenceRows(organizationId, employee.id),
     ]);
     const toPreference = (row: (typeof rows)[number] | null): RosterPreference | null =>
       row
@@ -668,29 +718,27 @@ export class EmployeeSelfServiceService {
       }
     }
 
+    // A shift HR retired stays valid for people already on it; new picks must be active.
     const shift = payload.shiftTemplateId
       ? await this.prisma.shiftTemplate.findFirst({
-          where: { id: payload.shiftTemplateId, organizationId, isActive: true },
+          where: {
+            id: payload.shiftTemplateId,
+            organizationId,
+            ...(shiftChanged ? { isActive: true } : {}),
+          },
           select: { id: true, name: true, startTime: true, endTime: true },
         })
       : null;
     if (payload.shiftTemplateId && !shift) {
       throw new BadRequestException('Pick a shift from the list — HR may have removed it');
     }
-    if (payload.offDays.length > settings.maxOffDaysPerWeek) {
+    // Limits apply when off days change; a lowered limit doesn't undo existing picks.
+    if (offChanged && payload.offDays.length > settings.maxOffDaysPerWeek) {
       throw new BadRequestException(
         `You can pick at most ${settings.maxOffDaysPerWeek} off day${settings.maxOffDaysPerWeek === 1 ? '' : 's'} a week`,
       );
     }
-    if (offChanged) {
-      const full = await this.fullOffDays(organizationId, employee.id, settings.maxOffPerDay);
-      const blocked = payload.offDays.filter((d) => full.includes(d) && !prevOffDays.includes(d));
-      if (blocked.length) {
-        throw new BadRequestException(
-          `${formatOffDays(blocked)} ${blocked.length === 1 ? 'is' : 'are'} full — ${settings.maxOffPerDay} people are already off. Pick another day.`,
-        );
-      }
-    }
+    const addedOffDays = payload.offDays.filter((d) => !prevOffDays.includes(d));
 
     // Undoing a not-yet-started change: drop tomorrow's row instead of stacking one.
     const activeToday = preferenceOn(rows, today);
@@ -698,6 +746,22 @@ export class EmployeeSelfServiceService {
       (activeToday?.shiftTemplateId ?? null) === payload.shiftTemplateId &&
       sameDays(activeToday?.offDays ?? [], payload.offDays);
     await this.prisma.$transaction(async (tx) => {
+      if (addedOffDays.length && settings.maxOffPerDay != null) {
+        // Serialise per-org so two people can't both take the last free slot.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`roster-offday:${organizationId}`}))`;
+        const full = await this.fullOffDays(
+          organizationId,
+          employee.id,
+          settings.maxOffPerDay,
+          tx,
+        );
+        const blocked = addedOffDays.filter((d) => full.includes(d));
+        if (blocked.length) {
+          throw new BadRequestException(
+            `${formatOffDays(blocked)} ${blocked.length === 1 ? 'is' : 'are'} full — ${settings.maxOffPerDay === 1 ? '1 person is' : `${settings.maxOffPerDay} people are`} already off. Pick another day.`,
+          );
+        }
+      }
       if (revertsToToday) {
         await tx.employeeRosterPreference.deleteMany({
           where: { organizationId, employeeId: employee.id, effectiveFrom: { gt: today } },

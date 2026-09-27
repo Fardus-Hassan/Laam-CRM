@@ -276,8 +276,13 @@ export function HrRosterPage() {
     if (!canManage) return;
     try {
       if (t.isActive) {
-        await rosterApi.deactivateTemplate(t.id);
-        toast.success(`${t.name} deactivated`);
+        const saved = await rosterApi.deactivateTemplate(t.id);
+        const kept = saved.pickedByEmployees ?? 0;
+        toast.success(
+          kept > 0
+            ? `${t.name} deactivated — ${kept} employee${kept === 1 ? '' : 's'} who picked it keep it until they change`
+            : `${t.name} deactivated`,
+        );
       } else {
         await rosterApi.updateTemplate(t.id, { isActive: true });
         toast.success(`${t.name} restored`);
