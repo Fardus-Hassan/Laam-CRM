@@ -2,6 +2,7 @@
 
 import { MessageSquare, MessageSquarePlus } from 'lucide-react';
 import type { OrderListRow } from '@laam/types';
+import { incompleteReasonLabel } from '@laam/types';
 
 import type { CrmColumnDef } from '@/components/data-table';
 import {
@@ -52,6 +53,18 @@ export function buildOrderTableColumns(options?: {
     cell: ({ row }) => (
       <div className="mx-auto flex w-full flex-col items-center justify-center gap-1 text-center">
         <StatusBadge status={row.original.status} kind="order" />
+        {row.original.incompleteReason ? (
+          <span
+            className="max-w-full truncate rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-amber-700 dark:text-amber-300"
+            title={
+              row.original.externalStatus
+                ? `Website status: ${row.original.externalStatus}`
+                : undefined
+            }
+          >
+            {incompleteReasonLabel(row.original.incompleteReason)}
+          </span>
+        ) : null}
         {row.original.courierSubmitFailed ? (
           <TooltipProvider delayDuration={150}>
             <Tooltip>

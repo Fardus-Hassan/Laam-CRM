@@ -2,7 +2,6 @@ import type { OrderQueuePage, OrderStatusConfig, Permission } from '@laam/types'
 
 import type { NavChildDefinition } from '@/features/navigation/types/universal-nav';
 import {
-  getFailedOrdersBadgeCount,
   getFollowupsDueBadgeCount,
   getStatusCount,
 } from '@/features/orders/data/order-status-counts-store';
@@ -17,7 +16,7 @@ export type OrdersNavChild = NavChildDefinition & {
   badge?: number;
 };
 
-const TOOL_KINDS = new Set(['failed', 'tool', 'payments']);
+const TOOL_KINDS = new Set(['tool', 'payments']);
 
 function statusNavUrl(status: OrderStatusConfig): string {
   const folders = getStatusQueueFolderSlugs();
@@ -72,10 +71,7 @@ function pageToNavItem(
 ): OrdersNavChild {
   let badge: number | undefined;
 
-  if (page.slug === 'failed') {
-    const count = getFailedOrdersBadgeCount();
-    badge = count > 0 ? count : undefined;
-  } else if (page.followUpDue || page.slug === 'followups') {
+  if (page.followUpDue || page.slug === 'followups') {
     const count = getFollowupsDueBadgeCount();
     badge = count > 0 ? count : undefined;
   } else if (folders.has(page.slug)) {

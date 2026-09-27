@@ -4,7 +4,7 @@ import { Observable, Subject, filter, map, merge, interval } from 'rxjs';
 export type OrderRealtimeEvent = {
   type: 'orders_changed';
   organizationId: string;
-  reason: 'created' | 'status' | 'updated';
+  reason: 'created' | 'status' | 'updated' | 'deleted' | 'restored';
   orderId?: string;
   status?: string;
   at: string;

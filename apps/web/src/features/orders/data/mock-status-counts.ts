@@ -1,4 +1,5 @@
 import type { OrderStatusCount } from '@laam/types';
+import { INCOMPLETE_ORDER_STATUS } from '@laam/types';
 
 import {
   getLiveOrderNavCounts,
@@ -50,15 +51,27 @@ export function getStatusUnitCount(slug: string): number {
   return countMap.get(slug)?.unitCount ?? getStatusCount(slug);
 }
 
+/** Incomplete leads are counted on their own page, never as orders. */
+function isOrderStatus(slug: string): boolean {
+  return slug !== INCOMPLETE_ORDER_STATUS;
+}
+
 export function getTotalOrderCount(): number {
   if (useHttpApi) {
     const live = getLiveOrderNavCounts();
     if (live) {
-      return Object.values(live.byStatus).reduce((sum, count) => sum + count, 0);
+      return Object.entries(live.byStatus)
+        .filter(([slug]) => isOrderStatus(slug))
+        .reduce((sum, [, count]) => sum + count, 0);
     }
-    return getOrderStatuses().reduce((sum, item) => sum + getLiveStatusCount(item.slug), 0);
+    return getOrderStatuses()
+      .filter((item) => isOrderStatus(item.slug))
+      .reduce((sum, item) => sum + getLiveStatusCount(item.slug), 0);
   }
-  return MOCK_STATUS_COUNTS.reduce((sum, item) => sum + item.count, 0);
+  return MOCK_STATUS_COUNTS.filter((item) => isOrderStatus(item.slug)).reduce(
+    (sum, item) => sum + item.count,
+    0,
+  );
 }
 
 export function getReturnRatio(): { percent: number; count: number } {
@@ -79,7 +92,7 @@ export function getStatusCountsForGroupBy(): Array<{
   const total = getTotalOrderCount();
 
   return getOrderStatuses()
-    .filter((item) => item.showInGroupByStatus !== false)
+    .filter((item) => item.showInGroupByStatus !== false && isOrderStatus(item.slug))
     .map((config) => {
       const count = getStatusCount(config.slug);
       const unitCount = getStatusUnitCount(config.slug);

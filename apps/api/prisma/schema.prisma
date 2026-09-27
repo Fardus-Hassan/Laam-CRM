@@ -602,6 +602,15 @@ model Order {
   externalOrderId    String?
   /// Customer / shopper IP at order create (website ingest uses request IP).
   clientIp           String?
+  /// Raw status slug from the source shop (e.g. Woo "checkout-in-progress").
+  externalStatus     String?
+  /// Why the order is Incomplete: checkout_in_progress | abandoned | repeat_order |
+  /// blocked_ip | blocked | cancelled | pending_payment | manual | other.
+  incompleteReason   String?
+  /// First time the order entered Incomplete (report date).
+  incompleteAt       DateTime?
+  /// Left Incomplete for a real (non-cancelled) status — counts as recovered.
+  incompleteResolvedAt DateTime?
   createdByUserId    String?
   createdByName      String?
   createdAt          DateTime @default(now())
@@ -628,6 +637,7 @@ model Order {
   @@index([organizationId, assignedUserId])
   @@index([organizationId, logisticAssignedUserId])
   @@index([organizationId, orderCreditUserId])
+  @@index([organizationId, incompleteAt])
 }
 
 /// Org-level routing defaults for order and courier assignment.

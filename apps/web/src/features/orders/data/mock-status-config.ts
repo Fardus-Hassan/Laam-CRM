@@ -329,17 +329,6 @@ export const MOCK_ORDER_QUEUE_PAGES: OrderQueuePage[] = [
     followUpDue: true,
   },
   {
-    slug: 'failed',
-    label: 'Failed Orders',
-    href: '/dashboard/orders/failed',
-    kind: 'failed',
-    displayMode: 'sidebar',
-    sidebarOrder: 40,
-    title: 'Failed Orders',
-    description: 'Duplicate, blocked, or invalid orders for manual review.',
-    showInNav: true,
-  },
-  {
     slug: 'bulk_print',
     label: 'Bulk Print',
     href: '/dashboard/orders/tools/bulk-print',

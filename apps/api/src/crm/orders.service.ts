@@ -22,6 +22,7 @@ import type {
   OrderStatusType,
   PaymentStatus,
 } from '@laam/types';
+import { INCOMPLETE_ORDER_STATUS, incompleteReasonSchema } from '@laam/types';
 
 import type { ActorLabel } from '../common/actor.util';
 import { clampPageSize } from '../common/pagination';
@@ -56,6 +57,11 @@ export type OrderFormOptionDto = {
   value: string;
   label: string;
 };
+
+export function normalizeIncompleteReason(raw: string | null | undefined, fallback: string): string {
+  const parsed = incompleteReasonSchema.safeParse(raw?.trim());
+  return parsed.success ? parsed.data : fallback;
+}
 
 export type OrderFormOptionsResponse = {
   statuses: OrderFormOptionDto[];
@@ -96,6 +102,10 @@ export type CreateOrderInput = CreateOrderPayload & {
   externalOrderId?: string;
   /** Shopper IP at intake (website webhook / public APIs). */
   clientIp?: string;
+  /** Only used when status is `incomplete`. */
+  incompleteReason?: string;
+  /** Raw status slug in the source shop (Woo). */
+  externalStatus?: string;
   pathaoCity?: string;
   pathaoZone?: string;
   pathaoArea?: string;
@@ -1083,11 +1093,13 @@ export class OrdersService {
     return liveOrders.map((o) => o.id);
   }
 
-  /** Sidebar badge counts — same filters as status / follow-ups / failed list pages. */
+  /**
+   * Sidebar badge counts — same filters as status / follow-ups list pages.
+   * `byStatus.incomplete` is the Incomplete badge; it is not an order total.
+   */
   async getNavStatusCounts(organizationId: string): Promise<{
     byStatus: Record<string, number>;
     followupsDue: number;
-    failed: number;
   }> {
     const grouped = await this.prisma.order.groupBy({
       by: ['status'],
@@ -1100,23 +1112,11 @@ export class OrdersService {
       byStatus[row.status] = row._count._all;
     }
 
-    const [dueOrderIds, failed] = await Promise.all([
-      this.resolveFollowUpDueOrderIds(organizationId),
-      this.prisma.failedOrder.count({
-        where: {
-          organizationId,
-          queueStatus: 'pending',
-          createdAt: {
-            gte: new Date(Date.now() - 90 * 24 * 60 * 60 * 1000),
-          },
-        },
-      }),
-    ]);
+    const dueOrderIds = await this.resolveFollowUpDueOrderIds(organizationId);
 
     return {
       byStatus,
       followupsDue: dueOrderIds.length,
-      failed,
     };
   }
 
@@ -1704,17 +1704,24 @@ export class OrdersService {
     const where: Record<string, unknown> = { organizationId, deletedAt: null };
     const andFilters: Record<string, unknown>[] = [];
 
+    // Incomplete leads are not orders: only the Incomplete queue lists them.
     if (query.status) {
       if (query.excludeStatus) {
-        andFilters.push({ status: { not: query.status } });
+        andFilters.push({ status: { notIn: [query.status, INCOMPLETE_ORDER_STATUS] } });
       } else {
         where.status = query.status;
       }
     } else if (query.allowedStatusSlugs?.length) {
-      where.status = { in: query.allowedStatusSlugs };
+      const allowed = query.allowedStatusSlugs.filter((s) => s !== INCOMPLETE_ORDER_STATUS);
+      where.status = { in: allowed.length ? allowed : ['__none__'] };
     } else if (query.allowedStatusSlugs && query.allowedStatusSlugs.length === 0) {
       // Restricted role with empty allow-list → no rows
       where.status = { in: ['__none__'] };
+    } else {
+      where.status = { not: INCOMPLETE_ORDER_STATUS };
+    }
+    if (query.status === INCOMPLETE_ORDER_STATUS && !query.excludeStatus && query.incompleteReason?.trim()) {
+      where.incompleteReason = query.incompleteReason.trim();
     }
     if (query.source) {
       if (query.excludeSource) {
@@ -2183,7 +2190,8 @@ export class OrdersService {
         organizationId,
         customerPhone: normalized,
         createdAt: { gte: since },
-        status: { notIn: ['cancelled', 'delivered', 'completed'] },
+        deletedAt: null,
+        status: { notIn: ['cancelled', 'delivered', 'completed', INCOMPLETE_ORDER_STATUS] },
         ...(productIds.length
           ? {
               lineItems: {
@@ -2278,6 +2286,13 @@ export class OrdersService {
     organizationId: string,
     input: CreateOrderInput,
     actor: ActorLabel,
+    opts?: {
+      /**
+       * Internal intake only: a blocked shopper is parked in Incomplete
+       * (status must be `incomplete`) instead of being rejected.
+       */
+      allowBlockedAsIncomplete?: boolean;
+    },
   ): Promise<OrderDetail> {
     if (!input.lineItems?.length) {
       throw new BadRequestException('At least one line item is required');
@@ -2290,11 +2305,15 @@ export class OrdersService {
     }
 
     const clientIp = this.securityBlocks.sanitizeClientIp(input.clientIp);
-    await this.securityBlocks.assertNotBlocked(organizationId, {
-      phone: input.customerPhone,
-      altMobile: input.altMobile,
-      ip: clientIp,
-    });
+    const skipBlockCheck =
+      opts?.allowBlockedAsIncomplete && input.status?.trim() === INCOMPLETE_ORDER_STATUS;
+    if (!skipBlockCheck) {
+      await this.securityBlocks.assertNotBlocked(organizationId, {
+        phone: input.customerPhone,
+        altMobile: input.altMobile,
+        ip: clientIp,
+      });
+    }
 
     const options = await this.getFormOptions(organizationId);
     const inboundWebsite = Boolean(input.websiteStoreId?.trim());
@@ -2546,6 +2565,16 @@ export class OrdersService {
             : Prisma.DbNull,
           incentiveFlags: Prisma.DbNull,
           clientIp: clientIp ?? null,
+          externalStatus: input.externalStatus?.trim().slice(0, 64) || null,
+          ...(status === INCOMPLETE_ORDER_STATUS
+            ? {
+                incompleteAt: new Date(),
+                incompleteReason: normalizeIncompleteReason(
+                  input.incompleteReason,
+                  inboundWebsite ? 'other' : 'manual',
+                ),
+              }
+            : {}),
           createdByUserId: actor.userId ?? null,
           createdByName: actor.name ?? null,
           lineItems: {
@@ -2665,7 +2694,12 @@ export class OrdersService {
     idOrNumber: string,
     nextStatus: string | undefined,
     actor: ActorLabel,
-    options?: { fulfillmentWarehouseId?: string; followUpDate?: string },
+    options?: {
+      fulfillmentWarehouseId?: string;
+      followUpDate?: string;
+      /** When moving into Incomplete (defaults to the previous reason, else `manual`). */
+      incompleteReason?: string;
+    },
   ): Promise<OrderDetail> {
     if (!nextStatus?.trim()) {
       throw new BadRequestException('status is required');
@@ -2794,6 +2828,7 @@ export class OrdersService {
         where: { id: existing.id },
         data: {
           status,
+          ...this.incompleteTrackingPatch(existing, status, options?.incompleteReason),
           ...(shouldCut && cutWarehouseId
             ? { fulfillmentWarehouseId: cutWarehouseId }
             : {}),
@@ -2868,6 +2903,15 @@ export class OrdersService {
       }
     }
 
+    if (
+      updated.customerId &&
+      (prev === INCOMPLETE_ORDER_STATUS || status === INCOMPLETE_ORDER_STATUS)
+    ) {
+      await this.customers
+        .refreshStats(organizationId, updated.customerId)
+        .catch(() => undefined);
+    }
+
     // Best-effort auto SMS / follow-up — never fail the status change
     void this.sms.tryAutoSmsOnStatusChange(organizationId, updated.id, status).catch(() => undefined);
     void this.automations
@@ -2897,6 +2941,39 @@ export class OrdersService {
       status,
     });
     return this.toDetailEnriched(organizationId, updated);
+  }
+
+  /**
+   * Incomplete funnel bookkeeping. `incompleteAt` marks when a lead entered
+   * Incomplete; `incompleteResolvedAt` marks conversion to a real order
+   * (any status except incomplete / cancelled).
+   */
+  private incompleteTrackingPatch(
+    existing: {
+      incompleteAt: Date | null;
+      incompleteResolvedAt: Date | null;
+      incompleteReason: string | null;
+    },
+    status: string,
+    reason?: string,
+  ): Pick<
+    Prisma.OrderUncheckedUpdateInput,
+    'incompleteAt' | 'incompleteResolvedAt' | 'incompleteReason'
+  > {
+    if (status === INCOMPLETE_ORDER_STATUS) {
+      return {
+        incompleteAt: existing.incompleteAt ?? new Date(),
+        incompleteResolvedAt: null,
+        incompleteReason: normalizeIncompleteReason(
+          reason ?? existing.incompleteReason,
+          'manual',
+        ),
+      };
+    }
+    if (existing.incompleteAt && !existing.incompleteResolvedAt && status !== 'cancelled') {
+      return { incompleteResolvedAt: new Date() };
+    }
+    return {};
   }
 
   /** Partial or full line returns — restocks returned qty and sets pending_return / returned. */
@@ -3084,7 +3161,46 @@ export class OrdersService {
       });
     });
 
+    this.orderRealtime.publish(organizationId, {
+      reason: 'deleted',
+      orderId: existing.id,
+      status: existing.status,
+    });
     return { ok: true };
+  }
+
+  /** Incomplete page bulk delete → recycle bin. Only Incomplete orders are touched. */
+  async bulkDeleteIncomplete(
+    organizationId: string,
+    ids: string[],
+    actor: ActorLabel,
+  ): Promise<{ deleted: number; skipped: Array<{ id: string; reason: string }> }> {
+    const unique = [...new Set(ids.map((id) => id.trim()).filter(Boolean))].slice(0, 200);
+    const rows = await this.prisma.order.findMany({
+      where: { organizationId, id: { in: unique }, deletedAt: null },
+      select: { id: true, status: true },
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const skipped: Array<{ id: string; reason: string }> = [];
+    let deleted = 0;
+    for (const id of unique) {
+      const row = byId.get(id);
+      if (!row) {
+        skipped.push({ id, reason: 'Order not found' });
+        continue;
+      }
+      if (row.status !== INCOMPLETE_ORDER_STATUS) {
+        skipped.push({ id, reason: 'Not an Incomplete order' });
+        continue;
+      }
+      try {
+        await this.softDelete(organizationId, id, actor);
+        deleted += 1;
+      } catch (error) {
+        skipped.push({ id, reason: error instanceof Error ? error.message : 'Delete failed' });
+      }
+    }
+    return { deleted, skipped };
   }
 
   async restoreDeleted(organizationId: string, orderId: string, actor: ActorLabel) {
@@ -3149,6 +3265,11 @@ export class OrdersService {
           },
         });
       });
+      this.orderRealtime.publish(organizationId, {
+        reason: 'restored',
+        orderId: existing.id,
+        status: existing.status,
+      });
       return { ok: true };
     }
 
@@ -3167,6 +3288,11 @@ export class OrdersService {
           },
         },
       },
+    });
+    this.orderRealtime.publish(organizationId, {
+      reason: 'restored',
+      orderId: existing.id,
+      status: existing.status,
     });
     return { ok: true };
   }
@@ -3206,6 +3332,10 @@ export class OrdersService {
     idOrNumber: string,
     input: UpdateOrderInput,
     actor: ActorLabel,
+    opts?: {
+      /** Internal intake only: refresh a parked Incomplete lead even if the shopper is blocked. */
+      allowBlockedIncomplete?: boolean;
+    },
   ): Promise<OrderDetail> {
     const existing = await this.prisma.order.findFirst({
       where: {
@@ -3243,9 +3373,13 @@ export class OrdersService {
       input.altMobile !== undefined
         ? input.altMobile?.trim() || null
         : existing.altMobile;
+    const skipBlockCheck =
+      opts?.allowBlockedIncomplete &&
+      existing.status === INCOMPLETE_ORDER_STATUS &&
+      (input.status === undefined || input.status === INCOMPLETE_ORDER_STATUS);
     if (
-      input.customerPhone !== undefined ||
-      input.altMobile !== undefined
+      !skipBlockCheck &&
+      (input.customerPhone !== undefined || input.altMobile !== undefined)
     ) {
       await this.securityBlocks.assertNotBlocked(organizationId, {
         phone: nextPhone,
@@ -4004,6 +4138,30 @@ export class OrdersService {
    * amount_to_collect = due; success → status in_courier.
    * Flow: hold stock → remote book → persist → in_courier (no post-book stock surprise).
    */
+  private assertCourierBookable(order: {
+    status: string;
+    deletedAt: Date | null;
+    courierConsignmentId: string | null;
+    courierProvider: string | null;
+  }): void {
+    if (order.deletedAt) {
+      throw new BadRequestException('Deleted orders cannot be booked — restore it first');
+    }
+    if (order.status === 'cancelled') {
+      throw new BadRequestException('Cancelled orders cannot be booked');
+    }
+    if (order.status === INCOMPLETE_ORDER_STATUS) {
+      throw new BadRequestException(
+        'Incomplete orders cannot be booked — move it to a confirmed status first',
+      );
+    }
+    if (order.courierConsignmentId) {
+      throw new BadRequestException(
+        `Already booked with ${order.courierProvider ?? 'courier'} (${order.courierConsignmentId})`,
+      );
+    }
+  }
+
   async bookWithPathao(
     organizationId: string,
     idOrNumber: string,
@@ -4026,14 +4184,7 @@ export class OrdersService {
     let stockHeldNow = false;
     let remoteConsignmentId: string | null = null;
     try {
-      if (existing.status === 'cancelled') {
-        throw new BadRequestException('Cancelled orders cannot be booked');
-      }
-      if (existing.courierConsignmentId) {
-        throw new BadRequestException(
-          `Already booked with ${existing.courierProvider ?? 'courier'} (${existing.courierConsignmentId})`,
-        );
-      }
+      this.assertCourierBookable(existing);
       const address = existing.shippingAddress?.trim() ?? '';
       // Pathao accepts address-only booking (city/zone/area optional — API can auto-detect).
       if (address.length < 10) {
@@ -4205,14 +4356,7 @@ export class OrdersService {
     let stockHeldNow = false;
     let remoteConsignmentId: string | null = null;
     try {
-      if (existing.status === 'cancelled') {
-        throw new BadRequestException('Cancelled orders cannot be booked');
-      }
-      if (existing.courierConsignmentId) {
-        throw new BadRequestException(
-          `Already booked with ${existing.courierProvider ?? 'courier'} (${existing.courierConsignmentId})`,
-        );
-      }
+      this.assertCourierBookable(existing);
       // Carrybee accepts address-only booking (city/zone optional — API auto-resolves).
       if (!existing.shippingAddress?.trim() || existing.shippingAddress.trim().length < 10) {
         throw new BadRequestException(
@@ -4889,6 +5033,11 @@ export class OrdersService {
         (row as { logisticAssignedAgentName?: string | null }).logisticAssignedAgentName ??
         undefined,
       shippingArea: row.shippingArea,
+      incompleteReason:
+        row.status === INCOMPLETE_ORDER_STATUS
+          ? (row as { incompleteReason?: string | null }).incompleteReason ?? 'other'
+          : undefined,
+      externalStatus: (row as { externalStatus?: string | null }).externalStatus ?? undefined,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
       followUpDueAt: dates?.followUpDueAt,

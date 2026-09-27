@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 
-import { mapWooCommercePayload } from './website-order-mapper';
+import { classifyWooStatus, mapWooCommercePayload } from './website-order-mapper';
 
 describe('mapWooCommercePayload', () => {
   it('maps WooCommerce order payload to canonical shape', () => {
@@ -80,6 +80,50 @@ describe('mapWooCommercePayload', () => {
         line_items: [{ name: 'Honey', quantity: 1, subtotal: '100', total: '100' }],
       }).status,
     ).toBe('pending');
+  });
+
+  it('parks every non-processing Woo status in Incomplete with a reason', () => {
+    const cases: Array<[string, string, string | undefined]> = [
+      ['processing', 'pending', undefined],
+      ['completed', 'pending', undefined],
+      ['checkout-in-progress', 'incomplete', 'checkout_in_progress'],
+      ['wc-checkout_in_progress', 'incomplete', 'checkout_in_progress'],
+      ['cip', 'incomplete', 'checkout_in_progress'],
+      ['checkout-draft', 'incomplete', 'checkout_in_progress'],
+      ['abandoned-checkout', 'incomplete', 'abandoned'],
+      ['blocked-repeat-order', 'incomplete', 'repeat_order'],
+      ['blocked', 'incomplete', 'repeat_order'],
+      ['blocked-ip', 'incomplete', 'blocked_ip'],
+      ['ip-blocked', 'incomplete', 'blocked_ip'],
+      ['cancelled', 'incomplete', 'cancelled'],
+      ['failed', 'incomplete', 'cancelled'],
+      ['pending', 'incomplete', 'pending_payment'],
+      ['on-hold', 'incomplete', 'pending_payment'],
+      ['some-new-status', 'pending', undefined],
+    ];
+    for (const [woo, status, reason] of cases) {
+      const got = classifyWooStatus(woo);
+      expect({ woo, status: got.status, reason: got.incompleteReason }).toEqual({
+        woo,
+        status,
+        reason,
+      });
+    }
+    expect(classifyWooStatus('')).toEqual({ status: 'pending' });
+    expect(classifyWooStatus('wc-blocked-ip').externalStatus).toBe('blocked-ip');
+  });
+
+  it('carries reason + external status onto the canonical payload', () => {
+    const canonical = mapWooCommercePayload({
+      id: 77,
+      status: 'checkout-in-progress',
+      billing: { first_name: 'A', phone: '01700000011', address_1: 'X' },
+      shipping: {},
+      line_items: [{ name: 'Honey', quantity: 1, subtotal: '100', total: '100' }],
+    });
+    expect(canonical.status).toBe('incomplete');
+    expect(canonical.incompleteReason).toBe('checkout_in_progress');
+    expect(canonical.externalStatus).toBe('checkout-in-progress');
   });
 
   it('uses billing address when shipping fields are empty strings', () => {

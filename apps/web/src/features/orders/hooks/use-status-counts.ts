@@ -3,6 +3,7 @@
 import * as React from 'react';
 
 import type { OrderStatusCount, OrderStatusType } from '@laam/types';
+import { INCOMPLETE_ORDER_STATUS } from '@laam/types';
 
 import {
   getReturnRatio,
@@ -30,7 +31,7 @@ function buildCountsFromMockStore() {
     unitCount: count,
   }));
 
-  const total = store.length;
+  const total = store.length - (byStatus.get(INCOMPLETE_ORDER_STATUS) ?? 0);
   const pendingReturn = byStatus.get('pending_return') ?? 0;
   const returnRatio = {
     count: pendingReturn,

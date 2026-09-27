@@ -147,7 +147,6 @@ export type UpsertOrderStatusConfigPayload = z.infer<typeof upsertOrderStatusCon
 export const orderNavStatusCountsSchema = z.object({
   byStatus: z.record(z.string(), z.number().int().nonnegative()),
   followupsDue: z.number().int().nonnegative(),
-  failed: z.number().int().nonnegative().default(0),
 });
 
 export type OrderNavStatusCounts = z.infer<typeof orderNavStatusCountsSchema>;

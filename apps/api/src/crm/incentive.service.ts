@@ -891,6 +891,7 @@ export class IncentiveService {
             where: {
               organizationId,
               deletedAt: null,
+              status: { not: 'incomplete' },
               AND: [
                 { OR: orderOr },
                 {

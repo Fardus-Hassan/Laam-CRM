@@ -18,6 +18,7 @@ import type {
   TeamTargetRow,
   UpsellRow,
 } from '@laam/types';
+import { INCOMPLETE_ORDER_STATUS } from '@laam/types';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { summarizeUserAgent } from '../auth/user-agent.util';
@@ -357,7 +358,7 @@ export class ReportsService {
           organizationId,
           deletedAt: null,
           orderDate: { gte: range.from, lte: range.to },
-          status: { notIn: [...CANCELLED] },
+          status: { notIn: [...CANCELLED, INCOMPLETE_ORDER_STATUS] },
         },
       },
       select: {
@@ -573,7 +574,7 @@ export class ReportsService {
         organizationId,
         deletedAt: null,
         orderDate: { gte: range.from, lte: range.to },
-        status: { notIn: [...CANCELLED] },
+        status: { notIn: [...CANCELLED, INCOMPLETE_ORDER_STATUS] },
       },
       select: {
         amount: true,
@@ -877,7 +878,7 @@ export class ReportsService {
         organizationId,
         deletedAt: null,
         orderDate: { gte: range.from, lte: range.to },
-        status: { notIn: [...CANCELLED] },
+        status: { notIn: [...CANCELLED, INCOMPLETE_ORDER_STATUS] },
         itemsCount: { gte: 2 },
       },
       select: {
@@ -978,6 +979,7 @@ export class ReportsService {
         organizationId,
         deletedAt: null,
         orderDate: { gte: from, lte: to },
+        status: { not: INCOMPLETE_ORDER_STATUS },
       },
       select: {
         id: true,
@@ -1008,7 +1010,7 @@ export class ReportsService {
           organizationId,
           deletedAt: null,
           orderDate: { gte: from, lte: to },
-          status: { notIn: [...CANCELLED] },
+          status: { notIn: [...CANCELLED, INCOMPLETE_ORDER_STATUS] },
         },
       },
       select: {
@@ -1198,7 +1200,7 @@ export class ReportsService {
           organizationId,
           deletedAt: null,
           orderDate: { gte: from, lte: to },
-          status: { notIn: [...CANCELLED] },
+          status: { notIn: [...CANCELLED, INCOMPLETE_ORDER_STATUS] },
         },
       },
       select: {

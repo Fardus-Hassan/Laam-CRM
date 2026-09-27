@@ -99,6 +99,7 @@ export class BillingService {
         where: {
           organizationId,
           deletedAt: null,
+          status: { not: 'incomplete' },
           createdAt: { gte: sub.currentPeriodStart },
         },
       }),

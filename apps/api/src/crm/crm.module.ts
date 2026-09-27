@@ -61,6 +61,7 @@ import { SmsSettingsController, OrderSmsController } from './sms.controller';
 import { SmsService } from './sms.service';
 import { OrderPaymentsService } from './order-payments.service';
 import { FailedOrdersService } from './failed-orders.service';
+import { IncompleteOrdersService } from './incomplete-orders.service';
 import { ProductBrandsController } from './product-brands.controller';
 import { ProductsController } from './products.controller';
 import { RecycleBinController } from './recycle-bin.controller';
@@ -206,6 +207,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     SecurityBlocksService,
     OrderPaymentsService,
     FailedOrdersService,
+    IncompleteOrdersService,
     CouponsService,
     InventoryCatalogService,
     OrgOrderStatusesService,

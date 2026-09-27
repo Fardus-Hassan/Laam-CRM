@@ -1,5 +1,6 @@
-import { FailedOrdersListPage } from '@/features/orders/components/failed-orders-list-page';
+import { redirect } from 'next/navigation';
 
+/** Failed orders were merged into Incomplete orders. */
 export default function FailedOrdersPage() {
-  return <FailedOrdersListPage />;
+  redirect('/dashboard/orders?status=incomplete');
 }

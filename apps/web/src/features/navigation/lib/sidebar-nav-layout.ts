@@ -538,6 +538,14 @@ export function applySidebarNavLayout(
   const hidden = new Set(layout.hiddenIds ?? []);
   const locked = groups.filter((g) => g.id === 'platform');
 
+  /** Leaves placed directly in a folder — module expansion elsewhere must not repeat them. */
+  const placedFolderById = new Map<string, string>();
+  for (const [folderId, ids] of Object.entries(layout.childrenByFolderId ?? {})) {
+    for (const id of ids) {
+      if (index.get(id)?.url) placedFolderById.set(id, folderId);
+    }
+  }
+
   const result: UniversalNavGroup[] = [];
 
   for (const section of layout.sections) {
@@ -594,7 +602,12 @@ export function applySidebarNavLayout(
       for (const childId of placedIds) {
         const node = index.get(childId);
         if (!node) continue;
-        children.push(...expandPlacedNode(node, hidden));
+        const expanded = expandPlacedNode(node, hidden);
+        children.push(
+          ...(node.url
+            ? expanded
+            : expanded.filter((child) => placedFolderById.get(child.id) === undefined)),
+        );
       }
 
       // Deduplicate by id while preserving order
@@ -652,6 +665,42 @@ export function applySidebarNavLayout(
   }
 
   return [...result, ...locked];
+}
+
+const INCOMPLETE_NAV_ID = 'orders-status-incomplete';
+const INCOMPLETE_NAV_ALIASES = new Set([
+  INCOMPLETE_NAV_ID,
+  'incomplete',
+  'orders-incomplete',
+  'orders-failed',
+  'failed',
+]);
+const PENDING_INBOX_IDS = new Set(['pendings', 'pending', 'orders-pendings', 'orders-status-pending']);
+
+/**
+ * Incomplete Orders always lives under Pending Orders (it replaced the retired
+ * Failed Orders page). Hidden stays hidden.
+ */
+function ensureIncompleteUnderPending(
+  childrenByFolderId: Record<string, string[]>,
+  hidden: Set<string>,
+): void {
+  for (const [folderId, ids] of Object.entries(childrenByFolderId)) {
+    childrenByFolderId[folderId] = ids.filter((id) => !INCOMPLETE_NAV_ALIASES.has(id));
+  }
+  if (hidden.has(INCOMPLETE_NAV_ID)) return;
+
+  const pending = [...(childrenByFolderId['folder:pending-orders'] ?? [])];
+  let insertAt = -1;
+  pending.forEach((id, i) => {
+    if (PENDING_INBOX_IDS.has(id)) insertAt = i + 1;
+  });
+  if (insertAt < 0) {
+    const createIdx = pending.findIndex((id) => id === 'create_new' || id === 'orders-create_new');
+    insertAt = createIdx + 1;
+  }
+  pending.splice(insertAt, 0, INCOMPLETE_NAV_ID);
+  childrenByFolderId['folder:pending-orders'] = pending;
 }
 
 /** Merge saved layout onto defaults. Unplaced items stay available for Brand drag. */
@@ -751,6 +800,8 @@ export function normalizeSidebarNavLayout(
     }
     childrenByFolderId['folder:pending-orders'] = pendingFolderIds;
   }
+
+  ensureIncompleteUnderPending(childrenByFolderId, new Set(saved.hiddenIds ?? []));
 
   // Migrate HR pages into HRM & Payroll (even if an older Brand layout put them
   // under People Management / Work / elsewhere, or left folder:hrm empty).

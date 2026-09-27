@@ -55,17 +55,6 @@ const SYSTEM_QUEUES: Array<Omit<OrderQueuePage, 'id' | 'childStatusSlugs' | 'dis
     isSystem: true,
   },
   {
-    slug: 'failed',
-    label: 'Failed Orders',
-    href: '/dashboard/orders/failed',
-    kind: 'failed',
-    sidebarOrder: 40,
-    title: 'Failed Orders',
-    description: 'Duplicate, blocked, or invalid orders for manual review.',
-    showInNav: true,
-    isSystem: true,
-  },
-  {
     slug: 'bulk_print',
     label: 'Bulk Print',
     href: '/dashboard/orders/tools/bulk-print',
@@ -99,6 +88,8 @@ const SYSTEM_QUEUES: Array<Omit<OrderQueuePage, 'id' | 'childStatusSlugs' | 'dis
     isSystem: true,
   },
 ];
+
+const RETIRED_SYSTEM_QUEUES = ['failed'];
 
 @Injectable()
 export class OrgOrderQueuesService {
@@ -190,6 +181,9 @@ export class OrgOrderQueuesService {
     if (!/^[a-z][a-z0-9_]*$/.test(slug)) {
       throw new BadRequestException('Invalid queue slug');
     }
+    if (RETIRED_SYSTEM_QUEUES.includes(slug)) {
+      throw new BadRequestException('Failed orders now live in Incomplete orders');
+    }
 
     const existing = input.id
       ? await this.prisma.orgOrderQueue.findFirst({
@@ -208,13 +202,11 @@ export class OrgOrderQueuesService {
         ? '/dashboard/orders'
         : slug === 'create_new'
           ? '/dashboard/orders/new'
-          : slug === 'failed'
-            ? '/dashboard/orders/failed'
-            : slug === 'payments'
-              ? '/dashboard/orders/payments'
-              : slug.startsWith('send_') || slug.includes('print') || slug.includes('barcode')
-                ? `/dashboard/orders/tools/${slug.replace(/_/g, '-')}`
-                : `/dashboard/orders/queues/${slug}`;
+          : slug === 'payments'
+            ? '/dashboard/orders/payments'
+            : slug.startsWith('send_') || slug.includes('print') || slug.includes('barcode')
+              ? `/dashboard/orders/tools/${slug.replace(/_/g, '-')}`
+              : `/dashboard/orders/queues/${slug}`;
 
     const data = {
       slug,
@@ -275,6 +267,11 @@ export class OrgOrderQueuesService {
   }
 
   private async syncSystemQueueLabels(organizationId: string): Promise<void> {
+    // Failed orders merged into Incomplete orders (status queue).
+    await this.prisma.orgOrderQueue.updateMany({
+      where: { organizationId, slug: { in: RETIRED_SYSTEM_QUEUES }, isSystem: true, isActive: true },
+      data: { isActive: false, showInNav: false },
+    });
     for (const queue of SYSTEM_QUEUES) {
       await this.prisma.orgOrderQueue.updateMany({
         where: { organizationId, slug: queue.slug, isSystem: true },

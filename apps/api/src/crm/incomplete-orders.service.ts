@@ -1,0 +1,278 @@
+import { lookup } from 'dns/promises';
+import { isIP } from 'net';
+
+import { BadRequestException, HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
+import type {
+  IncompleteReport,
+  IncompleteReportQuery,
+  IncompleteSyncResult,
+  IncompleteSyncStatus,
+} from '@laam/types';
+import { incompleteReportQuerySchema } from '@laam/types';
+
+import { PrismaService } from '../prisma/prisma.service';
+import { FailedOrdersService } from './failed-orders.service';
+import { mapWooCommercePayload } from './website-order-mapper';
+import { WebsiteIntegrationsService } from './website-integrations.service';
+import { WebsiteOrdersIngestService } from './website-orders-ingest.service';
+
+const DHAKA_OFFSET = '+06:00';
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_REPORT_DAYS = 366;
+const SYNC_LOOKBACK_DAYS = 3;
+const SYNC_PAGE_SIZE = 50;
+const SYNC_MAX_PAGES = 6;
+const SYNC_TIMEOUT_MS = 15_000;
+const SYNC_COOLDOWN_MS = 30_000;
+
+type ReportRow = {
+  reason: string;
+  total: number;
+  recovered: number;
+  deleted: number;
+  still: number;
+};
+
+function isPrivateAddress(ip: string): boolean {
+  if (isIP(ip) === 6) {
+    const v = ip.toLowerCase();
+    if (v === '::1' || v === '::') return true;
+    if (v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80')) return true;
+    const mapped = v.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    return mapped ? isPrivateAddress(mapped[1]!) : false;
+  }
+  const [a = 0, b = 0] = ip.split('.').map(Number);
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    a >= 224
+  );
+}
+
+@Injectable()
+export class IncompleteOrdersService {
+  private readonly logger = new Logger(IncompleteOrdersService.name);
+  private readonly lastSyncAt = new Map<string, number>();
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly websites: WebsiteIntegrationsService,
+    private readonly ingest: WebsiteOrdersIngestService,
+    private readonly legacyFailed: FailedOrdersService,
+  ) {}
+
+  /** One-time move of the old Failed-orders queue; never blocks the page. */
+  async ensureLegacyMigrated(organizationId: string): Promise<void> {
+    try {
+      await this.legacyFailed.migratePendingToIncomplete(organizationId);
+    } catch (error) {
+      this.logger.warn(
+        `Legacy failed-order migration skipped: ${error instanceof Error ? error.message : error}`,
+      );
+    }
+  }
+
+  /**
+   * Funnel for leads that entered Incomplete within [from, to] (Dhaka dates).
+   * Recovered = became a real order; cancelled = moved to Cancelled; deleted =
+   * sent to the recycle bin while still incomplete.
+   */
+  async report(organizationId: string, raw: unknown): Promise<IncompleteReport> {
+    const parsed = incompleteReportQuerySchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.issues[0]?.message ?? 'Invalid date range');
+    }
+    const query: IncompleteReportQuery = parsed.data;
+    const start = new Date(`${query.from}T00:00:00${DHAKA_OFFSET}`);
+    const end = new Date(new Date(`${query.to}T00:00:00${DHAKA_OFFSET}`).getTime() + DAY_MS);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+      throw new BadRequestException('Invalid date range');
+    }
+    if ((end.getTime() - start.getTime()) / DAY_MS > MAX_REPORT_DAYS) {
+      throw new BadRequestException(`Date range can be at most ${MAX_REPORT_DAYS} days`);
+    }
+
+    await this.ensureLegacyMigrated(organizationId);
+
+    const rows = await this.prisma.$queryRaw<ReportRow[]>`
+      SELECT COALESCE("incompleteReason", 'other') AS reason,
+        COUNT(*)::int AS total,
+        COUNT(*) FILTER (WHERE "incompleteResolvedAt" IS NOT NULL)::int AS recovered,
+        COUNT(*) FILTER (WHERE "incompleteResolvedAt" IS NULL AND "deletedAt" IS NOT NULL)::int AS deleted,
+        COUNT(*) FILTER (
+          WHERE "incompleteResolvedAt" IS NULL AND "deletedAt" IS NULL AND "status" = 'incomplete'
+        )::int AS still
+      FROM "Order"
+      WHERE "organizationId" = ${organizationId}
+        AND "incompleteAt" >= ${start}
+        AND "incompleteAt" < ${end}
+      GROUP BY 1
+      ORDER BY 2 DESC`;
+
+    const sum = (key: keyof Omit<ReportRow, 'reason'>) =>
+      rows.reduce((acc, row) => acc + Number(row[key] ?? 0), 0);
+    const total = sum('total');
+    const recovered = sum('recovered');
+    const deleted = sum('deleted');
+    const stillIncomplete = sum('still');
+
+    return {
+      from: query.from,
+      to: query.to,
+      total,
+      recovered,
+      stillIncomplete,
+      deleted,
+      cancelled: Math.max(0, total - recovered - deleted - stillIncomplete),
+      recoveryRate: total > 0 ? Math.round((recovered / total) * 10_000) / 100 : 0,
+      byReason: rows.map((row) => ({
+        reason: row.reason,
+        total: Number(row.total),
+        recovered: Number(row.recovered),
+        stillIncomplete: Number(row.still),
+      })),
+    };
+  }
+
+  async syncStatus(organizationId: string): Promise<IncompleteSyncStatus> {
+    const targets = await this.websites.listWooSyncTargets(organizationId);
+    return { syncableStores: targets.ready.length, storesMissingKeys: targets.missingKeys };
+  }
+
+  /**
+   * Pull recently modified Woo orders over REST and run each through the same
+   * ingest path as webhooks. Catches missed webhooks and live CIP edits.
+   */
+  async syncFromWoo(organizationId: string): Promise<IncompleteSyncResult> {
+    const last = this.lastSyncAt.get(organizationId) ?? 0;
+    const waitMs = SYNC_COOLDOWN_MS - (Date.now() - last);
+    if (waitMs > 0) {
+      throw new HttpException(
+        `Sync just ran — try again in ${Math.ceil(waitMs / 1000)}s`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    const targets = await this.websites.listWooSyncTargets(organizationId);
+    if (!targets.ready.length) {
+      throw new BadRequestException(
+        targets.missingKeys
+          ? 'Add the WooCommerce REST consumer key/secret and store URL in Settings → Website integrations to sync.'
+          : 'No enabled WooCommerce store is connected.',
+      );
+    }
+    this.lastSyncAt.set(organizationId, Date.now());
+    await this.ensureLegacyMigrated(organizationId);
+
+    const modifiedAfter = new Date(Date.now() - SYNC_LOOKBACK_DAYS * DAY_MS).toISOString();
+    const stores: IncompleteSyncResult['stores'] = [];
+    for (const target of targets.ready) {
+      const summary = {
+        storeId: target.store.id,
+        name: target.store.name,
+        fetched: 0,
+        created: 0,
+        updated: 0,
+        failed: 0,
+      } as IncompleteSyncResult['stores'][number];
+      try {
+        const base = await this.assertSafeStoreUrl(target.storeUrl);
+        const auth = Buffer.from(`${target.consumerKey}:${target.consumerSecret}`).toString('base64');
+        for (let page = 1; page <= SYNC_MAX_PAGES; page += 1) {
+          const url = new URL('wp-json/wc/v3/orders', base);
+          url.searchParams.set('modified_after', modifiedAfter);
+          url.searchParams.set('dates_are_gmt', 'true');
+          url.searchParams.set('per_page', String(SYNC_PAGE_SIZE));
+          url.searchParams.set('page', String(page));
+          url.searchParams.set('orderby', 'modified');
+          url.searchParams.set('order', 'desc');
+          const batch = await this.fetchWooPage(url, auth);
+          summary.fetched += batch.length;
+          for (const wooOrder of batch) {
+            try {
+              const result = await this.ingest.ingestCanonical(
+                target.store,
+                mapWooCommercePayload(wooOrder),
+              );
+              if (result.action === 'created') summary.created += 1;
+              else if (result.action === 'updated' || result.action === 'linked') summary.updated += 1;
+            } catch {
+              summary.failed += 1;
+            }
+          }
+          if (batch.length < SYNC_PAGE_SIZE) break;
+        }
+      } catch (error) {
+        summary.error = error instanceof Error ? error.message : 'Sync failed';
+        await this.websites.markIngestError(target.store.id, `Woo sync: ${summary.error}`);
+      }
+      stores.push(summary);
+    }
+
+    return { syncedAt: new Date().toISOString(), stores };
+  }
+
+  private async fetchWooPage(url: URL, auth: string): Promise<unknown[]> {
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        headers: { Authorization: `Basic ${auth}`, Accept: 'application/json' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(SYNC_TIMEOUT_MS),
+      });
+    } catch (error) {
+      const timeout = error instanceof Error && error.name === 'TimeoutError';
+      throw new Error(
+        timeout
+          ? `Store did not respond within ${SYNC_TIMEOUT_MS / 1000}s`
+          : `Could not reach the store (${url.host})`,
+      );
+    }
+    if (res.status === 401 || res.status === 403) {
+      throw new Error('WooCommerce rejected the REST keys (need Read access).');
+    }
+    if (res.status === 404) {
+      throw new Error('WooCommerce REST API not found at this store URL.');
+    }
+    if (!res.ok) {
+      throw new Error(`WooCommerce returned HTTP ${res.status}`);
+    }
+    const body = (await res.json().catch(() => null)) as unknown;
+    if (!Array.isArray(body)) throw new Error('Unexpected WooCommerce response');
+    return body;
+  }
+
+  /** Store URL must be a public http(s) host; production requires https. */
+  private async assertSafeStoreUrl(raw: string): Promise<URL> {
+    let url: URL;
+    try {
+      url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+    } catch {
+      throw new Error('Store URL is not valid');
+    }
+    const production = process.env['NODE_ENV'] === 'production';
+    if (url.protocol !== 'https:' && (production || url.protocol !== 'http:')) {
+      throw new Error('Store URL must use https');
+    }
+    if (url.username || url.password) throw new Error('Store URL must not contain credentials');
+    if (production) {
+      const host = url.hostname.replace(/^\[|\]$/g, '');
+      const addresses = isIP(host)
+        ? [host]
+        : (await lookup(host, { all: true }).catch(() => [])).map((a) => a.address);
+      if (!addresses.length) throw new Error(`Store host ${host} does not resolve`);
+      if (addresses.some(isPrivateAddress)) {
+        throw new Error('Store URL points to a private network address');
+      }
+    }
+    if (!url.pathname.endsWith('/')) url.pathname = `${url.pathname}/`;
+    url.search = '';
+    url.hash = '';
+    return url;
+  }
+}
