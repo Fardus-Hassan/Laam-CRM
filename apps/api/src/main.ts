@@ -41,6 +41,13 @@ async function bootstrap() {
   // ADMS posts text/plain ATTLOG bodies
   app.use('/iclock', text({ type: () => true, limit: '2mb' }));
 
+  // SSE must not be buffered by Nginx / proxies, or live order events arrive late in batches.
+  app.use(`/${globalPrefix}/crm/orders/meta/realtime`, (_req: unknown, res: { setHeader: (k: string, v: string) => void }, next: () => void) => {
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    next();
+  });
+
   // Honor X-Forwarded-For from reverse proxy / CDN (set hop count via TRUST_PROXY)
   const trustProxy = process.env['TRUST_PROXY'];
   if (trustProxy === '1' || trustProxy === 'true') {

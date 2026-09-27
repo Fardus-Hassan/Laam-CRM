@@ -2,8 +2,6 @@
 
 import { MessageSquare, MessageSquarePlus } from 'lucide-react';
 import type { OrderListRow } from '@laam/types';
-import { incompleteReasonLabel } from '@laam/types';
-
 import type { CrmColumnDef } from '@/components/data-table';
 import {
   DataTableCourierStats,
@@ -16,6 +14,7 @@ import {
   TruncatedText,
 } from '@/components/data-table/cells';
 import { StatusBadge } from '@/components/dashboard/status-badge';
+import { IncompleteReasonBadge } from '@/features/orders/components/order-list/incomplete-reason-badge';
 import { FormPhoneInput } from '@/components/form/form-phone-input';
 import { Button } from '@/components/ui/button';
 import {
@@ -41,30 +40,25 @@ export function buildOrderTableColumns(options?: {
     id: 'status',
     header: 'Status',
     enableSorting: true,
-    size: 108,
-    minSize: 96,
+    size: 128,
+    minSize: 112,
     meta: {
       label: 'Status',
       priority: 'primary',
-      headerClassName: 'min-w-[96px] text-center',
-      cellClassName: 'min-w-[96px]',
+      headerClassName: 'min-w-[112px] text-center',
+      cellClassName: 'min-w-[112px]',
       align: 'center',
     },
     cell: ({ row }) => (
       <div className="mx-auto flex w-full flex-col items-center justify-center gap-1 text-center">
-        <StatusBadge status={row.original.status} kind="order" />
         {row.original.incompleteReason ? (
-          <span
-            className="max-w-full truncate rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-amber-700 dark:text-amber-300"
-            title={
-              row.original.externalStatus
-                ? `Website status: ${row.original.externalStatus}`
-                : undefined
-            }
-          >
-            {incompleteReasonLabel(row.original.incompleteReason)}
-          </span>
-        ) : null}
+          <IncompleteReasonBadge
+            reason={row.original.incompleteReason}
+            externalStatus={row.original.externalStatus}
+          />
+        ) : (
+          <StatusBadge status={row.original.status} kind="order" />
+        )}
         {row.original.courierSubmitFailed ? (
           <TooltipProvider delayDuration={150}>
             <Tooltip>

@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import type { OrderListRow } from '@laam/types';
-import { incompleteReasonLabel } from '@laam/types';
 import { MessageCircle, MessageSquare, MessageSquarePlus, Phone } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -24,6 +23,7 @@ import { FormPhoneInput } from '@/components/form/form-phone-input';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ORDER_SOURCE_LABELS } from '@/features/orders/config/order-status';
+import { IncompleteReasonBadge } from '@/features/orders/components/order-list/incomplete-reason-badge';
 import { OrderDateStack } from '@/features/orders/components/order-list/order-date-stack';
 import { OrderAgeBadge } from '@/features/orders/components/shared/order-age-badge';
 import { OrderFollowUpControl } from '@/features/orders/components/shared/order-follow-up-control';
@@ -77,12 +77,11 @@ export function OrderTableMobileCard({
         </div>
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge status={row.status} kind="order" />
             {row.incompleteReason ? (
-              <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
-                {incompleteReasonLabel(row.incompleteReason)}
-              </span>
-            ) : null}
+              <IncompleteReasonBadge reason={row.incompleteReason} externalStatus={row.externalStatus} />
+            ) : (
+              <StatusBadge status={row.status} kind="order" />
+            )}
             <OrderAgeBadge createdAt={row.createdAt} status={row.status} />
             <Link
               href={`/dashboard/orders/${row.orderNumber}`}
