@@ -4,7 +4,7 @@ import { getTenantSlugFromHost } from '@/lib/tenant';
 
 export type OrderRealtimePayload = {
   type?: string;
-  reason?: 'created' | 'status' | 'updated';
+  reason?: 'created' | 'status' | 'updated' | 'deleted' | 'restored';
   orderId?: string;
   status?: string;
   organizationId?: string;

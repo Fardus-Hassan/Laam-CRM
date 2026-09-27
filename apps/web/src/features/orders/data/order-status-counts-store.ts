@@ -1,8 +1,6 @@
 import type { OrderNavStatusCounts, OrderStatusType } from '@laam/types';
 
 import { getFollowUpDueCount } from '@/features/orders/data/mock-orders';
-import { mockFailedOrderStore } from '@/features/orders/data/mock-failed-orders';
-
 const useHttpApi = process.env.NEXT_PUBLIC_USE_API === 'true';
 
 let liveCounts: OrderNavStatusCounts | null = null;
@@ -25,7 +23,7 @@ export function setLiveOrderNavCounts(counts: OrderNavStatusCounts): void {
 
 /**
  * Debounced refresh of sidebar order badges after mutations
- * (status change, create, delete, bulk actions, failed-order queue).
+ * (status change, create, delete, bulk actions).
  */
 export function requestOrderNavCountsRefresh(delayMs = 350): void {
   if (typeof window === 'undefined') return;
@@ -47,11 +45,5 @@ export function getStatusCount(slug: OrderStatusType | string): number {
 export function getFollowupsDueBadgeCount(): number {
   if (liveCounts) return liveCounts.followupsDue;
   if (!useHttpApi) return getFollowUpDueCount();
-  return 0;
-}
-
-export function getFailedOrdersBadgeCount(): number {
-  if (liveCounts) return liveCounts.failed;
-  if (!useHttpApi) return mockFailedOrderStore.length;
   return 0;
 }

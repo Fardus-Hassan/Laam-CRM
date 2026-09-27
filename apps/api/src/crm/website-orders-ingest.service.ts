@@ -1,17 +1,22 @@
 import { BadRequestException, HttpException, Injectable } from '@nestjs/common';
 import type {
+  IncompleteReason,
   WebsiteIngestConfig,
   WebsiteOrderIngestLine,
   WebsiteOrderIngestPayload,
   WebsiteOrderIngestResult,
 } from '@laam/types';
-import { websiteIngestMatchWindowMinutes } from '@laam/types';
+import { INCOMPLETE_ORDER_STATUS, websiteIngestMatchWindowMinutes } from '@laam/types';
 
 import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
-import { FailedOrdersService } from './failed-orders.service';
-import { OrdersService } from './orders.service';
+import { OrderRealtimeService } from './order-realtime.service';
+import {
+  normalizeIncompleteReason,
+  OrdersService,
+  type UpdateOrderInput,
+} from './orders.service';
 import { OrgOrderStatusesService } from './org-order-statuses.service';
 import { SecurityBlocksService } from './security-blocks.service';
 import { resolveIngestShopperIp } from './website-ingest-security.util';
@@ -37,6 +42,52 @@ type WebsiteStoreRow = {
   storeUrl: string | null;
 };
 
+type ResolvedLine = {
+  productId?: string;
+  variantId?: string;
+  productName: string;
+  sku?: string;
+  variationLabel?: string;
+  quantity: number;
+  unitPrice: number;
+  discount?: number;
+};
+
+/** What the incoming webhook means for CRM. */
+type Intake = {
+  status: string;
+  incompleteReason?: IncompleteReason;
+  externalStatus?: string;
+  /** CRM security block hit (phone / IP) — parked in Incomplete. */
+  blockedNote?: string;
+};
+
+const EXISTING_ORDER_SELECT = {
+  id: true,
+  orderNumber: true,
+  status: true,
+  notes: true,
+  externalStatus: true,
+  incompleteReason: true,
+  customerName: true,
+  customerPhone: true,
+  customerEmail: true,
+  altMobile: true,
+  shippingAddress: true,
+  shippingArea: true,
+  district: true,
+  paymentMethod: true,
+  paidAmount: true,
+  deliveryCharge: true,
+  discount: true,
+  amount: true,
+  lineItems: {
+    select: { sku: true, productName: true, quantity: true, unitPrice: true, discount: true },
+  },
+} satisfies Prisma.OrderSelect;
+
+type ExistingOrder = Prisma.OrderGetPayload<{ select: typeof EXISTING_ORDER_SELECT }>;
+
 function exceptionMessage(error: unknown): string {
   if (error instanceof BadRequestException) {
     const res = error.getResponse();
@@ -47,10 +98,6 @@ function exceptionMessage(error: unknown): string {
     }
   }
   return error instanceof Error ? error.message : 'Ingest failed';
-}
-
-function isBlockedIngestError(message: string): boolean {
-  return /is blocked/i.test(message);
 }
 
 function isUniqueExternalOrderConflict(error: unknown): boolean {
@@ -65,15 +112,45 @@ function appendNote(existing: string | null | undefined, line: string): string {
   return base ? `${base}\n${line}` : line;
 }
 
+function sameText(a: string | null | undefined, b: string | null | undefined): boolean {
+  return (a ?? '').trim() === (b ?? '').trim();
+}
+
+function sameMoney(a: number | null | undefined, b: number | null | undefined): boolean {
+  return Math.abs((Number(a) || 0) - (Number(b) || 0)) < 0.005;
+}
+
+function linesFingerprint(
+  lines: Array<{
+    sku?: string | null;
+    productName: string;
+    quantity: number;
+    unitPrice: number;
+    discount?: number | null;
+  }>,
+): string {
+  return lines
+    .map((l) =>
+      [
+        (l.sku ?? '').trim().toUpperCase() || l.productName.trim().toLowerCase(),
+        Math.max(1, Math.floor(l.quantity)),
+        (Number(l.unitPrice) || 0).toFixed(2),
+        (Number(l.discount) || 0).toFixed(2),
+      ].join('|'),
+    )
+    .sort()
+    .join(';');
+}
+
 @Injectable()
 export class WebsiteOrdersIngestService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly orders: OrdersService,
     private readonly websites: WebsiteIntegrationsService,
-    private readonly failedOrders: FailedOrdersService,
     private readonly securityBlocks: SecurityBlocksService,
     private readonly orgOrderStatuses: OrgOrderStatusesService,
+    private readonly orderRealtime: OrderRealtimeService,
   ) {}
 
   mapWooCommercePayload(body: unknown): WebsiteOrderIngestPayload {
@@ -85,7 +162,10 @@ export class WebsiteOrdersIngestService {
   }
 
   /**
-   * Canonical ingest path — used by custom sites and WooCommerce adapter.
+   * Canonical ingest path — used by custom sites, the WooCommerce webhook and
+   * "Sync from Woo". Real submits become `pending`; everything else (checkout
+   * in progress, abandoned, repeat/IP blocked, cancelled, CRM-blocked shopper)
+   * is parked in Incomplete and kept live as the shop updates it.
    */
   async ingestCanonical(
     store: WebsiteStoreRow,
@@ -103,103 +183,113 @@ export class WebsiteOrdersIngestService {
     }
 
     const externalOrderId = payload.externalOrderId.trim();
-    const existing = await this.prisma.order.findFirst({
-      where: {
-        organizationId: store.organizationId,
-        websiteStoreId: store.id,
-        externalOrderId,
-        deletedAt: null,
-      },
-      select: {
-        id: true,
-        orderNumber: true,
-        status: true,
-        notes: true,
-      },
-    });
-    if (existing) {
-      const synced = await this.syncExistingExternalOrder({
-        store,
-        existing,
-        payload,
-      });
-      await this.websites.markIngestSuccess(store.id);
-      return synced;
-    }
-
     const clientIp = resolveIngestShopperIp({
       payloadIp: payload.clientIp,
       requestIp: opts?.clientIp,
       sanitize: (rawIp) => this.securityBlocks.sanitizeClientIp(rawIp),
     });
+    const intake = await this.resolveIntake(store, payload, clientIp);
 
     const { lineItems, unmatchedSkus } = await this.resolveLines(
       store.organizationId,
       payload.lineItems,
     );
 
-    const linked = await this.tryLinkSameJourney({
-      store,
-      payload,
-      externalOrderId,
-      lineItems,
-      unmatchedSkus,
-    });
-    if (linked) {
+    const deleted = await this.findDeletedByExternalId(store, externalOrderId);
+    if (deleted) {
+      if (
+        intake.status === INCOMPLETE_ORDER_STATUS ||
+        deleted.status !== INCOMPLETE_ORDER_STATUS
+      ) {
+        await this.websites.markIngestSuccess(store.id);
+        return {
+          ok: true,
+          duplicate: true,
+          action: 'duplicate',
+          orderId: deleted.id,
+          orderNumber: deleted.orderNumber,
+          unmatchedSkus: [],
+          message: `Order ${deleted.orderNumber} is in the recycle bin — website update ignored`,
+        };
+      }
+      // Customer really submitted after the team deleted the Incomplete lead: never lose it.
+      await this.orders.restoreDeleted(store.organizationId, deleted.id, {
+        name: `Website · ${store.name}`,
+      });
+    }
+
+    const existing = await this.findByExternalId(store, externalOrderId);
+    if (existing) {
+      const synced = await this.syncExistingExternalOrder({
+        store,
+        existing,
+        payload,
+        intake,
+        lineItems,
+      });
       await this.websites.markIngestSuccess(store.id);
-      return linked;
+      return synced;
+    }
+
+    if (intake.status !== INCOMPLETE_ORDER_STATUS) {
+      const linked = await this.tryLinkSameJourney({
+        store,
+        payload,
+        intake,
+        externalOrderId,
+        unmatchedSkus,
+      });
+      if (linked) {
+        await this.websites.markIngestSuccess(store.id);
+        return linked;
+      }
     }
 
     const source = store.platform === 'woocommerce' ? 'ecommerce' : 'website';
-    const incomingStatus = await this.resolveCreateStatus(
-      store.organizationId,
-      payload.status,
-    );
-
     const noteParts = [
       payload.notes?.trim(),
       unmatchedSkus.length
         ? `Unmatched SKU(s): ${unmatchedSkus.join(', ')} — map products in Inventory.`
         : null,
       `Ingested from ${store.name} (${store.platform}/${store.slug}) · ext #${externalOrderId}`,
-      incomingStatus === 'incomplete'
-        ? 'Source: incomplete checkout (Woo pending payment / not submitted).'
-        : null,
+      intake.externalStatus ? `Website status: ${intake.externalStatus}` : null,
+      intake.blockedNote ?? null,
       clientIp ? `Client IP: ${clientIp}` : null,
     ].filter(Boolean);
-
-    const createInput = {
-      customerName: payload.customerName,
-      customerPhone: payload.customerPhone,
-      customerEmail: payload.customerEmail || undefined,
-      altMobile: payload.altMobile,
-      shippingAddress: payload.shippingAddress,
-      shippingArea: payload.shippingArea || payload.district || 'Unknown',
-      district: payload.district,
-      source: source as 'website' | 'ecommerce',
-      status: incomingStatus,
-      paymentMethod: payload.paymentMethod,
-      paidAmount: payload.paidAmount,
-      deliveryCharge: payload.deliveryCharge ?? 0,
-      discount: payload.discount ?? 0,
-      notes: noteParts.join('\n'),
-      orderDate: payload.orderDate,
-      referenceNo: externalOrderId,
-      websiteStoreId: store.id,
-      externalOrderId,
-      clientIp,
-      utmSource: payload.utmSource,
-      utmId: payload.utmId,
-      utmContent: payload.utmContent,
-      utmCampaign: payload.utmCampaign,
-      lineItems,
-    };
 
     try {
       const order = await this.orders.create(
         store.organizationId,
-        createInput,
+        {
+          customerName: payload.customerName,
+          customerPhone: payload.customerPhone,
+          customerEmail: payload.customerEmail || undefined,
+          altMobile: payload.altMobile,
+          shippingAddress: payload.shippingAddress,
+          shippingArea: payload.shippingArea || payload.district || 'Unknown',
+          district: payload.district,
+          source: source as 'website' | 'ecommerce',
+          status: intake.status,
+          incompleteReason: intake.incompleteReason,
+          externalStatus: intake.externalStatus,
+          paymentMethod: payload.paymentMethod,
+          paidAmount: payload.paidAmount,
+          deliveryCharge: payload.deliveryCharge ?? 0,
+          discount: payload.discount ?? 0,
+          notes: noteParts.join('\n'),
+          orderDate: payload.orderDate,
+          referenceNo: externalOrderId,
+          websiteStoreId: store.id,
+          externalOrderId,
+          clientIp,
+          utmSource: payload.utmSource,
+          utmId: payload.utmId,
+          utmContent: payload.utmContent,
+          utmCampaign: payload.utmCampaign,
+          lineItems,
+        },
         { name: `Website · ${store.name}` },
+        { allowBlockedAsIncomplete: true },
       );
 
       await this.websites.markIngestSuccess(store.id);
@@ -216,20 +306,14 @@ export class WebsiteOrdersIngestService {
       };
     } catch (error) {
       if (isUniqueExternalOrderConflict(error)) {
-        const raced = await this.prisma.order.findFirst({
-          where: {
-            organizationId: store.organizationId,
-            websiteStoreId: store.id,
-            externalOrderId,
-            deletedAt: null,
-          },
-          select: { id: true, orderNumber: true, status: true, notes: true },
-        });
+        const raced = await this.findByExternalId(store, externalOrderId);
         if (raced) {
           const synced = await this.syncExistingExternalOrder({
             store,
             existing: raced,
             payload,
+            intake,
+            lineItems,
           });
           await this.websites.markIngestSuccess(store.id);
           return synced;
@@ -238,28 +322,81 @@ export class WebsiteOrdersIngestService {
 
       const message = exceptionMessage(error);
       await this.websites.markIngestError(store.id, message);
-
-      if (isBlockedIngestError(message)) {
-        try {
-          await this.failedOrders.enqueue(
-            store.organizationId,
-            {
-              ...createInput,
-              failedType: 'blocked',
-              website: store.name,
-              lastUpdateNote: `Blocked on website ingest · ext #${externalOrderId} · ${message}`,
-            },
-            { name: `Website · ${store.name}` },
-          );
-        } catch {
-          // Never mask the original block error if failed-queue write fails.
-        }
-      }
-
       throw error instanceof HttpException
         ? error
         : new BadRequestException(message);
     }
+  }
+
+  private findDeletedByExternalId(store: WebsiteStoreRow, externalOrderId: string) {
+    return this.prisma.order.findFirst({
+      where: {
+        organizationId: store.organizationId,
+        websiteStoreId: store.id,
+        externalOrderId,
+        deletedAt: { not: null },
+      },
+      select: { id: true, orderNumber: true, status: true },
+    });
+  }
+
+  private findByExternalId(store: WebsiteStoreRow, externalOrderId: string) {
+    return this.prisma.order.findFirst({
+      where: {
+        organizationId: store.organizationId,
+        websiteStoreId: store.id,
+        externalOrderId,
+        deletedAt: null,
+      },
+      select: EXISTING_ORDER_SELECT,
+    });
+  }
+
+  /**
+   * CRM status + incomplete reason for this webhook.
+   * Website `cancelled` never cancels anything in CRM — it is an Incomplete lead.
+   * A CRM-blocked phone / IP never becomes a real order.
+   */
+  private async resolveIntake(
+    store: WebsiteStoreRow,
+    payload: WebsiteOrderIngestPayload,
+    clientIp: string | undefined,
+  ): Promise<Intake> {
+    const requested = (payload.status ?? '').trim().toLowerCase();
+    const externalStatus =
+      payload.externalStatus?.trim() ||
+      (store.platform !== 'woocommerce' && requested ? requested : undefined);
+
+    let intake: Intake;
+    if (requested === 'cancelled' || requested === 'canceled') {
+      intake = { status: INCOMPLETE_ORDER_STATUS, incompleteReason: 'cancelled' };
+    } else if (requested === INCOMPLETE_ORDER_STATUS) {
+      intake = {
+        status: INCOMPLETE_ORDER_STATUS,
+        incompleteReason: normalizeIncompleteReason(
+          payload.incompleteReason,
+          'other',
+        ) as IncompleteReason,
+      };
+    } else {
+      intake = { status: await this.resolveCreateStatus(store.organizationId, requested) };
+    }
+    if (externalStatus) intake.externalStatus = externalStatus.slice(0, 64);
+
+    const hit = await this.securityBlocks.isBlocked(store.organizationId, {
+      phone: payload.customerPhone,
+      altMobile: payload.altMobile,
+      ip: clientIp,
+    });
+    if (hit.blocked) {
+      const label = hit.type === 'ip' ? 'IP address' : 'mobile number';
+      intake.blockedNote = `Blocked in CRM: ${label} ${hit.value ?? ''} (${hit.reason ?? 'security'})`.trim();
+      if (intake.status !== INCOMPLETE_ORDER_STATUS) {
+        intake.status = INCOMPLETE_ORDER_STATUS;
+        intake.incompleteReason = 'blocked';
+      }
+    }
+    return intake;
   }
 
   private async resolveCreateStatus(
@@ -276,78 +413,184 @@ export class WebsiteOrdersIngestService {
     return status;
   }
 
-  /** Same Woo order id webhook again — sync status without creating a duplicate. */
+  /** Changed customer / address / money / product fields vs the stored order. */
+  private diffIncompleteFields(
+    existing: ExistingOrder,
+    payload: WebsiteOrderIngestPayload,
+    lineItems: ResolvedLine[],
+  ): UpdateOrderInput {
+    const patch: UpdateOrderInput = {};
+    if (!sameText(existing.customerName, payload.customerName)) {
+      patch.customerName = payload.customerName;
+    }
+    if (!sameText(existing.customerPhone, payload.customerPhone)) {
+      patch.customerPhone = payload.customerPhone;
+    }
+    if (!sameText(existing.customerEmail, payload.customerEmail || '')) {
+      patch.customerEmail = payload.customerEmail || '';
+    }
+    if (!sameText(existing.altMobile, payload.altMobile)) {
+      patch.altMobile = payload.altMobile ?? '';
+    }
+    if (!sameText(existing.shippingAddress, payload.shippingAddress)) {
+      patch.shippingAddress = payload.shippingAddress;
+    }
+    const nextArea = payload.district?.trim() || payload.shippingArea?.trim() || '';
+    if (nextArea && !sameText(existing.shippingArea, nextArea)) {
+      patch.shippingArea = payload.shippingArea || nextArea;
+      patch.district = payload.district || nextArea;
+    }
+    if (payload.paymentMethod && !sameText(existing.paymentMethod, payload.paymentMethod)) {
+      patch.paymentMethod = payload.paymentMethod;
+    }
+    if (payload.paidAmount != null && !sameMoney(existing.paidAmount, payload.paidAmount)) {
+      patch.paidAmount = payload.paidAmount;
+    }
+    if (!sameMoney(existing.deliveryCharge, payload.deliveryCharge ?? 0)) {
+      patch.deliveryCharge = payload.deliveryCharge ?? 0;
+    }
+    if (!sameMoney(existing.discount, payload.discount ?? 0)) {
+      patch.discount = payload.discount ?? 0;
+    }
+    if (linesFingerprint(existing.lineItems) !== linesFingerprint(lineItems)) {
+      patch.lineItems = lineItems;
+    }
+    return patch;
+  }
+
+  /**
+   * Same external order again. Incomplete leads follow the shop live (data,
+   * reason, submit → Pending). Real orders are owned by the team: only the
+   * website status is recorded, CRM status is never changed from here.
+   */
   private async syncExistingExternalOrder(params: {
     store: WebsiteStoreRow;
-    existing: {
-      id: string;
-      orderNumber: string;
-      status: string;
-      notes: string | null;
-    };
+    existing: ExistingOrder;
     payload: WebsiteOrderIngestPayload;
+    intake: Intake;
+    lineItems: ResolvedLine[];
   }): Promise<WebsiteOrderIngestResult> {
-    const { store, existing, payload } = params;
-    const incomingStatus = await this.resolveCreateStatus(
-      store.organizationId,
-      payload.status,
-    );
-    const decision = resolveLinkedStatus({
-      existingStatus: existing.status,
-      incomingStatus,
-    });
+    const { store, existing, payload, intake, lineItems } = params;
+    const actor = { name: `Website · ${store.name}` };
+    const organizationId = store.organizationId;
+    const externalChanged =
+      Boolean(intake.externalStatus) && !sameText(existing.externalStatus, intake.externalStatus);
+    const noteLines: string[] = [];
+    let changed = false;
 
-    let nextStatus = existing.status;
-    if (decision.nextStatus && decision.nextStatus !== existing.status) {
-      if (await this.orgOrderStatuses.isValidStatus(store.organizationId, decision.nextStatus)) {
-        await this.orders.updateStatus(
-          store.organizationId,
-          existing.id,
-          decision.nextStatus,
-          { name: `Website · ${store.name}` },
-        );
-        nextStatus = decision.nextStatus;
+    if (existing.status === INCOMPLETE_ORDER_STATUS) {
+      const patch = this.diffIncompleteFields(existing, payload, lineItems);
+      if (Object.keys(patch).length > 0) {
+        await this.orders.update(organizationId, existing.id, patch, actor, {
+          allowBlockedIncomplete: true,
+        });
+        changed = true;
+        if (patch.lineItems) {
+          const fresh = await this.prisma.order.findUnique({
+            where: { id: existing.id },
+            select: { amount: true },
+          });
+          await this.prisma.order.update({
+            where: { id: existing.id },
+            data: {
+              incentiveFlags: Prisma.DbNull,
+              inboundOriginalSnapshot: {
+                amount: fresh?.amount ?? existing.amount,
+                lines: lineItems.map((l) => ({
+                  productId: l.productId ?? null,
+                  variantId: l.variantId ?? null,
+                  sku: l.sku ?? null,
+                  quantity: Math.max(1, Math.floor(l.quantity)),
+                  unitPrice: Number(l.unitPrice) || 0,
+                })),
+              },
+            },
+          });
+        }
       }
+
+      if (intake.status !== INCOMPLETE_ORDER_STATUS) {
+        await this.orders.updateStatus(organizationId, existing.id, intake.status, actor);
+        noteLines.push(`Website submit · ext #${payload.externalOrderId} · incomplete → ${intake.status}`);
+        changed = true;
+      } else {
+        const nextReason = intake.incompleteReason ?? existing.incompleteReason ?? 'other';
+        const reasonChanged = !sameText(existing.incompleteReason, nextReason);
+        if (reasonChanged || externalChanged) {
+          await this.prisma.order.update({
+            where: { id: existing.id },
+            data: {
+              incompleteReason: nextReason,
+              ...(intake.externalStatus ? { externalStatus: intake.externalStatus } : {}),
+            },
+          });
+          changed = true;
+        }
+        if (externalChanged) {
+          noteLines.push(
+            `Website status ${existing.externalStatus ?? '—'} → ${intake.externalStatus} · ext #${payload.externalOrderId}`,
+          );
+        }
+        if (intake.blockedNote && !(existing.notes ?? '').includes(intake.blockedNote)) {
+          noteLines.push(intake.blockedNote);
+        }
+      }
+    } else if (externalChanged) {
+      await this.prisma.order.update({
+        where: { id: existing.id },
+        data: { externalStatus: intake.externalStatus },
+      });
+      noteLines.push(
+        `Website status ${existing.externalStatus ?? '—'} → ${intake.externalStatus} · ext #${payload.externalOrderId} (CRM status kept: ${existing.status})`,
+      );
+      changed = true;
     }
 
-    const note = `Website webhook sync · ext #${payload.externalOrderId} · CRM ${existing.status}→${nextStatus} (${decision.reason})`;
-    await this.prisma.order.update({
-      where: { id: existing.id },
-      data: { notes: appendNote(existing.notes, note) },
-    });
+    if (noteLines.length) {
+      const current = await this.prisma.order.findUnique({
+        where: { id: existing.id },
+        select: { notes: true },
+      });
+      await this.prisma.order.update({
+        where: { id: existing.id },
+        data: { notes: noteLines.reduce((acc, line) => appendNote(acc, line), current?.notes) },
+      });
+    }
+
+    if (changed) {
+      this.orderRealtime.publish(organizationId, {
+        reason: 'updated',
+        orderId: existing.id,
+        status: intake.status === INCOMPLETE_ORDER_STATUS ? existing.status : intake.status,
+      });
+    }
 
     return {
       ok: true,
-      duplicate: true,
-      action: 'duplicate',
+      duplicate: !changed,
+      action: changed ? 'updated' : 'duplicate',
       orderId: existing.id,
       orderNumber: existing.orderNumber,
       unmatchedSkus: [],
-      message: `Order ${existing.orderNumber} already exists for external id ${payload.externalOrderId}`,
+      message: changed
+        ? `Order ${existing.orderNumber} updated from website`
+        : `Order ${existing.orderNumber} already up to date`,
     };
   }
 
   /**
-   * Same phone + store + window window + same cart → update existing CRM order
-   * (avoids double call when team confirmed Incomplete then customer submits).
+   * Real submit with a new external id: same phone + store + window + same cart
+   * → attach to the existing CRM order (e.g. team already confirmed the
+   * Incomplete lead) instead of creating a second one.
    */
   private async tryLinkSameJourney(params: {
     store: WebsiteStoreRow;
     payload: WebsiteOrderIngestPayload;
+    intake: Intake;
     externalOrderId: string;
-    lineItems: Array<{
-      productId?: string;
-      variantId?: string;
-      productName: string;
-      sku?: string;
-      variationLabel?: string;
-      quantity: number;
-      unitPrice: number;
-      discount?: number;
-    }>;
     unmatchedSkus: string[];
   }): Promise<WebsiteOrderIngestResult | null> {
-    const { store, payload, externalOrderId, unmatchedSkus } = params;
+    const { store, payload, intake, externalOrderId, unmatchedSkus } = params;
     const digits = normalizePhoneDigits(payload.customerPhone);
     if (digits.length < 5) return null;
 
@@ -396,18 +639,9 @@ export class WebsiteOrdersIngestService {
     });
     if (!match) return null;
 
-    // Never steal another Woo order id already claimed on a different CRM row.
-    if (match.externalOrderId && match.externalOrderId !== externalOrderId) {
-      // Re-point to the newer Woo id (processing) while keeping CRM order.
-    }
-
-    const incomingStatus = await this.resolveCreateStatus(
-      store.organizationId,
-      payload.status,
-    );
     const decision = resolveLinkedStatus({
       existingStatus: match.status,
-      incomingStatus,
+      incomingStatus: intake.status,
     });
 
     let nextStatus = match.status;
@@ -425,7 +659,7 @@ export class WebsiteOrdersIngestService {
 
     const prevExt = match.externalOrderId?.trim() || null;
     const note = [
-      `Linked website submit · Woo #${externalOrderId}`,
+      `Linked website submit · ext #${externalOrderId}`,
       prevExt && prevExt !== externalOrderId ? `(was ext #${prevExt})` : null,
       `status ${match.status}→${nextStatus}`,
       `(${decision.reason}; window ${windowMinutes}m)`,
@@ -441,9 +675,15 @@ export class WebsiteOrdersIngestService {
         externalOrderId,
         referenceNo: externalOrderId,
         notes: appendNote(match.notes, note),
+        ...(intake.externalStatus ? { externalStatus: intake.externalStatus } : {}),
         ...(payload.paidAmount != null ? { paidAmount: payload.paidAmount } : {}),
         ...(payload.paymentMethod ? { paymentMethod: payload.paymentMethod } : {}),
       },
+    });
+    this.orderRealtime.publish(store.organizationId, {
+      reason: 'updated',
+      orderId: match.id,
+      status: nextStatus,
     });
 
     return {
@@ -460,9 +700,9 @@ export class WebsiteOrdersIngestService {
   private async resolveLines(
     organizationId: string,
     lines: WebsiteOrderIngestLine[],
-  ) {
+  ): Promise<{ lineItems: ResolvedLine[]; unmatchedSkus: string[] }> {
     const unmatchedSkus: string[] = [];
-    const resolved = [];
+    const resolved: ResolvedLine[] = [];
 
     for (const line of lines) {
       const sku = line.sku?.trim().toUpperCase();

@@ -43,9 +43,15 @@ export function shouldRefreshOrderListForRealtime(
     return true;
   }
 
-  // Field updates (assign, payment, …) — refresh scoped lists softly.
+  // Field updates (assign, payment, live Woo edits) — refresh scoped lists softly.
   if (payload.reason === 'updated') {
     return true;
+  }
+
+  // Recycle bin: the row leaves / returns to its status queue.
+  if (payload.reason === 'deleted' || payload.reason === 'restored') {
+    if (!activeStatus || !payload.status) return true;
+    return payload.status === activeStatus || childSlugs.includes(payload.status);
   }
 
   return true;

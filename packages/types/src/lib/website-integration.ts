@@ -107,6 +107,10 @@ export const websiteOrderIngestPayloadSchema = z.object({
    * Woo adapter maps WooCommerce status → this field.
    */
   status: z.string().min(1).max(64).optional(),
+  /** With status `incomplete`: why (checkout_in_progress, abandoned, repeat_order, blocked_ip, …). */
+  incompleteReason: z.string().max(40).optional(),
+  /** Raw status slug in the source shop, kept for display. */
+  externalStatus: z.string().max(64).optional(),
   lineItems: z.array(websiteOrderIngestLineSchema).min(1),
 });
 
@@ -115,8 +119,8 @@ export type WebsiteOrderIngestPayload = z.infer<typeof websiteOrderIngestPayload
 export const websiteOrderIngestResultSchema = z.object({
   ok: z.boolean(),
   duplicate: z.boolean().default(false),
-  /** created | duplicate | linked (same journey / phone window merge) */
-  action: z.enum(['created', 'duplicate', 'linked']).optional(),
+  /** created | duplicate (no change) | updated (incomplete data refreshed) | linked */
+  action: z.enum(['created', 'duplicate', 'updated', 'linked']).optional(),
   orderId: z.string().optional(),
   orderNumber: z.string().optional(),
   unmatchedSkus: z.array(z.string()).default([]),

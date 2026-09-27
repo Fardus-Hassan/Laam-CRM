@@ -273,7 +273,7 @@ export class CustomersService {
     }
 
     const linked = await db.order.findMany({
-      where: { organizationId, customerId, deletedAt: null },
+      where: { organizationId, customerId, deletedAt: null, status: { not: 'incomplete' } },
       select: {
         status: true,
         amount: true,

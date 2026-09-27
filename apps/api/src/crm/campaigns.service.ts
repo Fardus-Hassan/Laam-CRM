@@ -44,7 +44,7 @@ export class CampaignsService {
         where: {
           organizationId,
           deletedAt: null,
-          status: { notIn: ['cancelled'] },
+          status: { notIn: ['cancelled', 'incomplete'] },
           ...(names.length
             ? {
                 OR: names.map((n) => ({

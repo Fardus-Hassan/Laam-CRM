@@ -1,5 +1,6 @@
 'use client';
 
+import type * as React from 'react';
 import type { BulkActionId, OrderListRow } from '@laam/types';
 import { CheckSquare, X } from 'lucide-react';
 
@@ -15,6 +16,9 @@ type OrderSelectionBarProps = {
   actionIds: BulkActionId[];
   onClearSelection: () => void;
   onSuccess?: () => void;
+  /** Queue-specific actions shown beside "Clear selection". */
+  extraActions?: React.ReactNode;
+  hiddenActionIds?: ReadonlySet<BulkActionId>;
   className?: string;
 };
 
@@ -25,6 +29,8 @@ export function OrderSelectionBar({
   actionIds,
   onClearSelection,
   onSuccess,
+  extraActions,
+  hiddenActionIds,
   className,
 }: OrderSelectionBarProps) {
   if (selectedCount === 0) {
@@ -54,6 +60,7 @@ export function OrderSelectionBar({
           <X className="size-3.5" />
           Clear selection
         </Button>
+        {extraActions}
       </div>
       <div className="mt-2.5">
         <OrderBulkActions
@@ -63,6 +70,7 @@ export function OrderSelectionBar({
           selectedOrderIds={selectedOrderIds}
           selectedRows={selectedRows}
           onSuccess={onSuccess}
+          hiddenActionIds={hiddenActionIds}
         />
       </div>
       <div className="mt-3">

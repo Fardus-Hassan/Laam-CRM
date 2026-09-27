@@ -242,6 +242,58 @@ export class WebsiteIntegrationsService {
     return row;
   }
 
+  /**
+   * Enabled Woo stores for REST pull ("Sync from Woo"). Server-side only —
+   * the consumer key/secret must never be returned to a client.
+   */
+  async listWooSyncTargets(organizationId: string): Promise<{
+    ready: Array<{
+      store: {
+        id: string;
+        organizationId: string;
+        name: string;
+        slug: string;
+        platform: string;
+        storeUrl: string | null;
+      };
+      storeUrl: string;
+      consumerKey: string;
+      consumerSecret: string;
+    }>;
+    missingKeys: number;
+  }> {
+    const rows = await this.prisma.websiteStore.findMany({
+      where: { organizationId, enabled: true, platform: 'woocommerce' },
+      orderBy: { createdAt: 'asc' },
+    });
+    const ready = [];
+    let missingKeys = 0;
+    for (const row of rows) {
+      const secrets = this.readSecrets(row.credentialsEnc);
+      const consumerKey = secrets.wooConsumerKey?.trim();
+      const consumerSecret = secrets.wooConsumerSecret?.trim();
+      const storeUrl = row.storeUrl?.trim();
+      if (!consumerKey || !consumerSecret || !storeUrl) {
+        missingKeys += 1;
+        continue;
+      }
+      ready.push({
+        store: {
+          id: row.id,
+          organizationId: row.organizationId,
+          name: row.name,
+          slug: row.slug,
+          platform: row.platform,
+          storeUrl: row.storeUrl,
+        },
+        storeUrl,
+        consumerKey,
+        consumerSecret,
+      });
+    }
+    return { ready, missingKeys };
+  }
+
   getWebhookSecret(credentialsEnc: string | null | undefined): string | undefined {
     return this.readSecrets(credentialsEnc ?? null).wooWebhookSecret?.trim() || undefined;
   }

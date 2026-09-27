@@ -15,7 +15,7 @@ import { STATUS_QUEUE_FOLDER_SLUGS } from '@/features/orders/lib/order-status-hi
 
 export type OrderQueueContext = {
   queueSlug: string;
-  kind: 'all' | 'status' | 'parent' | 'failed' | 'tool' | 'payments' | 'form' | 'more';
+  kind: 'all' | 'status' | 'parent' | 'tool' | 'payments' | 'form' | 'more';
   title: string;
   description: string;
   href: string;
@@ -83,21 +83,6 @@ export function resolveOrderQueueFromPath(
   statusParam?: string,
   queueSlug?: string,
 ): OrderQueueContext {
-  if (pathname.includes('/orders/failed')) {
-    const page = getQueuePageBySlug('failed')!;
-    return {
-      queueSlug: 'failed',
-      kind: 'failed',
-      title: page.title,
-      description: page.description,
-      href: page.href,
-      bulkActions: [],
-      showGroupByStatus: false,
-      showFilterPanel: false,
-      showSalesSummary: false,
-    };
-  }
-
   if (pathname.includes('/orders/tools/bulk-print')) {
     const page = getQueuePageBySlug('bulk_print')!;
     return {

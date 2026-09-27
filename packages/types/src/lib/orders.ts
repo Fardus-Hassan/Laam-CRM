@@ -100,6 +100,10 @@ export const orderListItemSchema = z.object({
   stockDeducted: z.boolean().optional(),
   /** Shopper / request IP at order create (website ingest). */
   clientIp: z.string().optional(),
+  /** Why the order sits in Incomplete (checkout in progress, blocked, …). */
+  incompleteReason: z.string().optional(),
+  /** Raw status slug from the source shop (e.g. Woo). */
+  externalStatus: z.string().optional(),
   /** This shop (CRM): Total orders / Completed — top row. */
   courierShop: courierShopStatsSchema.optional(),
   /** Network lifetime To/Su/Fa + % — bottom row + bar. */
@@ -292,6 +296,8 @@ export const orderListQuerySchema = z.object({
   courierDateFrom: z.string().optional(),
   courierDateTo: z.string().optional(),
   followUpDue: z.boolean().optional(),
+  /** Incomplete queue only: filter by why the order is incomplete. */
+  incompleteReason: z.string().optional(),
   page: z.number().int().positive().default(1),
   pageSize: z.number().int().positive().default(20),
   sortBy: z.string().optional(),
@@ -299,6 +305,107 @@ export const orderListQuerySchema = z.object({
 });
 
 export type OrderListQuery = z.infer<typeof orderListQuerySchema>;
+
+// ── Incomplete orders ───────────────────────────────────────────────────────
+
+/** Leads that never became a real order. Not counted in All Orders / reports. */
+export const INCOMPLETE_ORDER_STATUS = 'incomplete';
+
+export const incompleteReasonSchema = z.enum([
+  'checkout_in_progress',
+  'abandoned',
+  'repeat_order',
+  'blocked_ip',
+  'blocked',
+  'cancelled',
+  'pending_payment',
+  'manual',
+  'other',
+]);
+export type IncompleteReason = z.infer<typeof incompleteReasonSchema>;
+
+export const INCOMPLETE_REASON_LABELS: Record<IncompleteReason, string> = {
+  checkout_in_progress: 'Checkout in progress',
+  abandoned: 'Abandoned checkout',
+  repeat_order: 'Blocked (repeat order)',
+  blocked_ip: 'Blocked (IP)',
+  blocked: 'Blocked in CRM',
+  cancelled: 'Cancelled on website',
+  pending_payment: 'Pending payment',
+  manual: 'Moved by team',
+  other: 'Other',
+};
+
+export function incompleteReasonLabel(reason?: string | null): string {
+  const parsed = incompleteReasonSchema.safeParse(reason);
+  return parsed.success ? INCOMPLETE_REASON_LABELS[parsed.data] : 'Other';
+}
+
+const ymdString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+
+export const incompleteReportQuerySchema = z
+  .object({ from: ymdString, to: ymdString })
+  .refine((v) => v.from <= v.to, { message: 'From must be on or before To', path: ['to'] });
+export type IncompleteReportQuery = z.infer<typeof incompleteReportQuerySchema>;
+
+export const incompleteReportSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  /** Entered Incomplete in the range (including later deleted). */
+  total: z.number().int(),
+  /** Became a real order (moved out to a non-cancelled status). */
+  recovered: z.number().int(),
+  stillIncomplete: z.number().int(),
+  /** Moved to Cancelled from Incomplete. */
+  cancelled: z.number().int(),
+  deleted: z.number().int(),
+  /** recovered / total × 100, 2 decimals. */
+  recoveryRate: z.number(),
+  byReason: z.array(
+    z.object({
+      reason: z.string(),
+      total: z.number().int(),
+      recovered: z.number().int(),
+      stillIncomplete: z.number().int(),
+    }),
+  ),
+});
+export type IncompleteReport = z.infer<typeof incompleteReportSchema>;
+
+export const incompleteSyncResultSchema = z.object({
+  syncedAt: z.string(),
+  stores: z.array(
+    z.object({
+      storeId: z.string(),
+      name: z.string(),
+      fetched: z.number().int(),
+      created: z.number().int(),
+      updated: z.number().int(),
+      failed: z.number().int(),
+      error: z.string().optional(),
+    }),
+  ),
+});
+export type IncompleteSyncResult = z.infer<typeof incompleteSyncResultSchema>;
+
+export const incompleteSyncStatusSchema = z.object({
+  /** Woo stores with REST keys + URL (sync possible). */
+  syncableStores: z.number().int(),
+  /** Enabled Woo stores missing REST keys or URL. */
+  storesMissingKeys: z.number().int(),
+});
+export type IncompleteSyncStatus = z.infer<typeof incompleteSyncStatusSchema>;
+
+export const bulkDeleteIncompletePayloadSchema = z
+  .object({ ids: z.array(z.string().min(1)).min(1).max(200) })
+  .strict();
+export type BulkDeleteIncompletePayload = z.infer<typeof bulkDeleteIncompletePayloadSchema>;
+
+export const bulkDeleteIncompleteResultSchema = z.object({
+  deleted: z.number().int(),
+  skipped: z.array(z.object({ id: z.string(), reason: z.string() })),
+});
+export type BulkDeleteIncompleteResult = z.infer<typeof bulkDeleteIncompleteResultSchema>;
 
 export const orderListSummarySchema = z.object({
   count: z.number(),

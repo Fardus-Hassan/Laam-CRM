@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import type { OrderListRow } from '@laam/types';
+import { incompleteReasonLabel } from '@laam/types';
 import { MessageCircle, MessageSquare, MessageSquarePlus, Phone } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -77,6 +78,11 @@ export function OrderTableMobileCard({
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={row.status} kind="order" />
+            {row.incompleteReason ? (
+              <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                {incompleteReasonLabel(row.incompleteReason)}
+              </span>
+            ) : null}
             <OrderAgeBadge createdAt={row.createdAt} status={row.status} />
             <Link
               href={`/dashboard/orders/${row.orderNumber}`}

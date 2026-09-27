@@ -733,6 +733,11 @@ function orderMatchesFilters(order: OrderDetail, query: OrderListQuery): boolean
     const match = order.status === query.status;
     if (query.excludeStatus ? match : !match) return false;
   }
+  const incompleteQueue = query.status === 'incomplete' && !query.excludeStatus;
+  if (!incompleteQueue && order.status === 'incomplete') return false;
+  if (incompleteQueue && query.incompleteReason && order.incompleteReason !== query.incompleteReason) {
+    return false;
+  }
   if (query.source) {
     const match = order.source === query.source;
     if (query.excludeSource ? match : !match) return false;

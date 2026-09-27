@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import type { WebsiteOrderIngestPayload } from '@laam/types';
+import type { IncompleteReason, WebsiteOrderIngestPayload } from '@laam/types';
 import { z } from 'zod';
 
 export const websiteIngestLineSchema = z.object({
@@ -33,6 +33,8 @@ export const websiteIngestPayloadSchema = z.object({
   utmContent: z.string().optional(),
   utmCampaign: z.string().optional(),
   status: z.string().min(1).max(64).optional(),
+  incompleteReason: z.string().max(40).optional(),
+  externalStatus: z.string().max(64).optional(),
   lineItems: z.array(websiteIngestLineSchema).min(1),
 });
 
@@ -124,39 +126,64 @@ export function normalizeWooPaymentMethod(
   return String(title ?? method ?? '').trim() || undefined;
 }
 
+export type WooStatusIntake = {
+  /** CRM status slug: `incomplete` for leads, `pending` for real submits. */
+  status: string;
+  incompleteReason?: IncompleteReason;
+  /** Normalized Woo slug (no `wc-` prefix), for display. */
+  externalStatus?: string;
+};
+
 /**
- * Map WooCommerce order status → CRM intake slug.
- * - pending payment → incomplete (abandoned / not fully submitted)
- * - processing → pending (submitted, needs ops confirm)
+ * Map WooCommerce order status (core + Laam plugin custom statuses) → CRM intake.
+ * Only Processing / Completed are real orders; everything else is an Incomplete
+ * lead with a reason. Custom slugs are matched by keyword so small naming
+ * differences in the plugin (`wc-blocked-ip`, `blocked_ip`, …) still land right.
  */
-export function normalizeWooOrderStatus(wooStatus?: string | null): string {
+export function classifyWooStatus(wooStatus?: string | null): WooStatusIntake {
   const slug = String(wooStatus ?? '')
     .trim()
     .toLowerCase()
-    .replace(/\s+/g, '-');
+    .replace(/^wc-/, '')
+    .replace(/[\s_]+/g, '-');
 
-  if (!slug) return 'pending';
+  if (!slug) return { status: 'pending' };
+  const incomplete = (incompleteReason: IncompleteReason): WooStatusIntake => ({
+    status: 'incomplete',
+    incompleteReason,
+    externalStatus: slug,
+  });
 
+  if (slug === 'processing' || slug === 'completed') {
+    return { status: 'pending', externalStatus: slug };
+  }
+  if (slug.includes('block')) {
+    return incomplete(/(^|-)ip($|-)/.test(slug) ? 'blocked_ip' : 'repeat_order');
+  }
+  if (slug.includes('repeat') || slug.includes('duplicate')) return incomplete('repeat_order');
+  if (slug.includes('abandon')) return incomplete('abandoned');
   if (
-    slug === 'pending' ||
-    slug === 'pending-payment' ||
-    slug === 'on-hold' ||
+    slug === 'cip' ||
+    slug.includes('progress') ||
     slug === 'checkout-draft' ||
     slug === 'draft'
   ) {
-    return 'incomplete';
+    return incomplete('checkout_in_progress');
   }
-
-  if (slug === 'processing' || slug === 'completed') {
-    return 'pending';
+  if (slug === 'pending' || slug === 'pending-payment' || slug === 'on-hold') {
+    return incomplete('pending_payment');
   }
-
   if (slug === 'cancelled' || slug === 'canceled' || slug === 'failed' || slug === 'refunded') {
-    return 'cancelled';
+    return incomplete('cancelled');
   }
 
   // Unknown Woo statuses still create a real intake row.
-  return 'pending';
+  return { status: 'pending', externalStatus: slug };
+}
+
+/** CRM status slug only (see `classifyWooStatus` for the reason). */
+export function normalizeWooOrderStatus(wooStatus?: string | null): string {
+  return classifyWooStatus(wooStatus).status;
 }
 
 /**
@@ -249,6 +276,7 @@ export function mapWooCommercePayload(body: unknown): WebsiteOrderIngestPayload 
     order['customer_ip'],
     metaValue(meta, '_customer_ip_address'),
   );
+  const intake = classifyWooStatus(String(order['status'] ?? ''));
 
   return websiteIngestPayloadSchema.parse({
     externalOrderId: String(id),
@@ -270,7 +298,9 @@ export function mapWooCommercePayload(body: unknown): WebsiteOrderIngestPayload 
     utmCampaign: metaValue(meta, 'utm_campaign') || undefined,
     utmContent: metaValue(meta, 'utm_content') || undefined,
     utmId: metaValue(meta, 'utm_id') || undefined,
-    status: normalizeWooOrderStatus(String(order['status'] ?? '')),
+    status: intake.status,
+    incompleteReason: intake.incompleteReason,
+    externalStatus: intake.externalStatus,
     lineItems,
   });
 }

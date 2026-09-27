@@ -435,7 +435,7 @@ export class AccountingService {
         organizationId,
         deletedAt: null,
         paymentStatus: { in: ['cod', 'partial'] },
-        status: { notIn: ['cancelled'] },
+        status: { notIn: ['cancelled', 'incomplete'] },
       },
       orderBy: { createdAt: 'desc' },
       take: 200,

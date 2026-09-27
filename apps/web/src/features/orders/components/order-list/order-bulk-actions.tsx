@@ -36,6 +36,8 @@ type OrderBulkActionsProps = {
   className?: string;
   onSuccess?: () => void;
   variant?: 'card' | 'compact';
+  /** Always hidden, even when a connected courier would add them. */
+  hiddenActionIds?: ReadonlySet<BulkActionId>;
 };
 
 const PRINT_TYPE_BY_ACTION: Partial<Record<BulkActionId, 'invoice' | 'packing' | 'label' | 'barcode'>> = {
@@ -53,6 +55,7 @@ export function OrderBulkActions({
   className,
   onSuccess,
   variant = 'card',
+  hiddenActionIds,
 }: OrderBulkActionsProps) {
   const router = useRouter();
   const { can } = usePermissions();
@@ -67,6 +70,9 @@ export function OrderBulkActions({
     return ids;
   }, [actionIds, submitBulkActionIds]);
   const actions = resolveBulkActions(actionIdsWithCourier).filter((action) => {
+    if (hiddenActionIds?.has(action.id)) {
+      return false;
+    }
     if (action.id === 'export' && !can('orders.export')) {
       return false;
     }

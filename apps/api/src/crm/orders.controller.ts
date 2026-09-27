@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -21,6 +22,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { memoryStorage } from 'multer';
+import { bulkDeleteIncompletePayloadSchema, INCOMPLETE_ORDER_STATUS } from '@laam/types';
 
 import {
   CurrentUser,
@@ -32,7 +34,7 @@ import { PermissionResolverService } from '../common/permission-resolver.service
 import { canAccessOrderSlug } from '../common/order-access-acl';
 import { ObjectStorageService } from './object-storage.service';
 import { OrderPaymentsService } from './order-payments.service';
-import { FailedOrdersService } from './failed-orders.service';
+import { IncompleteOrdersService } from './incomplete-orders.service';
 import { OrderRealtimeService } from './order-realtime.service';
 import { OrdersService, type CreateOrderInput } from './orders.service';
 import type { Observable } from 'rxjs';
@@ -290,18 +292,10 @@ class CreateOrderDto {
   attachmentUrls?: string[];
 }
 
-class EnqueueFailedOrderDto extends CreateOrderDto {
-  @IsOptional()
-  @IsString()
-  failedType?: string;
-
-  @IsOptional()
-  @IsString()
-  website?: string;
-
-  @IsOptional()
-  @IsString()
-  lastUpdateNote?: string;
+class BulkDeleteIncompleteDto {
+  @IsArray()
+  @IsString({ each: true })
+  ids!: string[];
 }
 
 class UpdateOrderDto {
@@ -568,7 +562,7 @@ export class OrdersController {
   constructor(
     private readonly orders: OrdersService,
     private readonly payments: OrderPaymentsService,
-    private readonly failedOrders: FailedOrdersService,
+    private readonly incomplete: IncompleteOrdersService,
     private readonly storage: ObjectStorageService,
     private readonly orderRealtime: OrderRealtimeService,
     private readonly permissions: PermissionResolverService,
@@ -917,6 +911,7 @@ export class OrdersController {
     @Query('courierDateFrom') courierDateFrom?: string,
     @Query('courierDateTo') courierDateTo?: string,
     @Query('followUpDue') followUpDue?: string,
+    @Query('incompleteReason') incompleteReason?: string,
     @Query('sortBy') sortBy?: string,
     @Query('sortDir') sortDir?: string,
     @Query('page') page = '1',
@@ -954,6 +949,7 @@ export class OrdersController {
       courierDateFrom,
       courierDateTo,
       followUpDue: parseBoolQuery(followUpDue),
+      incompleteReason,
       sortBy: sortBy as never,
       sortDir: sortDir as never,
       page: Number(page) || 1,
@@ -1021,62 +1017,64 @@ export class OrdersController {
     );
   }
 
-  @Get('failed')
+  private async assertIncompleteAccess(user: AuthUserPayload) {
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    if (!canAccessOrderSlug(acl, INCOMPLETE_ORDER_STATUS)) {
+      throw new ForbiddenException('You do not have access to Incomplete orders');
+    }
+  }
+
+  @Get('incomplete/report')
   @RequirePermissions('orders.view')
-  @ApiOperation({ summary: 'List failed order intake queue' })
-  listFailed(
+  @ApiOperation({ summary: 'Incomplete funnel for a Dhaka date range (from/to YYYY-MM-DD)' })
+  async incompleteReport(
     @CurrentUser() user: AuthUserPayload,
-    @Query('search') search?: string,
-    @Query('failedType') failedType?: string,
-    @Query('noteStatus') noteStatus?: string,
-    @Query('website') website?: string,
-    @Query('page') page = '1',
-    @Query('pageSize') pageSize = '10',
+    @Query('from') from?: string,
+    @Query('to') to?: string,
   ) {
     this.orders.requireOrg(user.organizationId);
-    return this.failedOrders.list(user.organizationId!, {
-      search,
-      failedType: failedType as 'duplicate' | 'blocked' | 'other' | undefined,
-      noteStatus: noteStatus as 'all' | 'has_note' | 'no_note' | undefined,
-      website,
-      page: Number(page) || 1,
-      pageSize: Number(pageSize) || 10,
-    });
+    await this.assertIncompleteAccess(user);
+    return this.incomplete.report(user.organizationId!, { from, to });
   }
 
-  @Post('failed')
-  @RequirePermissions('orders.create')
-  @ApiOperation({
-    summary: 'Enqueue failed intake (website webhook / duplicate divert)',
-  })
-  enqueueFailed(@CurrentUser() user: AuthUserPayload, @Body() body: EnqueueFailedOrderDto) {
+  @Get('incomplete/sync')
+  @RequirePermissions('orders.view')
+  @ApiOperation({ summary: 'Whether "Sync from Woo" is possible (REST keys present)' })
+  async incompleteSyncStatus(@CurrentUser() user: AuthUserPayload) {
     this.orders.requireOrg(user.organizationId);
-    return this.failedOrders.enqueue(
+    await this.assertIncompleteAccess(user);
+    return this.incomplete.syncStatus(user.organizationId!);
+  }
+
+  @Post('incomplete/sync')
+  @HttpCode(200)
+  @RequirePermissions('orders.create')
+  @ApiOperation({ summary: 'Pull recently modified WooCommerce orders (missed webhooks, live CIP edits)' })
+  async incompleteSync(@CurrentUser() user: AuthUserPayload) {
+    this.orders.requireOrg(user.organizationId);
+    await this.assertIncompleteAccess(user);
+    return this.incomplete.syncFromWoo(user.organizationId!);
+  }
+
+  @Post('incomplete/bulk-delete')
+  @HttpCode(200)
+  @RequirePermissions('orders.cancel')
+  @ApiOperation({ summary: 'Move selected Incomplete orders to the recycle bin' })
+  async incompleteBulkDelete(
+    @CurrentUser() user: AuthUserPayload,
+    @Body() body: BulkDeleteIncompleteDto,
+  ) {
+    this.orders.requireOrg(user.organizationId);
+    await this.assertIncompleteAccess(user);
+    const parsed = bulkDeleteIncompletePayloadSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.issues[0]?.message ?? 'Select 1–200 orders');
+    }
+    return this.orders.bulkDeleteIncomplete(
       user.organizationId!,
-      {
-        ...this.toCreateInput(body),
-        failedType: body.failedType as 'duplicate' | 'blocked' | 'other' | undefined,
-        website: body.website,
-        lastUpdateNote: body.lastUpdateNote,
-      },
+      parsed.data.ids,
       this.actor(user),
     );
-  }
-
-  @Post('failed/:id/retry')
-  @RequirePermissions('orders.create', 'orders.confirm')
-  @ApiOperation({ summary: 'Retry a failed order — creates a real pending order' })
-  retryFailed(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
-    this.orders.requireOrg(user.organizationId);
-    return this.failedOrders.retry(user.organizationId!, id, this.actor(user));
-  }
-
-  @Delete('failed/:id')
-  @RequirePermissions('orders.create', 'orders.confirm')
-  @ApiOperation({ summary: 'Dismiss a failed order from the intake queue' })
-  dismissFailed(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
-    this.orders.requireOrg(user.organizationId);
-    return this.failedOrders.dismiss(user.organizationId!, id);
   }
 
   @Get(':idOrNumber')

@@ -58,6 +58,13 @@ export function WebsiteIntegrationsSettingsPage() {
   const [slug, setSlug] = React.useState('');
   const [platform, setPlatform] = React.useState<WebsitePlatform>('woocommerce');
   const [storeUrl, setStoreUrl] = React.useState('');
+  const [restEdit, setRestEdit] = React.useState<{
+    storeId: string;
+    storeUrl: string;
+    consumerKey: string;
+    consumerSecret: string;
+  } | null>(null);
+  const [savingRest, setSavingRest] = React.useState(false);
 
   const refresh = React.useCallback(async () => {
     setLoading(true);
@@ -180,6 +187,44 @@ export function WebsiteIntegrationsSettingsPage() {
       toast.success(updated.enabled ? 'Enabled' : 'Disabled');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Update failed');
+    }
+  }
+
+  async function handleSaveRestKeys(store: WebsiteStore) {
+    if (!restEdit || restEdit.storeId !== store.id) return;
+    const url = restEdit.storeUrl.trim();
+    const key = restEdit.consumerKey.trim();
+    const secret = restEdit.consumerSecret.trim();
+    if (!/^https?:\/\/\S+$/i.test(url)) {
+      toast.error('Enter the full store URL, e.g. https://laambd.shop');
+      return;
+    }
+    if (!store.hasWooCredentials && (!key || !secret)) {
+      toast.error('Consumer key and consumer secret are both required');
+      return;
+    }
+    if (key && !key.startsWith('ck_')) {
+      toast.error('Consumer key should start with ck_');
+      return;
+    }
+    if (secret && !secret.startsWith('cs_')) {
+      toast.error('Consumer secret should start with cs_');
+      return;
+    }
+    setSavingRest(true);
+    try {
+      const updated = await websiteSettingsApi.update(store.id, {
+        storeUrl: url,
+        ...(key ? { wooConsumerKey: key } : {}),
+        ...(secret ? { wooConsumerSecret: secret } : {}),
+      });
+      setStores((prev) => prev.map((s) => (s.id === store.id ? updated : s)));
+      setRestEdit(null);
+      toast.success('WooCommerce REST keys saved — Sync from Woo is now available');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to save REST keys');
+    } finally {
+      setSavingRest(false);
     }
   }
 
@@ -390,6 +435,18 @@ export function WebsiteIntegrationsSettingsPage() {
                             )}
                           </p>
                         ) : null}
+                        {store.platform === 'woocommerce' ? (
+                          <p className="text-xs text-muted-foreground">
+                            REST API (Sync from Woo):{' '}
+                            {store.hasWooCredentials && store.storeUrl ? (
+                              <span className="text-foreground">configured</span>
+                            ) : (
+                              <span className="text-amber-700 dark:text-amber-400">
+                                not set
+                              </span>
+                            )}
+                          </p>
+                        ) : null}
                       </div>
                       <Can permission="settings.manage">
                         <div className="flex flex-wrap gap-1.5">
@@ -419,6 +476,27 @@ export function WebsiteIntegrationsSettingsPage() {
                               Rotate webhook secret
                             </Button>
                           ) : null}
+                          {store.platform === 'woocommerce' ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                setRestEdit(
+                                  restEdit?.storeId === store.id
+                                    ? null
+                                    : {
+                                        storeId: store.id,
+                                        storeUrl: store.storeUrl ?? '',
+                                        consumerKey: '',
+                                        consumerSecret: '',
+                                      },
+                                )
+                              }
+                            >
+                              REST API keys
+                            </Button>
+                          ) : null}
                           <Button
                             type="button"
                             size="sm"
@@ -431,6 +509,67 @@ export function WebsiteIntegrationsSettingsPage() {
                         </div>
                       </Can>
                     </div>
+                    {restEdit?.storeId === store.id ? (
+                      <div className="mt-3 space-y-3 rounded-md border bg-muted/30 p-3">
+                        <p className="text-xs text-muted-foreground">
+                          WordPress → WooCommerce → Settings → Advanced → REST API → Add key.
+                          Permission <strong className="text-foreground">Read</strong> is enough.
+                          {store.hasWooCredentials
+                            ? ' Keys are saved — leave blank to keep the current ones.'
+                            : ''}
+                        </p>
+                        <div className="grid gap-3 sm:grid-cols-3">
+                          <FormField label="Store URL" required>
+                            <FormInput
+                              value={restEdit.storeUrl}
+                              onChange={(e) =>
+                                setRestEdit({ ...restEdit, storeUrl: e.target.value })
+                              }
+                              placeholder="https://laambd.shop"
+                            />
+                          </FormField>
+                          <FormField label="Consumer key" required={!store.hasWooCredentials}>
+                            <FormInput
+                              value={restEdit.consumerKey}
+                              onChange={(e) =>
+                                setRestEdit({ ...restEdit, consumerKey: e.target.value })
+                              }
+                              placeholder={store.hasWooCredentials ? 'ck_•••• (saved)' : 'ck_…'}
+                              autoComplete="off"
+                            />
+                          </FormField>
+                          <FormField label="Consumer secret" required={!store.hasWooCredentials}>
+                            <FormInput
+                              type="password"
+                              value={restEdit.consumerSecret}
+                              onChange={(e) =>
+                                setRestEdit({ ...restEdit, consumerSecret: e.target.value })
+                              }
+                              placeholder={store.hasWooCredentials ? 'cs_•••• (saved)' : 'cs_…'}
+                              autoComplete="new-password"
+                            />
+                          </FormField>
+                        </div>
+                        <div className="flex gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={savingRest}
+                            onClick={() => void handleSaveRestKeys(store)}
+                          >
+                            {savingRest ? 'Saving…' : 'Save keys'}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setRestEdit(null)}
+                          >
+                            Cancel
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
                   </li>
                 ))}
               </ul>

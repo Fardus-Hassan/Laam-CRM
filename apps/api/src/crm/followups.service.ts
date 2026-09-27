@@ -168,6 +168,8 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
       where: {
         organizationId,
         customerPhone: input.phone.trim(),
+        deletedAt: null,
+        status: { not: 'incomplete' },
         NOT: { id: input.orderId },
       },
     });

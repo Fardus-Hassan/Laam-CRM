@@ -2,13 +2,21 @@
 
 import * as React from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import type { OrderListRow } from '@laam/types';
+import type { BulkActionId, OrderListRow } from '@laam/types';
+import { INCOMPLETE_ORDER_STATUS } from '@laam/types';
+import { Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 
 import { CrmSummaryStrip } from '@/features/crm/components/crm-summary-strip';
 import { EmptyState } from '@/components/layout/empty-state';
 import { PageShell } from '@/components/layout/page-shell';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { usePermissions } from '@/features/auth/hooks/use-permissions';
+import { incompleteOrdersApi } from '@/features/orders/api/incomplete-orders-api';
+import { IncompleteOrdersPanel } from '@/features/orders/components/order-list/incomplete-orders-panel';
+import { requestOrderNavCountsRefresh } from '@/features/orders/data/order-status-counts-store';
 import type { OrderQueueContext } from '@/features/orders/config/order-queue-resolver';
 import {
   ORDER_CARD_CLASS,
@@ -44,6 +52,15 @@ type OrderListShellProps = {
 
 const PAGE_SIZE_OPTIONS = [...CRM_PAGE_SIZE_OPTIONS];
 
+const INCOMPLETE_HIDDEN_BULK_ACTIONS = new Set<BulkActionId>([
+  'submit_pathao',
+  'submit_carrybee',
+  'update_courier_status',
+  'courier_cancel',
+  'courier_unlink',
+  'print_barcode',
+]);
+
 export function OrderListShell({ queue }: OrderListShellProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -59,7 +76,13 @@ export function OrderListShell({ queue }: OrderListShellProps) {
   const [filters, setFilters] = React.useState<OrderFilterValues>(EMPTY_FILTERS);
   const [noteRow, setNoteRow] = React.useState<OrderListRow | null>(null);
   const [listVersion, setListVersion] = React.useState(0);
+  const [incompleteReason, setIncompleteReason] = React.useState<string | undefined>();
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
   const { updateNote } = useOrderMutations();
+  const isIncompleteQueue = queue.statusFilter === INCOMPLETE_ORDER_STATUS;
+  const { can } = usePermissions();
+  const canDeleteIncomplete = isIncompleteQueue && can('orders.cancel');
 
   const debouncedSearch = useDebouncedValue(search, 300);
   const searchParamsKey = searchParams.toString();
@@ -131,6 +154,7 @@ export function OrderListShell({ queue }: OrderListShellProps) {
       courierDateFrom: filters.courierDateFrom,
       courierDateTo: filters.courierDateTo,
       followUpDue: queue.followUpDue,
+      incompleteReason: isIncompleteQueue ? incompleteReason : undefined,
       page,
       pageSize,
       sortBy: sort?.id,
@@ -170,7 +194,7 @@ export function OrderListShell({ queue }: OrderListShellProps) {
   const summaryItems = [
     {
       id: 'count',
-      label: 'Orders in view',
+      label: isIncompleteQueue ? 'Incomplete in view' : 'Orders in view',
       value: data ? String(data.summary.count) : '—',
     },
     {
@@ -225,6 +249,31 @@ export function OrderListShell({ queue }: OrderListShellProps) {
     setPage(1);
   }
 
+  async function handleDeleteSelected() {
+    setDeleting(true);
+    try {
+      const result = await incompleteOrdersApi.bulkDelete([...selectedIds]);
+      if (result.deleted > 0) {
+        toast.success(
+          `${result.deleted} incomplete order${result.deleted === 1 ? '' : 's'} moved to the recycle bin`,
+        );
+      }
+      if (result.skipped.length > 0) {
+        toast.error(
+          `${result.skipped.length} not deleted: ${[...new Set(result.skipped.map((s) => s.reason))].join(', ')}`,
+        );
+      }
+      setSelectedIds(new Set());
+      setConfirmDeleteOpen(false);
+      requestOrderNavCountsRefresh();
+      handleRefresh();
+    } catch (error) {
+      toast.error(error instanceof Error && error.message ? error.message : 'Delete failed.');
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   async function handleSaveNote(note: string) {
     if (!noteRow) return;
     await updateNote(noteRow.id, note);
@@ -239,6 +288,19 @@ export function OrderListShell({ queue }: OrderListShellProps) {
     >
       <div className={cn(ORDER_PAGE_GAP, 'min-w-0')}>
         <CrmSummaryStrip items={summaryItems} />
+
+        {isIncompleteQueue ? (
+          <IncompleteOrdersPanel
+            reason={incompleteReason}
+            onReasonChange={(next) => {
+              setIncompleteReason(next);
+              setSelectedIds(new Set());
+              setPage(1);
+            }}
+            refreshKey={listVersion}
+            onSynced={handleRefresh}
+          />
+        ) : null}
 
         {queue.showGroupByStatus ? (
           <OrderGroupByStatus
@@ -289,11 +351,26 @@ export function OrderListShell({ queue }: OrderListShellProps) {
             selectedOrderIds={[...selectedIds]}
             selectedRows={selectedRows}
             actionIds={queue.bulkActions}
+            hiddenActionIds={isIncompleteQueue ? INCOMPLETE_HIDDEN_BULK_ACTIONS : undefined}
             onClearSelection={() => setSelectedIds(new Set())}
             onSuccess={() => {
               setSelectedIds(new Set());
               handleRefresh();
             }}
+            extraActions={
+              canDeleteIncomplete ? (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => setConfirmDeleteOpen(true)}
+                >
+                  <Trash2 className="size-3.5" />
+                  Delete
+                </Button>
+              ) : null
+            }
           />
           <CardContent className={cn('p-0', ORDER_SECTION_BODY_CLASS)}>
             {error ? (
@@ -350,6 +427,17 @@ export function OrderListShell({ queue }: OrderListShellProps) {
         orderId={noteRow?.id ?? ''}
         orderNumber={noteRow?.orderNumber ?? ''}
         onSave={handleSaveNote}
+      />
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        onOpenChange={setConfirmDeleteOpen}
+        title={`Delete ${selectedIds.size} incomplete order${selectedIds.size === 1 ? '' : 's'}?`}
+        description="They move to the recycle bin and can be restored from there. Only Incomplete orders are deleted."
+        confirmLabel="Delete"
+        destructive
+        loading={deleting}
+        onConfirm={handleDeleteSelected}
       />
     </PageShell>
   );
