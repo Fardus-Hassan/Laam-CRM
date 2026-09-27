@@ -26,6 +26,9 @@ import {
 import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
+/** Hidden for now; matching still runs with the saved/default window (60 min). */
+const SHOW_DUPLICATE_MATCH_WINDOW = false;
+
 function slugify(value: string) {
   return value
     .trim()
@@ -265,6 +268,7 @@ export function WebsiteIntegrationsSettingsPage() {
           </Link>
         </Button>
 
+        {SHOW_DUPLICATE_MATCH_WINDOW ? (
         <Card className={ORDER_CARD_CLASS}>
           <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
             <CardTitle className="text-sm">Duplicate match window</CardTitle>
@@ -318,6 +322,7 @@ export function WebsiteIntegrationsSettingsPage() {
             </div>
           </CardContent>
         </Card>
+        ) : null}
 
         {revealedToken ? (
           <Card className={cn(ORDER_CARD_CLASS, 'border-primary/40')}>

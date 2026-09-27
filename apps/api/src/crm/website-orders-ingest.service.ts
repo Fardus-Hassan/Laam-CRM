@@ -62,6 +62,12 @@ type Intake = {
   blockedNote?: string;
 };
 
+/**
+ * Phone + cart matching of a new Woo order id onto an earlier CRM order.
+ * Off: every new Woo order id becomes its own order (same id still updates in place).
+ */
+const SAME_JOURNEY_LINK_ENABLED = false;
+
 const EXISTING_ORDER_SELECT = {
   id: true,
   orderNumber: true,
@@ -231,7 +237,7 @@ export class WebsiteOrdersIngestService {
       return synced;
     }
 
-    if (intake.status !== INCOMPLETE_ORDER_STATUS) {
+    if (SAME_JOURNEY_LINK_ENABLED && intake.status !== INCOMPLETE_ORDER_STATUS) {
       const linked = await this.tryLinkSameJourney({
         store,
         payload,
