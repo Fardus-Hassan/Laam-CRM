@@ -452,7 +452,45 @@ describe('EmployeeSelfServiceService review', () => {
 });
 
 describe('EmployeeSelfServiceService updateMyRoster', () => {
-  function setup(opts: { maxOffPerDay: number | null; others: number[][] }) {
+  type Pref = { offDays: number[]; shiftTemplateId?: string | null };
+  function setup(opts: {
+    maxOffPerDay: number | null;
+    maxOffDaysPerWeek?: number;
+    others?: number[][];
+    mine?: Pref | null;
+    shift?: { id: string; isActive: boolean } | null;
+  }) {
+    const mine = opts.mine
+      ? [
+          {
+            employeeId: 'e1',
+            effectiveFrom: '2026-01-01',
+            offDays: opts.mine.offDays,
+            shiftTemplateId: opts.mine.shiftTemplateId ?? null,
+            shiftTemplate: null,
+          },
+        ]
+      : [];
+    const preferenceFindMany = jest.fn().mockImplementation(({ where }) =>
+      Promise.resolve(
+        where.employeeId?.not
+          ? (opts.others ?? []).map((offDays, i) => ({
+              employeeId: `o${i}`,
+              effectiveFrom: '2026-01-01',
+              offDays,
+            }))
+          : mine,
+      ),
+    );
+    const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      employeeRosterPreference: {
+        findMany: preferenceFindMany,
+        upsert: jest.fn().mockResolvedValue({}),
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+      employeeProfileChangeRequest: { create: jest.fn().mockResolvedValue({}) },
+    };
     const prisma = {
       employeeSelfServiceSettings: {
         findUnique: jest.fn().mockResolvedValue({
@@ -460,49 +498,88 @@ describe('EmployeeSelfServiceService updateMyRoster', () => {
           openFrom: null,
           openUntil: null,
           fieldModes: {},
-          maxOffDaysPerWeek: 2,
+          maxOffDaysPerWeek: opts.maxOffDaysPerWeek ?? 2,
           maxOffPerDay: opts.maxOffPerDay,
           updatedAt: new Date(),
         }),
       },
       attendanceEmployee: { findFirst: jest.fn().mockResolvedValue({ id: 'e1' }) },
-      employeeRosterPreference: {
-        findMany: jest.fn().mockImplementation(({ where }) =>
-          Promise.resolve(
-            where.employeeId?.not
-              ? opts.others.map((offDays, i) => ({
-                  employeeId: `o${i}`,
-                  effectiveFrom: '2026-01-01',
-                  offDays,
-                }))
-              : [],
-          ),
-        ),
+      employeeRosterPreference: { findMany: preferenceFindMany },
+      shiftTemplate: {
+        findFirst: jest.fn().mockImplementation(({ where }) => {
+          const s = opts.shift;
+          if (!s || s.id !== where.id) return Promise.resolve(null);
+          if (where.isActive === true && !s.isActive) return Promise.resolve(null);
+          return Promise.resolve({ id: s.id, name: 'Morning', startTime: '09:00', endTime: '17:00' });
+        }),
       },
-      shiftTemplate: { findFirst: jest.fn().mockResolvedValue(null) },
-      $transaction: jest.fn().mockResolvedValue(undefined),
+      $transaction: jest.fn().mockImplementation((fn: (t: typeof tx) => unknown) => fn(tx)),
     };
     const service = new EmployeeSelfServiceService(prisma as never, {} as never, {} as never);
-    return { service, prisma };
+    jest.spyOn(service, 'getMyRoster').mockResolvedValue({} as never);
+    return { service, prisma, tx };
   }
 
-  it('blocks a weekday that is already full', async () => {
-    const { service, prisma } = setup({ maxOffPerDay: 2, others: [[5], [5, 6]] });
+  it('blocks a weekday that is already full, checked under a lock', async () => {
+    const { service, tx } = setup({ maxOffPerDay: 2, others: [[5], [5, 6]] });
     await expect(
       service.updateMyRoster('org-1', 'u-emp', { shiftTemplateId: null, offDays: [5] }),
     ).rejects.toThrow(/Fri is full/);
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.$executeRaw).toHaveBeenCalled();
+    expect(tx.employeeRosterPreference.upsert).not.toHaveBeenCalled();
   });
 
   it('allows a day below the limit and no limit at all', async () => {
     const limited = setup({ maxOffPerDay: 2, others: [[5], [5, 6]] });
-    jest.spyOn(limited.service, 'getMyRoster').mockResolvedValue({} as never);
     await limited.service.updateMyRoster('org-1', 'u-emp', { shiftTemplateId: null, offDays: [6] });
-    expect(limited.prisma.$transaction).toHaveBeenCalled();
+    expect(limited.tx.employeeRosterPreference.upsert).toHaveBeenCalled();
 
     const open = setup({ maxOffPerDay: null, others: [[5], [5], [5]] });
-    jest.spyOn(open.service, 'getMyRoster').mockResolvedValue({} as never);
     await open.service.updateMyRoster('org-1', 'u-emp', { shiftTemplateId: null, offDays: [5] });
-    expect(open.prisma.$transaction).toHaveBeenCalled();
+    expect(open.tx.employeeRosterPreference.upsert).toHaveBeenCalled();
+    expect(open.tx.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('keeps an already-picked full day when the employee changes something else', async () => {
+    const { service, tx } = setup({
+      maxOffPerDay: 1,
+      others: [[5]],
+      mine: { offDays: [5] },
+      shift: { id: 's1', isActive: true },
+    });
+    await service.updateMyRoster('org-1', 'u-emp', { shiftTemplateId: 's1', offDays: [5] });
+    expect(tx.employeeRosterPreference.upsert).toHaveBeenCalled();
+  });
+
+  it('lets old picks stay above a lowered weekly limit until off days change', async () => {
+    const keep = setup({
+      maxOffPerDay: null,
+      maxOffDaysPerWeek: 1,
+      mine: { offDays: [4, 5] },
+      shift: { id: 's1', isActive: true },
+    });
+    await keep.service.updateMyRoster('org-1', 'u-emp', { shiftTemplateId: 's1', offDays: [4, 5] });
+    expect(keep.tx.employeeRosterPreference.upsert).toHaveBeenCalled();
+
+    const change = setup({ maxOffPerDay: null, maxOffDaysPerWeek: 1, mine: { offDays: [4, 5] } });
+    await expect(
+      change.service.updateMyRoster('org-1', 'u-emp', { shiftTemplateId: null, offDays: [5, 6] }),
+    ).rejects.toThrow(/at most 1 off day/);
+  });
+
+  it('keeps a shift HR retired, but blocks picking it fresh', async () => {
+    const kept = setup({
+      maxOffPerDay: null,
+      mine: { offDays: [], shiftTemplateId: 's1' },
+      shift: { id: 's1', isActive: false },
+    });
+    await kept.service.updateMyRoster('org-1', 'u-emp', { shiftTemplateId: 's1', offDays: [3] });
+    expect(kept.tx.employeeRosterPreference.upsert).toHaveBeenCalled();
+
+    const fresh = setup({ maxOffPerDay: null, shift: { id: 's1', isActive: false } });
+    await expect(
+      fresh.service.updateMyRoster('org-1', 'u-emp', { shiftTemplateId: 's1', offDays: [] }),
+    ).rejects.toThrow(/HR may have removed it/);
   });
 });
+

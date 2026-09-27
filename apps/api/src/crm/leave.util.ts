@@ -4,11 +4,19 @@ import {
   weekdayInTimeZone,
 } from './attendance-daily.util';
 
-/** Count working days in [from, to] excluding weekends and holiday dates. */
+/** Office weekend weekdays, or a per-date check (employee roster / own off days). */
+export type RestDays = number[] | ((date: string) => boolean);
+
+function restDayCheck(rest: RestDays): (date: string) => boolean {
+  if (typeof rest === 'function') return rest;
+  return (date) => rest.includes(weekdayInTimeZone(date, ATTENDANCE_TIMEZONE));
+}
+
+/** Count working days in [from, to] excluding rest days and holiday dates. */
 export function countLeaveWorkingDays(
   fromDate: string,
   toDate: string,
-  weekendDays: number[],
+  weekendDays: RestDays,
   holidayDates: Set<string> | string[],
 ): number {
   let total = 0;
@@ -30,14 +38,15 @@ export function countLeaveWorkingDays(
 export function countLeaveWorkingDaysByYear(
   fromDate: string,
   toDate: string,
-  weekendDays: number[],
+  weekendDays: RestDays,
   holidayDates: Set<string> | string[],
 ): Map<number, number> {
   const holidays = holidayDates instanceof Set ? holidayDates : new Set(holidayDates);
+  const isRest = restDayCheck(weekendDays);
   const byYear = new Map<number, number>();
   for (const date of eachDateInclusive(fromDate, toDate)) {
     if (holidays.has(date)) continue;
-    if (weekendDays.includes(weekdayInTimeZone(date, ATTENDANCE_TIMEZONE))) continue;
+    if (isRest(date)) continue;
     const year = Number(date.slice(0, 4));
     byYear.set(year, (byYear.get(year) ?? 0) + 1);
   }

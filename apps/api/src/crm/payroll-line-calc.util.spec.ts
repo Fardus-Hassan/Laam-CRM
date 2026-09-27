@@ -33,6 +33,22 @@ describe('payroll-line-calc.util', () => {
     ).toBe(0);
   });
 
+  it('uses the employee rest-day check over the office weekend', () => {
+    // Own off day Tue only: Sep 1 & 8 are rest, Fri/Sat become duty days, 7th is a holiday.
+    const tuesday = (ymd: string) => new Date(`${ymd}T00:00:00Z`).getUTCDay() === 2;
+    expect(
+      countNotEmployedDays({
+        from: '2026-09-01',
+        to: '2026-09-30',
+        joiningDate: '2026-09-15',
+        calendarMode: false,
+        weekendDays: [5, 6],
+        isRestDay: tuesday,
+        holidays: new Set(['2026-09-07']),
+      }),
+    ).toBe(11);
+  });
+
   it('pro-rata cut for not-employed days, capped at the pool', () => {
     const input = {
       basicBdt: 26000,

@@ -12,6 +12,7 @@ import {
   SELF_SERVICE_JOB_FIELDS,
   SELF_SERVICE_PERSONAL_FIELDS,
   SELF_SERVICE_ROSTER_FIELDS,
+  WEEKDAY_SHORT_LABELS,
 } from '@laam/types';
 import { AlertTriangle, Lock } from 'lucide-react';
 import { toast } from 'sonner';
@@ -65,6 +66,29 @@ export function SelfServiceSettingsCard({ canEdit }: { canEdit: boolean }) {
         toast.error(error instanceof Error ? error.message : 'Failed to load'),
       );
   }, [apply]);
+
+  const usage = settings?.rosterUsage;
+  const weeklyN = Number(maxOffDays);
+  const perDayLimit = maxOffPerDay.trim() ? Number(maxOffPerDay) : null;
+  const limitWarning = (() => {
+    if (!usage) return null;
+    const notes: string[] = [];
+    if (Number.isInteger(weeklyN) && usage.mostOffDaysPicked > weeklyN) {
+      notes.push(`someone already picked ${usage.mostOffDaysPicked} off days a week`);
+    }
+    if (
+      perDayLimit != null &&
+      Number.isInteger(perDayLimit) &&
+      usage.busiestOffDay &&
+      usage.busiestOffDay.count > perDayLimit
+    ) {
+      notes.push(
+        `${usage.busiestOffDay.count} people are already off on ${WEEKDAY_SHORT_LABELS[usage.busiestOffDay.day]}`,
+      );
+    }
+    if (!notes.length) return null;
+    return `Below current picks: ${notes.join('; ')}. Existing picks stay; the new limit applies when they next change their off days.`;
+  })();
 
   async function handleSave() {
     if (!modes) return;
@@ -283,6 +307,12 @@ export function SelfServiceSettingsCard({ canEdit }: { canEdit: boolean }) {
                 />
               </FormField>
             </div>
+            {limitWarning ? (
+              <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                {limitWarning}
+              </p>
+            ) : null}
 
             {canEdit ? (
               <div className="flex justify-end">

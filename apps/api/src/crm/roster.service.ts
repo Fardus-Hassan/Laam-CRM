@@ -26,21 +26,14 @@ import {
   weekdayInTimeZone,
 } from './attendance-daily.util';
 import { LeaveService } from './leave.service';
+import { groupPreferences } from './roster-preference.util';
 import {
-  groupPreferences,
-  preferenceDay,
-  preferenceOn,
-  type RosterPreferenceRow,
-} from './roster-preference.util';
+  loadEffectiveScheduleMap,
+  loadPreferenceDays,
+  type EffectiveRosterDay,
+} from './roster-schedule';
 
-const PREFERENCE_SHIFT_SELECT = {
-  id: true,
-  name: true,
-  code: true,
-  startTime: true,
-  endTime: true,
-  color: true,
-} as const;
+export type { EffectiveRosterDay } from './roster-schedule';
 
 const DEFAULT_SHIFTS: Array<{
   name: string;
@@ -102,12 +95,6 @@ type AssignmentRow = {
     endTime: string;
     color: string | null;
   } | null;
-};
-
-export type EffectiveRosterDay = {
-  isOff: boolean;
-  startTime: string | null;
-  endTime: string | null;
 };
 
 @Injectable()
@@ -288,7 +275,15 @@ export class RosterService {
       where: { id },
       data: { isActive: false },
     });
-    return this.mapTemplate(row);
+    const prefs = await this.prisma.employeeRosterPreference.findMany({
+      where: { organizationId, employee: { isActive: true } },
+      select: { employeeId: true, effectiveFrom: true, shiftTemplateId: true },
+    });
+    let pickedByEmployees = 0;
+    for (const list of groupPreferences(prefs).values()) {
+      if (list[list.length - 1]!.shiftTemplateId === id) pickedByEmployees += 1;
+    }
+    return { ...this.mapTemplate(row), pickedByEmployees };
   }
 
   private async assertEmployee(
@@ -433,74 +428,6 @@ export class RosterService {
     return { deleted: true };
   }
 
-  /**
-   * Employee-picked shifts / off days for [from, to]. Only employees with a
-   * preference are returned; HR rows are merged on top by the caller.
-   */
-  private async loadPreferenceDays(
-    organizationId: string,
-    from: string,
-    to: string,
-    employeeIds?: string[],
-  ) {
-    const rows = await this.prisma.employeeRosterPreference.findMany({
-      where: {
-        organizationId,
-        effectiveFrom: { lte: to },
-        ...(employeeIds ? { employeeId: { in: employeeIds } } : {}),
-        employee: { isActive: true },
-      },
-      include: { shiftTemplate: { select: PREFERENCE_SHIFT_SELECT } },
-    });
-    if (!rows.length) return [];
-    const [policy, employees] = await Promise.all([
-      this.prisma.attendancePolicy.findUnique({
-        where: { organizationId },
-        select: { weekendDays: true, workStartTime: true, workEndTime: true },
-      }),
-      this.prisma.attendanceEmployee.findMany({
-        where: { organizationId, id: { in: [...new Set(rows.map((r) => r.employeeId))] } },
-        select: {
-          id: true,
-          name: true,
-          devicePin: true,
-          department: true,
-          workStartTime: true,
-          workEndTime: true,
-        },
-      }),
-    ]);
-    const weekendDays = policy?.weekendDays?.length ? policy.weekendDays : [5, 6];
-    const empById = new Map(employees.map((e) => [e.id, e]));
-    const out: Array<{
-      employee: (typeof employees)[number];
-      date: string;
-      pref: RosterPreferenceRow;
-      day: NonNullable<ReturnType<typeof preferenceDay>>;
-      isOfficeWeekend: boolean;
-    }> = [];
-    const dates = eachDateInclusive(from, to);
-    for (const [employeeId, list] of groupPreferences(rows as RosterPreferenceRow[])) {
-      const employee = empById.get(employeeId);
-      if (!employee) continue;
-      const ctx = {
-        weekendDays,
-        fallbackStart: employee.workStartTime?.trim() || policy?.workStartTime || '10:00',
-        fallbackEnd: employee.workEndTime?.trim() || policy?.workEndTime || '19:00',
-      };
-      for (const date of dates) {
-        const pref = preferenceOn(list, date);
-        const day = preferenceDay(pref, date, ctx);
-        if (!pref || !day) continue;
-        const isOfficeWeekend = weekendDays.includes(
-          weekdayInTimeZone(date, ATTENDANCE_TIMEZONE),
-        );
-        out.push({ employee, date, pref, day, isOfficeWeekend });
-      }
-    }
-    return out;
-  }
-
   /** Board-style rows for employee picks, skipping plain office-hour days. */
   private async preferenceAssignments(
     organizationId: string,
@@ -508,7 +435,10 @@ export class RosterService {
     to: string,
     employeeIds?: string[],
   ): Promise<RosterAssignment[]> {
-    const days = await this.loadPreferenceDays(organizationId, from, to, employeeIds);
+    const days = await loadPreferenceDays(this.prisma, organizationId, from, to, {
+      employeeIds,
+      activeOnly: true,
+    });
     return days
       .filter(({ day, isOfficeWeekend }) => day.isOff || day.shift || isOfficeWeekend)
       .map(({ employee, date, pref, day }) => ({
@@ -591,54 +521,7 @@ export class RosterService {
     to: string,
     employeeIds?: string[],
   ): Promise<Map<string, EffectiveRosterDay>> {
-    const rows = await this.prisma.rosterAssignment.findMany({
-      where: {
-        organizationId,
-        date: { gte: from, lte: to },
-        ...(employeeIds?.length ? { employeeId: { in: employeeIds } } : {}),
-      },
-      include: {
-        shiftTemplate: {
-          select: { startTime: true, endTime: true },
-        },
-      },
-    });
-    const map = new Map<string, EffectiveRosterDay>();
-    for (const row of rows) {
-      if (row.isOff) {
-        map.set(`${row.employeeId}:${row.date}`, {
-          isOff: true,
-          startTime: null,
-          endTime: null,
-        });
-        continue;
-      }
-      const start =
-        row.startTime?.trim() || row.shiftTemplate?.startTime || null;
-      const end = row.endTime?.trim() || row.shiftTemplate?.endTime || null;
-      map.set(`${row.employeeId}:${row.date}`, {
-        isOff: false,
-        startTime: start,
-        endTime: end,
-      });
-    }
-    const picked = await this.loadPreferenceDays(
-      organizationId,
-      from,
-      to,
-      employeeIds?.length ? employeeIds : undefined,
-    );
-    for (const { employee, date, day } of picked) {
-      const key = `${employee.id}:${date}`;
-      if (map.has(key)) continue;
-      map.set(
-        key,
-        day.isOff
-          ? { isOff: true, startTime: null, endTime: null }
-          : { isOff: false, startTime: day.startTime, endTime: day.endTime },
-      );
-    }
-    return map;
+    return loadEffectiveScheduleMap(this.prisma, organizationId, from, to, employeeIds);
   }
 
   async getBoard(

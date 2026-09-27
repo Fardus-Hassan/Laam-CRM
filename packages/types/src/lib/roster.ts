@@ -21,6 +21,8 @@ export const shiftTemplateSchema = z.object({
   sortOrder: z.number().int(),
   /** True when end is earlier than start (e.g. 22:00–06:00). */
   isOvernight: z.boolean(),
+  /** Set on deactivate: employees whose own pick is this shift (they keep it). */
+  pickedByEmployees: z.number().int().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

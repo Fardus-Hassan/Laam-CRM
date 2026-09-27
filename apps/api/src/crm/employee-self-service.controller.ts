@@ -46,7 +46,7 @@ export class EmployeeSelfServiceController {
   @RequirePermissions('attendance.manage', 'settings.manage')
   getSettings(@CurrentUser() user: AuthUserPayload) {
     this.attendance.requireOrg(user.organizationId);
-    return this.selfService.getSettings(user.organizationId!);
+    return this.selfService.getHrSettings(user.organizationId!);
   }
 
   @Put('settings')
