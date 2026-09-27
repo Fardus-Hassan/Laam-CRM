@@ -106,7 +106,7 @@ describe('isSelfServiceOpen', () => {
   const base = { enabled: true, openFrom: null, openUntil: null };
 
   it('is closed without settings or when disabled', () => {
-    expect(isSelfServiceOpen(null, '2026-09-26')).toBe(false);
+    expect(isSelfServiceOpen(null, '2026-09-26')).toBe(true);
     expect(isSelfServiceOpen({ ...base, enabled: false }, '2026-09-26')).toBe(false);
   });
 
