@@ -14,6 +14,9 @@ import type {
   PayrollOrgSettings,
   PayrollPeriod,
   SalaryAllowanceAmount,
+  SalaryStructure,
+  SalaryStructurePayload,
+  SaveSalaryStructureResult,
   UpdatePayrollAllowanceTypePayload,
   UpdatePayrollOrgSettingsPayload,
   UpsertEmployeeSalaryProfilePayload,
@@ -26,13 +29,69 @@ import {
   eachDateInclusive,
   weekdayInTimeZone,
 } from './attendance-daily.util';
-import { AttendanceService } from './attendance.service';
+import {
+  AttendanceService,
+  employedDuringRangeWhere,
+} from './attendance.service';
 import { LeaveService } from './leave.service';
 import {
+  applySalaryStructure,
   calcPayrollLineAmounts,
+  countNotEmployedDays,
+  minGrossForSalaryStructure,
   resolveBasicFromGross,
   roundMoney,
+  type SalaryStructureRule,
 } from './payroll-line-calc.util';
+
+type AllowanceTypeRef = {
+  id: string;
+  name: string;
+  code?: string | null;
+  isActive: boolean;
+};
+
+type SalaryProfileRow = {
+  basicBdt: number;
+  grossBdt?: number | null;
+  basicPercent?: number | null;
+  houseRentBdt: number;
+  medicalBdt: number;
+  conveyanceBdt: number;
+  lunchBdt: number;
+  otherAllowanceBdt: number;
+  allowancesJson: unknown;
+};
+
+type StoredSalaryStructure = SalaryStructureRule & { enabled: boolean };
+
+function parseSalaryStructure(raw: unknown): StoredSalaryStructure | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  const basicPercent = Number(o.basicPercent);
+  const remainderAllowanceTypeId =
+    typeof o.remainderAllowanceTypeId === 'string' ? o.remainderAllowanceTypeId : '';
+  if (!Number.isFinite(basicPercent) || basicPercent <= 0 || !remainderAllowanceTypeId) {
+    return null;
+  }
+  const items: SalaryStructureRule['items'] = [];
+  for (const it of Array.isArray(o.items) ? o.items : []) {
+    if (!it || typeof it !== 'object') continue;
+    const r = it as Record<string, unknown>;
+    const mode = r.mode;
+    const value = Number(r.value);
+    if (
+      typeof r.allowanceTypeId !== 'string' ||
+      (mode !== 'percent_gross' && mode !== 'percent_basic' && mode !== 'fixed') ||
+      !Number.isFinite(value) ||
+      value < 0
+    ) {
+      continue;
+    }
+    items.push({ allowanceTypeId: r.allowanceTypeId, mode, value });
+  }
+  return { enabled: o.enabled === true, basicPercent, items, remainderAllowanceTypeId };
+}
 
 function monthBounds(yearMonth: string): { from: string; to: string; daysInMonth: number } {
   if (!/^\d{4}-\d{2}$/.test(yearMonth)) {
@@ -316,6 +375,9 @@ export class PayrollService {
       });
       if (dup) throw new BadRequestException('Allowance type name already exists');
     }
+    if (payload.isActive === false && existing.isActive) {
+      await this.assertNotInStructure(organizationId, id);
+    }
     if (payload.isActive === true && !existing.isActive) {
       const activeCount = await this.prisma.payrollAllowanceType.count({
         where: { organizationId, isActive: true },
@@ -340,11 +402,146 @@ export class PayrollService {
     return this.mapAllowanceType(row);
   }
 
+  // ── Org salary structure ──────────────────────────────────────────────────
+
+  private async loadStoredStructure(organizationId: string) {
+    const row = await this.prisma.payrollOrgSettings.findUnique({
+      where: { organizationId },
+      select: {
+        salaryStructureJson: true,
+        salaryStructureUpdatedAt: true,
+        salaryStructureUpdatedByUserId: true,
+      },
+    });
+    return { row, stored: parseSalaryStructure(row?.salaryStructureJson) };
+  }
+
+  /** Active structure rule, or null when HR has not turned it on. */
+  async activeSalaryStructure(organizationId: string): Promise<SalaryStructureRule | null> {
+    const { stored } = await this.loadStoredStructure(organizationId);
+    return stored?.enabled ? stored : null;
+  }
+
+  async getSalaryStructure(organizationId: string): Promise<SalaryStructure> {
+    const types = await this.ensureAllowanceTypes(organizationId);
+    const { row, stored } = await this.loadStoredStructure(organizationId);
+    const fallbackRemainder =
+      types.find((t) => t.isActive && t.code === 'other')?.id ??
+      types.find((t) => t.isActive)?.id ??
+      null;
+    const updatedBy = row?.salaryStructureUpdatedByUserId
+      ? await this.prisma.user.findFirst({
+          where: { id: row.salaryStructureUpdatedByUserId, organizationId },
+          select: { name: true },
+        })
+      : null;
+    const rule: SalaryStructureRule = stored ?? {
+      basicPercent: 50,
+      items: [],
+      remainderAllowanceTypeId: fallbackRemainder ?? '',
+    };
+    return {
+      enabled: stored?.enabled ?? false,
+      basicPercent: rule.basicPercent,
+      items: rule.items,
+      remainderAllowanceTypeId: rule.remainderAllowanceTypeId || fallbackRemainder,
+      minGrossBdt: minGrossForSalaryStructure(rule),
+      updatedAt: row?.salaryStructureUpdatedAt?.toISOString() ?? null,
+      updatedByName: updatedBy?.name ?? null,
+    };
+  }
+
+  async saveSalaryStructure(
+    organizationId: string,
+    userId: string,
+    payload: SalaryStructurePayload,
+  ): Promise<SaveSalaryStructureResult> {
+    const types = await this.ensureAllowanceTypes(organizationId);
+    const activeIds = new Set(types.filter((t) => t.isActive).map((t) => t.id));
+    for (const id of [
+      payload.remainderAllowanceTypeId,
+      ...payload.items.map((i) => i.allowanceTypeId),
+    ]) {
+      if (!activeIds.has(id)) {
+        throw new BadRequestException(
+          'An allowance in the structure is missing or hidden — refresh and pick again',
+        );
+      }
+    }
+    const rule: SalaryStructureRule = {
+      basicPercent: payload.basicPercent,
+      items: payload.items.map((i) => ({
+        allowanceTypeId: i.allowanceTypeId,
+        mode: i.mode,
+        value: i.value,
+      })),
+      remainderAllowanceTypeId: payload.remainderAllowanceTypeId,
+    };
+    if (minGrossForSalaryStructure(rule) === null) {
+      throw new BadRequestException(
+        'Percentages add up to more than 100% of gross — lower basic or allowance percents',
+      );
+    }
+
+    const profiles = await this.prisma.employeeSalaryProfile.findMany({
+      where: { organizationId },
+      include: { employee: { select: { name: true } } },
+    });
+    if (payload.enabled) {
+      const tooLow: string[] = [];
+      for (const p of profiles) {
+        const b = this.computeBreakdown(p, types, rule);
+        if (b.remainderBdt < 0) tooLow.push(`${p.employee.name} (${b.grossBdt})`);
+      }
+      if (tooLow.length) {
+        throw new BadRequestException(
+          `Gross is too low for this structure for ${tooLow.length} employee(s): ${tooLow
+            .slice(0, 5)
+            .join(', ')}${tooLow.length > 5 ? '…' : ''}. Lower fixed amounts or raise their gross.`,
+        );
+      }
+    }
+
+    const json = { enabled: payload.enabled, ...rule };
+    await this.prisma.payrollOrgSettings.upsert({
+      where: { organizationId },
+      create: {
+        organizationId,
+        salaryStructureJson: json,
+        salaryStructureUpdatedAt: new Date(),
+        salaryStructureUpdatedByUserId: userId,
+      },
+      update: {
+        salaryStructureJson: json,
+        salaryStructureUpdatedAt: new Date(),
+        salaryStructureUpdatedByUserId: userId,
+      },
+    });
+    return {
+      structure: await this.getSalaryStructure(organizationId),
+      profilesAffected: payload.enabled ? profiles.length : 0,
+    };
+  }
+
+  private async assertNotInStructure(organizationId: string, allowanceTypeId: string) {
+    const { stored } = await this.loadStoredStructure(organizationId);
+    if (!stored?.enabled) return;
+    if (
+      stored.remainderAllowanceTypeId === allowanceTypeId ||
+      stored.items.some((i) => i.allowanceTypeId === allowanceTypeId)
+    ) {
+      throw new BadRequestException(
+        'This allowance is used in the salary structure — remove it there first',
+      );
+    }
+  }
+
   async deleteAllowanceType(organizationId: string, id: string): Promise<void> {
     const existing = await this.prisma.payrollAllowanceType.findFirst({
       where: { id, organizationId },
     });
     if (!existing) throw new BadRequestException('Allowance type not found');
+    await this.assertNotInStructure(organizationId, id);
     // Soft-deactivate (keeps historical profile JSON keys meaningful)
     await this.prisma.payrollAllowanceType.update({
       where: { id },
@@ -496,19 +693,69 @@ export class PayrollService {
     return resolveBasicFromGross(row);
   }
 
+  /**
+   * Basic + allowance lines for a profile. With an active org structure the
+   * split is always derived from the profile's gross (legacy profiles without a
+   * contractual gross use basic + allowances as their gross, so totals hold).
+   */
+  private computeBreakdown(
+    row: SalaryProfileRow,
+    types: AllowanceTypeRef[],
+    rule: SalaryStructureRule | null,
+  ): {
+    basicBdt: number;
+    grossBdt: number;
+    lines: SalaryAllowanceAmount[];
+    total: number;
+    byTypeId: Record<string, number>;
+    structured: boolean;
+    remainderBdt: number;
+  } {
+    const { basicBdt, contractualGrossBdt } = this.resolveBasicAndGross(row);
+    const resolved = this.resolveAllowances(row, types, {
+      basicBdt,
+      grossBdt: contractualGrossBdt > 0 ? contractualGrossBdt : basicBdt,
+    });
+    const legacyGross =
+      contractualGrossBdt > 0
+        ? contractualGrossBdt
+        : roundMoney(basicBdt + resolved.total);
+    if (!rule) {
+      return {
+        basicBdt,
+        grossBdt: legacyGross,
+        lines: resolved.lines,
+        total: resolved.total,
+        byTypeId: resolved.byTypeId,
+        structured: false,
+        remainderBdt: 0,
+      };
+    }
+    const split = applySalaryStructure(legacyGross, rule);
+    const nameOf = (id: string) =>
+      types.find((t) => t.id === id)?.name ?? 'Allowance';
+    const lines: SalaryAllowanceAmount[] = split.allowances.map((a) => ({
+      allowanceTypeId: a.allowanceTypeId,
+      name: nameOf(a.allowanceTypeId),
+      amountBdt: a.amountBdt,
+      mode: a.mode,
+      ...(a.percent !== undefined ? { percent: a.percent } : {}),
+    }));
+    return {
+      basicBdt: split.basicBdt,
+      grossBdt: split.grossBdt,
+      lines,
+      total: split.allowancesTotalBdt,
+      byTypeId: Object.fromEntries(lines.map((l) => [l.allowanceTypeId, l.amountBdt])),
+      structured: true,
+      remainderBdt: split.remainderBdt,
+    };
+  }
+
   private mapProfile(
-    row: {
+    row: SalaryProfileRow & {
       id: string;
       employeeId: string;
-      basicBdt: number;
-      grossBdt?: number | null;
-      basicPercent?: number | null;
-      houseRentBdt: number;
-      medicalBdt: number;
-      conveyanceBdt: number;
-      lunchBdt: number;
-      otherAllowanceBdt: number;
-      allowancesJson: unknown;
       expectedWorkingDays: number;
       latePenaltyBdt: number;
       effectiveFrom: string;
@@ -522,35 +769,32 @@ export class PayrollService {
         department: string | null;
       };
     },
-    types: Array<{ id: string; name: string; code?: string | null; isActive: boolean }>,
+    types: AllowanceTypeRef[],
+    rule: SalaryStructureRule | null = null,
   ): EmployeeSalaryProfile {
-    const { basicBdt, contractualGrossBdt } = this.resolveBasicAndGross(row);
-    const resolved = this.resolveAllowances(row, types, {
-      basicBdt,
-      grossBdt: contractualGrossBdt > 0 ? contractualGrossBdt : basicBdt,
-    });
-    const computedGross = roundMoney(basicBdt + resolved.total);
+    const b = this.computeBreakdown(row, types, rule);
     return {
       id: row.id,
       employeeId: row.employeeId,
       employeeName: row.employee.name,
       employeeCode: row.employee.employeeCode,
       department: row.employee.department,
-      basicBdt,
-      basicPercent: row.basicPercent ?? null,
+      basicBdt: b.basicBdt,
+      basicPercent: rule ? rule.basicPercent : row.basicPercent ?? null,
       houseRentBdt: row.houseRentBdt,
       medicalBdt: row.medicalBdt,
       conveyanceBdt: row.conveyanceBdt,
       lunchBdt: row.lunchBdt,
       otherAllowanceBdt: row.otherAllowanceBdt,
-      allowances: resolved.lines,
-      allowancesTotalBdt: resolved.total,
-      grossBdt: contractualGrossBdt > 0 ? contractualGrossBdt : computedGross,
+      allowances: b.lines,
+      allowancesTotalBdt: b.total,
+      grossBdt: b.grossBdt,
       expectedWorkingDays: row.expectedWorkingDays,
       latePenaltyBdt: row.latePenaltyBdt,
       effectiveFrom: row.effectiveFrom,
       effectiveTo: row.effectiveTo,
       notes: row.notes,
+      structured: b.structured,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
@@ -569,11 +813,13 @@ export class PayrollService {
     attendanceBonusBdt: number;
     specialBonusBdt: number;
     absentDays: number;
+    notEmployedDays?: number;
     unpaidLeaveDays: number;
     lateCount: number;
     earlyLeaveCount: number;
     expectedWorkingDays: number;
     absentDeductionBdt: number;
+    notEmployedDeductionBdt?: number;
     unpaidLeaveDeductionBdt: number;
     latePenaltyBdt: number;
     earlyLeaveDeductionBdt?: number;
@@ -598,11 +844,13 @@ export class PayrollService {
       attendanceBonusBdt: row.attendanceBonusBdt,
       specialBonusBdt: row.specialBonusBdt,
       absentDays: row.absentDays,
+      notEmployedDays: row.notEmployedDays ?? 0,
       unpaidLeaveDays: row.unpaidLeaveDays,
       lateCount: row.lateCount,
       earlyLeaveCount: row.earlyLeaveCount,
       expectedWorkingDays: row.expectedWorkingDays,
       absentDeductionBdt: row.absentDeductionBdt,
+      notEmployedDeductionBdt: row.notEmployedDeductionBdt ?? 0,
       unpaidLeaveDeductionBdt: row.unpaidLeaveDeductionBdt,
       latePenaltyBdt: row.latePenaltyBdt,
       earlyLeaveDeductionBdt: row.earlyLeaveDeductionBdt ?? 0,
@@ -721,7 +969,8 @@ export class PayrollService {
           : {}),
       }),
     ]);
-    const items = rows.map((r) => this.mapProfile(r, types));
+    const rule = await this.activeSalaryStructure(organizationId);
+    const items = rows.map((r) => this.mapProfile(r, types, rule));
     if (!paginate) return items;
     return { items, total, page, pageSize };
   }
@@ -803,6 +1052,11 @@ export class PayrollService {
     const types = await this.ensureAllowanceTypes(organizationId);
     const activeTypes = types.filter((t) => t.isActive);
     const activeIds = new Set(activeTypes.map((t) => t.id));
+
+    const rule = await this.activeSalaryStructure(organizationId);
+    if (rule) {
+      return this.upsertStructuredProfile(organizationId, payload, types, rule);
+    }
 
     const contractualGrossBdt = Math.max(0, payload.grossBdt ?? 0);
     const basicPercent =
@@ -933,6 +1187,69 @@ export class PayrollService {
       },
     });
     return this.mapProfile(row, types);
+  }
+
+  /**
+   * Structure mode: HR sends gross only; basic/allowances come from the org
+   * structure. Resolved amounts are also stored as fixed values so turning the
+   * structure off later keeps each employee's last split.
+   */
+  private async upsertStructuredProfile(
+    organizationId: string,
+    payload: UpsertEmployeeSalaryProfilePayload,
+    types: AllowanceTypeRef[],
+    rule: SalaryStructureRule,
+  ): Promise<EmployeeSalaryProfile> {
+    const gross = Math.round(payload.grossBdt ?? 0);
+    if (gross <= 0) {
+      throw new BadRequestException('Enter the gross salary — the structure splits it');
+    }
+    const split = applySalaryStructure(gross, rule);
+    if (split.remainderBdt < 0) {
+      const min = minGrossForSalaryStructure(rule);
+      throw new BadRequestException(
+        `Gross ${gross} is too low for the salary structure${min ? ` — minimum is ${min}` : ''}`,
+      );
+    }
+    const byId = Object.fromEntries(split.allowances.map((a) => [a.allowanceTypeId, a.amountBdt]));
+    const idOf = (code: string) => types.find((t) => t.code === code)?.id ?? '';
+    const data = {
+      basicBdt: split.basicBdt,
+      grossBdt: split.grossBdt,
+      basicPercent: null,
+      houseRentBdt: byId[idOf('house_rent')] ?? 0,
+      medicalBdt: byId[idOf('medical')] ?? 0,
+      conveyanceBdt: byId[idOf('conveyance')] ?? 0,
+      lunchBdt: byId[idOf('lunch')] ?? 0,
+      otherAllowanceBdt: byId[idOf('other')] ?? 0,
+      allowancesJson: Object.fromEntries(
+        split.allowances.map((a) => [a.allowanceTypeId, { mode: 'fixed', amountBdt: a.amountBdt }]),
+      ),
+      expectedWorkingDays: payload.expectedWorkingDays ?? 26,
+      latePenaltyBdt: payload.latePenaltyBdt ?? 0,
+      effectiveTo: payload.effectiveTo ?? null,
+      notes: payload.notes?.trim() || null,
+    };
+    const row = await this.prisma.employeeSalaryProfile.upsert({
+      where: {
+        organizationId_employeeId_effectiveFrom: {
+          organizationId,
+          employeeId: payload.employeeId,
+          effectiveFrom: payload.effectiveFrom,
+        },
+      },
+      create: {
+        organizationId,
+        employeeId: payload.employeeId,
+        effectiveFrom: payload.effectiveFrom,
+        ...data,
+      },
+      update: data,
+      include: {
+        employee: { select: { name: true, employeeCode: true, department: true } },
+      },
+    });
+    return this.mapProfile(row, types, rule);
   }
 
   async seedProfilesFromTemplate(organizationId: string): Promise<{ created: number }> {
@@ -1276,7 +1593,7 @@ export class PayrollService {
 
     const [employees, policy, off] = await Promise.all([
       this.prisma.attendanceEmployee.findMany({
-        where: { organizationId, isActive: true },
+        where: { organizationId, ...employedDuringRangeWhere(from, to) },
         orderBy: { name: 'asc' },
       }),
       this.attendance.getPolicy(organizationId),
@@ -1301,6 +1618,7 @@ export class PayrollService {
       employees.map((e) => ({ id: e.id, userId: e.userId, name: e.name })),
     );
     const allowanceTypes = await this.ensureAllowanceTypes(organizationId);
+    const salaryStructure = await this.activeSalaryStructure(organizationId);
 
     const approvedPpcRows = await this.prisma.staffProductPurchase.findMany({
       where: {
@@ -1339,7 +1657,7 @@ export class PayrollService {
         yearMonth,
         // On regenerate include previously deducted so they re-apply atomically in the txn.
         status: existing ? { in: ['approved', 'deducted'] } : 'approved',
-        employee: { isActive: true },
+        employee: employedDuringRangeWhere(from, to),
       },
       select: { id: true, employeeId: true, totalBdt: true },
     });
@@ -1366,11 +1684,13 @@ export class PayrollService {
       attendanceBonusBdt: number;
       specialBonusBdt: number;
       absentDays: number;
+      notEmployedDays: number;
       unpaidLeaveDays: number;
       lateCount: number;
       earlyLeaveCount: number;
       expectedWorkingDays: number;
       absentDeductionBdt: number;
+      notEmployedDeductionBdt: number;
       unpaidLeaveDeductionBdt: number;
       latePenaltyBdt: number;
       earlyLeaveDeductionBdt: number;
@@ -1393,20 +1713,36 @@ export class PayrollService {
       if (!profile) continue;
 
       const rows = daily.filter((r) => r.employeeId === emp.id);
-      const absentDays = rows.filter((r) => r.status === 'absent').length;
+      const absentDays =
+        rows.filter((r) => r.status === 'absent').length +
+        rows.filter((r) => r.halfDayAbsent).length * 0.5;
       const lateCount = rows.filter((r) => r.isLate).length;
       const earlyLeaveCount = rows.filter((r) => r.isEarlyLeave).length;
       const unpaidLeaveDays = unpaidMap.get(emp.id) ?? 0;
-      const { basicBdt, contractualGrossBdt } = this.resolveBasicAndGross(profile);
-      const resolved = this.resolveAllowances(profile, allowanceTypes, {
-        basicBdt,
-        grossBdt: contractualGrossBdt > 0 ? contractualGrossBdt : basicBdt,
-      });
+      const resolved = this.computeBreakdown(profile, allowanceTypes, salaryStructure);
+      if (resolved.remainderBdt < 0) {
+        throw new BadRequestException(
+          `${emp.name}: gross ${resolved.grossBdt} is too low for the salary structure — update their gross or the structure`,
+        );
+      }
+      const basicBdt = resolved.basicBdt;
       const allowancesBdt = resolved.total;
       const expectedWorkingDays =
         profile.expectedWorkingDays >= 1
           ? profile.expectedWorkingDays
           : orgExpectedWorkingDays;
+      const notEmployedDays = Math.min(
+        expectedWorkingDays,
+        countNotEmployedDays({
+          from,
+          to,
+          joiningDate: emp.joiningDate,
+          lastWorkingDate: emp.lastWorkingDate,
+          calendarMode: settings.workingDaysMode === 'calendar',
+          weekendDays: policy.weekendDays,
+          holidays: off.holidays,
+        }),
+      );
       const inc = incentiveMap.get(emp.id) ?? {
         incentiveBdt: 0,
         attendanceBonusBdt: 0,
@@ -1422,6 +1758,7 @@ export class PayrollService {
           expectedWorkingDays,
           latePenaltyFlatBdt: profile.latePenaltyBdt,
           absentDays,
+          notEmployedDays,
           unpaidLeaveDays,
           lateCount,
           earlyLeaveCount,
@@ -1457,11 +1794,13 @@ export class PayrollService {
         attendanceBonusBdt: roundMoney(inc.attendanceBonusBdt),
         specialBonusBdt: roundMoney(inc.specialBonusBdt),
         absentDays,
+        notEmployedDays,
         unpaidLeaveDays,
         lateCount,
         earlyLeaveCount,
         expectedWorkingDays,
         absentDeductionBdt: lineCalc.absentDeductionBdt,
+        notEmployedDeductionBdt: lineCalc.notEmployedDeductionBdt,
         unpaidLeaveDeductionBdt: lineCalc.unpaidLeaveDeductionBdt,
         latePenaltyBdt: lineCalc.latePenaltyBdt,
         earlyLeaveDeductionBdt: lineCalc.earlyLeaveDeductionBdt,
@@ -1476,6 +1815,10 @@ export class PayrollService {
           from,
           to,
           dayRate: roundMoney(lineCalc.dayRate),
+          joiningDate: emp.joiningDate ?? null,
+          lastWorkingDate: emp.lastWorkingDate ?? null,
+          notEmployedDays,
+          halfDayAbsentDays: rows.filter((r) => r.halfDayAbsent).length,
           deductionBase: settings.deductionBase,
           deductionPoolBdt: lineCalc.deductionPoolBdt,
           workingDaysMode: settings.workingDaysMode,
@@ -1674,11 +2017,13 @@ export class PayrollService {
       'specialBonus',
       'overtimePay',
       'absentDays',
+      'notEmployedDays',
       'unpaidLeaveDays',
       'lateCount',
       'earlyLeaveCount',
       'overtimeMinutes',
       'absentDeduction',
+      'notEmployedDeduction',
       'unpaidLeaveDeduction',
       'latePenalty',
       'earlyLeaveDeduction',
@@ -1705,11 +2050,13 @@ export class PayrollService {
           l.specialBonusBdt,
           l.overtimePayBdt ?? 0,
           l.absentDays,
+          l.notEmployedDays ?? 0,
           l.unpaidLeaveDays,
           l.lateCount,
           l.earlyLeaveCount,
           l.overtimeMinutes ?? 0,
           l.absentDeductionBdt,
+          l.notEmployedDeductionBdt ?? 0,
           l.unpaidLeaveDeductionBdt,
           l.latePenaltyBdt,
           l.earlyLeaveDeductionBdt ?? 0,

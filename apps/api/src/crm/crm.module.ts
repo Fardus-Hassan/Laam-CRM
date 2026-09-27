@@ -102,6 +102,8 @@ import { StaffProductPurchaseController } from './staff-product-purchase.control
 import { StaffProductPurchaseService } from './staff-product-purchase.service';
 import { EmployeeCareerService } from './employee-career.service';
 import { EmployeeAssetService } from './employee-asset.service';
+import { EmployeeSelfServiceController } from './employee-self-service.controller';
+import { EmployeeSelfServiceService } from './employee-self-service.service';
 import { ZktecoAdmsController } from './zkteco-adms.controller';
 
 @Module({
@@ -158,6 +160,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     RosterController,
     PayrollController,
     StaffProductPurchaseController,
+    EmployeeSelfServiceController,
     ZktecoAdmsController,
   ],
   providers: [
@@ -183,6 +186,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     StaffProductPurchaseService,
     EmployeeCareerService,
     EmployeeAssetService,
+    EmployeeSelfServiceService,
     AttendanceService,
     HrPeopleService,
     OrdersService,

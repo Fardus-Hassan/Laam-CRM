@@ -16,6 +16,7 @@ import {
   generatePayrollPeriodPayloadSchema,
   listPayrollLinesQuerySchema,
   listPayrollProfilesQuerySchema,
+  salaryStructurePayloadSchema,
   updatePayrollAllowanceTypePayloadSchema,
   updatePayrollOrgSettingsPayloadSchema,
   upsertEmployeeSalaryProfilePayloadSchema,
@@ -52,6 +53,24 @@ export class PayrollController {
     return this.payroll.updateSettings(
       user.organizationId!,
       parseBody(updatePayrollOrgSettingsPayloadSchema, body),
+    );
+  }
+
+  @Get('salary-structure')
+  @RequirePermissions('payroll.view', 'payroll.manage', 'attendance.manage')
+  getSalaryStructure(@CurrentUser() user: AuthUserPayload) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.getSalaryStructure(user.organizationId!);
+  }
+
+  @Put('salary-structure')
+  @RequirePermissions('payroll.manage', 'attendance.manage')
+  saveSalaryStructure(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.saveSalaryStructure(
+      user.organizationId!,
+      user.userId,
+      parseBody(salaryStructurePayloadSchema, body),
     );
   }
 

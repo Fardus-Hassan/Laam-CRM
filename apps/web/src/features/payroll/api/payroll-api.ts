@@ -10,6 +10,9 @@ import type {
   PayrollOrgSettings,
   PayrollPeriod,
   PayrollProfileListResult,
+  SalaryStructure,
+  SalaryStructurePayload,
+  SaveSalaryStructureResult,
   UpdatePayrollAllowanceTypePayload,
   UpdatePayrollOrgSettingsPayload,
   UpsertEmployeeSalaryProfilePayload,
@@ -44,6 +47,12 @@ function periodLinesQuery(params: ListPayrollLinesQuery): string {
 
 export const payrollApi = {
   getSettings: () => apiRequest<PayrollOrgSettings>(`${base}/settings`),
+  getSalaryStructure: () => apiRequest<SalaryStructure>(`${base}/salary-structure`),
+  saveSalaryStructure: (payload: SalaryStructurePayload) =>
+    apiRequest<SaveSalaryStructureResult>(`${base}/salary-structure`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
   updateSettings: (payload: UpdatePayrollOrgSettingsPayload) =>
     apiRequest<PayrollOrgSettings>(`${base}/settings`, {
       method: 'PUT',

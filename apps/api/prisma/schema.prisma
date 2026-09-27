@@ -104,6 +104,8 @@ model Organization {
   staffProductPurchases    StaffProductPurchase[]
   employeeCareerEvents     EmployeeCareerEvent[]
   employeeAssets           EmployeeAsset[]
+  employeeSelfServiceSettings EmployeeSelfServiceSettings?
+  employeeProfileChangeRequests EmployeeProfileChangeRequest[]
 }
 
 /// Per-tenant courier credentials (Pathao, etc.). Secrets stored encrypted.
@@ -1985,6 +1987,8 @@ model AttendanceEmployee {
   designation    String?
   /// YYYY-MM-DD
   joiningDate    String?
+  /// YYYY-MM-DD — last day on payroll (resigned / terminated); null = still employed
+  lastWorkingDate String?
   /// full_time | part_time | contract | intern | trainee
   employmentType String?
   /// probation | intern | trainee | permanent | contract
@@ -2029,6 +2033,7 @@ model AttendanceEmployee {
   staffProductPurchases StaffProductPurchase[]
   careerEvents   EmployeeCareerEvent[]
   assets         EmployeeAsset[]
+  profileChangeRequests EmployeeProfileChangeRequest[]
 
   @@unique([organizationId, devicePin])
   @@unique([organizationId, userId])
@@ -2091,6 +2096,52 @@ model EmployeeAsset {
 
   @@index([organizationId, employeeId, status])
   @@map("EmployeeAssets")
+}
+
+/// HR control for employees editing their own profile.
+model EmployeeSelfServiceSettings {
+  id              String       @id @default(cuid())
+  organizationId  String       @unique
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// Master switch — closed means read-only for everyone
+  enabled         Boolean      @default(false)
+  /// Optional window (Asia/Dhaka YYYY-MM-DD, inclusive). Null = no bound.
+  openFrom        String?
+  openUntil       String?
+  /// { [field]: "locked" | "direct" | "approval" }
+  fieldModes      Json         @default("{}")
+  updatedByUserId String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@map("EmployeeSelfServiceSettings")
+}
+
+/// Every self-service profile edit (direct = applied immediately; approval = waits for HR).
+model EmployeeProfileChangeRequest {
+  id                String             @id @default(cuid())
+  organizationId    String
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employeeId        String
+  employee          AttendanceEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  requestedByUserId String
+  /// [{ field, from, to }]
+  changes           Json
+  /// Staged photo (approval mode) — applied on approve, deleted on reject/cancel
+  photoUrl          String?
+  photoKey          String?
+  /// applied | pending | approved | rejected | cancelled | hr_updated
+  /// DB partial unique index (migration SQL): one `pending` row per employee.
+  status            String             @default("pending")
+  reviewNote        String?
+  reviewedByUserId  String?
+  reviewedAt        DateTime?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  @@index([organizationId, status, createdAt])
+  @@index([organizationId, employeeId, createdAt])
+  @@map("EmployeeProfileChangeRequests")
 }
 
 /// Org-defined HR directory options (department / designation).
@@ -2190,6 +2241,11 @@ model PayrollOrgSettings {
   overtimeMultiplier   Float     @default(1.5)
   /// Staff purchase approve must be a different user than creator
   ppcRequireSeparateApprover Boolean @default(true)
+  /// Org salary structure: { enabled, basicPercent, items[], remainderAllowanceTypeId }.
+  /// When enabled every profile's basic/allowances are derived from its gross.
+  salaryStructureJson          Json?
+  salaryStructureUpdatedAt     DateTime?
+  salaryStructureUpdatedByUserId String?
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 
@@ -2297,6 +2353,9 @@ model PayrollLine {
   attendanceBonusBdt      Float              @default(0)
   specialBonusBdt         Float              @default(0)
   absentDays              Float              @default(0)
+  /// Duty days before joining / after last working date (pro-rata cut)
+  notEmployedDays         Float              @default(0)
+  notEmployedDeductionBdt Float              @default(0)
   unpaidLeaveDays         Float              @default(0)
   lateCount               Int                @default(0)
   earlyLeaveCount         Int                @default(0)

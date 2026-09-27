@@ -1,10 +1,65 @@
 import {
+  applySalaryStructure,
   calcPayrollLineAmounts,
+  countNotEmployedDays,
+  minGrossForSalaryStructure,
   resolveBasicFromGross,
   roundMoney,
 } from './payroll-line-calc.util';
 
 describe('payroll-line-calc.util', () => {
+  it('counts not-employed duty days (fixed) vs calendar days', () => {
+    // Sep 2026: joined 15th → 1..14 outside. Fri/Sat weekend; 1 holiday on the 7th.
+    const base = {
+      from: '2026-09-01',
+      to: '2026-09-30',
+      joiningDate: '2026-09-15',
+      weekendDays: [5, 6],
+      holidays: new Set(['2026-09-07']),
+    };
+    // Sep 1–14: Fri 4, Sat 5, Fri 11, Sat 12 are weekend; 7th holiday → 14 - 4 - 1 = 9
+    expect(countNotEmployedDays({ ...base, calendarMode: false })).toBe(9);
+    expect(countNotEmployedDays({ ...base, calendarMode: true })).toBe(14);
+    expect(
+      countNotEmployedDays({
+        ...base,
+        joiningDate: '2026-01-01',
+        lastWorkingDate: '2026-09-28',
+        calendarMode: true,
+      }),
+    ).toBe(2);
+    expect(
+      countNotEmployedDays({ ...base, joiningDate: null, calendarMode: false }),
+    ).toBe(0);
+  });
+
+  it('pro-rata cut for not-employed days, capped at the pool', () => {
+    const input = {
+      basicBdt: 26000,
+      allowancesBdt: 0,
+      expectedWorkingDays: 26,
+      latePenaltyFlatBdt: 0,
+      absentDays: 0,
+      notEmployedDays: 10,
+      unpaidLeaveDays: 0,
+      lateCount: 0,
+      earlyLeaveCount: 0,
+      overtimeMinutesByDay: [],
+      incentiveBdt: 0,
+      attendanceBonusBdt: 0,
+      specialBonusBdt: 0,
+      productPurchaseDeductionBdt: 0,
+    };
+    const r = calcPayrollLineAmounts(input, baseSettings);
+    expect(r.notEmployedDeductionBdt).toBe(10000);
+    expect(r.netBdt).toBe(16000);
+    const capped = calcPayrollLineAmounts(
+      { ...input, notEmployedDays: 40 },
+      baseSettings,
+    );
+    expect(capped.notEmployedDeductionBdt).toBe(26000);
+  });
+
   const baseSettings = {
     deductionBase: 'basic' as const,
     lateEveryDays: 3,
@@ -314,5 +369,57 @@ describe('payroll-line-calc.util', () => {
       roundMoney(20000 + 6000 + 1000 + 500 + r.overtimePayBdt),
     );
     expect(r.netBdt).toBe(roundMoney(r.grossBdt - r.deductionsBdt));
+  });
+});
+
+describe('salary structure', () => {
+  const rule = {
+    basicPercent: 50,
+    items: [
+      { allowanceTypeId: 'house', mode: 'percent_basic' as const, value: 10 },
+      { allowanceTypeId: 'medical', mode: 'percent_gross' as const, value: 5 },
+      { allowanceTypeId: 'lunch', mode: 'fixed' as const, value: 1000 },
+    ],
+    remainderAllowanceTypeId: 'other',
+  };
+  const amount = (b: ReturnType<typeof applySalaryStructure>, id: string) =>
+    b.allowances.find((a) => a.allowanceTypeId === id)?.amountBdt;
+
+  it('splits gross by rule and puts the rest in the remainder allowance', () => {
+    const b = applySalaryStructure(30000, rule);
+    expect(b.basicBdt).toBe(15000);
+    expect(amount(b, 'house')).toBe(1500);
+    expect(amount(b, 'medical')).toBe(1500);
+    expect(amount(b, 'lunch')).toBe(1000);
+    expect(amount(b, 'other')).toBe(11000);
+    expect(b.basicBdt + b.allowancesTotalBdt).toBe(30000);
+  });
+
+  it('uses whole taka and always sums to gross on odd amounts', () => {
+    for (const gross of [12345, 9999, 30001, 17777.6]) {
+      const b = applySalaryStructure(gross, rule);
+      const parts = [b.basicBdt, ...b.allowances.map((a) => a.amountBdt)];
+      expect(parts.every((n) => Number.isInteger(n))).toBe(true);
+      expect(parts.reduce((s, n) => s + n, 0)).toBe(Math.round(gross));
+    }
+  });
+
+  it('flags gross too low for fixed parts', () => {
+    const b = applySalaryStructure(1500, rule);
+    expect(b.remainderBdt).toBeLessThan(0);
+    expect(amount(b, 'other')).toBe(0);
+  });
+
+  it('finds the minimum gross and rejects impossible percent totals', () => {
+    const min = minGrossForSalaryStructure(rule)!;
+    expect(applySalaryStructure(min, rule).remainderBdt).toBeGreaterThanOrEqual(0);
+    expect(applySalaryStructure(min - 1, rule).remainderBdt).toBeLessThan(0);
+    expect(
+      minGrossForSalaryStructure({
+        ...rule,
+        items: [{ allowanceTypeId: 'x', mode: 'percent_gross', value: 60 }],
+      }),
+    ).toBeNull();
+    expect(minGrossForSalaryStructure({ ...rule, items: [] })).toBe(0);
   });
 });

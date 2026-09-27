@@ -22,6 +22,8 @@ export type PayrollLineCalcInput = {
   /** Flat per late day; when > 0 overrides org late chunks */
   latePenaltyFlatBdt: number;
   absentDays: number;
+  /** Duty days before joining / after last working date (pro-rata). */
+  notEmployedDays?: number;
   unpaidLeaveDays: number;
   lateCount: number;
   earlyLeaveCount: number;
@@ -37,6 +39,7 @@ export type PayrollLineCalcResult = {
   dayRate: number;
   deductionPoolBdt: number;
   absentDeductionBdt: number;
+  notEmployedDeductionBdt: number;
   unpaidLeaveDeductionBdt: number;
   latePenaltyBdt: number;
   earlyLeaveDeductionBdt: number;
@@ -77,6 +80,51 @@ export function resolveBasicFromGross(input: {
   };
 }
 
+export {
+  applySalaryStructure,
+  minGrossForSalaryStructure,
+  salaryStructurePercentShare,
+  type SalaryStructureBreakdown,
+  type SalaryStructureItemRule,
+  type SalaryStructureRule,
+} from '@laam/types';
+
+
+/**
+ * Days in [from, to] outside the employment window. Calendar mode counts every
+ * day (day rate = pool / days in month); fixed mode counts only duty days
+ * (not weekend, not org holiday), matching how absent days are counted.
+ */
+export function countNotEmployedDays(input: {
+  from: string;
+  to: string;
+  joiningDate?: string | null;
+  lastWorkingDate?: string | null;
+  calendarMode: boolean;
+  weekendDays: number[];
+  holidays: Set<string>;
+}): number {
+  const joining = input.joiningDate?.trim() || null;
+  const last = input.lastWorkingDate?.trim() || null;
+  if (!joining && !last) return 0;
+  let count = 0;
+  const cursor = new Date(`${input.from}T00:00:00.000Z`);
+  const end = new Date(`${input.to}T00:00:00.000Z`);
+  while (cursor <= end) {
+    const ymd = cursor.toISOString().slice(0, 10);
+    const outside =
+      (joining != null && ymd < joining) || (last != null && ymd > last);
+    if (outside) {
+      const dutyDay =
+        !input.weekendDays.includes(cursor.getUTCDay()) &&
+        !input.holidays.has(ymd);
+      if (input.calendarMode || dutyDay) count += 1;
+    }
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return count;
+}
+
 export function calcPayrollLineAmounts(
   input: PayrollLineCalcInput,
   settings: PayrollLineCalcSettings,
@@ -91,6 +139,10 @@ export function calcPayrollLineAmounts(
       : 0;
 
   const absentDeductionBdt = roundMoney(dayRate * input.absentDays);
+  const notEmployedDeductionBdt = Math.min(
+    deductionPoolBdt,
+    roundMoney(dayRate * Math.max(0, input.notEmployedDays ?? 0)),
+  );
   const unpaidLeaveDeductionBdt = roundMoney(dayRate * input.unpaidLeaveDays);
 
   let latePenaltyBdt = 0;
@@ -133,6 +185,7 @@ export function calcPayrollLineAmounts(
   );
   const deductionsBdt = roundMoney(
     absentDeductionBdt +
+      notEmployedDeductionBdt +
       unpaidLeaveDeductionBdt +
       latePenaltyBdt +
       earlyLeaveDeductionBdt +
@@ -152,6 +205,7 @@ export function calcPayrollLineAmounts(
     dayRate,
     deductionPoolBdt,
     absentDeductionBdt,
+    notEmployedDeductionBdt,
     unpaidLeaveDeductionBdt,
     latePenaltyBdt,
     earlyLeaveDeductionBdt,

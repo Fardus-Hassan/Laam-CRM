@@ -45,6 +45,7 @@ import {
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { rbacApi } from '@/features/rbac/api/rbac-api';
+import { HrProfileRequestsCard } from '@/features/self-service/components/hr-profile-requests-card';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
 import { cn } from '@/lib/utils';
 
@@ -431,6 +432,8 @@ export function HrEmployeesPage() {
             </Card>
           ))}
         </div>
+
+        <HrProfileRequestsCard onReviewed={refresh} />
 
         <Card className={ORDER_CARD_CLASS}>
           <CardHeader className={ORDER_SECTION_HEADER_CLASS}>

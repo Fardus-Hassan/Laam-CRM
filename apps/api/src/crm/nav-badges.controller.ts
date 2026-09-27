@@ -8,7 +8,9 @@ import {
 } from '../common/decorators';
 import { AccountingService } from './accounting.service';
 import { AttendanceService } from './attendance.service';
+import { EmployeeSelfServiceService } from './employee-self-service.service';
 import { LeaveService } from './leave.service';
+import { PermissionResolverService } from '../common/permission-resolver.service';
 import { CourierHubService } from './courier-hub.service';
 import { FollowupsService } from './followups.service';
 import { InventoryCatalogService } from './inventory-catalog.service';
@@ -29,7 +31,17 @@ export class NavBadgesController {
     private readonly securityBlocks: SecurityBlocksService,
     private readonly attendance: AttendanceService,
     private readonly leave: LeaveService,
+    private readonly selfService: EmployeeSelfServiceService,
+    private readonly permissions: PermissionResolverService,
   ) {}
+
+  private async profileRequestsCount(orgId: string, userId: string): Promise<number> {
+    const perms = await this.permissions.resolveForUserId(userId);
+    if (!perms.includes('attendance.manage') && !perms.includes('settings.manage')) {
+      return 0;
+    }
+    return this.selfService.pendingCount(orgId);
+  }
 
   @Get('badges')
   @RequirePermissions('orders.view', 'courier.view', 'courier.manage')
@@ -47,6 +59,7 @@ export class NavBadgesController {
         lowStock: 0,
         attendance: 0,
         leave: 0,
+        profileRequests: 0,
       };
     }
 
@@ -60,6 +73,7 @@ export class NavBadgesController {
       lowStock,
       attendance,
       leave,
+      profileRequests,
     ] = await Promise.all([
       this.followups.todayDueCount(orgId).catch(() => 0),
       this.tasks.todayOpenCount(orgId).catch(() => 0),
@@ -70,6 +84,7 @@ export class NavBadgesController {
       this.inventory.lowStockCount(orgId).catch(() => 0),
       this.attendance.todayNavBadgeCount(orgId).catch(() => 0),
       this.leave.pendingCount(orgId, user.userId).catch(() => 0),
+      this.profileRequestsCount(orgId, user.userId).catch(() => 0),
     ]);
 
     return {
@@ -82,6 +97,7 @@ export class NavBadgesController {
       lowStock,
       attendance,
       leave,
+      profileRequests,
     };
   }
 }

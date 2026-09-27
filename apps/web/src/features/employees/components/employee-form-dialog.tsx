@@ -71,6 +71,7 @@ type Draft = {
   department: string;
   designation: string;
   joiningDate: string;
+  lastWorkingDate: string;
   employmentType: EmploymentType | '';
   dateOfBirth: string;
   gender: EmployeeGender | '';
@@ -95,6 +96,7 @@ function emptyDraft(): Draft {
     department: '',
     designation: '',
     joiningDate: '',
+    lastWorkingDate: '',
     employmentType: 'full_time',
     dateOfBirth: '',
     gender: '',
@@ -121,6 +123,7 @@ function toDraft(employee?: AttendanceEmployee | null): Draft {
     department: employee.department ?? '',
     designation: employee.designation ?? '',
     joiningDate: employee.joiningDate ?? '',
+    lastWorkingDate: employee.lastWorkingDate ?? '',
     employmentType: employee.employmentType ?? '',
     dateOfBirth: employee.dateOfBirth ?? '',
     gender: employee.gender ?? '',
@@ -369,6 +372,15 @@ export function EmployeeFormDialog({
       requestAnimationFrame(() => errorRef.current?.focus());
       return;
     }
+    if (
+      draft.joiningDate &&
+      draft.lastWorkingDate &&
+      draft.lastWorkingDate < draft.joiningDate
+    ) {
+      setFormError('Last working date cannot be before the joining date.');
+      requestAnimationFrame(() => errorRef.current?.focus());
+      return;
+    }
 
     const base = {
       name: draft.name.trim() || null,
@@ -378,6 +390,7 @@ export function EmployeeFormDialog({
       department: draft.department.trim() || null,
       designation: draft.designation.trim() || null,
       joiningDate: draft.joiningDate.trim() || null,
+      lastWorkingDate: draft.lastWorkingDate.trim() || null,
       employmentType: draft.employmentType || null,
       dateOfBirth: draft.dateOfBirth.trim() || null,
       gender: draft.gender || null,
@@ -731,6 +744,19 @@ export function EmployeeFormDialog({
                     onChange={(e) => patch('joiningDate', e.target.value)}
                   />
                 </FormField>
+                {editing ? (
+                  <FormField
+                    label="Last working date"
+                    hint="Set when resigning — salary stops after this day"
+                  >
+                    <Input
+                      type="date"
+                      value={draft.lastWorkingDate}
+                      min={draft.joiningDate || undefined}
+                      onChange={(e) => patch('lastWorkingDate', e.target.value)}
+                    />
+                  </FormField>
+                ) : null}
                 <FormField
                   label="Device PIN"
                   hint={

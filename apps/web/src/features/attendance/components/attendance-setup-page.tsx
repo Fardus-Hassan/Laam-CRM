@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { AttendancePolicyCard } from '@/features/attendance/components/attendance-shared';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
+import { SelfServiceSettingsCard } from '@/features/self-service/components/self-service-settings-card';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
 import {
   ORDER_CARD_CLASS,
@@ -97,6 +98,7 @@ export function AttendanceSetupPage() {
                 saving={saving}
                 onSave={handleSave}
               />
+              <SelfServiceSettingsCard canEdit={canEdit} />
             </Can>
 
             {!canEdit ? (

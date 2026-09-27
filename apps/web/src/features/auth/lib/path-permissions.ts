@@ -95,7 +95,10 @@ const EXTRA_DASHBOARD_PATH_RULES: Record<string, PathAccessRule> = {
  * Personal account routes — available to every authenticated user.
  * Page UI still gates admin-only sections (e.g. Staff OTP inbox).
  */
-const AUTHENTICATED_ONLY_PATHS = new Set<string>(['/dashboard/settings/security']);
+const AUTHENTICATED_ONLY_PATHS = new Set<string>([
+  '/dashboard/settings/security',
+  '/dashboard/profile',
+]);
 
 let cachedMap: Map<string, PathAccessRule[]> | null = null;
 

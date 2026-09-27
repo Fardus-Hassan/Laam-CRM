@@ -9,8 +9,9 @@ import type {
   PayrollOrgSettings,
   PayrollPeriod,
   PayrollPeriodStatus,
+  SalaryStructure,
 } from '@laam/types';
-import { PAYROLL_MAX_ALLOWANCE_TYPES } from '@laam/types';
+import { applySalaryStructure, PAYROLL_MAX_ALLOWANCE_TYPES } from '@laam/types';
 import {
   Banknote,
   CheckCircle2,
@@ -56,6 +57,10 @@ import {
 import { payrollApi } from '@/features/payroll/api/payroll-api';
 import { PayrollAllowanceDetailsBlock } from '@/features/payroll/components/payroll-allowance-details';
 import { PayrollIncentiveDetailsBlock } from '@/features/payroll/components/payroll-incentive-details';
+import {
+  SalaryStructureCard,
+  SalaryStructurePreview,
+} from '@/features/payroll/components/salary-structure-card';
 import {
   buildPayrollLineColumns,
   buildSalaryProfileColumns,
@@ -156,9 +161,31 @@ export function HrPayrollPage() {
     PayrollAllowanceType[]
   >([]);
   const [newAllowanceName, setNewAllowanceName] = React.useState('');
+  const [salaryStructure, setSalaryStructure] =
+    React.useState<SalaryStructure | null>(null);
 
   const activeAllowanceTypes = React.useMemo(
     () => allowanceTypes.filter((t) => t.isActive),
+    [allowanceTypes],
+  );
+
+  const structureOn = Boolean(
+    salaryStructure?.enabled && salaryStructure.remainderAllowanceTypeId,
+  );
+  const structurePreview = React.useMemo(() => {
+    if (!salaryStructure?.enabled || !salaryStructure.remainderAllowanceTypeId) {
+      return null;
+    }
+    const gross = Number(grossBdt) || 0;
+    if (gross <= 0) return null;
+    return applySalaryStructure(gross, {
+      basicPercent: salaryStructure.basicPercent,
+      items: salaryStructure.items,
+      remainderAllowanceTypeId: salaryStructure.remainderAllowanceTypeId,
+    });
+  }, [salaryStructure, grossBdt]);
+  const allowanceName = React.useCallback(
+    (id: string) => allowanceTypes.find((t) => t.id === id)?.name ?? 'Allowance',
     [allowanceTypes],
   );
 
@@ -186,14 +213,16 @@ export function HrPayrollPage() {
   const refresh = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [periodList, orgSettings, types] = await Promise.all([
+      const [periodList, orgSettings, types, structure] = await Promise.all([
         payrollApi.listPeriods(),
         payrollApi.getSettings(),
         payrollApi.listAllowanceTypes(),
+        payrollApi.getSalaryStructure(),
       ]);
       setPeriods(periodList);
       setSettings(orgSettings);
       setAllowanceTypes(types);
+      setSalaryStructure(structure);
       try {
         const detail = await payrollApi.getPeriod(yearMonth);
         setPeriod(detail);
@@ -418,8 +447,36 @@ export function HrPayrollPage() {
       toast.error('Select an employee');
       return;
     }
+    if (structurePreview && structurePreview.remainderBdt < 0) {
+      toast.error(
+        `Gross is too low for the salary structure${
+          salaryStructure?.minGrossBdt
+            ? ` — minimum ৳${money(salaryStructure.minGrossBdt)}`
+            : ''
+        }`,
+      );
+      return;
+    }
+    if (structureOn && !(Number(grossBdt) > 0)) {
+      toast.error('Enter the gross salary');
+      return;
+    }
     setBusy(true);
     try {
+      if (structureOn && structurePreview) {
+        await payrollApi.upsertProfile({
+          employeeId: editEmployeeId,
+          grossBdt: structurePreview.grossBdt,
+          basicBdt: structurePreview.basicBdt,
+          basicPercent: null,
+          expectedWorkingDays: Number(expectedWorkingDays) || 26,
+          latePenaltyBdt: Number(latePenaltyBdt) || 0,
+          effectiveFrom,
+        });
+        toast.success('Salary profile saved');
+        await refreshProfiles();
+        return;
+      }
       const gross = Number(grossBdt) || 0;
       const pct =
         basicPercent.trim() === '' ? null : Number(basicPercent) || 0;
@@ -859,6 +916,16 @@ export function HrPayrollPage() {
                                     'Absent deduction',
                                     selectedLine.absentDeductionBdt,
                                   ],
+                                  ...((selectedLine.notEmployedDeductionBdt ??
+                                    0) > 0
+                                    ? ([
+                                        [
+                                          `Not employed (${selectedLine.notEmployedDays ?? 0} days)`,
+                                          selectedLine.notEmployedDeductionBdt ??
+                                            0,
+                                        ],
+                                      ] as [string, number][])
+                                    : []),
                                   [
                                     'Unpaid leave deduction',
                                     selectedLine.unpaidLeaveDeductionBdt,
@@ -943,6 +1010,14 @@ export function HrPayrollPage() {
                       ['Attendance bonus', selectedLine.attendanceBonusBdt],
                       ['Special bonus', selectedLine.specialBonusBdt],
                       ['Absent deduction', selectedLine.absentDeductionBdt],
+                      ...((selectedLine.notEmployedDeductionBdt ?? 0) > 0
+                        ? ([
+                            [
+                              `Not employed (${selectedLine.notEmployedDays ?? 0} days)`,
+                              selectedLine.notEmployedDeductionBdt ?? 0,
+                            ],
+                          ] as [string, number][])
+                        : []),
                       [
                         'Unpaid leave deduction',
                         selectedLine.unpaidLeaveDeductionBdt,
@@ -1034,6 +1109,7 @@ export function HrPayrollPage() {
                           const nextGross = e.target.value;
                           setGrossBdt(nextGross);
                           if (
+                            !structureOn &&
                             Number(nextGross) > 0 &&
                             basicPercent.trim() !== ''
                           ) {
@@ -1049,6 +1125,8 @@ export function HrPayrollPage() {
                         }}
                       />
                     </FormField>
+                    {structureOn ? null : (
+                    <>
                     <FormField label="Basic % of gross">
                       <Input
                         type="number"
@@ -1144,6 +1222,8 @@ export function HrPayrollPage() {
                         </div>
                       );
                     })}
+                    </>
+                    )}
                     <FormField label="Late flat penalty per late day (BDT)">
                       <Input
                         type="number"
@@ -1156,11 +1236,28 @@ export function HrPayrollPage() {
                       </p>
                     </FormField>
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    Set gross + basic % to derive basic automatically. Allowances
-                    can be fixed ৳ or % of basic/gross. Names come from Rules →
-                    Org allowances (max {PAYROLL_MAX_ALLOWANCE_TYPES}).
-                  </p>
+                  {structureOn ? (
+                    <div className="space-y-2 rounded-lg bg-muted/40 p-3">
+                      <p className="text-xs text-muted-foreground">
+                        Salary structure is on — enter gross only. Basic and
+                        allowances follow Rules → Salary structure.
+                      </p>
+                      {structurePreview ? (
+                        <SalaryStructurePreview
+                          breakdown={structurePreview}
+                          typeName={allowanceName}
+                        />
+                      ) : null}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      Set gross + basic % to derive basic automatically.
+                      Allowances can be fixed ৳ or % of basic/gross. Names come
+                      from Rules → Org allowances (max{' '}
+                      {PAYROLL_MAX_ALLOWANCE_TYPES}). Turn on Rules → Salary
+                      structure to split everyone&apos;s gross automatically.
+                    </p>
+                  )}
                   <Button
                     size="sm"
                     disabled={busy || !editEmployeeId}
@@ -1232,6 +1329,12 @@ export function HrPayrollPage() {
 
         {tab === 'settings' ? (
           <div className="space-y-4">
+            <SalaryStructureCard
+              structure={salaryStructure}
+              allowanceTypes={activeAllowanceTypes}
+              canManage={canManage}
+              onSaved={setSalaryStructure}
+            />
             <Card className={ORDER_CARD_CLASS}>
               <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
                 <CardTitle className="text-sm">

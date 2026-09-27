@@ -11,6 +11,7 @@ import {
   LogOut,
   Settings,
   Shield,
+  UserRound,
 } from 'lucide-react';
 import { useAuth } from '@/features/auth/hooks/use-auth';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
@@ -25,7 +26,6 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -88,8 +88,12 @@ function UserMenuDropdownContent() {
 
   return (
     <>
-      <DropdownMenuLabel className="p-0 font-normal">
-        <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
+      <DropdownMenuItem asChild className="p-0 font-normal">
+        <Link
+          href="/dashboard/profile"
+          className="flex items-center gap-2 px-2 py-1.5 text-left text-sm"
+          title="View my profile"
+        >
           <UserAvatar
             name={user.name}
             avatarUrl={user.avatarUrl}
@@ -104,10 +108,16 @@ function UserMenuDropdownContent() {
               </span>
             ) : null}
           </div>
-        </div>
-      </DropdownMenuLabel>
+        </Link>
+      </DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuGroup>
+        <DropdownMenuItem asChild>
+          <Link href="/dashboard/profile">
+            <UserRound />
+            My profile
+          </Link>
+        </DropdownMenuItem>
         {showDashboard ? (
           <DropdownMenuItem asChild>
             <Link href="/dashboard">

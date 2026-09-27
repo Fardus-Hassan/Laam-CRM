@@ -1,4 +1,5 @@
 import {
+  applyEmploymentWindow,
   ATTENDANCE_TIMEZONE,
   buildAttendanceTodayAlerts,
   buildDailyRow,
@@ -277,6 +278,75 @@ describe('attendance-daily.util', () => {
       leaveDayPart: 'am',
     });
     expect(row.status).toBe('leave');
+    expect(row.halfDayAbsent).toBe(false);
+  });
+
+  it('flags the missing other half of a half-day leave as 0.5 absent once the day is over', () => {
+    const base = {
+      date: '2026-09-09',
+      employeeId: 'e1',
+      employeeName: 'Rafi',
+      devicePin: '1001',
+      punches: [] as Date[],
+      policy: FALLBACK_ATTENDANCE_POLICY,
+      leaveDayPart: 'am' as const,
+    };
+    const open = buildDailyRow(base);
+    expect(open.halfDayAbsent).toBe(false);
+
+    const closed = buildDailyRow({ ...base, dayClosed: true });
+    expect(closed.status).toBe('leave');
+    expect(closed.halfDayAbsent).toBe(true);
+
+    const summary = summarizeDailyRows([closed], '2026-09-09', '2026-09-09');
+    expect(summary.totalAbsent).toBe(0.5);
+    expect(summary.totalApprovedLeave).toBe(0.5);
+
+    const worked = buildDailyRow({
+      ...base,
+      dayClosed: true,
+      punches: [new Date('2026-09-09T09:00:00.000Z')], // 15:00 BD
+    });
+    expect(worked.status).toBe('present');
+    expect(worked.halfDayAbsent).toBe(false);
+  });
+
+  it('marks days outside the employment window as not employed (not absent)', () => {
+    const absent = buildDailyRow({
+      date: '2026-09-09',
+      employeeId: 'e1',
+      employeeName: 'Rafi',
+      devicePin: '1001',
+      punches: [],
+      policy: FALLBACK_ATTENDANCE_POLICY,
+    });
+    expect(absent.status).toBe('absent');
+
+    const beforeJoin = applyEmploymentWindow(absent, { joiningDate: '2026-09-15' });
+    expect(beforeJoin.status).toBe('not_employed');
+    const afterExit = applyEmploymentWindow(absent, { lastWorkingDate: '2026-09-05' });
+    expect(afterExit.status).toBe('not_employed');
+    const inside = applyEmploymentWindow(absent, {
+      joiningDate: '2026-09-01',
+      lastWorkingDate: '2026-09-09',
+    });
+    expect(inside.status).toBe('absent');
+
+    const summary = summarizeDailyRows([beforeJoin], '2026-09-09', '2026-09-09');
+    expect(summary.totalAbsent).toBe(0);
+    expect(summary.totalWorkingDays).toBe(0);
+
+    const punched = buildDailyRow({
+      date: '2026-09-09',
+      employeeId: 'e1',
+      employeeName: 'Rafi',
+      devicePin: '1001',
+      punches: [new Date('2026-09-09T04:00:00.000Z')],
+      policy: FALLBACK_ATTENDANCE_POLICY,
+    });
+    expect(
+      applyEmploymentWindow(punched, { joiningDate: '2026-09-15' }).status,
+    ).toBe('present');
   });
 
   it('marks AM leave as present when afternoon punch exists', () => {

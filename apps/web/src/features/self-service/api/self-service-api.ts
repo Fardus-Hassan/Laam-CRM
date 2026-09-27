@@ -1,0 +1,67 @@
+import type {
+  BulkApproveProfileRequestsResult,
+  EmployeeProfileChangeRequest,
+  EmployeeSelfServiceSettings,
+  MyProfileUpdateResult,
+  ReviewProfileChangeRequestPayload,
+  UpdateEmployeeSelfServiceSettingsPayload,
+  UpdateMyProfilePayload,
+} from '@laam/types';
+
+import { apiRequest } from '@/lib/api/client';
+
+const base = '/crm/hr/self-service';
+
+export const selfServiceApi = {
+  getSettings: () => apiRequest<EmployeeSelfServiceSettings>(`${base}/settings`),
+  saveSettings: (payload: UpdateEmployeeSelfServiceSettingsPayload) =>
+    apiRequest<EmployeeSelfServiceSettings>(`${base}/settings`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  me: () =>
+    apiRequest<{
+      settings: EmployeeSelfServiceSettings;
+      requests: EmployeeProfileChangeRequest[];
+    }>(`${base}/me`),
+  updateMyProfile: (payload: UpdateMyProfilePayload) =>
+    apiRequest<MyProfileUpdateResult>(`${base}/me/profile`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  uploadMyPhoto: (file: File) => {
+    const body = new FormData();
+    body.append('file', file);
+    return apiRequest<MyProfileUpdateResult>(`${base}/me/photo`, {
+      method: 'POST',
+      body,
+      json: false,
+    });
+  },
+  cancelMyRequest: (id: string) =>
+    apiRequest<EmployeeProfileChangeRequest>(`${base}/me/requests/${id}/cancel`, {
+      method: 'POST',
+    }),
+  listRequests: (params?: { status?: string; employeeId?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.status) q.set('status', params.status);
+    if (params?.employeeId) q.set('employeeId', params.employeeId);
+    const suffix = q.toString() ? `?${q.toString()}` : '';
+    return apiRequest<EmployeeProfileChangeRequest[]>(`${base}/requests${suffix}`);
+  },
+  approve: (id: string, payload?: ReviewProfileChangeRequestPayload) =>
+    apiRequest<EmployeeProfileChangeRequest>(`${base}/requests/${id}/approve`, {
+      method: 'POST',
+      body: JSON.stringify(payload ?? {}),
+    }),
+  bulkApprove: (ids: string[]) =>
+    apiRequest<BulkApproveProfileRequestsResult>(`${base}/requests/bulk-approve`, {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    }),
+  reject: (id: string, payload?: ReviewProfileChangeRequestPayload) =>
+    apiRequest<EmployeeProfileChangeRequest>(`${base}/requests/${id}/reject`, {
+      method: 'POST',
+      body: JSON.stringify(payload ?? {}),
+    }),
+};

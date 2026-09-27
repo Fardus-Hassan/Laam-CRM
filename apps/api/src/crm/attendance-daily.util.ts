@@ -210,6 +210,11 @@ export function buildDailyRow(input: {
    * Explicit on-duty roster for this day — weekend no longer excuses absence.
    */
   rosteredOnDuty?: boolean;
+  /**
+   * Day is over, so a half-day leave with no punch in the other half is a
+   * 0.5-day absence. Leave false for today / future (the other half may still come).
+   */
+  dayClosed?: boolean;
 }): AttendanceDailyRow {
   const policy = {
     ...FALLBACK_ATTENDANCE_POLICY,
@@ -316,6 +321,15 @@ export function buildDailyRow(input: {
     leaveMeta?.requestStatus ?? (leavePart ? ('approved' as const) : null);
   const leaveDayPartOut = leaveMeta?.dayPart ?? leavePart ?? null;
   const leaveIsUnpaid = leaveMeta?.isUnpaid ?? false;
+  const excusedDay =
+    Boolean(input.isHoliday) ||
+    Boolean(input.isRosterOff) ||
+    (weekend && !input.rosteredOnDuty);
+  const halfDayAbsent =
+    Boolean(input.dayClosed) &&
+    status === 'leave' &&
+    (leavePart === 'am' || leavePart === 'pm') &&
+    !excusedDay;
 
   return {
     date: input.date,
@@ -339,22 +353,58 @@ export function buildDailyRow(input: {
     leaveRequestStatus,
     leaveDayPart: leaveDayPartOut,
     leaveIsUnpaid,
-    displayStatus: computeDisplayStatus(status, leaveMeta),
+    halfDayAbsent,
+    displayStatus: computeDisplayStatus(status, leaveMeta, halfDayAbsent),
+  };
+}
+
+/**
+ * Days outside the employment window (before joining / after last working date)
+ * are not duty days. Punches still win (evidence the person worked).
+ */
+export function applyEmploymentWindow(
+  row: AttendanceDailyRow,
+  window: { joiningDate?: string | null; lastWorkingDate?: string | null },
+): AttendanceDailyRow {
+  const joining = window.joiningDate?.trim() || null;
+  const last = window.lastWorkingDate?.trim() || null;
+  const outside =
+    (joining != null && row.date < joining) ||
+    (last != null && row.date > last);
+  if (!outside || row.status === 'present') return row;
+  return {
+    ...row,
+    status: 'not_employed',
+    lateMinutes: 0,
+    earlyLeaveMinutes: 0,
+    overtimeMinutes: 0,
+    isLate: false,
+    isEarlyLeave: false,
+    isOvertime: false,
+    halfDayAbsent: false,
+    leaveTypeName: null,
+    leaveRequestStatus: null,
+    leaveDayPart: null,
+    leaveIsUnpaid: false,
+    displayStatus: 'Not employed',
   };
 }
 
 function computeDisplayStatus(
   status: AttendanceDayStatus,
   leaveMeta: AttendanceLeaveDayMeta | null,
+  halfDayAbsent = false,
 ): string {
   if (status === 'present') return 'Present';
   if (status === 'weekend') return 'Weekend';
   if (status === 'holiday') return 'Holiday';
   if (status === 'no_shift') return 'no_shift';
   if (status === 'upcoming') return '—';
+  if (status === 'not_employed') return 'Not employed';
 
   const typeName = leaveMeta?.leaveTypeName?.trim() || 'Leave';
   if (status === 'leave') {
+    if (halfDayAbsent) return `Half ${typeName} · Other half absent`;
     return `Out · ${typeName} · Approved`;
   }
   if (status === 'absent') {
@@ -391,6 +441,7 @@ export function summarizeDailyRows(
   for (const row of rows) {
     if (row.status === 'present') presentDays += 1;
     if (row.status === 'absent') absentDays += 1;
+    if (row.halfDayAbsent) absentDays += 0.5;
     if (row.status === 'weekend') weekendDays += 1;
     if (row.isLate) lateCheckIns += 1;
     if (row.isEarlyLeave) earlyCheckOuts += 1;
@@ -405,7 +456,8 @@ export function summarizeDailyRows(
       row.status !== 'weekend' &&
       row.status !== 'holiday' &&
       row.status !== 'no_shift' &&
-      row.status !== 'upcoming'
+      row.status !== 'upcoming' &&
+      row.status !== 'not_employed'
     ) {
       totalWorkingDays += 1;
     }

@@ -735,7 +735,12 @@ export class AttendanceController {
     file: { buffer: Buffer; mimetype: string; size: number; originalname: string },
   ) {
     this.attendance.requireOrg(user.organizationId);
-    return this.attendance.uploadEmployeePhoto(user.organizationId!, id, file);
+    return this.attendance.uploadEmployeePhoto(
+      user.organizationId!,
+      id,
+      file,
+      user.userId,
+    );
   }
 
   @Get('punches')

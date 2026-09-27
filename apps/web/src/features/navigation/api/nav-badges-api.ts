@@ -18,6 +18,7 @@ export type NavBadges = {
   lowStock: number;
   attendance: number;
   leave: number;
+  profileRequests: number;
 };
 
 export type NavBadgesApi = {
@@ -38,6 +39,7 @@ function readBadgesSync(): NavBadges {
     lowStock: live.lowStock ?? getLowStockCount(),
     attendance: live.attendance ?? 0,
     leave: live.leave ?? 0,
+    profileRequests: live.profileRequests ?? 0,
   };
 }
 
