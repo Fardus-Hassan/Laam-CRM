@@ -2241,6 +2241,11 @@ model PayrollOrgSettings {
   overtimeMultiplier   Float     @default(1.5)
   /// Staff purchase approve must be a different user than creator
   ppcRequireSeparateApprover Boolean @default(true)
+  /// Org salary structure: { enabled, basicPercent, items[], remainderAllowanceTypeId }.
+  /// When enabled every profile's basic/allowances are derived from its gross.
+  salaryStructureJson          Json?
+  salaryStructureUpdatedAt     DateTime?
+  salaryStructureUpdatedByUserId String?
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 

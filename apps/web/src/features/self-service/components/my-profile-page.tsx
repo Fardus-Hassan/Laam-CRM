@@ -185,11 +185,8 @@ export function MyProfilePage() {
   const isOpen = Boolean(settings?.isOpenNow);
   const modeOf = (field: SelfServiceProfileField) =>
     settings?.fieldModes[field] ?? 'locked';
-  const canEditField = (field: SelfServiceProfileField) => {
-    const mode = modeOf(field);
-    if (!isOpen || mode === 'locked') return false;
-    return !(mode === 'approval' && pending);
-  };
+  const canEditField = (field: SelfServiceProfileField) =>
+    isOpen && modeOf(field) !== 'locked';
   const anyEditable = TEXT_FIELDS.some(canEditField);
   const notice = windowNotice(settings, today);
 
@@ -244,13 +241,6 @@ export function MyProfilePage() {
           `Saved: ${res.applied.map((f) => SELF_SERVICE_FIELD_LABELS[f]).join(', ')}`,
         );
       }
-      if (res.pendingApproval.length) {
-        toast.info(
-          `Sent to HR for approval: ${res.pendingApproval
-            .map((f) => SELF_SERVICE_FIELD_LABELS[f])
-            .join(', ')}`,
-        );
-      }
       setEditing(false);
       await refresh();
     } catch (error) {
@@ -264,10 +254,8 @@ export function MyProfilePage() {
     if (!file) return;
     setUploading(true);
     try {
-      const res = await selfServiceApi.uploadMyPhoto(file);
-      toast.success(
-        res.pendingApproval.length ? 'Photo sent to HR for approval' : 'Photo updated',
-      );
+      await selfServiceApi.uploadMyPhoto(file);
+      toast.success('Photo updated');
       await refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Upload failed');
@@ -375,11 +363,7 @@ export function MyProfilePage() {
                         variant="secondary"
                         className="absolute -bottom-1 -right-1 size-8 rounded-full border"
                         disabled={uploading}
-                        title={
-                          modeOf('photo') === 'approval'
-                            ? 'Change photo (HR approval)'
-                            : 'Change photo'
-                        }
+                        title="Change photo"
                         onClick={() => fileRef.current?.click()}
                       >
                         <Camera className="size-4" />
@@ -516,7 +500,6 @@ export function MyProfilePage() {
                     className={cn(ORDER_SECTION_BODY_CLASS, 'grid gap-4 sm:grid-cols-2')}
                   >
                     {TEXT_FIELDS.map((field) => {
-                      const mode = modeOf(field);
                       const editable = canEditField(field);
                       const label = SELF_SERVICE_FIELD_LABELS[field];
                       if (editing && editable) {
@@ -525,11 +508,7 @@ export function MyProfilePage() {
                             key={field}
                             label={label}
                             error={errors[field]}
-                            hint={
-                              [mode === 'approval' ? 'Needs HR approval' : null, FIELD_HINTS[field]]
-                                .filter(Boolean)
-                                .join(' · ') || undefined
-                            }
+                            hint={FIELD_HINTS[field]}
                             className={field === 'address' ? 'sm:col-span-2' : undefined}
                           >
                             {renderFieldInput(field)}

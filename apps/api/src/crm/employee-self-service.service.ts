@@ -28,7 +28,6 @@ import {
 
 import { PrismaService } from '../prisma/prisma.service';
 import { ATTENDANCE_TIMEZONE, formatDateInTimeZone } from './attendance-daily.util';
-import { isUniqueConstraintError } from './inventory-shared';
 import { NotificationsService } from './notifications.service';
 import { ObjectStorageService } from './object-storage.service';
 
@@ -39,9 +38,6 @@ export const SELF_SERVICE_TEXT_FIELDS: TextField[] = SELF_SERVICE_PROFILE_FIELDS
 );
 
 const PROFILE_HREF = '/dashboard/profile';
-const HR_REVIEW_HREF = '/dashboard/hr/employees?tab=profile-requests';
-const PENDING_CONFLICT_MESSAGE =
-  'You already have changes waiting for HR approval. Cancel them or wait for review.';
 const ALREADY_REVIEWED_MESSAGE =
   'This request was already reviewed or cancelled. Refresh to see the latest.';
 
@@ -97,7 +93,9 @@ export function normalizeFieldModes(raw: unknown): SelfServiceFieldModes {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const out = { ...DEFAULT_SELF_SERVICE_FIELD_MODES };
   for (const field of SELF_SERVICE_PROFILE_FIELDS) {
-    const parsed = selfServiceFieldModeSchema.safeParse(src[field]);
+    // Legacy "approval" mode: HR allowed the field, so it is editable now.
+    const raw = src[field] === 'approval' ? 'direct' : src[field];
+    const parsed = selfServiceFieldModeSchema.safeParse(raw);
     if (parsed.success) out[field] = parsed.data;
   }
   return out;
@@ -307,14 +305,6 @@ export class EmployeeSelfServiceService {
     return settings;
   }
 
-  private async assertNoPending(organizationId: string, employeeId: string) {
-    const pending = await this.prisma.employeeProfileChangeRequest.findFirst({
-      where: { organizationId, employeeId, status: 'pending' },
-      select: { id: true },
-    });
-    if (pending) throw new ConflictException(PENDING_CONFLICT_MESSAGE);
-  }
-
   async updateMyProfile(
     organizationId: string,
     userId: string,
@@ -323,70 +313,38 @@ export class EmployeeSelfServiceService {
     const settings = await this.requireOpen(organizationId);
     const employee = await this.requireMyEmployee(organizationId, userId);
 
-    const direct: ProfileChangeItem[] = [];
-    const approval: ProfileChangeItem[] = [];
+    const changes: ProfileChangeItem[] = [];
     for (const field of SELF_SERVICE_TEXT_FIELDS) {
       if (payload[field] === undefined) continue;
       const next = cleanText(payload[field]);
       const prev = cleanText(employee[field]);
       if (next === prev) continue;
-      const mode = settings.fieldModes[field];
-      if (mode === 'locked') {
+      if (settings.fieldModes[field] === 'locked') {
         throw new ForbiddenException(
           `${SELF_SERVICE_FIELD_LABELS[field]} can't be changed here — ask HR.`,
         );
       }
-      (mode === 'direct' ? direct : approval).push({ field, from: prev, to: next });
+      changes.push({ field, from: prev, to: next });
     }
 
-    if (!direct.length && !approval.length) {
-      return { applied: [], pendingApproval: [] };
-    }
-    if (approval.length) await this.assertNoPending(organizationId, employee.id);
+    if (!changes.length) return { applied: [], pendingApproval: [] };
 
-    try {
-      await this.prisma.$transaction(async (tx) => {
-        if (direct.length) {
-          await tx.attendanceEmployee.update({
-            where: { id: employee.id },
-            data: Object.fromEntries(direct.map((c) => [c.field, c.to])),
-          });
-          await tx.employeeProfileChangeRequest.create({
-            data: {
-              organizationId,
-              employeeId: employee.id,
-              requestedByUserId: userId,
-              changes: direct,
-              status: 'applied',
-            },
-          });
-        }
-        if (approval.length) {
-          await tx.employeeProfileChangeRequest.create({
-            data: {
-              organizationId,
-              employeeId: employee.id,
-              requestedByUserId: userId,
-              changes: approval,
-              status: 'pending',
-            },
-          });
-        }
-      });
-    } catch (error) {
-      if (isUniqueConstraintError(error)) {
-        throw new ConflictException(PENDING_CONFLICT_MESSAGE);
-      }
-      throw error;
-    }
-
-    if (approval.length) {
-      this.notifyHrPending(organizationId, userId, employee.name, approval);
-    }
-    return {
-      applied: direct.map((c) => c.field),
-      pendingApproval: approval.map((c) => c.field),
-    };
+    await this.prisma.$transaction([
+      this.prisma.attendanceEmployee.update({
+        where: { id: employee.id },
+        data: Object.fromEntries(changes.map((c) => [c.field, c.to])),
+      }),
+      this.prisma.employeeProfileChangeRequest.create({
+        data: {
+          organizationId,
+          employeeId: employee.id,
+          requestedByUserId: userId,
+          changes,
+          status: 'applied',
+        },
+      }),
+    ]);
+    return { applied: changes.map((c) => c.field), pendingApproval: [] };
   }
 
   async uploadMyPhoto(
@@ -396,11 +354,9 @@ export class EmployeeSelfServiceService {
   ): Promise<MyProfileUpdateResult> {
     const settings = await this.requireOpen(organizationId);
     const employee = await this.requireMyEmployee(organizationId, userId);
-    const mode = settings.fieldModes.photo;
-    if (mode === 'locked') {
+    if (settings.fieldModes.photo === 'locked') {
       throw new ForbiddenException("Photo can't be changed here — ask HR.");
     }
-    if (mode === 'approval') await this.assertNoPending(organizationId, employee.id);
 
     const uploaded = await this.storage.uploadEmployeePhoto(
       organizationId,
@@ -413,7 +369,7 @@ export class EmployeeSelfServiceService {
       to: uploaded.url,
     };
 
-    if (mode === 'direct') {
+    try {
       await this.prisma.$transaction([
         this.prisma.attendanceEmployee.update({
           where: { id: employee.id },
@@ -429,33 +385,14 @@ export class EmployeeSelfServiceService {
           },
         }),
       ]);
-      if (employee.imageKey && employee.imageKey !== uploaded.key) {
-        await this.storage.deleteObject(employee.imageKey).catch(() => undefined);
-      }
-      return { applied: ['photo'], pendingApproval: [] };
-    }
-
-    try {
-      await this.prisma.employeeProfileChangeRequest.create({
-        data: {
-          organizationId,
-          employeeId: employee.id,
-          requestedByUserId: userId,
-          changes: [change],
-          photoUrl: uploaded.url,
-          photoKey: uploaded.key,
-          status: 'pending',
-        },
-      });
     } catch (error) {
       await this.storage.deleteObject(uploaded.key).catch(() => undefined);
-      if (isUniqueConstraintError(error)) {
-        throw new ConflictException(PENDING_CONFLICT_MESSAGE);
-      }
       throw error;
     }
-    this.notifyHrPending(organizationId, userId, employee.name, [change]);
-    return { applied: [], pendingApproval: ['photo'] };
+    if (employee.imageKey && employee.imageKey !== uploaded.key) {
+      await this.storage.deleteObject(employee.imageKey).catch(() => undefined);
+    }
+    return { applied: ['photo'], pendingApproval: [] };
   }
 
   async listMyRequests(
@@ -692,22 +629,6 @@ export class EmployeeSelfServiceService {
   }
 
   // ── helpers ───────────────────────────────────────────────────────────────
-
-  private notifyHrPending(
-    organizationId: string,
-    requesterUserId: string,
-    employeeName: string,
-    changes: ProfileChangeItem[],
-  ) {
-    this.notifications.notifySafe({
-      organizationId,
-      type: 'hr_profile_request',
-      title: `Profile change — ${employeeName}`,
-      body: `Waiting for approval: ${fieldList(changes)}`,
-      href: HR_REVIEW_HREF,
-      excludeUserId: requesterUserId,
-    });
-  }
 
   private parseChanges(raw: Prisma.JsonValue): ProfileChangeItem[] {
     if (!Array.isArray(raw)) return [];

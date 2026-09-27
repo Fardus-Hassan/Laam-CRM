@@ -9,6 +9,7 @@ import * as classTransformer from 'class-transformer';
 import * as classValidator from 'class-validator';
 import { AppModule } from './app/app.module';
 import { isPlatformCorsHost } from './common/tenant.util';
+import { ZodExceptionFilter } from './common/zod-exception.filter';
 
 function isAllowedOrigin(origin: string | undefined): boolean {
   if (!origin) {
@@ -66,6 +67,7 @@ async function bootstrap() {
       validatorPackage: classValidator,
     }),
   );
+  app.useGlobalFilters(new ZodExceptionFilter());
   app.enableCors({
     origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
       if (isAllowedOrigin(origin)) {

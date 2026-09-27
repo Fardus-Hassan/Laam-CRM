@@ -80,6 +80,16 @@ export function resolveBasicFromGross(input: {
   };
 }
 
+export {
+  applySalaryStructure,
+  minGrossForSalaryStructure,
+  salaryStructurePercentShare,
+  type SalaryStructureBreakdown,
+  type SalaryStructureItemRule,
+  type SalaryStructureRule,
+} from '@laam/types';
+
+
 /**
  * Days in [from, to] outside the employment window. Calendar mode counts every
  * day (day rate = pool / days in month); fixed mode counts only duty days

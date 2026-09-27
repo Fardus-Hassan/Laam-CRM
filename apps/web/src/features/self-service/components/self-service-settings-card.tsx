@@ -98,8 +98,9 @@ export function SelfServiceSettingsCard({ canEdit }: { canEdit: boolean }) {
         <div>
           <CardTitle className="text-sm">Employee profile self-service</CardTitle>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Let employees update their own details from My profile. You choose which fields
-            and when. Employees are notified when you open editing.
+            Let employees update their own details from My profile. Fields you allow save
+            immediately — no approval needed. Every change is kept in history, and employees
+            are notified when you open editing.
           </p>
         </div>
         {settings ? (

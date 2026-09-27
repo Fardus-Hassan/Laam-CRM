@@ -1,6 +1,8 @@
 import {
+  applySalaryStructure,
   calcPayrollLineAmounts,
   countNotEmployedDays,
+  minGrossForSalaryStructure,
   resolveBasicFromGross,
   roundMoney,
 } from './payroll-line-calc.util';
@@ -367,5 +369,57 @@ describe('payroll-line-calc.util', () => {
       roundMoney(20000 + 6000 + 1000 + 500 + r.overtimePayBdt),
     );
     expect(r.netBdt).toBe(roundMoney(r.grossBdt - r.deductionsBdt));
+  });
+});
+
+describe('salary structure', () => {
+  const rule = {
+    basicPercent: 50,
+    items: [
+      { allowanceTypeId: 'house', mode: 'percent_basic' as const, value: 10 },
+      { allowanceTypeId: 'medical', mode: 'percent_gross' as const, value: 5 },
+      { allowanceTypeId: 'lunch', mode: 'fixed' as const, value: 1000 },
+    ],
+    remainderAllowanceTypeId: 'other',
+  };
+  const amount = (b: ReturnType<typeof applySalaryStructure>, id: string) =>
+    b.allowances.find((a) => a.allowanceTypeId === id)?.amountBdt;
+
+  it('splits gross by rule and puts the rest in the remainder allowance', () => {
+    const b = applySalaryStructure(30000, rule);
+    expect(b.basicBdt).toBe(15000);
+    expect(amount(b, 'house')).toBe(1500);
+    expect(amount(b, 'medical')).toBe(1500);
+    expect(amount(b, 'lunch')).toBe(1000);
+    expect(amount(b, 'other')).toBe(11000);
+    expect(b.basicBdt + b.allowancesTotalBdt).toBe(30000);
+  });
+
+  it('uses whole taka and always sums to gross on odd amounts', () => {
+    for (const gross of [12345, 9999, 30001, 17777.6]) {
+      const b = applySalaryStructure(gross, rule);
+      const parts = [b.basicBdt, ...b.allowances.map((a) => a.amountBdt)];
+      expect(parts.every((n) => Number.isInteger(n))).toBe(true);
+      expect(parts.reduce((s, n) => s + n, 0)).toBe(Math.round(gross));
+    }
+  });
+
+  it('flags gross too low for fixed parts', () => {
+    const b = applySalaryStructure(1500, rule);
+    expect(b.remainderBdt).toBeLessThan(0);
+    expect(amount(b, 'other')).toBe(0);
+  });
+
+  it('finds the minimum gross and rejects impossible percent totals', () => {
+    const min = minGrossForSalaryStructure(rule)!;
+    expect(applySalaryStructure(min, rule).remainderBdt).toBeGreaterThanOrEqual(0);
+    expect(applySalaryStructure(min - 1, rule).remainderBdt).toBeLessThan(0);
+    expect(
+      minGrossForSalaryStructure({
+        ...rule,
+        items: [{ allowanceTypeId: 'x', mode: 'percent_gross', value: 60 }],
+      }),
+    ).toBeNull();
+    expect(minGrossForSalaryStructure({ ...rule, items: [] })).toBe(0);
   });
 });

@@ -41,8 +41,8 @@ export const SELF_SERVICE_ALWAYS_LOCKED_LABELS = [
   'Salary & payroll',
 ] as const;
 
-/** locked = read-only · direct = saves immediately · approval = waits for HR */
-export const selfServiceFieldModeSchema = z.enum(['locked', 'direct', 'approval']);
+/** locked = read-only · direct = employee edits and it saves immediately */
+export const selfServiceFieldModeSchema = z.enum(['locked', 'direct']);
 export type SelfServiceFieldMode = z.infer<typeof selfServiceFieldModeSchema>;
 
 export const DEFAULT_SELF_SERVICE_FIELD_MODES: Record<
@@ -53,10 +53,10 @@ export const DEFAULT_SELF_SERVICE_FIELD_MODES: Record<
   address: 'direct',
   emergencyContactName: 'direct',
   emergencyContactPhone: 'direct',
-  dateOfBirth: 'approval',
-  gender: 'approval',
-  nid: 'approval',
-  photo: 'approval',
+  dateOfBirth: 'direct',
+  gender: 'direct',
+  nid: 'direct',
+  photo: 'direct',
 };
 
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');

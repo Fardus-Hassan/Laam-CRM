@@ -105,6 +105,71 @@ export const salaryAllowanceAmountSchema = z.object({
 });
 export type SalaryAllowanceAmount = z.infer<typeof salaryAllowanceAmountSchema>;
 
+// ── Org salary structure (one split for everyone; HR enters gross only) ──────
+
+export const salaryStructureItemModeSchema = z.enum([
+  'percent_gross',
+  'percent_basic',
+  'fixed',
+]);
+export type SalaryStructureItemMode = z.infer<typeof salaryStructureItemModeSchema>;
+
+export const salaryStructureItemSchema = z
+  .object({
+    allowanceTypeId: z.string().min(1),
+    mode: salaryStructureItemModeSchema,
+    /** Percent (0–100) for percent modes, BDT for fixed. */
+    value: z.number().finite().min(0).max(10_000_000),
+  })
+  .superRefine((v, ctx) => {
+    if (v.mode !== 'fixed' && v.value > 100) {
+      ctx.addIssue({ code: 'custom', message: 'Percent must be 0–100', path: ['value'] });
+    }
+  });
+export type SalaryStructureItem = z.infer<typeof salaryStructureItemSchema>;
+
+export const salaryStructurePayloadSchema = z
+  .object({
+    enabled: z.boolean(),
+    basicPercent: z.number().finite().min(1).max(100),
+    items: z.array(salaryStructureItemSchema).max(20),
+    /** Allowance that receives gross − basic − other parts (e.g. "Other"). */
+    remainderAllowanceTypeId: z.string().min(1),
+  })
+  .superRefine((v, ctx) => {
+    const ids = v.items.map((i) => i.allowanceTypeId);
+    if (new Set(ids).size !== ids.length) {
+      ctx.addIssue({ code: 'custom', message: 'Each allowance can appear only once', path: ['items'] });
+    }
+    if (ids.includes(v.remainderAllowanceTypeId)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'The remainder allowance is filled automatically — remove it from the list',
+        path: ['remainderAllowanceTypeId'],
+      });
+    }
+  });
+export type SalaryStructurePayload = z.infer<typeof salaryStructurePayloadSchema>;
+
+export const salaryStructureSchema = z.object({
+  enabled: z.boolean(),
+  basicPercent: z.number(),
+  items: z.array(salaryStructureItemSchema),
+  remainderAllowanceTypeId: z.string().nullable(),
+  /** Lowest gross the structure can split (fixed parts need room). Null = invalid. */
+  minGrossBdt: z.number().nullable(),
+  updatedAt: z.string().nullable(),
+  updatedByName: z.string().nullable(),
+});
+export type SalaryStructure = z.infer<typeof salaryStructureSchema>;
+
+export const saveSalaryStructureResultSchema = z.object({
+  structure: salaryStructureSchema,
+  /** Salary profiles whose breakdown now follows the structure. */
+  profilesAffected: z.number().int().nonnegative(),
+});
+export type SaveSalaryStructureResult = z.infer<typeof saveSalaryStructureResultSchema>;
+
 export const employeeSalaryProfileSchema = z.object({
   id: z.string(),
   employeeId: z.string(),
@@ -132,6 +197,8 @@ export const employeeSalaryProfileSchema = z.object({
   effectiveFrom: ymd,
   effectiveTo: ymd.nullable().optional(),
   notes: z.string().nullable().optional(),
+  /** True when basic/allowances come from the org salary structure. */
+  structured: z.boolean().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -277,3 +344,107 @@ export type GeneratePayrollPeriodPayload = z.infer<
 
 /** Soft cap for org-defined allowance types. */
 export const PAYROLL_MAX_ALLOWANCE_TYPES = 20;
+
+// ── Salary structure math (shared by API + web preview) ──────────────────────
+
+export type SalaryStructureItemRule = {
+  allowanceTypeId: string;
+  mode: 'percent_gross' | 'percent_basic' | 'fixed';
+  /** Percent (0-100) for percent modes, BDT for fixed. */
+  value: number;
+};
+
+export type SalaryStructureRule = {
+  basicPercent: number;
+  items: SalaryStructureItemRule[];
+  /** Allowance that absorbs gross - basic - items (and rounding). */
+  remainderAllowanceTypeId: string;
+};
+
+export type SalaryStructureBreakdown = {
+  grossBdt: number;
+  basicBdt: number;
+  allowances: Array<{
+    allowanceTypeId: string;
+    amountBdt: number;
+    mode: 'percent_gross' | 'percent_basic' | 'fixed';
+    percent?: number;
+  }>;
+  allowancesTotalBdt: number;
+  /** Negative = gross too low to cover basic + fixed items. */
+  remainderBdt: number;
+};
+
+/** Percent parts round down so they can never exceed gross; remainder takes the rest. */
+function floorTaka(n: number): number {
+  return Math.floor(n + 1e-9);
+}
+
+/**
+ * Split a gross salary by the org structure. Whole taka everywhere; the
+ * remainder allowance takes whatever is left so parts always sum to gross.
+ */
+export function applySalaryStructure(
+  grossInput: number,
+  rule: SalaryStructureRule,
+): SalaryStructureBreakdown {
+  const grossBdt = Math.max(0, Math.round(grossInput));
+  const basicBdt = floorTaka((grossBdt * rule.basicPercent) / 100);
+  const allowances: SalaryStructureBreakdown['allowances'] = rule.items.map((item) => {
+    const amountBdt =
+      item.mode === 'percent_gross'
+        ? floorTaka((grossBdt * item.value) / 100)
+        : item.mode === 'percent_basic'
+          ? floorTaka((basicBdt * item.value) / 100)
+          : Math.round(item.value);
+    return {
+      allowanceTypeId: item.allowanceTypeId,
+      amountBdt,
+      mode: item.mode,
+      ...(item.mode === 'fixed' ? {} : { percent: item.value }),
+    };
+  });
+  const itemsTotal = allowances.reduce((s, a) => s + a.amountBdt, 0);
+  const remainderBdt = grossBdt - basicBdt - itemsTotal;
+  allowances.push({
+    allowanceTypeId: rule.remainderAllowanceTypeId,
+    amountBdt: Math.max(0, remainderBdt),
+    mode: 'fixed',
+  });
+  return {
+    grossBdt,
+    basicBdt,
+    allowances,
+    allowancesTotalBdt: itemsTotal + Math.max(0, remainderBdt),
+    remainderBdt,
+  };
+}
+
+/**
+ * Share of gross taken by percent rules. > 1 means the structure can never fit
+ * (e.g. basic 60% + medical 50% of gross).
+ */
+export function salaryStructurePercentShare(rule: SalaryStructureRule): number {
+  const b = rule.basicPercent / 100;
+  let share = b;
+  for (const item of rule.items) {
+    if (item.mode === 'percent_gross') share += item.value / 100;
+    if (item.mode === 'percent_basic') share += (b * item.value) / 100;
+  }
+  return share;
+}
+
+/** Smallest whole-taka gross the structure can split without going negative. */
+export function minGrossForSalaryStructure(rule: SalaryStructureRule): number | null {
+  const share = salaryStructurePercentShare(rule);
+  const fixed = rule.items
+    .filter((i) => i.mode === 'fixed')
+    .reduce((s, i) => s + Math.round(i.value), 0);
+  if (share > 1 + 1e-9 || (share >= 1 - 1e-9 && fixed > 0)) return null;
+  if (fixed === 0) return 0;
+  let gross = Math.ceil(fixed / (1 - share));
+  while (applySalaryStructure(gross, rule).remainderBdt < 0) gross += 1;
+  // Floored percent parts can leave room a few taka lower than the estimate.
+  while (gross > 1 && applySalaryStructure(gross - 1, rule).remainderBdt >= 0) gross -= 1;
+  return gross;
+}

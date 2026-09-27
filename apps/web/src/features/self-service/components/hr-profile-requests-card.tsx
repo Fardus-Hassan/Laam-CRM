@@ -67,8 +67,8 @@ export function HrProfileRequestsCard({
   const { can } = usePermissions();
   const canReview = can('attendance.manage') || can('settings.manage');
   const cardRef = React.useRef<HTMLDivElement>(null);
-  const [view, setView] = React.useState<View>('pending');
-  const [requests, setRequests] = React.useState<EmployeeProfileChangeRequest[]>([]);
+  const [view, setView] = React.useState<View>('all');
+  const [allRequests, setAllRequests] = React.useState<EmployeeProfileChangeRequest[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = React.useState(false);
@@ -84,24 +84,32 @@ export function HrProfileRequestsCard({
   const load = React.useCallback(async () => {
     setLoading(true);
     try {
-      const rows = await selfServiceApi.listRequests(
-        view === 'pending' ? { status: 'pending' } : {},
-      );
-      setRequests(rows);
+      const rows = await selfServiceApi.listRequests();
+      setAllRequests(rows);
       setSelected((prev) => {
-        const ids = new Set(rows.map((r) => r.id));
+        const ids = new Set(rows.filter((r) => r.status === 'pending').map((r) => r.id));
         return new Set([...prev].filter((id) => ids.has(id)));
       });
     } catch (error) {
-      toast.error(errorMessage(error, 'Failed to load requests'));
+      toast.error(errorMessage(error, 'Failed to load profile changes'));
     } finally {
       setLoading(false);
     }
-  }, [view]);
+  }, []);
 
   React.useEffect(() => {
     void load();
   }, [load]);
+
+  const pendingRequests = React.useMemo(
+    () => allRequests.filter((r) => r.status === 'pending'),
+    [allRequests],
+  );
+  const hasPending = pendingRequests.length > 0;
+  React.useEffect(() => {
+    if (!hasPending && view === 'pending') setView('all');
+  }, [hasPending, view]);
+  const requests = view === 'pending' ? pendingRequests : allRequests;
 
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -226,7 +234,6 @@ export function HrProfileRequestsCard({
     );
   }
 
-  const pendingCount = view === 'pending' ? requests.length : null;
   const anyBusy = Boolean(busyId) || bulkBusy;
 
   return (
@@ -241,10 +248,12 @@ export function HrProfileRequestsCard({
           'flex-row flex-wrap items-center justify-between gap-2',
         )}
       >
-        <CardTitle className="text-sm">
-          Profile change requests
-          {pendingCount ? ` (${pendingCount} pending)` : ''}
-        </CardTitle>
+        <div>
+          <CardTitle className="text-sm">Employee profile changes</CardTitle>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            What employees and HR changed, and when.
+          </p>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           {bulkEligible.length > 1 ? (
             <>
@@ -267,24 +276,26 @@ export function HrProfileRequestsCard({
               </Button>
             </>
           ) : null}
-          <div className="inline-flex rounded-md border p-0.5">
-            <Button
-              type="button"
-              size="sm"
-              variant={view === 'pending' ? 'default' : 'ghost'}
-              onClick={() => setView('pending')}
-            >
-              Pending
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={view === 'all' ? 'default' : 'ghost'}
-              onClick={() => setView('all')}
-            >
-              History
-            </Button>
-          </div>
+          {hasPending ? (
+            <div className="inline-flex rounded-md border p-0.5">
+              <Button
+                type="button"
+                size="sm"
+                variant={view === 'all' ? 'default' : 'ghost'}
+                onClick={() => setView('all')}
+              >
+                All changes
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={view === 'pending' ? 'default' : 'ghost'}
+                onClick={() => setView('pending')}
+              >
+                Older pending ({pendingRequests.length})
+              </Button>
+            </div>
+          ) : null}
         </div>
       </CardHeader>
       <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2')}>
@@ -292,9 +303,7 @@ export function HrProfileRequestsCard({
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : !requests.length ? (
           <p className="text-sm text-muted-foreground">
-            {view === 'pending'
-              ? 'No profile changes waiting for approval.'
-              : 'No profile changes yet.'}
+            No profile changes yet.
           </p>
         ) : (
           <>

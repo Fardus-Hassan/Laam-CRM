@@ -20,9 +20,8 @@ export const GENDER_LABELS: Record<EmployeeGender, string> = {
 };
 
 export const FIELD_MODE_LABELS: Record<SelfServiceFieldMode, string> = {
-  locked: 'Locked (HR only)',
   direct: 'Employee can edit',
-  approval: 'Edit with HR approval',
+  locked: 'Locked (HR only)',
 };
 
 export function ProfileRequestStatusBadge({

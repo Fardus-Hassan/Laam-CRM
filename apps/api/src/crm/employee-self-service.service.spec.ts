@@ -41,6 +41,65 @@ describe('normalizeFieldModes', () => {
     expect(out.gender).toBe(DEFAULT_SELF_SERVICE_FIELD_MODES.gender);
     expect(out).not.toHaveProperty('salary');
   });
+
+  it('treats saved legacy "approval" mode as editable', () => {
+    expect(normalizeFieldModes({ nid: 'approval', photo: 'approval' })).toMatchObject({
+      nid: 'direct',
+      photo: 'direct',
+    });
+  });
+});
+
+describe('EmployeeSelfServiceService updateMyProfile', () => {
+  function setup(fieldModes: Record<string, string> = {}) {
+    const employee = { id: 'e1', name: 'Karim', imageKey: null, ...snapshot() };
+    const prisma = {
+      employeeSelfServiceSettings: {
+        findUnique: jest.fn().mockResolvedValue({
+          enabled: true,
+          openFrom: null,
+          openUntil: null,
+          fieldModes,
+          updatedAt: new Date(),
+        }),
+      },
+      attendanceEmployee: {
+        findFirst: jest.fn().mockResolvedValue(employee),
+        update: jest.fn().mockReturnValue('update-op'),
+      },
+      employeeProfileChangeRequest: { create: jest.fn().mockReturnValue('create-op') },
+      $transaction: jest.fn().mockResolvedValue([]),
+    };
+    const service = new EmployeeSelfServiceService(
+      prisma as never,
+      {} as never,
+      { create: jest.fn(), notifySafe: jest.fn() } as never,
+    );
+    return { service, prisma };
+  }
+
+  it('saves allowed fields immediately with no approval', async () => {
+    const { service, prisma } = setup({ nid: 'approval' });
+    const res = await service.updateMyProfile('org-1', 'u-emp', {
+      phone: '01822222222',
+      nid: '9999999999',
+    });
+    expect(res).toEqual({ applied: ['phone', 'nid'], pendingApproval: [] });
+    expect(prisma.attendanceEmployee.update).toHaveBeenCalledWith({
+      where: { id: 'e1' },
+      data: { phone: '01822222222', nid: '9999999999' },
+    });
+    expect(prisma.employeeProfileChangeRequest.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ status: 'applied' }),
+    });
+  });
+
+  it('refuses fields HR locked', async () => {
+    const { service } = setup({ nid: 'locked' });
+    await expect(
+      service.updateMyProfile('org-1', 'u-emp', { nid: '9999999999' }),
+    ).rejects.toThrow(/can't be changed here/);
+  });
 });
 
 describe('isSelfServiceOpen', () => {
