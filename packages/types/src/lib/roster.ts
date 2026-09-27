@@ -91,6 +91,8 @@ export const rosterAssignmentSchema = z.object({
   effectiveStartTime: z.string().nullable(),
   effectiveEndTime: z.string().nullable(),
   note: z.string().nullable(),
+  /** hr = set on the roster board · employee = picked by the employee in My profile */
+  source: z.enum(['hr', 'employee']).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

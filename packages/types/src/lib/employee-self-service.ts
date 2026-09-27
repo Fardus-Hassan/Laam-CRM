@@ -26,19 +26,26 @@ export const SELF_SERVICE_JOB_FIELDS = [
   'lastWorkingDate',
   'devicePin',
   'manager',
-  'shift',
   'salary',
 ] as const;
+
+/** Employee picks their own roster shift and weekly off days (applies from tomorrow). */
+export const SELF_SERVICE_ROSTER_FIELDS = ['rosterShift', 'offDays'] as const;
 
 /** Every profile field HR can open for self-service. */
 export const SELF_SERVICE_PROFILE_FIELDS = [
   ...SELF_SERVICE_PERSONAL_FIELDS,
   ...SELF_SERVICE_JOB_FIELDS,
+  ...SELF_SERVICE_ROSTER_FIELDS,
 ] as const;
 export const selfServiceProfileFieldSchema = z.enum(SELF_SERVICE_PROFILE_FIELDS);
 export type SelfServiceProfileField = z.infer<typeof selfServiceProfileFieldSchema>;
 
-export const SELF_SERVICE_FIELD_LABELS: Record<SelfServiceProfileField, string> = {
+/** Fields that can appear in change history (shift = employee hours, now HR only). */
+export const profileChangeFieldSchema = z.enum([...SELF_SERVICE_PROFILE_FIELDS, 'shift']);
+export type ProfileChangeField = z.infer<typeof profileChangeFieldSchema>;
+
+export const SELF_SERVICE_FIELD_LABELS: Record<ProfileChangeField, string> = {
   phone: 'Phone',
   address: 'Address',
   emergencyContactName: 'Emergency contact name',
@@ -59,6 +66,8 @@ export const SELF_SERVICE_FIELD_LABELS: Record<SelfServiceProfileField, string> 
   manager: 'Line manager',
   shift: 'Shift hours',
   salary: 'Gross salary',
+  rosterShift: 'Roster shift',
+  offDays: 'Weekly off days',
 };
 
 /** What can go wrong when HR lets employees edit a job field themselves. */
@@ -72,8 +81,9 @@ export const SELF_SERVICE_FIELD_RISKS: Partial<Record<SelfServiceProfileField, s
   lastWorkingDate: 'Changes payroll day counts and when salary stops.',
   devicePin: 'Attendance machine ID — a wrong PIN moves punches to someone else.',
   manager: 'Changes who approves their leave.',
-  shift: 'Changes late / early-leave calculation.',
   salary: 'Employee sets their own gross salary. Works only when the salary structure is on.',
+  rosterShift: 'Pick from your roster shifts. Applies from the next day; HR roster entries still win.',
+  offDays: 'Replaces the office weekend for this employee. Applies from the next day.',
 };
 
 /** locked = read-only · direct = employee edits and it saves immediately */
@@ -102,8 +112,9 @@ export const DEFAULT_SELF_SERVICE_FIELD_MODES: Record<
   lastWorkingDate: 'locked',
   devicePin: 'locked',
   manager: 'locked',
-  shift: 'locked',
   salary: 'locked',
+  rosterShift: 'direct',
+  offDays: 'direct',
 };
 
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
@@ -120,6 +131,10 @@ export const employeeSelfServiceSettingsSchema = z.object({
   openFrom: ymd.nullable(),
   openUntil: ymd.nullable(),
   fieldModes: selfServiceFieldModesSchema,
+  /** Max weekly off days an employee may pick. */
+  maxOffDaysPerWeek: z.number().int(),
+  /** Max employees off on the same weekday by their own pick. Null = no limit. */
+  maxOffPerDay: z.number().int().nullable(),
   /** Server-computed: enabled and today inside the window. */
   isOpenNow: z.boolean(),
   updatedAt: z.string().nullable(),
@@ -134,6 +149,8 @@ export const updateEmployeeSelfServiceSettingsPayloadSchema = z
     openFrom: ymd.nullable().optional(),
     openUntil: ymd.nullable().optional(),
     fieldModes: selfServiceFieldModesSchema.partial().optional(),
+    maxOffDaysPerWeek: z.number().int().min(1, 'At least 1 off day').max(6).optional(),
+    maxOffPerDay: z.number().int().min(1, 'At least 1 person').max(10_000).nullable().optional(),
   })
   .superRefine((v, ctx) => {
     if (v.openFrom && v.openUntil && v.openUntil < v.openFrom) {
@@ -199,8 +216,13 @@ export function dateOfBirthError(value: string, today: string = todayInDhaka()):
  * Validate one self-service text field. Returns an error message or null.
  * Empty values are allowed (clears the field).
  */
+type TextInputField = Exclude<
+  SelfServiceProfileField,
+  'photo' | 'gender' | 'employmentType' | 'rosterShift' | 'offDays'
+>;
+
 export function selfServiceFieldError(
-  field: Exclude<SelfServiceProfileField, 'photo' | 'gender' | 'employmentType'>,
+  field: TextInputField,
   value: string,
 ): string | null {
   const v = value.trim();
@@ -251,13 +273,8 @@ function realDateError(value: string): string | null {
   return value < '1970-01-01' ? 'Date is too far in the past' : null;
 }
 
-const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
-
 /** Text input → null when empty, validated with the shared field rule. */
-function checkedText(
-  field: Exclude<SelfServiceProfileField, 'photo' | 'gender' | 'employmentType'>,
-  max: number,
-) {
+function checkedText(field: TextInputField, max: number) {
   return z
     .string()
     .max(max)
@@ -362,9 +379,6 @@ export const updateMyProfilePayloadSchema = z
         if (err) ctx.addIssue({ code: 'custom', message: err });
       }),
     managerUserId: z.string().uuid('Pick a line manager from the list').nullable().optional(),
-    /** Both set = own shift; both null = office hours. */
-    workStartTime: z.string().regex(HM, 'Use HH:MM').nullable().optional(),
-    workEndTime: z.string().regex(HM, 'Use HH:MM').nullable().optional(),
     grossSalaryBdt: z
       .number()
       .int('Whole taka only')
@@ -374,15 +388,6 @@ export const updateMyProfilePayloadSchema = z
   })
   .strict()
   .superRefine((v, ctx) => {
-    const startSent = v.workStartTime !== undefined;
-    const endSent = v.workEndTime !== undefined;
-    if (startSent !== endSent || Boolean(v.workStartTime) !== Boolean(v.workEndTime)) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'Set both shift start and end, or clear both for office hours',
-        path: ['workStartTime'],
-      });
-    }
     if (v.joiningDate && v.lastWorkingDate && v.lastWorkingDate < v.joiningDate) {
       ctx.addIssue({
         code: 'custom',
@@ -395,7 +400,7 @@ export type UpdateMyProfilePayload = z.input<typeof updateMyProfilePayloadSchema
 export type UpdateMyProfileParsed = z.output<typeof updateMyProfilePayloadSchema>;
 
 export const profileChangeItemSchema = z.object({
-  field: selfServiceProfileFieldSchema,
+  field: profileChangeFieldSchema,
   from: z.string().nullable(),
   to: z.string().nullable(),
 });
@@ -420,7 +425,7 @@ export type ProfileChangeRequestStatus = z.infer<
  * - locked: HR has since locked this field for self-service
  */
 export const profileChangeWarningSchema = z.object({
-  field: selfServiceProfileFieldSchema,
+  field: profileChangeFieldSchema,
   kind: z.enum(['stale', 'locked']),
   /** Value on the profile right now (for stale). */
   current: z.string().nullable(),
@@ -477,8 +482,8 @@ export type BulkApproveProfileRequestsResult = z.infer<
 
 /** Result of an employee save: what applied now vs what went to HR. */
 export const myProfileUpdateResultSchema = z.object({
-  applied: z.array(selfServiceProfileFieldSchema),
-  pendingApproval: z.array(selfServiceProfileFieldSchema),
+  applied: z.array(profileChangeFieldSchema),
+  pendingApproval: z.array(profileChangeFieldSchema),
 });
 export type MyProfileUpdateResult = z.infer<typeof myProfileUpdateResultSchema>;
 
@@ -496,3 +501,65 @@ export const selfServiceMeOptionsSchema = z.object({
     .nullable(),
 });
 export type SelfServiceMeOptions = z.infer<typeof selfServiceMeOptionsSchema>;
+
+// ── Roster self-select ──────────────────────────────────────────────────────
+
+export const WEEKDAY_SHORT_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+
+/** [5, 6] → "Fri, Sat" (week order Sat → Fri, BD style). */
+export function formatOffDays(days: readonly number[]): string {
+  const order = [6, 0, 1, 2, 3, 4, 5];
+  return order
+    .filter((d) => days.includes(d))
+    .map((d) => WEEKDAY_SHORT_LABELS[d])
+    .join(', ');
+}
+
+export const rosterPreferenceSchema = z.object({
+  effectiveFrom: ymd,
+  shiftTemplateId: z.string().nullable(),
+  shiftName: z.string().nullable(),
+  startTime: z.string().nullable(),
+  endTime: z.string().nullable(),
+  /** JS weekdays 0=Sun … 6=Sat. Empty = office weekend. */
+  offDays: z.array(z.number().int().min(0).max(6)),
+});
+export type RosterPreference = z.infer<typeof rosterPreferenceSchema>;
+
+export const myRosterSelectionSchema = z.object({
+  /** What applies today (null = office hours + office weekend). */
+  current: rosterPreferenceSchema.nullable(),
+  /** Saved change that starts on a later day. */
+  upcoming: rosterPreferenceSchema.nullable(),
+  shifts: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      startTime: z.string(),
+      endTime: z.string(),
+      color: z.string().nullable(),
+    }),
+  ),
+  officeWeekendDays: z.array(z.number().int()),
+  officeHours: z.object({ startTime: z.string(), endTime: z.string() }),
+  maxOffDaysPerWeek: z.number().int(),
+  maxOffPerDay: z.number().int().nullable(),
+  /** Weekdays already at the per-day limit (other employees), so they can't be picked. */
+  fullOffDays: z.array(z.number().int()),
+});
+export type MyRosterSelection = z.infer<typeof myRosterSelectionSchema>;
+
+export const updateMyRosterPayloadSchema = z
+  .object({
+    /** Null = office hours. */
+    shiftTemplateId: z.string().min(1).nullable(),
+    /** Empty = office weekend. */
+    offDays: z.array(z.number().int().min(0).max(6)).max(6),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (new Set(v.offDays).size !== v.offDays.length) {
+      ctx.addIssue({ code: 'custom', message: 'Each off day only once', path: ['offDays'] });
+    }
+  });
+export type UpdateMyRosterPayload = z.infer<typeof updateMyRosterPayloadSchema>;

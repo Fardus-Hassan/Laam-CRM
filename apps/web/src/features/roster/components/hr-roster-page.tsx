@@ -97,13 +97,14 @@ function cellLabel(a: RosterAssignment | null | undefined): string {
 
 function cellTitle(a: RosterAssignment | null | undefined): string {
   if (!a) return 'Unassigned — click to set';
-  if (a.isOff) return a.note ? `Off — ${a.note}` : 'Rostered off';
+  const picked = a.source === 'employee' ? "Employee's own pick · " : '';
+  if (a.isOff) return picked + (a.note ? `Off — ${a.note}` : 'Rostered off');
   const hours =
     a.effectiveStartTime && a.effectiveEndTime
       ? `${formatHmAmPm(a.effectiveStartTime)} – ${formatHmAmPm(a.effectiveEndTime)}`
       : '';
-  const name = a.shiftTemplateName || 'Custom hours';
-  return a.note ? `${name} · ${hours} · ${a.note}` : `${name} · ${hours}`;
+  const name = a.shiftTemplateName || (a.source === 'employee' ? 'Office hours' : 'Custom hours');
+  return picked + (a.note ? `${name} · ${hours} · ${a.note}` : `${name} · ${hours}`);
 }
 
 export function HrRosterPage() {
@@ -179,10 +180,20 @@ export function HrRosterPage() {
   const boardTotal = board?.total ?? 0;
   const assignedCount = board?.assignmentCount ?? 0;
 
-  async function applyCell(employeeId: string, date: string) {
+  async function applyCell(
+    employeeId: string,
+    date: string,
+    current: RosterAssignment | null | undefined,
+  ) {
     if (!canManage) return;
     if (!paintMode) {
       toast.message('Pick a paint tool (shift / off / clear) first');
+      return;
+    }
+    if (paintMode === 'clear' && current?.source === 'employee') {
+      toast.message(
+        "This is the employee's own pick from My profile. Paint a shift or Off to override this day.",
+      );
       return;
     }
     const key = `${employeeId}:${date}`;
@@ -482,6 +493,11 @@ export function HrRosterPage() {
                   board.
                 </p>
               ) : null}
+              <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <span className="size-2 rounded-full bg-sky-500" />
+                Dashed cell with a blue dot = the employee picked this shift / off day in My
+                profile. Painting a cell overrides it for that day.
+              </p>
 
               <div className="overflow-auto rounded-lg border">
                 <table className="min-w-max border-collapse text-xs">
@@ -569,10 +585,12 @@ export function HrRosterPage() {
                                   disabled={!canManage || busyKey === key}
                                   title={cellTitle(a)}
                                   onClick={() =>
-                                    void applyCell(emp.employeeId, d)
+                                    void applyCell(emp.employeeId, d, a)
                                   }
                                   className={cn(
-                                    'flex h-9 w-11 items-center justify-center rounded-md border text-[10px] font-semibold uppercase tracking-wide transition',
+                                    'relative flex h-9 w-11 items-center justify-center rounded-md border text-[10px] font-semibold uppercase tracking-wide transition',
+                                    a?.source === 'employee' &&
+                                      'border-dashed opacity-80',
                                     !a &&
                                       'border-dashed border-border/70 text-muted-foreground hover:border-foreground/30',
                                     a?.isOff &&
@@ -594,6 +612,12 @@ export function HrRosterPage() {
                                   }
                                 >
                                   {cellLabel(a)}
+                                  {a?.source === 'employee' ? (
+                                    <span
+                                      aria-hidden
+                                      className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-sky-500 ring-1 ring-background"
+                                    />
+                                  ) : null}
                                 </button>
                               </td>
                             );

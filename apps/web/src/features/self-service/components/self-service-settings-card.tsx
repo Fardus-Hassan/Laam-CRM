@@ -11,6 +11,7 @@ import {
   SELF_SERVICE_FIELD_RISKS,
   SELF_SERVICE_JOB_FIELDS,
   SELF_SERVICE_PERSONAL_FIELDS,
+  SELF_SERVICE_ROSTER_FIELDS,
 } from '@laam/types';
 import { AlertTriangle, Lock } from 'lucide-react';
 import { toast } from 'sonner';
@@ -42,6 +43,8 @@ export function SelfServiceSettingsCard({ canEdit }: { canEdit: boolean }) {
   const [openFrom, setOpenFrom] = React.useState('');
   const [openUntil, setOpenUntil] = React.useState('');
   const [modes, setModes] = React.useState<SelfServiceFieldModes | null>(null);
+  const [maxOffDays, setMaxOffDays] = React.useState('2');
+  const [maxOffPerDay, setMaxOffPerDay] = React.useState('');
   const [saving, setSaving] = React.useState(false);
 
   const apply = React.useCallback((next: EmployeeSelfServiceSettings) => {
@@ -50,6 +53,8 @@ export function SelfServiceSettingsCard({ canEdit }: { canEdit: boolean }) {
     setOpenFrom(next.openFrom ?? '');
     setOpenUntil(next.openUntil ?? '');
     setModes(next.fieldModes);
+    setMaxOffDays(String(next.maxOffDaysPerWeek));
+    setMaxOffPerDay(next.maxOffPerDay == null ? '' : String(next.maxOffPerDay));
   }, []);
 
   React.useEffect(() => {
@@ -67,6 +72,16 @@ export function SelfServiceSettingsCard({ canEdit }: { canEdit: boolean }) {
       toast.error('Open until must be on or after open from');
       return;
     }
+    const offDaysN = Number(maxOffDays);
+    if (!Number.isInteger(offDaysN) || offDaysN < 1 || offDaysN > 6) {
+      toast.error('Off days per week must be 1 to 6');
+      return;
+    }
+    const perDayN = maxOffPerDay.trim() ? Number(maxOffPerDay) : null;
+    if (perDayN !== null && (!Number.isInteger(perDayN) || perDayN < 1)) {
+      toast.error('People off per day must be 1 or more (or empty for no limit)');
+      return;
+    }
     setSaving(true);
     try {
       const saved = await selfServiceApi.saveSettings({
@@ -74,6 +89,8 @@ export function SelfServiceSettingsCard({ canEdit }: { canEdit: boolean }) {
         openFrom: openFrom || null,
         openUntil: openUntil || null,
         fieldModes: modes,
+        maxOffDaysPerWeek: offDaysN,
+        maxOffPerDay: perDayN,
       });
       apply(saved);
       toast.success(
@@ -182,6 +199,7 @@ export function SelfServiceSettingsCard({ canEdit }: { canEdit: boolean }) {
                 [
                   ['Personal details', SELF_SERVICE_PERSONAL_FIELDS],
                   ['Job & payroll — sensitive, locked until you open them', SELF_SERVICE_JOB_FIELDS],
+                  ['Roster — own shift and weekly off days (start the next day)', SELF_SERVICE_ROSTER_FIELDS],
                 ] as const
               ).map(([heading, fields]) => (
                 <React.Fragment key={heading}>
@@ -191,7 +209,8 @@ export function SelfServiceSettingsCard({ canEdit }: { canEdit: boolean }) {
                   </div>
                   {fields.map((field) => {
                     const risk = SELF_SERVICE_FIELD_RISKS[field];
-                    const opened = modes[field] !== 'locked';
+                    const opened =
+                      modes[field] !== 'locked' && fields === SELF_SERVICE_JOB_FIELDS;
                     return (
                       <div
                         key={field}
@@ -235,6 +254,34 @@ export function SelfServiceSettingsCard({ canEdit }: { canEdit: boolean }) {
                   })}
                 </React.Fragment>
               ))}
+            </div>
+
+            <div className="flex flex-wrap items-end gap-3">
+              <FormField label="Off days an employee can pick" hint="Per week, 1 to 6">
+                <Input
+                  type="number"
+                  min={1}
+                  max={6}
+                  className="w-28"
+                  value={maxOffDays}
+                  disabled={!canEdit}
+                  onChange={(e) => setMaxOffDays(e.target.value)}
+                />
+              </FormField>
+              <FormField
+                label="Max people off on the same day"
+                hint="Empty = no limit. Full days can't be picked."
+              >
+                <Input
+                  type="number"
+                  min={1}
+                  className="w-28"
+                  placeholder="No limit"
+                  value={maxOffPerDay}
+                  disabled={!canEdit}
+                  onChange={(e) => setMaxOffPerDay(e.target.value)}
+                />
+              </FormField>
             </div>
 
             {canEdit ? (

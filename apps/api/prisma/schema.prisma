@@ -96,6 +96,7 @@ model Organization {
   orgHolidays              OrgHoliday[]
   shiftTemplates           ShiftTemplate[]
   rosterAssignments        RosterAssignment[]
+  employeeRosterPreferences EmployeeRosterPreference[]
   employeeSalaryProfiles   EmployeeSalaryProfile[]
   payrollPeriods           PayrollPeriod[]
   payrollLines             PayrollLine[]
@@ -2028,6 +2029,7 @@ model AttendanceEmployee {
   leaveBalances  LeaveBalance[]
   leaveRequests  LeaveRequest[]
   rosterAssignments RosterAssignment[]
+  rosterPreferences EmployeeRosterPreference[]
   salaryProfiles EmployeeSalaryProfile[]
   payrollLines   PayrollLine[]
   staffProductPurchases StaffProductPurchase[]
@@ -2110,6 +2112,10 @@ model EmployeeSelfServiceSettings {
   openUntil       String?
   /// { [field]: "locked" | "direct" | "approval" }
   fieldModes      Json         @default("{}")
+  /// Max weekly off days an employee may pick for themselves
+  maxOffDaysPerWeek Int        @default(2)
+  /// Max employees off on the same weekday (self-picked). Null = no limit.
+  maxOffPerDay    Int?
   updatedByUserId String?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
@@ -2180,6 +2186,7 @@ model ShiftTemplate {
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   assignments    RosterAssignment[]
+  preferences    EmployeeRosterPreference[]
 
   @@unique([organizationId, code])
   @@index([organizationId, isActive])
@@ -2211,6 +2218,29 @@ model RosterAssignment {
   @@index([organizationId, employeeId, date])
   @@index([shiftTemplateId])
   @@map("RosterAssignments")
+}
+
+/// Employee-chosen shift + weekly off days (self-service). The latest row with
+/// effectiveFrom <= date applies; an HR RosterAssignment on that date wins.
+model EmployeeRosterPreference {
+  id              String             @id @default(cuid())
+  organizationId  String
+  organization    Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employeeId      String
+  employee        AttendanceEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  /// YYYY-MM-DD (Asia/Dhaka) — always a future day when saved, so past attendance never changes
+  effectiveFrom   String
+  shiftTemplateId String?
+  shiftTemplate   ShiftTemplate?     @relation(fields: [shiftTemplateId], references: [id], onDelete: SetNull)
+  /// JS weekdays 0=Sun … 6=Sat. Empty = office weekend.
+  offDays         Int[]              @default([])
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@unique([organizationId, employeeId, effectiveFrom])
+  @@index([organizationId, effectiveFrom])
+  @@index([shiftTemplateId])
+  @@map("EmployeeRosterPreferences")
 }
 
 /// Org-wide payroll deduction rules (basic vs gross, working days, late → pay days).

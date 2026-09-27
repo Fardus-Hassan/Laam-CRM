@@ -39,6 +39,7 @@ import {
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { selfServiceApi } from '@/features/self-service/api/self-service-api';
+import { MyRosterCard } from '@/features/self-service/components/my-roster-card';
 import {
   formatRequestTime,
   GENDER_LABELS,
@@ -97,8 +98,6 @@ type JobDraft = {
   lastWorkingDate: string;
   devicePin: string;
   managerUserId: string;
-  workStartTime: string;
-  workEndTime: string;
   grossSalary: string;
 };
 type JobErrors = Partial<Record<keyof JobDraft, string>>;
@@ -118,8 +117,6 @@ function toJobDraft(
     lastWorkingDate: employee?.lastWorkingDate ?? '',
     devicePin: employee?.devicePin ?? '',
     managerUserId: employee?.managerUserId ?? '',
-    workStartTime: employee?.workStartTime ?? '',
-    workEndTime: employee?.workEndTime ?? '',
     grossSalary:
       options?.salary?.grossBdt != null ? String(Math.round(options.salary.grossBdt)) : '',
   };
@@ -293,16 +290,6 @@ export function MyProfilePage() {
     }
     if (canEditField('manager') && changed('managerUserId')) {
       payload.managerUserId = job.managerUserId || null;
-    }
-    if (canEditField('shift') && (changed('workStartTime') || changed('workEndTime'))) {
-      const s = job.workStartTime.trim();
-      const e = job.workEndTime.trim();
-      if (Boolean(s) !== Boolean(e)) {
-        errs.workStartTime = 'Set both start and end, or clear both for office hours';
-      } else {
-        payload.workStartTime = s || null;
-        payload.workEndTime = e || null;
-      }
     }
     if (salaryEditable && changed('grossSalary')) {
       const n = Number(job.grossSalary);
@@ -825,30 +812,14 @@ export function MyProfilePage() {
                         placeholder="Select manager"
                       />
                     ))}
-                    {jobField(
-                      'shift',
-                      'Shift',
-                      employee.workStartTime && employee.workEndTime
-                        ? `${formatHmAmPm(employee.workStartTime)} – ${formatHmAmPm(employee.workEndTime)}`
-                        : 'Office hours',
-                      () => (
-                        <div className="flex items-center gap-2">
-                          <Input
-                            type="time"
-                            value={job.workStartTime}
-                            onChange={(e) => patchJob('workStartTime', e.target.value)}
-                          />
-                          <span className="text-xs text-muted-foreground">to</span>
-                          <Input
-                            type="time"
-                            value={job.workEndTime}
-                            onChange={(e) => patchJob('workEndTime', e.target.value)}
-                          />
-                        </div>
-                      ),
-                      'workStartTime',
-                      'Leave both empty for office hours',
-                    )}
+                    <InfoRow
+                      label="Shift hours (set by HR)"
+                      value={
+                        employee.workStartTime && employee.workEndTime
+                          ? `${formatHmAmPm(employee.workStartTime)} – ${formatHmAmPm(employee.workEndTime)}`
+                          : 'Office hours'
+                      }
+                    />
                     {options?.salary ? (
                       <div className="min-w-0 space-y-1">
                         {editing && salaryEditable ? (
@@ -892,6 +863,12 @@ export function MyProfilePage() {
                     ) : null}
                   </CardContent>
                 </Card>
+
+                <MyRosterCard
+                  canEditShift={canEditField('rosterShift')}
+                  canEditOffDays={canEditField('offDays')}
+                  onSaved={() => void refresh()}
+                />
 
                 <Card className={ORDER_CARD_CLASS}>
                   <CardHeader
