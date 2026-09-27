@@ -28,6 +28,7 @@ import {
 } from '../common/decorators';
 import { AttendanceService } from './attendance.service';
 import { EmployeeSelfServiceService } from './employee-self-service.service';
+import { PayrollService } from './payroll.service';
 
 const PHOTO_MAX_BYTES = 2 * 1024 * 1024;
 
@@ -37,6 +38,7 @@ export class EmployeeSelfServiceController {
   constructor(
     private readonly selfService: EmployeeSelfServiceService,
     private readonly attendance: AttendanceService,
+    private readonly payroll: PayrollService,
   ) {}
 
   @Get('settings')
@@ -63,21 +65,38 @@ export class EmployeeSelfServiceController {
   @ApiOperation({ summary: 'Editable fields, open status and my change history' })
   async me(@CurrentUser() user: AuthUserPayload) {
     this.attendance.requireOrg(user.organizationId);
+    const orgId = user.organizationId!;
     const [settings, requests] = await Promise.all([
-      this.selfService.getSettings(user.organizationId!),
-      this.selfService.listMyRequests(user.organizationId!, user.userId),
+      this.selfService.getSettings(orgId),
+      this.selfService.listMyRequests(orgId, user.userId),
     ]);
-    return { settings, requests };
+    const options = await this.selfService.getMeOptions(
+      orgId,
+      user.userId,
+      settings.fieldModes,
+      (employeeId) => this.payroll.getSelfServiceSalary(orgId, employeeId),
+    );
+    return { settings, requests, options };
   }
 
   @Put('me/profile')
   @RequirePermissions('attendance.self')
   updateMyProfile(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
     this.attendance.requireOrg(user.organizationId);
+    const orgId = user.organizationId!;
     return this.selfService.updateMyProfile(
-      user.organizationId!,
+      orgId,
       user.userId,
       updateMyProfilePayloadSchema.parse(body),
+      {
+        // null actor: the self-service history row is written by the caller.
+        updateEmployee: (employeeId, payload) =>
+          this.attendance.updateEmployee(orgId, employeeId, payload, null),
+        salaryBlockedReason: (employeeId, gross) =>
+          this.payroll.selfServiceSalaryBlockedReason(orgId, employeeId, gross),
+        setGross: (employeeId, gross) =>
+          this.payroll.setGrossFromSelfService(orgId, employeeId, gross),
+      },
     );
   }
 

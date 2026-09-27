@@ -2,8 +2,8 @@ import { z } from 'zod';
 
 import { employeeGenderSchema } from './attendance.js';
 
-/** Profile fields an employee may be allowed to edit themselves. Everything else is HR-only. */
-export const SELF_SERVICE_PROFILE_FIELDS = [
+/** Personal fields — safe to open for employees. */
+export const SELF_SERVICE_PERSONAL_FIELDS = [
   'phone',
   'address',
   'emergencyContactName',
@@ -12,6 +12,26 @@ export const SELF_SERVICE_PROFILE_FIELDS = [
   'gender',
   'nid',
   'photo',
+] as const;
+
+/** Job / payroll fields — HR can open them, but they start locked. */
+export const SELF_SERVICE_JOB_FIELDS = [
+  'name',
+  'email',
+  'department',
+  'designation',
+  'joiningDate',
+  'lastWorkingDate',
+  'devicePin',
+  'manager',
+  'shift',
+  'salary',
+] as const;
+
+/** Every profile field HR can open for self-service. */
+export const SELF_SERVICE_PROFILE_FIELDS = [
+  ...SELF_SERVICE_PERSONAL_FIELDS,
+  ...SELF_SERVICE_JOB_FIELDS,
 ] as const;
 export const selfServiceProfileFieldSchema = z.enum(SELF_SERVICE_PROFILE_FIELDS);
 export type SelfServiceProfileField = z.infer<typeof selfServiceProfileFieldSchema>;
@@ -25,21 +45,30 @@ export const SELF_SERVICE_FIELD_LABELS: Record<SelfServiceProfileField, string> 
   gender: 'Gender',
   nid: 'NID',
   photo: 'Photo',
+  name: 'Name',
+  email: 'Email',
+  department: 'Department',
+  designation: 'Designation',
+  joiningDate: 'Joining date',
+  lastWorkingDate: 'Last working date',
+  devicePin: 'Device PIN',
+  manager: 'Line manager',
+  shift: 'Shift hours',
+  salary: 'Gross salary',
 };
 
-/** HR-only — never editable by the employee, shown for clarity in settings. */
-export const SELF_SERVICE_ALWAYS_LOCKED_LABELS = [
-  'Name',
-  'Email / login',
-  'Department',
-  'Designation',
-  'Joining date',
-  'Last working date',
-  'Device PIN',
-  'Line manager',
-  'Shift hours',
-  'Salary & payroll',
-] as const;
+/** What can go wrong when HR lets employees edit a job field themselves. */
+export const SELF_SERVICE_FIELD_RISKS: Partial<Record<SelfServiceProfileField, string>> = {
+  email: 'Contact email on the employee record. Login email is changed from Users.',
+  department: 'Changes reports and team grouping.',
+  designation: 'Changes reports and incentive roles.',
+  joiningDate: 'Changes payroll day counts.',
+  lastWorkingDate: 'Changes payroll day counts and when salary stops.',
+  devicePin: 'Attendance machine ID — a wrong PIN moves punches to someone else.',
+  manager: 'Changes who approves their leave.',
+  shift: 'Changes late / early-leave calculation.',
+  salary: 'Employee sets their own gross salary. Works only when the salary structure is on.',
+};
 
 /** locked = read-only · direct = employee edits and it saves immediately */
 export const selfServiceFieldModeSchema = z.enum(['locked', 'direct']);
@@ -57,6 +86,16 @@ export const DEFAULT_SELF_SERVICE_FIELD_MODES: Record<
   gender: 'direct',
   nid: 'direct',
   photo: 'direct',
+  name: 'locked',
+  email: 'locked',
+  department: 'locked',
+  designation: 'locked',
+  joiningDate: 'locked',
+  lastWorkingDate: 'locked',
+  devicePin: 'locked',
+  manager: 'locked',
+  shift: 'locked',
+  salary: 'locked',
 };
 
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
@@ -170,10 +209,52 @@ export function selfServiceFieldError(
       if (v.length < 5) return 'Address is too short';
       return v.length > 500 ? 'Address is too long (max 500)' : null;
     case 'emergencyContactName':
+    case 'name':
       if (v.length < 2) return 'Name is too short';
       if (!/\p{L}/u.test(v)) return 'Name must contain letters';
       return v.length > 120 ? 'Name is too long (max 120)' : null;
+    case 'email':
+      return z.string().email().safeParse(v).success && v.length <= 160
+        ? null
+        : 'Enter a valid email';
+    case 'department':
+    case 'designation':
+      return v.length > 80 ? 'Too long (max 80)' : null;
+    case 'joiningDate':
+    case 'lastWorkingDate':
+      return realDateError(v);
+    case 'devicePin':
+      if (v.length > 40) return 'Device PIN is too long (max 40)';
+      return /^[A-Za-z0-9_-]+$/.test(v) ? null : 'Device PIN: letters and digits only';
+    default:
+      return null;
   }
+}
+
+function realDateError(value: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return 'Use YYYY-MM-DD';
+  const [y, m, d] = value.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
+    return 'Not a real date';
+  }
+  return value < '1970-01-01' ? 'Date is too far in the past' : null;
+}
+
+const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** Text input → null when empty, validated with the shared field rule. */
+function checkedText(field: Exclude<SelfServiceProfileField, 'photo' | 'gender'>, max: number) {
+  return z
+    .string()
+    .max(max)
+    .nullable()
+    .optional()
+    .transform(emptyToNull)
+    .superRefine((v, ctx) => {
+      const err = v ? selfServiceFieldError(field, v) : null;
+      if (err) ctx.addIssue({ code: 'custom', message: err });
+    });
 }
 
 function emptyToNull(v: string | null | undefined): string | null | undefined {
@@ -240,8 +321,61 @@ export const updateMyProfilePayloadSchema = z
         if (v && !normalizeNid(v)) ctx.addIssue({ code: 'custom', message: NID_FORMAT_HINT });
       })
       .transform((v) => (v ? normalizeNid(v) : v)),
+    name: z
+      .string()
+      .max(200)
+      .optional()
+      .transform((v) => (v === undefined ? undefined : v.trim()))
+      .superRefine((v, ctx) => {
+        if (v === undefined) return;
+        const err = v ? selfServiceFieldError('name', v) : 'Name is required';
+        if (err) ctx.addIssue({ code: 'custom', message: err });
+      }),
+    email: checkedText('email', 200).transform((v) => (v ? v.toLowerCase() : v)),
+    department: checkedText('department', 120),
+    designation: checkedText('designation', 120),
+    joiningDate: checkedText('joiningDate', 20),
+    lastWorkingDate: checkedText('lastWorkingDate', 20),
+    devicePin: z
+      .string()
+      .max(60)
+      .optional()
+      .transform((v) => (v === undefined ? undefined : v.trim()))
+      .superRefine((v, ctx) => {
+        if (v === undefined) return;
+        const err = v ? selfServiceFieldError('devicePin', v) : 'Device PIN is required';
+        if (err) ctx.addIssue({ code: 'custom', message: err });
+      }),
+    managerUserId: z.string().uuid('Pick a line manager from the list').nullable().optional(),
+    /** Both set = own shift; both null = office hours. */
+    workStartTime: z.string().regex(HM, 'Use HH:MM').nullable().optional(),
+    workEndTime: z.string().regex(HM, 'Use HH:MM').nullable().optional(),
+    grossSalaryBdt: z
+      .number()
+      .int('Whole taka only')
+      .positive('Gross salary must be more than 0')
+      .max(10_000_000)
+      .optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((v, ctx) => {
+    const startSent = v.workStartTime !== undefined;
+    const endSent = v.workEndTime !== undefined;
+    if (startSent !== endSent || Boolean(v.workStartTime) !== Boolean(v.workEndTime)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Set both shift start and end, or clear both for office hours',
+        path: ['workStartTime'],
+      });
+    }
+    if (v.joiningDate && v.lastWorkingDate && v.lastWorkingDate < v.joiningDate) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Last working date must be on or after joining date',
+        path: ['lastWorkingDate'],
+      });
+    }
+  });
 export type UpdateMyProfilePayload = z.input<typeof updateMyProfilePayloadSchema>;
 export type UpdateMyProfileParsed = z.output<typeof updateMyProfilePayloadSchema>;
 
@@ -332,3 +466,18 @@ export const myProfileUpdateResultSchema = z.object({
   pendingApproval: z.array(selfServiceProfileFieldSchema),
 });
 export type MyProfileUpdateResult = z.infer<typeof myProfileUpdateResultSchema>;
+
+/** Pick-lists and salary for unlocked job fields (empty when the field is locked). */
+export const selfServiceMeOptionsSchema = z.object({
+  departments: z.array(z.string()),
+  designations: z.array(z.string()),
+  managers: z.array(z.object({ id: z.string(), name: z.string() })),
+  salary: z
+    .object({
+      grossBdt: z.number().nullable(),
+      /** Null when editable; otherwise why the employee can't change it. */
+      blockedReason: z.string().nullable(),
+    })
+    .nullable(),
+});
+export type SelfServiceMeOptions = z.infer<typeof selfServiceMeOptionsSchema>;

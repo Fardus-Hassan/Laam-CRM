@@ -7,6 +7,7 @@ import type {
   EmployeeGender,
   EmployeeProfileChangeRequest,
   EmployeeSelfServiceSettings,
+  SelfServiceMeOptions,
   SelfServiceProfileField,
   UpdateMyProfilePayload,
 } from '@laam/types';
@@ -14,6 +15,7 @@ import {
   NID_FORMAT_HINT,
   PHONE_FORMAT_HINT,
   SELF_SERVICE_FIELD_LABELS,
+  SELF_SERVICE_JOB_FIELDS,
   selfServiceFieldError,
 } from '@laam/types';
 import { Camera, Lock, Pencil, RefreshCw, Shield } from 'lucide-react';
@@ -47,7 +49,14 @@ import { attendanceApi } from '@/features/settings/api/attendance-api';
 import { formatHmAmPm } from '@/features/attendance/components/attendance-shared';
 import { cn } from '@/lib/utils';
 
-type TextField = Exclude<SelfServiceProfileField, 'photo'>;
+type TextField =
+  | 'phone'
+  | 'address'
+  | 'emergencyContactName'
+  | 'emergencyContactPhone'
+  | 'dateOfBirth'
+  | 'gender'
+  | 'nid';
 
 const TEXT_FIELDS: TextField[] = [
   'phone',
@@ -76,6 +85,45 @@ const EMPLOYMENT_LABEL: Record<string, string> = {
 
 type Draft = Record<TextField, string>;
 type FieldErrors = Partial<Record<TextField, string>>;
+
+type JobDraft = {
+  name: string;
+  email: string;
+  department: string;
+  designation: string;
+  joiningDate: string;
+  lastWorkingDate: string;
+  devicePin: string;
+  managerUserId: string;
+  workStartTime: string;
+  workEndTime: string;
+  grossSalary: string;
+};
+type JobErrors = Partial<Record<keyof JobDraft, string>>;
+
+function toJobDraft(
+  employee: AttendanceEmployee | null,
+  options: SelfServiceMeOptions | null,
+): JobDraft {
+  return {
+    name: employee?.name ?? '',
+    email: employee?.email ?? '',
+    department: employee?.department ?? '',
+    designation: employee?.designation ?? '',
+    joiningDate: employee?.joiningDate ?? '',
+    lastWorkingDate: employee?.lastWorkingDate ?? '',
+    devicePin: employee?.devicePin ?? '',
+    managerUserId: employee?.managerUserId ?? '',
+    workStartTime: employee?.workStartTime ?? '',
+    workEndTime: employee?.workEndTime ?? '',
+    grossSalary:
+      options?.salary?.grossBdt != null ? String(Math.round(options.salary.grossBdt)) : '',
+  };
+}
+
+function money(n: number): string {
+  return new Intl.NumberFormat('en-BD', { maximumFractionDigits: 0 }).format(n);
+}
 
 const FIELD_HINTS: Partial<Record<TextField, string>> = {
   phone: PHONE_FORMAT_HINT,
@@ -140,6 +188,9 @@ export function MyProfilePage() {
     null,
   );
   const [requests, setRequests] = React.useState<EmployeeProfileChangeRequest[]>([]);
+  const [options, setOptions] = React.useState<SelfServiceMeOptions | null>(null);
+  const [job, setJob] = React.useState<JobDraft>(() => toJobDraft(null, null));
+  const [jobErrors, setJobErrors] = React.useState<JobErrors>({});
   const [loading, setLoading] = React.useState(true);
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState<Draft>(() => toDraft(null));
@@ -170,6 +221,9 @@ export function MyProfilePage() {
       setDraft(toDraft(profileRes.employee));
       setSettings(meRes.settings);
       setRequests(meRes.requests);
+      setOptions(meRes.options);
+      setJob(toJobDraft(profileRes.employee, meRes.options));
+      setJobErrors({});
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to load profile');
     } finally {
@@ -187,8 +241,67 @@ export function MyProfilePage() {
     settings?.fieldModes[field] ?? 'locked';
   const canEditField = (field: SelfServiceProfileField) =>
     isOpen && modeOf(field) !== 'locked';
-  const anyEditable = TEXT_FIELDS.some(canEditField);
+  const salaryEditable =
+    canEditField('salary') && options?.salary != null && !options.salary.blockedReason;
+  const anyJobEditable = SELF_SERVICE_JOB_FIELDS.some((f) =>
+    f === 'salary' ? salaryEditable : canEditField(f),
+  );
+  const anyEditable = TEXT_FIELDS.some(canEditField) || anyJobEditable;
   const notice = windowNotice(settings, today);
+
+  function patchJob(key: keyof JobDraft, value: string) {
+    setJob((j) => ({ ...j, [key]: value }));
+    if (jobErrors[key]) setJobErrors((e) => ({ ...e, [key]: undefined }));
+  }
+
+  /** Changed, unlocked job fields → payload, or errors keyed by input. */
+  function buildJobPayload(): { payload: UpdateMyProfilePayload; errors: JobErrors } {
+    const original = toJobDraft(employee, options);
+    const payload: UpdateMyProfilePayload = {};
+    const errs: JobErrors = {};
+    const changed = (k: keyof JobDraft) => job[k].trim() !== original[k].trim();
+    const text = [
+      ['name', 'name'],
+      ['email', 'email'],
+      ['department', 'department'],
+      ['designation', 'designation'],
+      ['joiningDate', 'joiningDate'],
+      ['lastWorkingDate', 'lastWorkingDate'],
+      ['devicePin', 'devicePin'],
+    ] as const;
+    for (const [key, field] of text) {
+      if (!canEditField(field) || !changed(key)) continue;
+      const v = job[key].trim();
+      const err =
+        (key === 'name' || key === 'devicePin') && !v
+          ? `${SELF_SERVICE_FIELD_LABELS[field]} is required`
+          : v
+            ? selfServiceFieldError(field, v)
+            : null;
+      if (err) errs[key] = err;
+      else if (key === 'name' || key === 'devicePin') payload[key] = v;
+      else payload[key] = v || null;
+    }
+    if (canEditField('manager') && changed('managerUserId')) {
+      payload.managerUserId = job.managerUserId || null;
+    }
+    if (canEditField('shift') && (changed('workStartTime') || changed('workEndTime'))) {
+      const s = job.workStartTime.trim();
+      const e = job.workEndTime.trim();
+      if (Boolean(s) !== Boolean(e)) {
+        errs.workStartTime = 'Set both start and end, or clear both for office hours';
+      } else {
+        payload.workStartTime = s || null;
+        payload.workEndTime = e || null;
+      }
+    }
+    if (salaryEditable && changed('grossSalary')) {
+      const n = Number(job.grossSalary);
+      if (!Number.isInteger(n) || n <= 0) errs.grossSalary = 'Enter gross salary in whole taka';
+      else payload.grossSalaryBdt = n;
+    }
+    return { payload, errors: errs };
+  }
 
   function patch(field: TextField, value: string) {
     setDraft((d) => ({ ...d, [field]: value }));
@@ -224,9 +337,20 @@ export function MyProfilePage() {
         payload[field] = next || null;
       }
     }
+    const jobResult = buildJobPayload();
+    Object.assign(payload, jobResult.payload);
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length) {
+    setJobErrors(jobResult.errors);
+    if (Object.keys(nextErrors).length || Object.keys(jobResult.errors).length) {
       toast.error('Fix the highlighted fields and save again');
+      return;
+    }
+    if (
+      payload.grossSalaryBdt !== undefined &&
+      !window.confirm(
+        `Change your gross salary to ৳${money(payload.grossSalaryBdt)}? HR can see this change in your history.`,
+      )
+    ) {
       return;
     }
     if (!Object.keys(payload).length) {
@@ -328,6 +452,45 @@ export function MyProfilePage() {
     const raw = employee?.[field] ?? null;
     if (field === 'gender' && raw) return GENDER_LABELS[raw as EmployeeGender] ?? raw;
     return raw;
+  }
+
+  /** Job field: input when HR opened it and we're editing, otherwise read-only. */
+  function jobField(
+    field: SelfServiceProfileField,
+    label: string,
+    value: React.ReactNode,
+    input: () => React.ReactNode,
+    errorKey: keyof JobDraft = field as keyof JobDraft,
+    hint?: string,
+  ) {
+    const editable = canEditField(field);
+    if (editing && editable) {
+      return (
+        <FormField key={field} label={label} error={jobErrors[errorKey]} hint={hint}>
+          {input()}
+        </FormField>
+      );
+    }
+    return (
+      <div key={field} className="flex items-center gap-1.5">
+        <InfoRow label={label} value={value} />
+        {editing && !editable ? (
+          <Lock
+            className="size-3 shrink-0 text-muted-foreground"
+            aria-label="Only HR can change this"
+          />
+        ) : null}
+      </div>
+    );
+  }
+
+  /** HR options plus the current value (so an old label still shows selected). */
+  function optionList(list: string[] | undefined, current: string) {
+    const labels = [...(list ?? [])];
+    if (current && !labels.some((l) => l.toLowerCase() === current.toLowerCase())) {
+      labels.unshift(current);
+    }
+    return [{ value: '', label: 'Not set' }, ...labels.map((l) => ({ value: l, label: l }))];
   }
 
   return (
@@ -470,6 +633,8 @@ export function MyProfilePage() {
                           onClick={() => {
                             setDraft(toDraft(employee));
                             setErrors({});
+                            setJob(toJobDraft(employee, options));
+                            setJobErrors({});
                             setEditing(false);
                           }}
                         >
@@ -539,10 +704,12 @@ export function MyProfilePage() {
                   <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
                     <CardTitle className="flex items-center gap-2 text-sm">
                       Job details
-                      <Badge variant="outline" className="text-[10px] font-normal">
-                        <Lock className="mr-1 size-3" />
-                        HR only
-                      </Badge>
+                      {anyJobEditable ? null : (
+                        <Badge variant="outline" className="text-[10px] font-normal">
+                          <Lock className="mr-1 size-3" />
+                          HR only
+                        </Badge>
+                      )}
                     </CardTitle>
                   </CardHeader>
                   <CardContent
@@ -551,11 +718,65 @@ export function MyProfilePage() {
                       'grid gap-4 sm:grid-cols-2 lg:grid-cols-3',
                     )}
                   >
+                    {jobField('name', 'Name', employee.name, () => (
+                      <Input
+                        maxLength={120}
+                        value={job.name}
+                        onChange={(e) => patchJob('name', e.target.value)}
+                      />
+                    ))}
+                    {jobField('email', 'Email', employee.email, () => (
+                      <Input
+                        type="email"
+                        maxLength={160}
+                        value={job.email}
+                        onChange={(e) => patchJob('email', e.target.value)}
+                      />
+                    ))}
                     <InfoRow label="Employee code" value={employee.employeeCode} />
-                    <InfoRow label="Device PIN" value={employee.devicePin} />
-                    <InfoRow label="Department" value={employee.department} />
-                    <InfoRow label="Designation" value={employee.designation} />
-                    <InfoRow label="Joining date" value={employee.joiningDate} />
+                    {jobField('devicePin', 'Device PIN', employee.devicePin, () => (
+                      <Input
+                        maxLength={40}
+                        value={job.devicePin}
+                        onChange={(e) => patchJob('devicePin', e.target.value)}
+                      />
+                    ))}
+                    {jobField('department', 'Department', employee.department, () => (
+                      <FormSelect
+                        value={job.department}
+                        onChange={(v) => patchJob('department', v)}
+                        options={optionList(options?.departments, job.department)}
+                        placeholder="Select department"
+                      />
+                    ))}
+                    {jobField('designation', 'Designation', employee.designation, () => (
+                      <FormSelect
+                        value={job.designation}
+                        onChange={(v) => patchJob('designation', v)}
+                        options={optionList(options?.designations, job.designation)}
+                        placeholder="Select designation"
+                      />
+                    ))}
+                    {jobField('joiningDate', 'Joining date', employee.joiningDate, () => (
+                      <Input
+                        type="date"
+                        value={job.joiningDate}
+                        onChange={(e) => patchJob('joiningDate', e.target.value)}
+                      />
+                    ))}
+                    {jobField(
+                      'lastWorkingDate',
+                      'Last working date',
+                      employee.lastWorkingDate,
+                      () => (
+                        <Input
+                          type="date"
+                          value={job.lastWorkingDate}
+                          min={job.joiningDate || undefined}
+                          onChange={(e) => patchJob('lastWorkingDate', e.target.value)}
+                        />
+                      ),
+                    )}
                     <InfoRow
                       label="Employment"
                       value={
@@ -564,15 +785,85 @@ export function MyProfilePage() {
                           : null
                       }
                     />
-                    <InfoRow label="Line manager" value={employee.managerName} />
-                    <InfoRow
-                      label="Shift"
-                      value={
-                        employee.workStartTime && employee.workEndTime
-                          ? `${formatHmAmPm(employee.workStartTime)} – ${formatHmAmPm(employee.workEndTime)}`
-                          : 'Office hours'
-                      }
-                    />
+                    {jobField('manager', 'Line manager', employee.managerName, () => (
+                      <FormSelect
+                        value={job.managerUserId}
+                        onChange={(v) => patchJob('managerUserId', v)}
+                        options={[
+                          { value: '', label: 'No line manager' },
+                          ...(options?.managers ?? []).map((m) => ({
+                            value: m.id,
+                            label: m.name,
+                          })),
+                        ]}
+                        placeholder="Select manager"
+                      />
+                    ))}
+                    {jobField(
+                      'shift',
+                      'Shift',
+                      employee.workStartTime && employee.workEndTime
+                        ? `${formatHmAmPm(employee.workStartTime)} – ${formatHmAmPm(employee.workEndTime)}`
+                        : 'Office hours',
+                      () => (
+                        <div className="flex items-center gap-2">
+                          <Input
+                            type="time"
+                            value={job.workStartTime}
+                            onChange={(e) => patchJob('workStartTime', e.target.value)}
+                          />
+                          <span className="text-xs text-muted-foreground">to</span>
+                          <Input
+                            type="time"
+                            value={job.workEndTime}
+                            onChange={(e) => patchJob('workEndTime', e.target.value)}
+                          />
+                        </div>
+                      ),
+                      'workStartTime',
+                      'Leave both empty for office hours',
+                    )}
+                    {options?.salary ? (
+                      <div className="min-w-0 space-y-1">
+                        {editing && salaryEditable ? (
+                          <FormField
+                            label="Gross salary (৳)"
+                            error={jobErrors.grossSalary}
+                            hint="Basic and allowances follow the company salary structure"
+                          >
+                            <Input
+                              type="number"
+                              min={1}
+                              step={1}
+                              value={job.grossSalary}
+                              onChange={(e) => patchJob('grossSalary', e.target.value)}
+                            />
+                          </FormField>
+                        ) : (
+                          <div className="flex items-center gap-1.5">
+                            <InfoRow
+                              label="Gross salary"
+                              value={
+                                options.salary.grossBdt != null
+                                  ? `৳${money(options.salary.grossBdt)}`
+                                  : null
+                              }
+                            />
+                            {editing && !salaryEditable ? (
+                              <Lock
+                                className="size-3 shrink-0 text-muted-foreground"
+                                aria-label="Only HR can change this"
+                              />
+                            ) : null}
+                          </div>
+                        )}
+                        {editing && options.salary.blockedReason ? (
+                          <p className="text-[11px] text-muted-foreground">
+                            {options.salary.blockedReason}
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </CardContent>
                 </Card>
 

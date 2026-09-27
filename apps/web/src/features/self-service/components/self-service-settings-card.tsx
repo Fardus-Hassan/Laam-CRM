@@ -7,11 +7,12 @@ import type {
   SelfServiceFieldModes,
 } from '@laam/types';
 import {
-  SELF_SERVICE_ALWAYS_LOCKED_LABELS,
   SELF_SERVICE_FIELD_LABELS,
-  SELF_SERVICE_PROFILE_FIELDS,
+  SELF_SERVICE_FIELD_RISKS,
+  SELF_SERVICE_JOB_FIELDS,
+  SELF_SERVICE_PERSONAL_FIELDS,
 } from '@laam/types';
-import { Lock } from 'lucide-react';
+import { AlertTriangle, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { FormField } from '@/components/form/form-field';
@@ -177,44 +178,63 @@ export function SelfServiceSettingsCard({ canEdit }: { canEdit: boolean }) {
                 <span>Field</span>
                 <span>Employee access</span>
               </div>
-              {SELF_SERVICE_PROFILE_FIELDS.map((field) => (
-                <div
-                  key={field}
-                  className="grid grid-cols-[1fr_minmax(0,14rem)] items-center gap-2 border-b px-3 py-1.5 last:border-b-0"
-                >
-                  <span className="text-sm">{SELF_SERVICE_FIELD_LABELS[field]}</span>
-                  {canEdit ? (
-                    <FormSelect
-                      value={modes[field]}
-                      onChange={(v) =>
-                        setModes((m) =>
-                          m ? { ...m, [field]: v as SelfServiceFieldMode } : m,
-                        )
-                      }
-                      options={MODE_OPTIONS}
-                      placeholder="Select"
-                    />
-                  ) : (
-                    <span className="text-xs text-muted-foreground">
-                      {FIELD_MODE_LABELS[modes[field]]}
-                    </span>
-                  )}
-                </div>
+              {(
+                [
+                  ['Personal details', SELF_SERVICE_PERSONAL_FIELDS],
+                  ['Job & payroll — sensitive, locked until you open them', SELF_SERVICE_JOB_FIELDS],
+                ] as const
+              ).map(([heading, fields]) => (
+                <React.Fragment key={heading}>
+                  <div className="flex items-center gap-1.5 border-b bg-muted/20 px-3 py-1.5 text-[11px] font-medium text-muted-foreground">
+                    {fields === SELF_SERVICE_JOB_FIELDS ? <Lock className="size-3" /> : null}
+                    {heading}
+                  </div>
+                  {fields.map((field) => {
+                    const risk = SELF_SERVICE_FIELD_RISKS[field];
+                    const opened = modes[field] !== 'locked';
+                    return (
+                      <div
+                        key={field}
+                        className="grid grid-cols-[1fr_minmax(0,14rem)] items-center gap-2 border-b px-3 py-1.5 last:border-b-0"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-sm">{SELF_SERVICE_FIELD_LABELS[field]}</span>
+                            {risk && opened ? (
+                              <Badge
+                                variant="secondary"
+                                className="bg-amber-500/15 text-[10px] text-amber-800 dark:text-amber-200"
+                              >
+                                <AlertTriangle className="mr-1 size-3" />
+                                Employee can change
+                              </Badge>
+                            ) : null}
+                          </div>
+                          {risk ? (
+                            <p className="text-[11px] text-muted-foreground">{risk}</p>
+                          ) : null}
+                        </div>
+                        {canEdit ? (
+                          <FormSelect
+                            value={modes[field]}
+                            onChange={(v) =>
+                              setModes((m) =>
+                                m ? { ...m, [field]: v as SelfServiceFieldMode } : m,
+                              )
+                            }
+                            options={MODE_OPTIONS}
+                            placeholder="Select"
+                          />
+                        ) : (
+                          <span className="text-xs text-muted-foreground">
+                            {FIELD_MODE_LABELS[modes[field]]}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </React.Fragment>
               ))}
-            </div>
-
-            <div className="space-y-1.5">
-              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Lock className="size-3" />
-                Always HR only (employees can never edit):
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {SELF_SERVICE_ALWAYS_LOCKED_LABELS.map((label) => (
-                  <Badge key={label} variant="outline" className="text-[10px] font-normal">
-                    {label}
-                  </Badge>
-                ))}
-              </div>
             </div>
 
             {canEdit ? (

@@ -523,6 +523,80 @@ export class PayrollService {
     };
   }
 
+  // ── Employee self-service salary (gross only, structure mode) ─────────────
+
+  private async selfServiceSalaryContext(organizationId: string, employeeId: string) {
+    const [types, rule, profile] = await Promise.all([
+      this.ensureAllowanceTypes(organizationId),
+      this.activeSalaryStructure(organizationId),
+      this.prisma.employeeSalaryProfile.findFirst({
+        where: { organizationId, employeeId },
+        orderBy: { effectiveFrom: 'desc' },
+      }),
+    ]);
+    const blockedReason = !profile
+      ? 'HR has not set up your salary yet — ask HR'
+      : !rule
+        ? 'Salary structure is off — ask HR to change your salary'
+        : null;
+    const grossBdt = profile ? this.computeBreakdown(profile, types, rule).grossBdt : null;
+    return { types, rule, profile, grossBdt, blockedReason };
+  }
+
+  async getSelfServiceSalary(organizationId: string, employeeId: string) {
+    const { grossBdt, blockedReason } = await this.selfServiceSalaryContext(
+      organizationId,
+      employeeId,
+    );
+    return { grossBdt, blockedReason };
+  }
+
+  async selfServiceSalaryBlockedReason(
+    organizationId: string,
+    employeeId: string,
+    grossBdt: number,
+  ): Promise<string | null> {
+    const { rule, blockedReason } = await this.selfServiceSalaryContext(
+      organizationId,
+      employeeId,
+    );
+    if (blockedReason || !rule) return blockedReason;
+    if (applySalaryStructure(grossBdt, rule).remainderBdt < 0) {
+      const min = minGrossForSalaryStructure(rule);
+      return `Gross ${grossBdt} is too low for the salary structure${min ? ` — minimum is ${min}` : ''}`;
+    }
+    return null;
+  }
+
+  /** Updates the employee's current salary profile with a new gross. */
+  async setGrossFromSelfService(
+    organizationId: string,
+    employeeId: string,
+    grossBdt: number,
+  ): Promise<{ from: number | null; to: number }> {
+    const { types, rule, profile, grossBdt: from, blockedReason } =
+      await this.selfServiceSalaryContext(organizationId, employeeId);
+    if (blockedReason || !rule || !profile) {
+      throw new BadRequestException(blockedReason ?? 'Salary cannot be changed right now');
+    }
+    const saved = await this.upsertStructuredProfile(
+      organizationId,
+      {
+        employeeId,
+        basicBdt: 0,
+        grossBdt,
+        expectedWorkingDays: profile.expectedWorkingDays,
+        latePenaltyBdt: profile.latePenaltyBdt,
+        effectiveFrom: profile.effectiveFrom,
+        effectiveTo: profile.effectiveTo,
+        notes: profile.notes,
+      } as UpsertEmployeeSalaryProfilePayload,
+      types,
+      rule,
+    );
+    return { from, to: saved.grossBdt };
+  }
+
   private async assertNotInStructure(organizationId: string, allowanceTypeId: string) {
     const { stored } = await this.loadStoredStructure(organizationId);
     if (!stored?.enabled) return;
