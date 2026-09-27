@@ -24,6 +24,16 @@ const snapshot = (over: Partial<ProfileSnapshot> = {}): ProfileSnapshot => ({
   dateOfBirth: '1995-05-10',
   gender: 'male',
   nid: '1234567890',
+  name: 'Karim',
+  devicePin: '101',
+  email: null,
+  department: 'Sales',
+  designation: 'Executive',
+  joiningDate: '2024-01-01',
+  lastWorkingDate: null,
+  managerUserId: null,
+  workStartTime: null,
+  workEndTime: null,
   imageUrl: null,
   ...over,
 });
@@ -35,11 +45,21 @@ describe('normalizeFieldModes', () => {
   });
 
   it('keeps valid modes and ignores unknown fields / bad values', () => {
-    const out = normalizeFieldModes({ phone: 'locked', nid: 'direct', gender: 'bogus', salary: 'direct' });
+    const out = normalizeFieldModes({ phone: 'locked', nid: 'direct', gender: 'bogus', bonus: 'direct' });
     expect(out.phone).toBe('locked');
     expect(out.nid).toBe('direct');
     expect(out.gender).toBe(DEFAULT_SELF_SERVICE_FIELD_MODES.gender);
-    expect(out).not.toHaveProperty('salary');
+    expect(out).not.toHaveProperty('bonus');
+  });
+
+  it('opens personal fields but keeps job fields locked by default', () => {
+    const out = normalizeFieldModes(null);
+    expect(out.phone).toBe('direct');
+    expect(out.photo).toBe('direct');
+    for (const f of ['name', 'devicePin', 'salary', 'manager', 'shift'] as const) {
+      expect(out[f]).toBe('locked');
+    }
+    expect(normalizeFieldModes({ salary: 'direct' }).salary).toBe('direct');
   });
 
   it('treats saved legacy "approval" mode as editable', () => {
@@ -99,6 +119,87 @@ describe('EmployeeSelfServiceService updateMyProfile', () => {
     await expect(
       service.updateMyProfile('org-1', 'u-emp', { nid: '9999999999' }),
     ).rejects.toThrow(/can't be changed here/);
+  });
+
+  function appliers(over: Partial<Record<string, jest.Mock>> = {}) {
+    return {
+      updateEmployee: jest.fn().mockResolvedValue({}),
+      salaryBlockedReason: jest.fn().mockResolvedValue(null),
+      setGross: jest.fn().mockResolvedValue({ from: 30000, to: 35000 }),
+      ...over,
+    };
+  }
+
+  it('job fields start locked', async () => {
+    const { service } = setup();
+    await expect(
+      service.updateMyProfile('org-1', 'u-emp', { devicePin: '999' }, appliers()),
+    ).rejects.toThrow(/Device PIN can't be changed here/);
+  });
+
+  it('unlocked job fields save through the HR employee update + history', async () => {
+    const { service, prisma } = setup({ name: 'direct', devicePin: 'direct', shift: 'direct' });
+    const a = appliers();
+    const res = await service.updateMyProfile(
+      'org-1',
+      'u-emp',
+      { name: 'Karim Uddin', devicePin: '202', workStartTime: '10:00', workEndTime: '19:00', phone: '01822222222' },
+      a,
+    );
+    expect(a.updateEmployee).toHaveBeenCalledWith('e1', {
+      phone: '01822222222',
+      name: 'Karim Uddin',
+      devicePin: '202',
+      workStartTime: '10:00',
+      workEndTime: '19:00',
+    });
+    expect(prisma.attendanceEmployee.update).not.toHaveBeenCalled();
+    expect(res.applied).toEqual(['phone', 'name', 'devicePin', 'shift']);
+    expect(prisma.employeeProfileChangeRequest.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        status: 'applied',
+        changes: expect.arrayContaining([{ field: 'shift', from: null, to: '10:00–19:00' }]),
+      }),
+    });
+  });
+
+  it('salary: blocked reason stops the save before anything is written', async () => {
+    const { service, prisma } = setup({ salary: 'direct' });
+    const a = appliers({ salaryBlockedReason: jest.fn().mockResolvedValue('Salary structure is off') });
+    await expect(
+      service.updateMyProfile('org-1', 'u-emp', { grossSalaryBdt: 35000 }, a),
+    ).rejects.toThrow('Salary structure is off');
+    expect(a.setGross).not.toHaveBeenCalled();
+    expect(prisma.employeeProfileChangeRequest.create).not.toHaveBeenCalled();
+  });
+
+  it('salary: saves gross and records from → to', async () => {
+    const { service, prisma } = setup({ salary: 'direct' });
+    const a = appliers();
+    const res = await service.updateMyProfile('org-1', 'u-emp', { grossSalaryBdt: 35000 }, a);
+    expect(a.setGross).toHaveBeenCalledWith('e1', 35000);
+    expect(res.applied).toEqual(['salary']);
+    expect(prisma.employeeProfileChangeRequest.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        changes: [{ field: 'salary', from: '30000', to: '35000' }],
+      }),
+    });
+  });
+
+  it('department must be an HR option; employee cannot be own manager', async () => {
+    const { service, prisma } = setup({ department: 'direct', manager: 'direct' });
+    Object.assign(prisma, { hrOrgOption: { findFirst: jest.fn().mockResolvedValue(null) } });
+    await expect(
+      service.updateMyProfile('org-1', 'u-emp', { department: 'Made up' }, appliers()),
+    ).rejects.toThrow(/Pick a department from the list/);
+    await expect(
+      service.updateMyProfile(
+        'org-1',
+        'u-emp',
+        { managerUserId: 'u-emp' },
+        appliers(),
+      ),
+    ).rejects.toThrow(/own line manager/);
   });
 });
 
@@ -166,7 +267,19 @@ describe('field validation', () => {
   it('payload schema rejects bad formats and unknown keys', () => {
     expect(updateMyProfilePayloadSchema.safeParse({ phone: '12345' }).success).toBe(false);
     expect(updateMyProfilePayloadSchema.safeParse({ nid: '12' }).success).toBe(false);
-    expect(updateMyProfilePayloadSchema.safeParse({ salary: '1' }).success).toBe(false);
+    expect(updateMyProfilePayloadSchema.safeParse({ bonus: '1' }).success).toBe(false);
+    expect(updateMyProfilePayloadSchema.safeParse({ name: ' ' }).success).toBe(false);
+    expect(updateMyProfilePayloadSchema.safeParse({ devicePin: '12 3' }).success).toBe(false);
+    expect(updateMyProfilePayloadSchema.safeParse({ email: 'nope' }).success).toBe(false);
+    expect(updateMyProfilePayloadSchema.safeParse({ grossSalaryBdt: 100.5 }).success).toBe(false);
+    expect(updateMyProfilePayloadSchema.safeParse({ workStartTime: '10:00' }).success).toBe(false);
+    expect(
+      updateMyProfilePayloadSchema.safeParse({ joiningDate: '2025-05-01', lastWorkingDate: '2025-04-01' })
+        .success,
+    ).toBe(false);
+    expect(
+      updateMyProfilePayloadSchema.safeParse({ workStartTime: null, workEndTime: null }).success,
+    ).toBe(true);
   });
 });
 

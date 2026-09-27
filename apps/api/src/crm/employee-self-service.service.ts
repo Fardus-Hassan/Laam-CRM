@@ -10,8 +10,11 @@ import type { Prisma } from '@prisma/client';
 import {
   DEFAULT_SELF_SERVICE_FIELD_MODES,
   SELF_SERVICE_FIELD_LABELS,
+  SELF_SERVICE_JOB_FIELDS,
   SELF_SERVICE_PROFILE_FIELDS,
   selfServiceFieldModeSchema,
+  type SelfServiceMeOptions,
+  type UpdateAttendanceEmployeePayload,
   type BulkApproveProfileRequestsResult,
   type EmployeeProfileChangeRequest,
   type EmployeeSelfServiceSettings,
@@ -31,11 +34,26 @@ import { ATTENDANCE_TIMEZONE, formatDateInTimeZone } from './attendance-daily.ut
 import { NotificationsService } from './notifications.service';
 import { ObjectStorageService } from './object-storage.service';
 
-type TextField = Exclude<SelfServiceProfileField, 'photo'>;
+/** Fields stored as a single text column on AttendanceEmployee. */
+type ColumnField = Exclude<SelfServiceProfileField, 'photo' | 'manager' | 'shift' | 'salary'>;
 
-export const SELF_SERVICE_TEXT_FIELDS: TextField[] = SELF_SERVICE_PROFILE_FIELDS.filter(
-  (f): f is TextField => f !== 'photo',
+export const SELF_SERVICE_TEXT_FIELDS: ColumnField[] = SELF_SERVICE_PROFILE_FIELDS.filter(
+  (f): f is ColumnField =>
+    f !== 'photo' && f !== 'manager' && f !== 'shift' && f !== 'salary',
 );
+
+const JOB_FIELDS = new Set<SelfServiceProfileField>(SELF_SERVICE_JOB_FIELDS);
+
+/** Save paths owned by other services (HR employee update, payroll). */
+export type SelfServiceAppliers = {
+  updateEmployee: (employeeId: string, payload: UpdateAttendanceEmployeePayload) => Promise<unknown>;
+  salaryBlockedReason: (employeeId: string, grossBdt: number) => Promise<string | null>;
+  setGross: (employeeId: string, grossBdt: number) => Promise<{ from: number | null; to: number }>;
+};
+
+export function formatShift(start: string | null, end: string | null): string | null {
+  return start && end ? `${start}–${end}` : null;
+}
 
 const PROFILE_HREF = '/dashboard/profile';
 const ALREADY_REVIEWED_MESSAGE =
@@ -58,8 +76,13 @@ type UploadedImage = {
 };
 
 /** Profile values used for diffing / stale checks. */
-export type ProfileSnapshot = Record<TextField, string | null> & {
+export type ProfileSnapshot = Record<Exclude<ColumnField, 'name' | 'devicePin'>, string | null> & {
+  name: string;
+  devicePin: string;
   imageUrl: string | null;
+  managerUserId: string | null;
+  workStartTime: string | null;
+  workEndTime: string | null;
 };
 
 const EMPLOYEE_SNAPSHOT_SELECT = {
@@ -72,6 +95,14 @@ const EMPLOYEE_SNAPSHOT_SELECT = {
   dateOfBirth: true,
   gender: true,
   nid: true,
+  email: true,
+  department: true,
+  designation: true,
+  joiningDate: true,
+  lastWorkingDate: true,
+  managerUserId: true,
+  workStartTime: true,
+  workEndTime: true,
   imageUrl: true,
 } as const;
 
@@ -86,7 +117,7 @@ type RequestRow = {
   reviewedByUserId: string | null;
   reviewedAt: Date | null;
   createdAt: Date;
-  employee: ProfileSnapshot & { name: string; devicePin: string };
+  employee: ProfileSnapshot;
 };
 
 export function normalizeFieldModes(raw: unknown): SelfServiceFieldModes {
@@ -118,16 +149,28 @@ function cleanText(value: string | null | undefined): string | null {
 }
 
 function currentValue(snapshot: ProfileSnapshot, field: SelfServiceProfileField) {
-  return cleanText(field === 'photo' ? snapshot.imageUrl : snapshot[field]);
+  switch (field) {
+    case 'photo':
+      return cleanText(snapshot.imageUrl);
+    case 'manager':
+      return cleanText(snapshot.managerUserId);
+    case 'shift':
+      return formatShift(snapshot.workStartTime, snapshot.workEndTime);
+    case 'salary':
+      return null;
+    default:
+      return cleanText(snapshot[field]);
+  }
 }
 
-/** Field-level diff between two profile snapshots (text fields + photo). */
+/** Field-level diff between two profile snapshots (salary lives in payroll, not here). */
 export function diffProfileSnapshots(
   before: ProfileSnapshot,
   after: ProfileSnapshot,
 ): ProfileChangeItem[] {
   const out: ProfileChangeItem[] = [];
   for (const field of SELF_SERVICE_PROFILE_FIELDS) {
+    if (field === 'salary') continue;
     const from = currentValue(before, field);
     const to = currentValue(after, field);
     if (from !== to) out.push({ field, from, to });
@@ -310,9 +353,17 @@ export class EmployeeSelfServiceService {
     organizationId: string,
     userId: string,
     payload: UpdateMyProfileParsed,
+    appliers?: SelfServiceAppliers,
   ): Promise<MyProfileUpdateResult> {
     const settings = await this.requireOpen(organizationId);
     const employee = await this.requireMyEmployee(organizationId, userId);
+    const assertOpen = (field: SelfServiceProfileField) => {
+      if (settings.fieldModes[field] === 'locked') {
+        throw new ForbiddenException(
+          `${SELF_SERVICE_FIELD_LABELS[field]} can't be changed here — ask HR.`,
+        );
+      }
+    };
 
     const changes: ProfileChangeItem[] = [];
     for (const field of SELF_SERVICE_TEXT_FIELDS) {
@@ -320,32 +371,161 @@ export class EmployeeSelfServiceService {
       const next = cleanText(payload[field]);
       const prev = cleanText(employee[field]);
       if (next === prev) continue;
-      if (settings.fieldModes[field] === 'locked') {
-        throw new ForbiddenException(
-          `${SELF_SERVICE_FIELD_LABELS[field]} can't be changed here — ask HR.`,
-        );
-      }
+      assertOpen(field);
       changes.push({ field, from: prev, to: next });
     }
 
-    if (!changes.length) return { applied: [], pendingApproval: [] };
+    if (payload.managerUserId !== undefined) {
+      const next = payload.managerUserId ?? null;
+      if (next !== employee.managerUserId) {
+        assertOpen('manager');
+        if (next === userId) {
+          throw new BadRequestException('You cannot be your own line manager');
+        }
+        changes.push({ field: 'manager', from: employee.managerUserId, to: next });
+      }
+    }
 
-    await this.prisma.$transaction([
-      this.prisma.attendanceEmployee.update({
-        where: { id: employee.id },
-        data: Object.fromEntries(changes.map((c) => [c.field, c.to])),
-      }),
-      this.prisma.employeeProfileChangeRequest.create({
-        data: {
-          organizationId,
-          employeeId: employee.id,
-          requestedByUserId: userId,
-          changes,
-          status: 'applied',
-        },
-      }),
-    ]);
+    if (payload.workStartTime !== undefined) {
+      const prev = formatShift(employee.workStartTime, employee.workEndTime);
+      const next = formatShift(payload.workStartTime ?? null, payload.workEndTime ?? null);
+      if (next !== prev) {
+        assertOpen('shift');
+        changes.push({ field: 'shift', from: prev, to: next });
+      }
+    }
+
+    for (const kind of ['department', 'designation'] as const) {
+      const change = changes.find((c) => c.field === kind);
+      if (change?.to) await this.assertHrOption(organizationId, kind, change.to);
+    }
+
+    const wantsSalary = payload.grossSalaryBdt !== undefined;
+    if (wantsSalary) assertOpen('salary');
+    const usesOtherServices =
+      wantsSalary || changes.some((c) => JOB_FIELDS.has(c.field));
+    if (usesOtherServices && !appliers) {
+      throw new BadRequestException('This field cannot be saved from here');
+    }
+    if (wantsSalary) {
+      const blocked = await appliers!.salaryBlockedReason(employee.id, payload.grossSalaryBdt!);
+      if (blocked) throw new BadRequestException(blocked);
+    }
+
+    if (!usesOtherServices) {
+      if (!changes.length) return { applied: [], pendingApproval: [] };
+      await this.prisma.$transaction([
+        this.prisma.attendanceEmployee.update({
+          where: { id: employee.id },
+          data: Object.fromEntries(changes.map((c) => [c.field, c.to])),
+        }),
+        this.prisma.employeeProfileChangeRequest.create({
+          data: {
+            organizationId,
+            employeeId: employee.id,
+            requestedByUserId: userId,
+            changes,
+            status: 'applied',
+          },
+        }),
+      ]);
+      return { applied: changes.map((c) => c.field), pendingApproval: [] };
+    }
+
+    // Job fields go through HR's employee update so PIN / date / shift / manager
+    // rules stay identical to an HR edit.
+    if (changes.length) {
+      const patch: UpdateAttendanceEmployeePayload = {};
+      for (const c of changes) {
+        if (c.field === 'manager') patch.managerUserId = c.to;
+        else if (c.field === 'shift') {
+          patch.workStartTime = payload.workStartTime ?? null;
+          patch.workEndTime = payload.workEndTime ?? null;
+        } else if (c.field === 'devicePin') {
+          patch.devicePin = c.to ?? undefined;
+        } else if (c.field === 'gender') {
+          patch.gender = (c.to ?? null) as UpdateAttendanceEmployeePayload['gender'];
+        } else if (c.field !== 'photo' && c.field !== 'salary') {
+          (patch as Record<string, string | null>)[c.field] = c.to;
+        }
+      }
+      await appliers!.updateEmployee(employee.id, patch);
+    }
+    if (wantsSalary) {
+      const salary = await appliers!.setGross(employee.id, payload.grossSalaryBdt!);
+      if (salary.from !== salary.to) {
+        changes.push({
+          field: 'salary',
+          from: salary.from === null ? null : String(salary.from),
+          to: String(salary.to),
+        });
+      }
+    }
+    if (!changes.length) return { applied: [], pendingApproval: [] };
+    await this.prisma.employeeProfileChangeRequest.create({
+      data: {
+        organizationId,
+        employeeId: employee.id,
+        requestedByUserId: userId,
+        changes,
+        status: 'applied',
+      },
+    });
     return { applied: changes.map((c) => c.field), pendingApproval: [] };
+  }
+
+  private async assertHrOption(
+    organizationId: string,
+    kind: 'department' | 'designation',
+    label: string,
+  ) {
+    const found = await this.prisma.hrOrgOption.findFirst({
+      where: { organizationId, kind, isActive: true, label: { equals: label, mode: 'insensitive' } },
+      select: { id: true },
+    });
+    if (!found) {
+      throw new BadRequestException(
+        `Pick a ${kind} from the list — new ones are added by HR`,
+      );
+    }
+  }
+
+  /** Pick-lists for unlocked job fields. */
+  async getMeOptions(
+    organizationId: string,
+    userId: string,
+    fieldModes: SelfServiceFieldModes,
+    salaryOf?: (employeeId: string) => Promise<{ grossBdt: number | null; blockedReason: string | null }>,
+  ): Promise<SelfServiceMeOptions> {
+    const open = (f: SelfServiceProfileField) => fieldModes[f] !== 'locked';
+    const employee = await this.prisma.attendanceEmployee.findFirst({
+      where: { organizationId, userId, isActive: true },
+      select: { id: true },
+    });
+    const kinds = (['department', 'designation'] as const).filter(open);
+    const [options, managers, salary] = await Promise.all([
+      kinds.length
+        ? this.prisma.hrOrgOption.findMany({
+            where: { organizationId, isActive: true, kind: { in: [...kinds] } },
+            orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
+            select: { kind: true, label: true },
+          })
+        : Promise.resolve([]),
+      open('manager')
+        ? this.prisma.user.findMany({
+            where: { organizationId, status: 'active', id: { not: userId } },
+            orderBy: { name: 'asc' },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([]),
+      open('salary') && employee && salaryOf ? salaryOf(employee.id) : Promise.resolve(null),
+    ]);
+    return {
+      departments: options.filter((o) => o.kind === 'department').map((o) => o.label),
+      designations: options.filter((o) => o.kind === 'designation').map((o) => o.label),
+      managers,
+      salary,
+    };
   }
 
   async uploadMyPhoto(
@@ -518,7 +698,7 @@ export class EmployeeSelfServiceService {
 
       const data: Record<string, string | null> = {};
       for (const c of changes) {
-        if (c.field !== 'photo') data[c.field] = c.to;
+        if ((SELF_SERVICE_TEXT_FIELDS as string[]).includes(c.field)) data[c.field] = c.to;
       }
       if (current.photoUrl && current.photoKey) {
         data.imageUrl = current.photoUrl;
@@ -670,11 +850,16 @@ export class EmployeeSelfServiceService {
     rows: RequestRow[],
     fieldModes: SelfServiceFieldModes | null,
   ): Promise<EmployeeProfileChangeRequest[]> {
+    const parsed = new Map(rows.map((r) => [r.id, this.parseChanges(r.changes)]));
+    const managerIds = [...parsed.values()].flatMap((changes) =>
+      changes.filter((c) => c.field === 'manager').flatMap((c) => [c.from, c.to]),
+    );
     const userIds = [
       ...new Set(
-        rows.flatMap((r) =>
-          [r.requestedByUserId, r.reviewedByUserId].filter((v): v is string => Boolean(v)),
-        ),
+        [
+          ...rows.flatMap((r) => [r.requestedByUserId, r.reviewedByUserId]),
+          ...managerIds,
+        ].filter((v): v is string => Boolean(v)),
       ),
     ];
     const users = userIds.length
@@ -689,7 +874,13 @@ export class EmployeeSelfServiceService {
       const status = STATUSES.includes(row.status as ProfileChangeRequestStatus)
         ? (row.status as ProfileChangeRequestStatus)
         : 'pending';
-      const changes = this.parseChanges(row.changes);
+      const raw = parsed.get(row.id) ?? [];
+      const managerName = (id: string | null) => (id ? names.get(id) ?? 'Former user' : null);
+      const changes = raw.map((c) =>
+        c.field === 'manager'
+          ? { ...c, from: managerName(c.from), to: managerName(c.to) }
+          : c,
+      );
       return {
         id: row.id,
         employeeId: row.employeeId,
@@ -709,7 +900,7 @@ export class EmployeeSelfServiceService {
         createdAt: row.createdAt.toISOString(),
         warnings:
           status === 'pending' && fieldModes
-            ? computeRequestWarnings(changes, row.employee, fieldModes)
+            ? computeRequestWarnings(raw, row.employee, fieldModes)
             : [],
       };
     });

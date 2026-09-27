@@ -4,6 +4,7 @@ import type {
   EmployeeSelfServiceSettings,
   MyProfileUpdateResult,
   ReviewProfileChangeRequestPayload,
+  SelfServiceMeOptions,
   UpdateEmployeeSelfServiceSettingsPayload,
   UpdateMyProfilePayload,
 } from '@laam/types';
@@ -23,6 +24,7 @@ export const selfServiceApi = {
     apiRequest<{
       settings: EmployeeSelfServiceSettings;
       requests: EmployeeProfileChangeRequest[];
+      options: SelfServiceMeOptions;
     }>(`${base}/me`),
   updateMyProfile: (payload: UpdateMyProfilePayload) =>
     apiRequest<MyProfileUpdateResult>(`${base}/me/profile`, {
