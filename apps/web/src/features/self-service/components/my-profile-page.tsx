@@ -88,9 +88,11 @@ type FieldErrors = Partial<Record<TextField, string>>;
 
 type JobDraft = {
   name: string;
+  employeeCode: string;
   email: string;
   department: string;
   designation: string;
+  employmentType: string;
   joiningDate: string;
   lastWorkingDate: string;
   devicePin: string;
@@ -107,9 +109,11 @@ function toJobDraft(
 ): JobDraft {
   return {
     name: employee?.name ?? '',
+    employeeCode: employee?.employeeCode ?? '',
     email: employee?.email ?? '',
     department: employee?.department ?? '',
     designation: employee?.designation ?? '',
+    employmentType: employee?.employmentType ?? '',
     joiningDate: employee?.joiningDate ?? '',
     lastWorkingDate: employee?.lastWorkingDate ?? '',
     devicePin: employee?.devicePin ?? '',
@@ -262,6 +266,7 @@ export function MyProfilePage() {
     const changed = (k: keyof JobDraft) => job[k].trim() !== original[k].trim();
     const text = [
       ['name', 'name'],
+      ['employeeCode', 'employeeCode'],
       ['email', 'email'],
       ['department', 'department'],
       ['designation', 'designation'],
@@ -281,6 +286,10 @@ export function MyProfilePage() {
       if (err) errs[key] = err;
       else if (key === 'name' || key === 'devicePin') payload[key] = v;
       else payload[key] = v || null;
+    }
+    if (canEditField('employmentType') && changed('employmentType')) {
+      payload.employmentType = (job.employmentType ||
+        null) as UpdateMyProfilePayload['employmentType'];
     }
     if (canEditField('manager') && changed('managerUserId')) {
       payload.managerUserId = job.managerUserId || null;
@@ -733,7 +742,13 @@ export function MyProfilePage() {
                         onChange={(e) => patchJob('email', e.target.value)}
                       />
                     ))}
-                    <InfoRow label="Employee code" value={employee.employeeCode} />
+                    {jobField('employeeCode', 'Employee ID', employee.employeeCode, () => (
+                      <Input
+                        maxLength={60}
+                        value={job.employeeCode}
+                        onChange={(e) => patchJob('employeeCode', e.target.value)}
+                      />
+                    ))}
                     {jobField('devicePin', 'Device PIN', employee.devicePin, () => (
                       <Input
                         maxLength={40}
@@ -777,14 +792,25 @@ export function MyProfilePage() {
                         />
                       ),
                     )}
-                    <InfoRow
-                      label="Employment"
-                      value={
-                        employee.employmentType
-                          ? EMPLOYMENT_LABEL[employee.employmentType]
-                          : null
-                      }
-                    />
+                    {jobField(
+                      'employmentType',
+                      'Employment type',
+                      employee.employmentType ? EMPLOYMENT_LABEL[employee.employmentType] : null,
+                      () => (
+                        <FormSelect
+                          value={job.employmentType}
+                          onChange={(v) => patchJob('employmentType', v)}
+                          options={[
+                            { value: '', label: 'Not set' },
+                            ...Object.entries(EMPLOYMENT_LABEL).map(([value, label]) => ({
+                              value,
+                              label,
+                            })),
+                          ]}
+                          placeholder="Select type"
+                        />
+                      ),
+                    )}
                     {jobField('manager', 'Line manager', employee.managerName, () => (
                       <FormSelect
                         value={job.managerUserId}

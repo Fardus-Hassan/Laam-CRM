@@ -79,6 +79,9 @@ function displayValue(field: ProfileChangeItem['field'], value: string | null) {
   if (field === 'gender') {
     return GENDER_LABELS[value as EmployeeGender] ?? value;
   }
+  if (field === 'employmentType') {
+    return value.replace('_', ' ').replace(/^./, (c) => c.toUpperCase());
+  }
   if (field === 'photo') {
     return (
       // eslint-disable-next-line @next/next/no-img-element
