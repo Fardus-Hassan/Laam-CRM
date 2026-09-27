@@ -105,7 +105,8 @@ export function isSelfServiceOpen(
   row: { enabled: boolean; openFrom: string | null; openUntil: string | null } | null,
   today: string,
 ): boolean {
-  if (!row?.enabled) return false;
+  if (!row) return true;
+  if (!row.enabled) return false;
   if (row.openFrom && today < row.openFrom) return false;
   if (row.openUntil && today > row.openUntil) return false;
   return true;
@@ -191,7 +192,7 @@ export class EmployeeSelfServiceService {
       where: { organizationId },
     });
     return {
-      enabled: row?.enabled ?? false,
+      enabled: row?.enabled ?? true,
       openFrom: row?.openFrom ?? null,
       openUntil: row?.openUntil ?? null,
       fieldModes: normalizeFieldModes(row?.fieldModes),

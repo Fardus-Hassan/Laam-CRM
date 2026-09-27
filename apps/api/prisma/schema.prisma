@@ -2103,8 +2103,8 @@ model EmployeeSelfServiceSettings {
   id              String       @id @default(cuid())
   organizationId  String       @unique
   organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  /// Master switch — closed means read-only for everyone
-  enabled         Boolean      @default(false)
+  /// Master switch — open by default; HR closes it to make profiles read-only
+  enabled         Boolean      @default(true)
   /// Optional window (Asia/Dhaka YYYY-MM-DD, inclusive). Null = no bound.
   openFrom        String?
   openUntil       String?

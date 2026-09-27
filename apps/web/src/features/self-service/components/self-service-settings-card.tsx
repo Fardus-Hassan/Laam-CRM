@@ -37,7 +37,7 @@ export function SelfServiceSettingsCard({ canEdit }: { canEdit: boolean }) {
   const [settings, setSettings] = React.useState<EmployeeSelfServiceSettings | null>(
     null,
   );
-  const [enabled, setEnabled] = React.useState(false);
+  const [enabled, setEnabled] = React.useState(true);
   const [openFrom, setOpenFrom] = React.useState('');
   const [openUntil, setOpenUntil] = React.useState('');
   const [modes, setModes] = React.useState<SelfServiceFieldModes | null>(null);
