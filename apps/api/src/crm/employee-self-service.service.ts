@@ -95,9 +95,11 @@ const EMPLOYEE_SNAPSHOT_SELECT = {
   dateOfBirth: true,
   gender: true,
   nid: true,
+  employeeCode: true,
   email: true,
   department: true,
   designation: true,
+  employmentType: true,
   joiningDate: true,
   lastWorkingDate: true,
   managerUserId: true,
@@ -445,6 +447,9 @@ export class EmployeeSelfServiceService {
           patch.devicePin = c.to ?? undefined;
         } else if (c.field === 'gender') {
           patch.gender = (c.to ?? null) as UpdateAttendanceEmployeePayload['gender'];
+        } else if (c.field === 'employmentType') {
+          patch.employmentType = (c.to ??
+            null) as UpdateAttendanceEmployeePayload['employmentType'];
         } else if (c.field !== 'photo' && c.field !== 'salary') {
           (patch as Record<string, string | null>)[c.field] = c.to;
         }

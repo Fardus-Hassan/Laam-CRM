@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { employeeGenderSchema } from './attendance.js';
+import { employeeGenderSchema, employmentTypeSchema } from './attendance.js';
 
 /** Personal fields — safe to open for employees. */
 export const SELF_SERVICE_PERSONAL_FIELDS = [
@@ -17,9 +17,11 @@ export const SELF_SERVICE_PERSONAL_FIELDS = [
 /** Job / payroll fields — HR can open them, but they start locked. */
 export const SELF_SERVICE_JOB_FIELDS = [
   'name',
+  'employeeCode',
   'email',
   'department',
   'designation',
+  'employmentType',
   'joiningDate',
   'lastWorkingDate',
   'devicePin',
@@ -46,9 +48,11 @@ export const SELF_SERVICE_FIELD_LABELS: Record<SelfServiceProfileField, string> 
   nid: 'NID',
   photo: 'Photo',
   name: 'Name',
+  employeeCode: 'Employee ID',
   email: 'Email',
   department: 'Department',
   designation: 'Designation',
+  employmentType: 'Employment type',
   joiningDate: 'Joining date',
   lastWorkingDate: 'Last working date',
   devicePin: 'Device PIN',
@@ -59,9 +63,11 @@ export const SELF_SERVICE_FIELD_LABELS: Record<SelfServiceProfileField, string> 
 
 /** What can go wrong when HR lets employees edit a job field themselves. */
 export const SELF_SERVICE_FIELD_RISKS: Partial<Record<SelfServiceProfileField, string>> = {
+  employeeCode: 'Shown on payslips, the leave kiosk and staff purchases.',
   email: 'Contact email on the employee record. Login email is changed from Users.',
   department: 'Changes reports and team grouping.',
   designation: 'Changes reports and incentive roles.',
+  employmentType: 'Full time / part time / contract — used in HR reports.',
   joiningDate: 'Changes payroll day counts.',
   lastWorkingDate: 'Changes payroll day counts and when salary stops.',
   devicePin: 'Attendance machine ID — a wrong PIN moves punches to someone else.',
@@ -87,9 +93,11 @@ export const DEFAULT_SELF_SERVICE_FIELD_MODES: Record<
   nid: 'direct',
   photo: 'direct',
   name: 'locked',
+  employeeCode: 'locked',
   email: 'locked',
   department: 'locked',
   designation: 'locked',
+  employmentType: 'locked',
   joiningDate: 'locked',
   lastWorkingDate: 'locked',
   devicePin: 'locked',
@@ -192,7 +200,7 @@ export function dateOfBirthError(value: string, today: string = todayInDhaka()):
  * Empty values are allowed (clears the field).
  */
 export function selfServiceFieldError(
-  field: Exclude<SelfServiceProfileField, 'photo' | 'gender'>,
+  field: Exclude<SelfServiceProfileField, 'photo' | 'gender' | 'employmentType'>,
   value: string,
 ): string | null {
   const v = value.trim();
@@ -220,6 +228,8 @@ export function selfServiceFieldError(
     case 'department':
     case 'designation':
       return v.length > 80 ? 'Too long (max 80)' : null;
+    case 'employeeCode':
+      return v.length > 60 ? 'Employee ID is too long (max 60)' : null;
     case 'joiningDate':
     case 'lastWorkingDate':
       return realDateError(v);
@@ -244,7 +254,10 @@ function realDateError(value: string): string | null {
 const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** Text input → null when empty, validated with the shared field rule. */
-function checkedText(field: Exclude<SelfServiceProfileField, 'photo' | 'gender'>, max: number) {
+function checkedText(
+  field: Exclude<SelfServiceProfileField, 'photo' | 'gender' | 'employmentType'>,
+  max: number,
+) {
   return z
     .string()
     .max(max)
@@ -331,9 +344,11 @@ export const updateMyProfilePayloadSchema = z
         const err = v ? selfServiceFieldError('name', v) : 'Name is required';
         if (err) ctx.addIssue({ code: 'custom', message: err });
       }),
+    employeeCode: checkedText('employeeCode', 80),
     email: checkedText('email', 200).transform((v) => (v ? v.toLowerCase() : v)),
     department: checkedText('department', 120),
     designation: checkedText('designation', 120),
+    employmentType: employmentTypeSchema.nullable().optional(),
     joiningDate: checkedText('joiningDate', 20),
     lastWorkingDate: checkedText('lastWorkingDate', 20),
     devicePin: z
