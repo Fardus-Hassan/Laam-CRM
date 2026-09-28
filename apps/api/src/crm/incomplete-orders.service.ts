@@ -24,6 +24,17 @@ const SYNC_PAGE_SIZE = 50;
 const SYNC_MAX_PAGES = 6;
 const SYNC_TIMEOUT_MS = 15_000;
 const SYNC_COOLDOWN_MS = 30_000;
+/**
+ * Woo REST `status=any` skips plugin statuses (checkout / abandoned / blocked),
+ * so they are requested by name. Unknown slugs (plugin removed) are skipped.
+ */
+const SYNC_EXTRA_STATUSES = [
+  'checkout-progress',
+  'abandoned-cart',
+  'blocked',
+  'blocked-ip',
+  'blocked-repeat',
+] as const;
 
 type ReportRow = {
   reason: string;
@@ -183,35 +194,25 @@ export class IncompleteOrdersService {
       try {
         const base = await this.assertSafeStoreUrl(target.storeUrl);
         const auth = Buffer.from(`${target.consumerKey}:${target.consumerSecret}`).toString('base64');
-        for (let page = 1; page <= SYNC_MAX_PAGES; page += 1) {
-          const url = new URL('wp-json/wc/v3/orders', base);
-          url.searchParams.set('modified_after', modifiedAfter);
-          url.searchParams.set('dates_are_gmt', 'true');
-          url.searchParams.set('per_page', String(SYNC_PAGE_SIZE));
-          url.searchParams.set('page', String(page));
-          url.searchParams.set('orderby', 'modified');
-          url.searchParams.set('order', 'desc');
-          const batch = await this.fetchWooPage(url, auth);
-          summary.fetched += batch.length;
-          for (const wooOrder of batch) {
-            try {
-              const result = await this.ingest.ingestCanonical(
-                target.store,
-                mapWooCommercePayload(wooOrder),
-              );
-              if (result.action === 'created') summary.created += 1;
-              else if (result.action === 'updated' || result.action === 'linked') summary.updated += 1;
-            } catch (error) {
-              summary.failed += 1;
-              const message = error instanceof Error ? error.message : 'Ingest failed';
-              const externalOrderId = String((wooOrder as { id?: unknown })?.id ?? '?');
-              this.logger.warn(`Woo sync ${target.store.name} #${externalOrderId}: ${message}`);
-              if ((summary.failures ??= []).length < 5) {
-                summary.failures.push({ externalOrderId, message: message.slice(0, 200) });
-              }
+        const wooOrders = await this.fetchRecentWooOrders(base, auth, modifiedAfter);
+        summary.fetched = wooOrders.length;
+        for (const wooOrder of wooOrders) {
+          try {
+            const result = await this.ingest.ingestCanonical(
+              target.store,
+              mapWooCommercePayload(wooOrder),
+            );
+            if (result.action === 'created') summary.created += 1;
+            else if (result.action === 'updated' || result.action === 'linked') summary.updated += 1;
+          } catch (error) {
+            summary.failed += 1;
+            const message = error instanceof Error ? error.message : 'Ingest failed';
+            const externalOrderId = String((wooOrder as { id?: unknown })?.id ?? '?');
+            this.logger.warn(`Woo sync ${target.store.name} #${externalOrderId}: ${message}`);
+            if ((summary.failures ??= []).length < 5) {
+              summary.failures.push({ externalOrderId, message: message.slice(0, 200) });
             }
           }
-          if (batch.length < SYNC_PAGE_SIZE) break;
         }
       } catch (error) {
         summary.error = error instanceof Error ? error.message : 'Sync failed';
@@ -223,7 +224,39 @@ export class IncompleteOrdersService {
     return { syncedAt: new Date().toISOString(), stores };
   }
 
-  private async fetchWooPage(url: URL, auth: string): Promise<unknown[]> {
+  /** Recently modified Woo orders (core + plugin statuses), de-duplicated by id. */
+  private async fetchRecentWooOrders(
+    base: URL,
+    auth: string,
+    modifiedAfter: string,
+  ): Promise<unknown[]> {
+    const byId = new Map<string, unknown>();
+    for (const status of [undefined, ...SYNC_EXTRA_STATUSES]) {
+      for (let page = 1; page <= SYNC_MAX_PAGES; page += 1) {
+        const url = new URL('wp-json/wc/v3/orders', base);
+        url.searchParams.set('modified_after', modifiedAfter);
+        url.searchParams.set('dates_are_gmt', 'true');
+        url.searchParams.set('per_page', String(SYNC_PAGE_SIZE));
+        url.searchParams.set('page', String(page));
+        url.searchParams.set('orderby', 'modified');
+        url.searchParams.set('order', 'desc');
+        if (status) url.searchParams.set('status', status);
+        const batch = await this.fetchWooPage(url, auth, { skipBadRequest: Boolean(status) });
+        for (const wooOrder of batch) {
+          const id = String((wooOrder as { id?: unknown })?.id ?? '');
+          if (id && !byId.has(id)) byId.set(id, wooOrder);
+        }
+        if (batch.length < SYNC_PAGE_SIZE) break;
+      }
+    }
+    return [...byId.values()];
+  }
+
+  private async fetchWooPage(
+    url: URL,
+    auth: string,
+    opts?: { skipBadRequest?: boolean },
+  ): Promise<unknown[]> {
     let res: Response;
     try {
       res = await fetch(url, {
@@ -245,6 +278,7 @@ export class IncompleteOrdersService {
     if (res.status === 404) {
       throw new Error('WooCommerce REST API not found at this store URL.');
     }
+    if (res.status === 400 && opts?.skipBadRequest) return [];
     if (!res.ok) {
       throw new Error(`WooCommerce returned HTTP ${res.status}`);
     }
