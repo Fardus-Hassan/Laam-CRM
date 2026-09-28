@@ -201,8 +201,14 @@ export class IncompleteOrdersService {
               );
               if (result.action === 'created') summary.created += 1;
               else if (result.action === 'updated' || result.action === 'linked') summary.updated += 1;
-            } catch {
+            } catch (error) {
               summary.failed += 1;
+              const message = error instanceof Error ? error.message : 'Ingest failed';
+              const externalOrderId = String((wooOrder as { id?: unknown })?.id ?? '?');
+              this.logger.warn(`Woo sync ${target.store.name} #${externalOrderId}: ${message}`);
+              if ((summary.failures ??= []).length < 5) {
+                summary.failures.push({ externalOrderId, message: message.slice(0, 200) });
+              }
             }
           }
           if (batch.length < SYNC_PAGE_SIZE) break;

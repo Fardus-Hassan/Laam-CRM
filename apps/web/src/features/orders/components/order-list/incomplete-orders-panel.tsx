@@ -100,8 +100,19 @@ export function IncompleteOrdersPanel({
       if (failedStores.length) {
         toast.error(failedStores.map((s) => `${s.name}: ${s.error}`).join(' · '));
       }
+      const failures = result.stores.flatMap((s) => s.failures ?? []);
+      const failedCount = result.stores.reduce((sum, s) => sum + s.failed, 0);
+      if (failedCount) {
+        toast.error(
+          `${failedCount} Woo order(s) could not be imported — ${failures
+            .map((f) => `#${f.externalOrderId}: ${f.message}`)
+            .join(' · ')}`,
+          { duration: 15_000 },
+        );
+      }
       if (failedStores.length < result.stores.length) {
-        toast.success(`Woo sync done — ${created} new, ${updated} updated`);
+        const fetched = result.stores.reduce((sum, s) => sum + s.fetched, 0);
+        toast.success(`Woo sync done — ${fetched} checked, ${created} new, ${updated} updated`);
       }
       requestOrderNavCountsRefresh();
       onSynced();
