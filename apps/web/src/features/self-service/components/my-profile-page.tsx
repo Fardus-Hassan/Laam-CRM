@@ -18,7 +18,23 @@ import {
   SELF_SERVICE_JOB_FIELDS,
   selfServiceFieldError,
 } from '@laam/types';
-import { Camera, Lock, Pencil, RefreshCw, Shield } from 'lucide-react';
+import {
+  Briefcase,
+  CalendarDays,
+  Camera,
+  Hash,
+  History,
+  LifeBuoy,
+  Lock,
+  type LucideIcon,
+  Mail,
+  MapPin,
+  Pencil,
+  Phone,
+  RefreshCw,
+  Shield,
+  UserRound,
+} from 'lucide-react';
 import { toast } from 'sonner';
 
 import { FormField } from '@/components/form/form-field';
@@ -67,6 +83,16 @@ const TEXT_FIELDS: TextField[] = [
   'dateOfBirth',
   'gender',
   'nid',
+];
+
+const PERSONAL_GROUPS: Array<{ title: string; icon: LucideIcon; fields: TextField[] }> = [
+  { title: 'Contact', icon: Phone, fields: ['phone', 'address'] },
+  { title: 'Personal', icon: UserRound, fields: ['dateOfBirth', 'gender', 'nid'] },
+  {
+    title: 'Emergency contact',
+    icon: LifeBuoy,
+    fields: ['emergencyContactName', 'emergencyContactPhone'],
+  },
 ];
 
 const GENDER_OPTIONS: Array<{ value: EmployeeGender | ''; label: string }> = [
@@ -126,6 +152,14 @@ function money(n: number): string {
   return new Intl.NumberFormat('en-BD', { maximumFractionDigits: 0 }).format(n);
 }
 
+/** `YYYY-MM-DD` → `12 Jan 2024` (falls back to the raw value). */
+function formatDate(value?: string | null): string | null {
+  if (!value) return null;
+  const date = new Date(`${value.slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
 const FIELD_HINTS: Partial<Record<TextField, string>> = {
   phone: PHONE_FORMAT_HINT,
   emergencyContactPhone: PHONE_FORMAT_HINT,
@@ -173,9 +207,46 @@ function windowNotice(settings: EmployeeSelfServiceSettings | null, today: strin
 function InfoRow({ label, value }: { label: string; value?: React.ReactNode }) {
   return (
     <div className="min-w-0 space-y-0.5">
-      <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</p>
-      <p className="truncate text-sm">{value || <span className="text-muted-foreground">—</span>}</p>
+      <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+        {label}
+      </p>
+      <p className="break-words text-sm font-medium">
+        {value || <span className="font-normal text-muted-foreground">—</span>}
+      </p>
     </div>
+  );
+}
+
+function CvSection({
+  title,
+  icon: Icon,
+  action,
+  children,
+}: {
+  title: string;
+  icon: LucideIcon;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center gap-2 border-b pb-2">
+        <Icon className="size-4 text-primary" aria-hidden />
+        <h2 className="text-xs font-semibold uppercase tracking-[0.14em]">{title}</h2>
+        {action ? <div className="ml-auto">{action}</div> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function LockedMark({ show }: { show: boolean }) {
+  if (!show) return null;
+  return (
+    <Lock
+      className="mt-4 size-3 shrink-0 text-muted-foreground"
+      aria-label="Only HR can change this"
+    />
   );
 }
 
@@ -402,6 +473,8 @@ export function MyProfilePage() {
 
   const displayName = employee?.name || user.name;
   const photoUrl = employee?.imageUrl || user.avatarUrl || null;
+  const subtitle =
+    [employee?.designation, employee?.department].filter(Boolean).join(' · ') || roleLabel;
 
   function renderFieldInput(field: TextField) {
     const value = draft[field];
@@ -447,7 +520,26 @@ export function MyProfilePage() {
   function renderFieldValue(field: TextField) {
     const raw = employee?.[field] ?? null;
     if (field === 'gender' && raw) return GENDER_LABELS[raw as EmployeeGender] ?? raw;
+    if (field === 'dateOfBirth') return formatDate(raw);
     return raw;
+  }
+
+  function personalField(field: TextField) {
+    const editable = canEditField(field);
+    const label = SELF_SERVICE_FIELD_LABELS[field];
+    if (editing && editable) {
+      return (
+        <FormField key={field} label={label} error={errors[field]} hint={FIELD_HINTS[field]}>
+          {renderFieldInput(field)}
+        </FormField>
+      );
+    }
+    return (
+      <div key={field} className="flex items-start gap-1.5">
+        <InfoRow label={label} value={renderFieldValue(field)} />
+        <LockedMark show={editing && !editable} />
+      </div>
+    );
   }
 
   /** Job field: input when HR opened it and we're editing, otherwise read-only. */
@@ -468,14 +560,9 @@ export function MyProfilePage() {
       );
     }
     return (
-      <div key={field} className="flex items-center gap-1.5">
+      <div key={field} className="flex items-start gap-1.5">
         <InfoRow label={label} value={value} />
-        {editing && !editable ? (
-          <Lock
-            className="size-3 shrink-0 text-muted-foreground"
-            aria-label="Only HR can change this"
-          />
-        ) : null}
+        <LockedMark show={editing && !editable} />
       </div>
     );
   }
@@ -489,6 +576,61 @@ export function MyProfilePage() {
     return [{ value: '', label: 'Not set' }, ...labels.map((l) => ({ value: l, label: l }))];
   }
 
+  const editActions = !employee ? null : editing ? (
+    <div className="flex gap-2">
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={saving}
+        onClick={() => {
+          setDraft(toDraft(employee));
+          setErrors({});
+          setJob(toJobDraft(employee, options));
+          setJobErrors({});
+          setEditing(false);
+        }}
+      >
+        Cancel
+      </Button>
+      <Button type="button" size="sm" disabled={saving} onClick={() => void handleSave()}>
+        {saving ? 'Saving…' : 'Save changes'}
+      </Button>
+    </div>
+  ) : anyEditable ? (
+    <Button type="button" size="sm" onClick={() => setEditing(true)}>
+      <Pencil className="size-3.5" />
+      Edit profile
+    </Button>
+  ) : null;
+
+  const contactLine: Array<{ icon: LucideIcon; text: string }> = [
+    { icon: Mail, text: employee?.email || user.email },
+    employee?.phone ? { icon: Phone, text: employee.phone } : null,
+    employee?.address ? { icon: MapPin, text: employee.address } : null,
+  ].filter((x): x is { icon: LucideIcon; text: string } => Boolean(x?.text));
+
+  const metaChips: Array<{ icon: LucideIcon; text: string }> = [
+    employee?.employeeCode ? { icon: Hash, text: `ID ${employee.employeeCode}` } : null,
+    employee?.employmentType
+      ? {
+          icon: Briefcase,
+          text: EMPLOYMENT_LABEL[employee.employmentType] ?? employee.employmentType,
+        }
+      : null,
+    employee?.joiningDate
+      ? { icon: CalendarDays, text: `Joined ${formatDate(employee.joiningDate)}` }
+      : null,
+  ].filter((x): x is { icon: LucideIcon; text: string } => Boolean(x));
+
+  const statusMessage = !hasHrAccess
+    ? 'Your role does not include an employee profile. Account details are shown above.'
+    : loading
+      ? 'Loading…'
+      : !employee
+        ? 'Your login is not linked to an employee profile yet. Ask HR to link it.'
+        : null;
+
   return (
     <PageShell
       title="My profile"
@@ -496,251 +638,172 @@ export function MyProfilePage() {
       breadcrumbs={[{ label: 'My profile' }]}
     >
       <div className={ORDER_PAGE_GAP}>
-        <div className="grid gap-4 lg:grid-cols-3">
-          <Card className={cn(ORDER_CARD_CLASS, 'lg:col-span-1')}>
-            <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-4 py-5')}>
-              <div className="flex flex-col items-center gap-3 text-center">
-                <div className="relative">
-                  <Avatar className="size-24 border">
-                    {photoUrl ? (
-                      <AvatarImage src={photoUrl} alt={displayName} className="object-cover" />
-                    ) : null}
-                    <AvatarFallback className="text-xl">{initials(displayName)}</AvatarFallback>
-                  </Avatar>
-                  {employee && canEditField('photo') ? (
-                    <>
-                      <input
-                        ref={fileRef}
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp,image/gif"
-                        className="hidden"
-                        onChange={(e) => void handlePhoto(e.target.files?.[0])}
-                      />
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="secondary"
-                        className="absolute -bottom-1 -right-1 size-8 rounded-full border"
-                        disabled={uploading}
-                        title="Change photo"
-                        onClick={() => fileRef.current?.click()}
-                      >
-                        <Camera className="size-4" />
-                      </Button>
-                    </>
-                  ) : null}
+        {employee && notice ? (
+          <div className="flex items-start gap-2 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
+            <Lock className="mt-0.5 size-3.5 shrink-0" />
+            {notice}
+          </div>
+        ) : employee && isOpen && settings?.openUntil ? (
+          <p className="text-xs text-muted-foreground">
+            Profile editing is open until {formatDate(settings.openUntil)}.
+          </p>
+        ) : null}
+
+        {pending ? (
+          <Card className={cn(ORDER_CARD_CLASS, 'border-amber-500/40')}>
+            <CardContent
+              className={cn(
+                ORDER_SECTION_BODY_CLASS,
+                'flex flex-wrap items-start justify-between gap-3 py-3',
+              )}
+            >
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <p className="text-sm font-medium">Waiting for HR approval</p>
+                  <ProfileRequestStatusBadge status="pending" />
                 </div>
-                <div className="space-y-0.5">
-                  <p className="text-base font-semibold">{displayName}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {[employee?.designation, employee?.department].filter(Boolean).join(' · ') ||
-                      roleLabel}
-                  </p>
-                </div>
+                <ProfileChangeList changes={pending.changes} />
               </div>
-              <div className="grid grid-cols-2 gap-3 border-t pt-4">
-                <InfoRow label="Email" value={user.email} />
-                <InfoRow label="Role" value={roleLabel} />
-              </div>
-              <Button type="button" variant="outline" size="sm" className="w-full" asChild>
-                <Link href="/dashboard/settings/security">
-                  <Shield className="size-3.5" />
-                  Security & password
-                </Link>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={cancellingId === pending.id}
+                onClick={() => void handleCancel(pending.id)}
+              >
+                Cancel request
               </Button>
             </CardContent>
           </Card>
+        ) : null}
 
-          <div className="space-y-4 lg:col-span-2">
-            {!hasHrAccess ? (
-              <Card className={ORDER_CARD_CLASS}>
-                <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'py-6')}>
-                  <p className="text-sm text-muted-foreground">
-                    Your role does not include an employee profile. Account details are on the left.
-                  </p>
-                </CardContent>
-              </Card>
-            ) : loading ? (
-              <p className="text-sm text-muted-foreground">Loading…</p>
-            ) : !employee ? (
-              <Card className={ORDER_CARD_CLASS}>
-                <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'py-6')}>
-                  <p className="text-sm text-muted-foreground">
-                    Your login is not linked to an employee profile yet. Ask HR to link it.
-                  </p>
-                </CardContent>
-              </Card>
-            ) : (
-              <>
-                {notice ? (
-                  <div className="flex items-start gap-2 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
-                    <Lock className="mt-0.5 size-3.5 shrink-0" />
-                    {notice}
-                  </div>
-                ) : isOpen && settings?.openUntil ? (
-                  <p className="text-xs text-muted-foreground">
-                    Profile editing is open until {settings.openUntil}.
-                  </p>
-                ) : null}
-
-                {pending ? (
-                  <Card className={cn(ORDER_CARD_CLASS, 'border-amber-500/40')}>
-                    <CardContent
-                      className={cn(
-                        ORDER_SECTION_BODY_CLASS,
-                        'flex flex-wrap items-start justify-between gap-3 py-3',
-                      )}
+        <article className="overflow-hidden rounded-xl border bg-card shadow-sm">
+          <header className="relative border-b bg-gradient-to-br from-primary/10 via-primary/[0.04] to-transparent px-5 py-6 sm:px-8">
+            <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
+              <div className="relative mx-auto shrink-0 sm:mx-0">
+                <Avatar className="size-28 rounded-xl border-4 border-background shadow-md">
+                  {photoUrl ? (
+                    <AvatarImage src={photoUrl} alt={displayName} className="object-cover" />
+                  ) : null}
+                  <AvatarFallback className="rounded-xl bg-primary/10 text-2xl font-semibold text-primary">
+                    {initials(displayName)}
+                  </AvatarFallback>
+                </Avatar>
+                {employee && canEditField('photo') ? (
+                  <>
+                    <input
+                      ref={fileRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      className="hidden"
+                      onChange={(e) => void handlePhoto(e.target.files?.[0])}
+                    />
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="secondary"
+                      className="absolute -bottom-2 -right-2 size-8 rounded-full border shadow"
+                      disabled={uploading}
+                      title="Change photo"
+                      onClick={() => fileRef.current?.click()}
                     >
-                      <div className="space-y-1.5">
-                        <div className="flex items-center gap-2">
-                          <p className="text-sm font-medium">Waiting for HR approval</p>
-                          <ProfileRequestStatusBadge status="pending" />
-                        </div>
-                        <ProfileChangeList changes={pending.changes} />
-                      </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={cancellingId === pending.id}
-                        onClick={() => void handleCancel(pending.id)}
-                      >
-                        Cancel request
-                      </Button>
-                    </CardContent>
-                  </Card>
+                      <Camera className="size-4" />
+                    </Button>
+                  </>
                 ) : null}
+              </div>
 
-                <Card className={ORDER_CARD_CLASS}>
-                  <CardHeader
-                    className={cn(
-                      ORDER_SECTION_HEADER_CLASS,
-                      'flex-row items-center justify-between gap-2',
-                    )}
-                  >
-                    <CardTitle className="text-sm">Personal details</CardTitle>
-                    {editing ? (
-                      <div className="flex gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={saving}
-                          onClick={() => {
-                            setDraft(toDraft(employee));
-                            setErrors({});
-                            setJob(toJobDraft(employee, options));
-                            setJobErrors({});
-                            setEditing(false);
-                          }}
-                        >
-                          Cancel
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={saving}
-                          onClick={() => void handleSave()}
-                        >
-                          {saving ? 'Saving…' : 'Save'}
-                        </Button>
-                      </div>
-                    ) : anyEditable ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setEditing(true)}
-                      >
-                        <Pencil className="size-3.5" />
-                        Edit
-                      </Button>
-                    ) : null}
-                  </CardHeader>
-                  <CardContent
-                    className={cn(ORDER_SECTION_BODY_CLASS, 'grid gap-4 sm:grid-cols-2')}
-                  >
-                    {TEXT_FIELDS.map((field) => {
-                      const editable = canEditField(field);
-                      const label = SELF_SERVICE_FIELD_LABELS[field];
-                      if (editing && editable) {
-                        return (
-                          <FormField
-                            key={field}
-                            label={label}
-                            error={errors[field]}
-                            hint={FIELD_HINTS[field]}
-                            className={field === 'address' ? 'sm:col-span-2' : undefined}
-                          >
-                            {renderFieldInput(field)}
-                          </FormField>
-                        );
-                      }
-                      return (
-                        <div
-                          key={field}
-                          className={cn(field === 'address' && 'sm:col-span-2')}
-                        >
-                          <div className="flex items-center gap-1.5">
-                            <InfoRow label={label} value={renderFieldValue(field)} />
-                            {editing && !editable ? (
-                              <Lock
-                                className="size-3 shrink-0 text-muted-foreground"
-                                aria-label="Only HR can change this"
-                              />
-                            ) : null}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </CardContent>
-                </Card>
+              <div className="min-w-0 flex-1 space-y-3 text-center sm:text-left">
+                <div className="space-y-1">
+                  <h1 className="text-2xl font-semibold tracking-tight">{displayName}</h1>
+                  <p className="text-sm font-medium text-primary">{subtitle}</p>
+                </div>
+                <div className="flex flex-wrap justify-center gap-x-5 gap-y-1.5 text-sm text-muted-foreground sm:justify-start">
+                  {contactLine.map(({ icon: Icon, text }) => (
+                    <span key={text} className="inline-flex min-w-0 items-center gap-1.5">
+                      <Icon className="size-3.5 shrink-0" aria-hidden />
+                      <span className="truncate">{text}</span>
+                    </span>
+                  ))}
+                </div>
+                <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
+                  <Badge variant="secondary" className="font-normal">
+                    {roleLabel}
+                  </Badge>
+                  {metaChips.map(({ icon: Icon, text }) => (
+                    <Badge key={text} variant="outline" className="gap-1 font-normal">
+                      <Icon className="size-3" aria-hidden />
+                      {text}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
 
-                <Card className={ORDER_CARD_CLASS}>
-                  <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-                    <CardTitle className="flex items-center gap-2 text-sm">
-                      Job details
-                      {anyJobEditable ? null : (
-                        <Badge variant="outline" className="text-[10px] font-normal">
-                          <Lock className="mr-1 size-3" />
-                          HR only
-                        </Badge>
-                      )}
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent
-                    className={cn(
-                      ORDER_SECTION_BODY_CLASS,
-                      'grid gap-4 sm:grid-cols-2 lg:grid-cols-3',
-                    )}
-                  >
-                    {jobField('name', 'Name', employee.name, () => (
-                      <Input
-                        maxLength={120}
-                        value={job.name}
-                        onChange={(e) => patchJob('name', e.target.value)}
-                      />
-                    ))}
-                    {jobField('email', 'Email', employee.email, () => (
-                      <Input
-                        type="email"
-                        maxLength={160}
-                        value={job.email}
-                        onChange={(e) => patchJob('email', e.target.value)}
-                      />
-                    ))}
-                    {jobField('employeeCode', 'Employee ID', employee.employeeCode, () => (
-                      <Input
-                        maxLength={60}
-                        value={job.employeeCode}
-                        onChange={(e) => patchJob('employeeCode', e.target.value)}
-                      />
-                    ))}
-                    {jobField('devicePin', 'Device PIN', employee.devicePin, () => (
-                      <Input
-                        maxLength={40}
-                        value={job.devicePin}
-                        onChange={(e) => patchJob('devicePin', e.target.value)}
+              <div className="flex shrink-0 flex-wrap justify-center gap-2 sm:flex-col sm:items-end">
+                {editActions}
+                <Button type="button" variant="outline" size="sm" asChild>
+                  <Link href="/dashboard/settings/security">
+                    <Shield className="size-3.5" />
+                    Security & password
+                  </Link>
+                </Button>
+              </div>
+            </div>
+          </header>
+
+          {statusMessage ? (
+            <p className="px-5 py-8 text-center text-sm text-muted-foreground sm:px-8">
+              {statusMessage}
+            </p>
+          ) : employee ? (
+            <div className="grid lg:grid-cols-[300px_1fr]">
+              <aside className="space-y-7 border-b bg-muted/20 px-5 py-6 sm:px-8 lg:border-b-0 lg:border-r lg:px-6">
+                {PERSONAL_GROUPS.map((group) => (
+                  <CvSection key={group.title} title={group.title} icon={group.icon}>
+                    <div className="space-y-3.5">{group.fields.map(personalField)}</div>
+                  </CvSection>
+                ))}
+              </aside>
+
+              <div className="space-y-7 px-5 py-6 sm:px-8">
+                <CvSection
+                  title="Employment"
+                  icon={Briefcase}
+                  action={
+                    anyJobEditable ? null : (
+                      <Badge variant="outline" className="text-[10px] font-normal">
+                        <Lock className="mr-1 size-3" />
+                        HR only
+                      </Badge>
+                    )
+                  }
+                >
+                  <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
+                    {editing
+                      ? jobField('name', 'Name', employee.name, () => (
+                          <Input
+                            maxLength={120}
+                            value={job.name}
+                            onChange={(e) => patchJob('name', e.target.value)}
+                          />
+                        ))
+                      : null}
+                    {editing
+                      ? jobField('email', 'Work email', employee.email, () => (
+                          <Input
+                            type="email"
+                            maxLength={160}
+                            value={job.email}
+                            onChange={(e) => patchJob('email', e.target.value)}
+                          />
+                        ))
+                      : null}
+                    {jobField('designation', 'Designation', employee.designation, () => (
+                      <FormSelect
+                        value={job.designation}
+                        onChange={(v) => patchJob('designation', v)}
+                        options={optionList(options?.designations, job.designation)}
+                        placeholder="Select designation"
                       />
                     ))}
                     {jobField('department', 'Department', employee.department, () => (
@@ -751,34 +814,20 @@ export function MyProfilePage() {
                         placeholder="Select department"
                       />
                     ))}
-                    {jobField('designation', 'Designation', employee.designation, () => (
+                    {jobField('manager', 'Line manager', employee.managerName, () => (
                       <FormSelect
-                        value={job.designation}
-                        onChange={(v) => patchJob('designation', v)}
-                        options={optionList(options?.designations, job.designation)}
-                        placeholder="Select designation"
+                        value={job.managerUserId}
+                        onChange={(v) => patchJob('managerUserId', v)}
+                        options={[
+                          { value: '', label: 'No line manager' },
+                          ...(options?.managers ?? []).map((m) => ({
+                            value: m.id,
+                            label: m.name,
+                          })),
+                        ]}
+                        placeholder="Select manager"
                       />
                     ))}
-                    {jobField('joiningDate', 'Joining date', employee.joiningDate, () => (
-                      <Input
-                        type="date"
-                        value={job.joiningDate}
-                        onChange={(e) => patchJob('joiningDate', e.target.value)}
-                      />
-                    ))}
-                    {jobField(
-                      'lastWorkingDate',
-                      'Last working date',
-                      employee.lastWorkingDate,
-                      () => (
-                        <Input
-                          type="date"
-                          value={job.lastWorkingDate}
-                          min={job.joiningDate || undefined}
-                          onChange={(e) => patchJob('lastWorkingDate', e.target.value)}
-                        />
-                      ),
-                    )}
                     {jobField(
                       'employmentType',
                       'Employment type',
@@ -798,22 +847,42 @@ export function MyProfilePage() {
                         />
                       ),
                     )}
-                    {jobField('manager', 'Line manager', employee.managerName, () => (
-                      <FormSelect
-                        value={job.managerUserId}
-                        onChange={(v) => patchJob('managerUserId', v)}
-                        options={[
-                          { value: '', label: 'No line manager' },
-                          ...(options?.managers ?? []).map((m) => ({
-                            value: m.id,
-                            label: m.name,
-                          })),
-                        ]}
-                        placeholder="Select manager"
+                    {jobField('employeeCode', 'Employee ID', employee.employeeCode, () => (
+                      <Input
+                        maxLength={60}
+                        value={job.employeeCode}
+                        onChange={(e) => patchJob('employeeCode', e.target.value)}
                       />
                     ))}
+                    {jobField('devicePin', 'Device PIN', employee.devicePin, () => (
+                      <Input
+                        maxLength={40}
+                        value={job.devicePin}
+                        onChange={(e) => patchJob('devicePin', e.target.value)}
+                      />
+                    ))}
+                    {jobField('joiningDate', 'Joining date', formatDate(employee.joiningDate), () => (
+                      <Input
+                        type="date"
+                        value={job.joiningDate}
+                        onChange={(e) => patchJob('joiningDate', e.target.value)}
+                      />
+                    ))}
+                    {jobField(
+                      'lastWorkingDate',
+                      'Last working date',
+                      formatDate(employee.lastWorkingDate),
+                      () => (
+                        <Input
+                          type="date"
+                          value={job.lastWorkingDate}
+                          min={job.joiningDate || undefined}
+                          onChange={(e) => patchJob('lastWorkingDate', e.target.value)}
+                        />
+                      ),
+                    )}
                     <InfoRow
-                      label="Shift hours (set by HR)"
+                      label="Shift hours"
                       value={
                         employee.workStartTime && employee.workEndTime
                           ? `${formatHmAmPm(employee.workStartTime)} – ${formatHmAmPm(employee.workEndTime)}`
@@ -837,7 +906,7 @@ export function MyProfilePage() {
                             />
                           </FormField>
                         ) : (
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-start gap-1.5">
                             <InfoRow
                               label="Gross salary"
                               value={
@@ -846,12 +915,7 @@ export function MyProfilePage() {
                                   : null
                               }
                             />
-                            {editing && !salaryEditable ? (
-                              <Lock
-                                className="size-3 shrink-0 text-muted-foreground"
-                                aria-label="Only HR can change this"
-                              />
-                            ) : null}
+                            <LockedMark show={editing && !salaryEditable} />
                           </div>
                         )}
                         {editing && options.salary.blockedReason ? (
@@ -861,73 +925,78 @@ export function MyProfilePage() {
                         ) : null}
                       </div>
                     ) : null}
-                  </CardContent>
-                </Card>
+                  </div>
+                </CvSection>
+              </div>
+            </div>
+          ) : null}
+        </article>
 
-                <MyRosterCard
-                  canEditShift={canEditField('rosterShift')}
-                  canEditOffDays={canEditField('offDays')}
-                  onSaved={() => void refresh()}
-                />
+        {employee ? (
+          <div className="grid gap-4 xl:grid-cols-2">
+            <MyRosterCard
+              canEditShift={canEditField('rosterShift')}
+              canEditOffDays={canEditField('offDays')}
+              onSaved={() => void refresh()}
+            />
 
-                <Card className={ORDER_CARD_CLASS}>
-                  <CardHeader
-                    className={cn(
-                      ORDER_SECTION_HEADER_CLASS,
-                      'flex-row items-center justify-between gap-2',
-                    )}
-                  >
-                    <CardTitle className="text-sm">Change history</CardTitle>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => void refresh()}
-                    >
-                      <RefreshCw className="size-3.5" />
-                      Refresh
-                    </Button>
-                  </CardHeader>
-                  <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2')}>
-                    {!requests.length ? (
-                      <p className="text-sm text-muted-foreground">No changes yet.</p>
-                    ) : (
-                      requests.map((req) => (
-                        <div
-                          key={req.id}
-                          className="space-y-1.5 rounded-md border px-3 py-2"
-                        >
-                          <div className="flex flex-wrap items-center gap-2">
-                            <ProfileRequestStatusBadge status={req.status} />
+            <Card className={ORDER_CARD_CLASS}>
+              <CardHeader
+                className={cn(
+                  ORDER_SECTION_HEADER_CLASS,
+                  'flex-row items-center justify-between gap-2',
+                )}
+              >
+                <CardTitle className="flex items-center gap-2 text-sm">
+                  <History className="size-4 text-primary" aria-hidden />
+                  Change history
+                </CardTitle>
+                <Button type="button" size="sm" variant="ghost" onClick={() => void refresh()}>
+                  <RefreshCw className="size-3.5" />
+                  Refresh
+                </Button>
+              </CardHeader>
+              <CardContent className={ORDER_SECTION_BODY_CLASS}>
+                {!requests.length ? (
+                  <p className="text-sm text-muted-foreground">No changes yet.</p>
+                ) : (
+                  <ol className="relative space-y-4 border-l pl-5">
+                    {requests.map((req) => (
+                      <li key={req.id} className="relative space-y-1.5">
+                        <span
+                          className="absolute -left-[26px] top-1 size-2.5 rounded-full border-2 border-background bg-primary"
+                          aria-hidden
+                        />
+                        <div className="flex flex-wrap items-center gap-2">
+                          <ProfileRequestStatusBadge status={req.status} />
+                          <span className="text-[11px] text-muted-foreground">
+                            {formatRequestTime(req.createdAt)}
+                          </span>
+                          {req.status === 'hr_updated' && req.requestedByName ? (
                             <span className="text-[11px] text-muted-foreground">
-                              {formatRequestTime(req.createdAt)}
+                              by {req.requestedByName}
                             </span>
-                            {req.status === 'hr_updated' && req.requestedByName ? (
-                              <span className="text-[11px] text-muted-foreground">
-                                by {req.requestedByName}
-                              </span>
-                            ) : (req.status === 'approved' || req.status === 'rejected') &&
-                              req.reviewedByName ? (
-                              <span className="text-[11px] text-muted-foreground">
-                                by {req.reviewedByName}
-                              </span>
-                            ) : null}
-                          </div>
-                          <ProfileChangeList changes={req.changes} />
-                          {req.reviewNote ? (
-                            <p className="text-[11px] text-muted-foreground">
-                              HR: {req.reviewNote}
-                            </p>
+                          ) : (req.status === 'approved' || req.status === 'rejected') &&
+                            req.reviewedByName ? (
+                            <span className="text-[11px] text-muted-foreground">
+                              by {req.reviewedByName}
+                            </span>
                           ) : null}
                         </div>
-                      ))
-                    )}
-                  </CardContent>
-                </Card>
-              </>
-            )}
+                        <ProfileChangeList changes={req.changes} />
+                        {req.reviewNote ? (
+                          <p className="text-[11px] text-muted-foreground">
+                            HR: {req.reviewNote}
+                          </p>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </CardContent>
+            </Card>
           </div>
-        </div>
+        ) : null}
       </div>
     </PageShell>
   );
