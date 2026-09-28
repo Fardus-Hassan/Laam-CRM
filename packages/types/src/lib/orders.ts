@@ -382,6 +382,10 @@ export const incompleteSyncResultSchema = z.object({
       created: z.number().int(),
       updated: z.number().int(),
       failed: z.number().int(),
+      /** First few per-order ingest failures (Woo order id + reason). */
+      failures: z
+        .array(z.object({ externalOrderId: z.string(), message: z.string() }))
+        .optional(),
       error: z.string().optional(),
     }),
   ),
