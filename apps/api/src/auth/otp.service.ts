@@ -11,6 +11,7 @@ import {
 import * as bcrypt from 'bcryptjs';
 import { OTP_PURPOSE_LABELS, type OtpInboxItem, type OtpPurpose as SharedOtpPurpose } from '@laam/types';
 
+import { PermissionResolverService } from '../common/permission-resolver.service';
 import { NotificationsService } from '../crm/notifications.service';
 import { EmailService } from '../email/email.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -36,6 +37,7 @@ export class OtpService {
     private readonly prisma: PrismaService,
     private readonly email: EmailService,
     private readonly notifications: NotificationsService,
+    private readonly permissionResolver: PermissionResolverService,
   ) {}
 
   private generateCode(): string {
@@ -222,7 +224,7 @@ export class OtpService {
     await this.email.sendOtpEmail(input.email, input.code, input.purpose);
   }
 
-  /** Live bell for org admins — code stays in Staff OTP inbox only. */
+  /** Live bell for Staff OTP inbox holders — code stays in the inbox only. */
   private notifyOrgAdminsOfInboxOtp(input: {
     email: string;
     purpose: OtpPurpose;
@@ -239,12 +241,16 @@ export class OtpService {
       .findMany({
         where: {
           organizationId: input.organizationId,
-          systemRole: 'org_admin',
           status: { in: ['active', 'invited'] },
         },
-        select: { id: true },
+        include: { customRole: true },
       })
-      .then(async (admins) => {
+      .then(async (users) => {
+        const admins = [];
+        for (const user of users) {
+          const permissions = await this.permissionResolver.resolveFromUserRow(user);
+          if (permissions.includes('security.otp_inbox')) admins.push(user);
+        }
         await Promise.all(
           admins.map((admin) =>
             this.notifications.create({

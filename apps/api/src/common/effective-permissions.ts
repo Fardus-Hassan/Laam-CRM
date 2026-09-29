@@ -88,6 +88,7 @@ const PERMISSION_CATALOG = [
   'billing.manage',
   'security.view',
   'security.manage',
+  'security.otp_inbox',
   'courier.view',
   'courier.manage',
   'support.view',
