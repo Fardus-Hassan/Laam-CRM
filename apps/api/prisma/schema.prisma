@@ -582,6 +582,10 @@ model Order {
   utmId              String?
   utmContent         String?
   utmCampaign        String?
+  utmMedium          String?
+  /// Full URL the shopper first landed on (utm/fbclid query kept as-is).
+  landingUrl         String?
+  referrerUrl        String?
   /// Optional package weight override (kg) for courier booking.
   courierWeightKg    Float?
   /// normal | express — mapped per courier provider on book.
