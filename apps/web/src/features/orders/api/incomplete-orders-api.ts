@@ -57,6 +57,7 @@ function createMockIncompleteOrdersApi(): IncompleteOrdersApi {
         to,
         total: rows.length,
         recovered: 0,
+        selfCompleted: 0,
         stillIncomplete: rows.length,
         cancelled: 0,
         deleted: 0,
@@ -65,6 +66,7 @@ function createMockIncompleteOrdersApi(): IncompleteOrdersApi {
           reason,
           total,
           recovered: 0,
+          selfCompleted: 0,
           stillIncomplete: total,
         })),
       };

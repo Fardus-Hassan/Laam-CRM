@@ -611,6 +611,8 @@ model Order {
   incompleteAt       DateTime?
   /// Left Incomplete for a real (non-cancelled) status — counts as recovered.
   incompleteResolvedAt DateTime?
+  /// Who converted it: customer (website submit) | team (CRM user).
+  incompleteResolvedVia String?
   createdByUserId    String?
   createdByName      String?
   createdAt          DateTime @default(now())

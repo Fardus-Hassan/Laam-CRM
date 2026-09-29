@@ -140,9 +140,15 @@ export function IncompleteOrdersPanel({
         { id: 'total', label: 'Incomplete', value: report.total, tone: 'text-foreground' },
         {
           id: 'recovered',
-          label: `Converted · ${report.recoveryRate}%`,
+          label: `Recovered by team · ${report.recoveryRate}%`,
           value: report.recovered,
           tone: 'text-emerald-600 dark:text-emerald-400',
+        },
+        {
+          id: 'self',
+          label: 'Customer submitted',
+          value: report.selfCompleted,
+          tone: 'text-sky-600 dark:text-sky-400',
         },
         {
           id: 'still',
@@ -235,7 +241,7 @@ export function IncompleteOrdersPanel({
         ) : reportError ? (
           <p className="text-xs text-destructive">{reportError}</p>
         ) : (
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
             {(report ? tiles : PRESET_SKELETON).map((tile) => (
               <div key={tile.id} className="rounded-md border bg-muted/30 px-3 py-2">
                 <p className="text-[11px] text-muted-foreground">{tile.label}</p>
@@ -253,8 +259,8 @@ export function IncompleteOrdersPanel({
               .map(
                 (row) =>
                   `${incompleteReasonLabel(row.reason)}: ${row.total}${
-                    row.recovered ? ` (${row.recovered} converted)` : ''
-                  }`,
+                    row.recovered ? ` (${row.recovered} by team)` : ''
+                  }${row.selfCompleted ? ` (${row.selfCompleted} by customer)` : ''}`,
               )
               .join(' · ')}
           </p>
@@ -281,7 +287,8 @@ export function IncompleteOrdersPanel({
 
 const PRESET_SKELETON = [
   { id: 'total', label: 'Incomplete', value: 0, tone: '' },
-  { id: 'recovered', label: 'Converted', value: 0, tone: '' },
+  { id: 'recovered', label: 'Recovered by team', value: 0, tone: '' },
+  { id: 'self', label: 'Customer submitted', value: 0, tone: '' },
   { id: 'still', label: 'Still incomplete', value: 0, tone: '' },
   { id: 'cancelled', label: 'Cancelled', value: 0, tone: '' },
   { id: 'deleted', label: 'Deleted', value: 0, tone: '' },

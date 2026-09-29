@@ -336,6 +336,9 @@ export const INCOMPLETE_REASON_LABELS: Record<IncompleteReason, string> = {
   other: 'Other',
 };
 
+/** Who turned an Incomplete lead into a real order. */
+export type IncompleteResolvedVia = 'customer' | 'team';
+
 export function incompleteReasonLabel(reason?: string | null): string {
   const parsed = incompleteReasonSchema.safeParse(reason);
   return parsed.success ? INCOMPLETE_REASON_LABELS[parsed.data] : 'Other';
@@ -353,19 +356,22 @@ export const incompleteReportSchema = z.object({
   to: z.string(),
   /** Entered Incomplete in the range (including later deleted). */
   total: z.number().int(),
-  /** Became a real order (moved out to a non-cancelled status). */
+  /** Recovered by the team (CRM user moved it to a real status). */
   recovered: z.number().int(),
+  /** Customer finished the checkout on the website themselves. */
+  selfCompleted: z.number().int(),
   stillIncomplete: z.number().int(),
   /** Moved to Cancelled from Incomplete. */
   cancelled: z.number().int(),
   deleted: z.number().int(),
-  /** recovered / total × 100, 2 decimals. */
+  /** Team recoveries / total × 100, 2 decimals (customer self-completes excluded). */
   recoveryRate: z.number(),
   byReason: z.array(
     z.object({
       reason: z.string(),
       total: z.number().int(),
       recovered: z.number().int(),
+      selfCompleted: z.number().int(),
       stillIncomplete: z.number().int(),
     }),
   ),
