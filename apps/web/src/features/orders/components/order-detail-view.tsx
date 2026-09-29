@@ -354,7 +354,11 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
               <ProductPicker mode="create" form={form} />
             </div>
             <div id="order-detail-other" className="scroll-mt-24">
-              <CreateOrderOtherSection form={form} />
+              <CreateOrderOtherSection
+                form={form}
+                landingUrl={order.landingUrl}
+                referrerUrl={order.referrerUrl}
+              />
             </div>
           </div>
 

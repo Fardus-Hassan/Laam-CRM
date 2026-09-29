@@ -6,7 +6,6 @@ import {
   CalendarClock,
   Copy,
   Globe,
-  Link2,
   MessageCircle,
   Phone,
   UserRound,
@@ -70,8 +69,6 @@ export function OrderDetailSidebarMeta({ order, className }: OrderDetailSidebarM
     }
   }
 
-  const landingUrl = /^https?:\/\//i.test(order.landingUrl ?? '') ? order.landingUrl : undefined;
-  const referrerUrl = /^https?:\/\//i.test(order.referrerUrl ?? '') ? order.referrerUrl : undefined;
   const utmBits = [
     order.utmSource ? `src=${order.utmSource}` : null,
     order.utmMedium ? `medium=${order.utmMedium}` : null,
@@ -121,36 +118,6 @@ export function OrderDetailSidebarMeta({ order, className }: OrderDetailSidebarM
             {utmBits.length ? (
               <p className="truncate pl-5 text-[11px]" title={utmBits.join(' · ')}>
                 UTM · {utmBits.join(' · ')}
-              </p>
-            ) : null}
-            {landingUrl ? (
-              <div className="flex items-center gap-1 pl-5 text-[11px]">
-                <Link2 className="size-3 shrink-0" />
-                <a
-                  href={landingUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="min-w-0 truncate text-primary hover:underline"
-                  title={landingUrl}
-                >
-                  {landingUrl}
-                </a>
-                <button
-                  type="button"
-                  className="shrink-0 rounded p-0.5 hover:bg-muted"
-                  title="Copy landing URL"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(landingUrl);
-                    toast.success('Landing URL copied');
-                  }}
-                >
-                  <Copy className="size-3" />
-                </button>
-              </div>
-            ) : null}
-            {referrerUrl ? (
-              <p className="truncate pl-5 text-[11px]" title={referrerUrl}>
-                Came from · {referrerUrl}
               </p>
             ) : null}
             {order.assignedAgentName ? (
