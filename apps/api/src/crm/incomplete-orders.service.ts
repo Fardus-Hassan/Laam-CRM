@@ -40,6 +40,7 @@ type ReportRow = {
   reason: string;
   total: number;
   recovered: number;
+  selfCompleted: number;
   deleted: number;
   still: number;
 };
@@ -113,7 +114,12 @@ export class IncompleteOrdersService {
     const rows = await this.prisma.$queryRaw<ReportRow[]>`
       SELECT COALESCE("incompleteReason", 'other') AS reason,
         COUNT(*)::int AS total,
-        COUNT(*) FILTER (WHERE "incompleteResolvedAt" IS NOT NULL)::int AS recovered,
+        COUNT(*) FILTER (
+          WHERE "incompleteResolvedAt" IS NOT NULL AND "incompleteResolvedVia" IS DISTINCT FROM 'customer'
+        )::int AS recovered,
+        COUNT(*) FILTER (
+          WHERE "incompleteResolvedAt" IS NOT NULL AND "incompleteResolvedVia" = 'customer'
+        )::int AS "selfCompleted",
         COUNT(*) FILTER (WHERE "incompleteResolvedAt" IS NULL AND "deletedAt" IS NOT NULL)::int AS deleted,
         COUNT(*) FILTER (
           WHERE "incompleteResolvedAt" IS NULL AND "deletedAt" IS NULL AND "status" = 'incomplete'
@@ -129,6 +135,7 @@ export class IncompleteOrdersService {
       rows.reduce((acc, row) => acc + Number(row[key] ?? 0), 0);
     const total = sum('total');
     const recovered = sum('recovered');
+    const selfCompleted = sum('selfCompleted');
     const deleted = sum('deleted');
     const stillIncomplete = sum('still');
 
@@ -137,14 +144,16 @@ export class IncompleteOrdersService {
       to: query.to,
       total,
       recovered,
+      selfCompleted,
       stillIncomplete,
       deleted,
-      cancelled: Math.max(0, total - recovered - deleted - stillIncomplete),
+      cancelled: Math.max(0, total - recovered - selfCompleted - deleted - stillIncomplete),
       recoveryRate: total > 0 ? Math.round((recovered / total) * 10_000) / 100 : 0,
       byReason: rows.map((row) => ({
         reason: row.reason,
         total: Number(row.total),
         recovered: Number(row.recovered),
+        selfCompleted: Number(row.selfCompleted),
         stillIncomplete: Number(row.still),
       })),
     };

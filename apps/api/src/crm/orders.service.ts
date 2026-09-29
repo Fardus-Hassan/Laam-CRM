@@ -10,6 +10,7 @@ import type {
   CreateOrderPayload,
   CourierShopStats,
   DuplicateCheckResult,
+  IncompleteResolvedVia,
   OrgRoutingConfig,
   OrgRoutingMode,
   OrderCourierStats,
@@ -2699,6 +2700,8 @@ export class OrdersService {
       followUpDate?: string;
       /** When moving into Incomplete (defaults to the previous reason, else `manual`). */
       incompleteReason?: string;
+      /** Leaving Incomplete: `customer` when the shopper submitted on the website. */
+      incompleteResolvedVia?: IncompleteResolvedVia;
     },
   ): Promise<OrderDetail> {
     if (!nextStatus?.trim()) {
@@ -2828,7 +2831,12 @@ export class OrdersService {
         where: { id: existing.id },
         data: {
           status,
-          ...this.incompleteTrackingPatch(existing, status, options?.incompleteReason),
+          ...this.incompleteTrackingPatch(
+            existing,
+            status,
+            options?.incompleteReason,
+            options?.incompleteResolvedVia,
+          ),
           ...(shouldCut && cutWarehouseId
             ? { fulfillmentWarehouseId: cutWarehouseId }
             : {}),
@@ -2946,7 +2954,7 @@ export class OrdersService {
   /**
    * Incomplete funnel bookkeeping. `incompleteAt` marks when a lead entered
    * Incomplete; `incompleteResolvedAt` marks conversion to a real order
-   * (any status except incomplete / cancelled).
+   * (any status except incomplete / cancelled), `incompleteResolvedVia` who did it.
    */
   private incompleteTrackingPatch(
     existing: {
@@ -2956,14 +2964,16 @@ export class OrdersService {
     },
     status: string,
     reason?: string,
+    resolvedVia: IncompleteResolvedVia = 'team',
   ): Pick<
     Prisma.OrderUncheckedUpdateInput,
-    'incompleteAt' | 'incompleteResolvedAt' | 'incompleteReason'
+    'incompleteAt' | 'incompleteResolvedAt' | 'incompleteResolvedVia' | 'incompleteReason'
   > {
     if (status === INCOMPLETE_ORDER_STATUS) {
       return {
         incompleteAt: existing.incompleteAt ?? new Date(),
         incompleteResolvedAt: null,
+        incompleteResolvedVia: null,
         incompleteReason: normalizeIncompleteReason(
           reason ?? existing.incompleteReason,
           'manual',
@@ -2971,7 +2981,7 @@ export class OrdersService {
       };
     }
     if (existing.incompleteAt && !existing.incompleteResolvedAt && status !== 'cancelled') {
-      return { incompleteResolvedAt: new Date() };
+      return { incompleteResolvedAt: new Date(), incompleteResolvedVia: resolvedVia };
     }
     return {};
   }

@@ -516,7 +516,9 @@ export class WebsiteOrdersIngestService {
       }
 
       if (intake.status !== INCOMPLETE_ORDER_STATUS) {
-        await this.orders.updateStatus(organizationId, existing.id, intake.status, actor);
+        await this.orders.updateStatus(organizationId, existing.id, intake.status, actor, {
+          incompleteResolvedVia: 'customer',
+        });
         noteLines.push(`Website submit · ext #${payload.externalOrderId} · incomplete → ${intake.status}`);
         changed = true;
       } else {
@@ -658,6 +660,7 @@ export class WebsiteOrdersIngestService {
           match.id,
           decision.nextStatus,
           { name: `Website · ${store.name}` },
+          { incompleteResolvedVia: 'customer' },
         );
         nextStatus = decision.nextStatus;
       }
