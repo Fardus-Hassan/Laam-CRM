@@ -709,6 +709,11 @@ model WebsiteStore {
   credentialsEnc   String?
   lastIngestAt     DateTime?
   lastError        String?
+  /// Background Woo REST sync (missed-webhook safety net): last successful run start.
+  lastAutoSyncAt     DateTime?
+  /// Cross-instance claim — only one API replica syncs a store at a time.
+  autoSyncLeaseUntil DateTime?
+  lastAutoSyncError  String?
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
   orders           Order[]

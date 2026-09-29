@@ -28,6 +28,23 @@ export type StoredWebsiteSecrets = {
   wooWebhookSecret?: string;
 };
 
+/** Woo store ready for REST pull. Holds decrypted keys — never return to a client. */
+export type WooSyncTarget = {
+  store: {
+    id: string;
+    organizationId: string;
+    name: string;
+    slug: string;
+    platform: string;
+    storeUrl: string | null;
+  };
+  storeUrl: string;
+  consumerKey: string;
+  consumerSecret: string;
+  lastAutoSyncAt: Date | null;
+  lastAutoSyncError: string | null;
+};
+
 type OrgSettingsJson = {
   email?: string;
   address?: string;
@@ -247,26 +264,39 @@ export class WebsiteIntegrationsService {
    * the consumer key/secret must never be returned to a client.
    */
   async listWooSyncTargets(organizationId: string): Promise<{
-    ready: Array<{
-      store: {
-        id: string;
-        organizationId: string;
-        name: string;
-        slug: string;
-        platform: string;
-        storeUrl: string | null;
-      };
-      storeUrl: string;
-      consumerKey: string;
-      consumerSecret: string;
-    }>;
+    ready: WooSyncTarget[];
     missingKeys: number;
   }> {
     const rows = await this.prisma.websiteStore.findMany({
       where: { organizationId, enabled: true, platform: 'woocommerce' },
       orderBy: { createdAt: 'asc' },
     });
-    const ready = [];
+    return this.toWooSyncTargets(rows);
+  }
+
+  /** Every org's enabled Woo stores with REST keys — background auto-sync only. */
+  async listAllWooSyncTargets(): Promise<WooSyncTarget[]> {
+    const rows = await this.prisma.websiteStore.findMany({
+      where: { enabled: true, platform: 'woocommerce', organization: { status: { not: 'suspended' } } },
+      orderBy: { createdAt: 'asc' },
+    });
+    return this.toWooSyncTargets(rows).ready;
+  }
+
+  private toWooSyncTargets(
+    rows: Array<{
+      id: string;
+      organizationId: string;
+      name: string;
+      slug: string;
+      platform: string;
+      storeUrl: string | null;
+      credentialsEnc: string | null;
+      lastAutoSyncAt: Date | null;
+      lastAutoSyncError: string | null;
+    }>,
+  ): { ready: WooSyncTarget[]; missingKeys: number } {
+    const ready: WooSyncTarget[] = [];
     let missingKeys = 0;
     for (const row of rows) {
       const secrets = this.readSecrets(row.credentialsEnc);
@@ -289,6 +319,8 @@ export class WebsiteIntegrationsService {
         storeUrl,
         consumerKey,
         consumerSecret,
+        lastAutoSyncAt: row.lastAutoSyncAt,
+        lastAutoSyncError: row.lastAutoSyncError,
       });
     }
     return { ready, missingKeys };

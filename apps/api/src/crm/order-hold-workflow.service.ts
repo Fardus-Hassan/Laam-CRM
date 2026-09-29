@@ -97,8 +97,8 @@ export class OrderHoldWorkflowService implements OnModuleInit, OnModuleDestroy {
     try {
       const rows = await tx.$queryRaw<Array<{ locked: boolean }>>`
         SELECT pg_try_advisory_xact_lock(
-          ${HOLD_WORKFLOW_LOCK_CLASS},
-          ${HOLD_WORKFLOW_LOCK_ID}
+          ${HOLD_WORKFLOW_LOCK_CLASS}::int4,
+          ${HOLD_WORKFLOW_LOCK_ID}::int4
         ) AS locked
       `;
       return Boolean(rows[0]?.locked);

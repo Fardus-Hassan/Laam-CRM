@@ -29,8 +29,9 @@ import {
   type AuthUserPayload,
 } from '../common/decorators';
 import {
-  websiteIngestByIpLimiter,
-  websiteIngestByTokenLimiter,
+  websiteIngestByStoreLimiter,
+  websiteIngestFloodByIpLimiter,
+  websiteIngestInvalidTokenByIpLimiter,
 } from './website-ingest-rate-limit';
 import {
   clientIpFromRequestLike,
@@ -72,29 +73,50 @@ function isWooCommerceWebhookPing(body: unknown): boolean {
   return hasWebhookId && !hasOrderId && !hasLines;
 }
 
-function enforceIngestRateLimits(token: string, requestIp: string) {
-  const byToken = websiteIngestByTokenLimiter.check(`tok:${token.slice(0, 48)}`);
-  if (!byToken.allowed) {
-    throw new HttpException(
-      {
-        statusCode: HttpStatus.TOO_MANY_REQUESTS,
-        message: 'Ingest rate limit exceeded for this store token. Retry later.',
-        retryAfter: byToken.retryAfterSec,
-      },
-      HttpStatus.TOO_MANY_REQUESTS,
+function tooManyRequests(message: string, retryAfter: number): HttpException {
+  return new HttpException(
+    { statusCode: HttpStatus.TOO_MANY_REQUESTS, message, retryAfter },
+    HttpStatus.TOO_MANY_REQUESTS,
+  );
+}
+
+/**
+ * Rate limits + token auth for public ingest:
+ * 1. IP with too many wrong tokens → 429 (before any DB lookup)
+ * 2. IP flood guard
+ * 3. resolve token — a wrong token counts against the IP
+ * 4. per-store limit
+ */
+async function authenticateIngest(
+  websites: WebsiteIntegrationsService,
+  token: string,
+  requestIp: string,
+) {
+  const ipKey = `ip:${requestIp || 'unknown'}`;
+  if (websiteIngestInvalidTokenByIpLimiter.isLimited(ipKey)) {
+    throw tooManyRequests('Too many invalid ingest tokens from this IP. Retry later.', 600);
+  }
+  const flood = websiteIngestFloodByIpLimiter.check(ipKey);
+  if (!flood.allowed) {
+    throw tooManyRequests('Ingest rate limit exceeded from this IP. Retry later.', flood.retryAfterSec);
+  }
+
+  let store: Awaited<ReturnType<WebsiteIntegrationsService['resolveByIngestToken']>>;
+  try {
+    store = await websites.resolveByIngestToken(token);
+  } catch (error) {
+    if (error instanceof UnauthorizedException) websiteIngestInvalidTokenByIpLimiter.check(ipKey);
+    throw error;
+  }
+
+  const byStore = websiteIngestByStoreLimiter.check(`store:${store.id}`);
+  if (!byStore.allowed) {
+    throw tooManyRequests(
+      'Ingest rate limit exceeded for this store. Retry later.',
+      byStore.retryAfterSec,
     );
   }
-  const byIp = websiteIngestByIpLimiter.check(`ip:${requestIp || 'unknown'}`);
-  if (!byIp.allowed) {
-    throw new HttpException(
-      {
-        statusCode: HttpStatus.TOO_MANY_REQUESTS,
-        message: 'Ingest rate limit exceeded from this IP. Retry later.',
-        retryAfter: byIp.retryAfterSec,
-      },
-      HttpStatus.TOO_MANY_REQUESTS,
-    );
-  }
+  return store;
 }
 
 @ApiTags('CRM — Website stores')
@@ -218,8 +240,7 @@ export class WebsiteOrdersIngestController {
     const token = extractIngestToken(headers, query);
     if (!token) throw new UnauthorizedException('Missing ingest token');
     const requestIp = clientIpFromRequestLike(req);
-    enforceIngestRateLimits(token, requestIp);
-    const store = await this.websites.resolveByIngestToken(token);
+    const store = await authenticateIngest(this.websites, token, requestIp);
     return this.ingest.ingestCanonical(store, body, {
       clientIp: requestIp,
     });
@@ -242,8 +263,7 @@ export class WebsiteOrdersIngestController {
     const token = extractIngestToken(headers, query);
     if (!token) throw new UnauthorizedException('Missing ingest token');
     const requestIp = clientIpFromRequestLike(req);
-    enforceIngestRateLimits(token, requestIp);
-    const store = await this.websites.resolveByIngestToken(token);
+    const store = await authenticateIngest(this.websites, token, requestIp);
 
     const webhookSecret = this.websites.getWebhookSecret(store.credentialsEnc);
     const signatureHeader = headers['x-wc-webhook-signature'];

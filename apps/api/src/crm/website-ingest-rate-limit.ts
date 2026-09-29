@@ -51,6 +51,14 @@ export class SlidingWindowRateLimiter {
     };
   }
 
+  /** True when `key` is at the limit — does not record a hit. */
+  isLimited(key: string, now = Date.now()): boolean {
+    const state = this.windows.get(key);
+    if (!state) return false;
+    const cutoff = now - this.windowMs;
+    return state.hits.filter((t) => t > cutoff).length >= this.limit;
+  }
+
   /** Test helper */
   reset() {
     this.windows.clear();
@@ -68,8 +76,14 @@ export class SlidingWindowRateLimiter {
   }
 }
 
-/** ~120 orders / min per store token (bursty webhooks OK). */
-export const websiteIngestByTokenLimiter = new SlidingWindowRateLimiter(120, 60_000);
+/**
+ * Pre-auth flood guard per remote IP. Generous: one Woo host sends every
+ * shopper's webhooks (checkout drafts update often during a sale).
+ */
+export const websiteIngestFloodByIpLimiter = new SlidingWindowRateLimiter(600, 60_000);
 
-/** ~60 req / min per remote IP (abuse from one IP across tokens). */
-export const websiteIngestByIpLimiter = new SlidingWindowRateLimiter(60, 60_000);
+/** Wrong tokens per IP — token guessing is cut off long before it can succeed. */
+export const websiteIngestInvalidTokenByIpLimiter = new SlidingWindowRateLimiter(20, 10 * 60_000);
+
+/** Per authenticated store. Above this Woo gets 429; auto-sync recovers anything dropped. */
+export const websiteIngestByStoreLimiter = new SlidingWindowRateLimiter(600, 60_000);
