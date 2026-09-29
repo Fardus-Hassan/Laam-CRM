@@ -36,6 +36,36 @@ describe('mapWooCommercePayload', () => {
     expect(canonical.status).toBe('pending');
   });
 
+  it('maps Laam plugin landing attribution and falls back to URL query', () => {
+    const base = {
+      id: 7,
+      status: 'checkout-progress',
+      billing: { first_name: 'Fahad', phone: '01711112222', address_1: 'X' },
+      line_items: [{ name: 'P', quantity: 1, subtotal: '100', total: '100' }],
+    };
+    const landing = 'https://laambd.shop/?utm_source=fb&utm_medium=paid&utm_campaign=eid&fbclid=abc&x=1';
+
+    const withMeta = mapWooCommercePayload({
+      ...base,
+      meta_data: [
+        { key: 'laam_landing_url', value: landing },
+        { key: 'laam_referrer', value: 'https://m.facebook.com/' },
+        { key: 'laam_utm_campaign', value: 'eid-meta' },
+      ],
+    });
+    expect(withMeta.landingUrl).toBe(landing);
+    expect(withMeta.referrerUrl).toBe('https://m.facebook.com/');
+    expect(withMeta.utmCampaign).toBe('eid-meta');
+    expect(withMeta.utmSource).toBe('fb');
+    expect(withMeta.utmMedium).toBe('paid');
+
+    const unsafe = mapWooCommercePayload({
+      ...base,
+      meta_data: [{ key: 'laam_landing_url', value: 'javascript:alert(1)' }],
+    });
+    expect(unsafe.landingUrl).toBeUndefined();
+  });
+
   it('normalizes Woo payment slug and Bangla COD title to CRM values', () => {
     expect(
       mapWooCommercePayload({

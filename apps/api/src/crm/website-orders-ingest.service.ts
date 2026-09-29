@@ -29,6 +29,7 @@ import {
 } from './website-order-ingest-match.util';
 import {
   mapWooCommercePayload,
+  safeHttpUrl,
   websiteIngestPayloadSchema,
 } from './website-order-mapper';
 import { WebsiteIntegrationsService } from './website-integrations.service';
@@ -87,10 +88,44 @@ const EXISTING_ORDER_SELECT = {
   deliveryCharge: true,
   discount: true,
   amount: true,
+  utmSource: true,
+  utmMedium: true,
+  utmCampaign: true,
+  utmContent: true,
+  utmId: true,
+  landingUrl: true,
+  referrerUrl: true,
   lineItems: {
     select: { sku: true, productName: true, quantity: true, unitPrice: true, discount: true },
   },
 } satisfies Prisma.OrderSelect;
+
+const ATTRIBUTION_FIELDS = [
+  'utmSource',
+  'utmMedium',
+  'utmCampaign',
+  'utmContent',
+  'utmId',
+  'landingUrl',
+  'referrerUrl',
+] as const;
+
+type Attribution = Partial<Record<(typeof ATTRIBUTION_FIELDS)[number], string>>;
+
+function payloadAttribution(payload: WebsiteOrderIngestPayload): Attribution {
+  const out: Attribution = {};
+  for (const key of ATTRIBUTION_FIELDS) {
+    const raw = payload[key]?.trim();
+    const value =
+      key === 'landingUrl'
+        ? safeHttpUrl(raw, 2000)
+        : key === 'referrerUrl'
+          ? safeHttpUrl(raw, 500)
+          : raw?.slice(0, 200);
+    if (value) out[key] = value;
+  }
+  return out;
+}
 
 type ExistingOrder = Prisma.OrderGetPayload<{ select: typeof EXISTING_ORDER_SELECT }>;
 
@@ -288,10 +323,7 @@ export class WebsiteOrdersIngestService {
           websiteStoreId: store.id,
           externalOrderId,
           clientIp,
-          utmSource: payload.utmSource,
-          utmId: payload.utmId,
-          utmContent: payload.utmContent,
-          utmCampaign: payload.utmCampaign,
+          ...payloadAttribution(payload),
           lineItems,
         },
         { name: `Website · ${store.name}` },
@@ -483,6 +515,19 @@ export class WebsiteOrdersIngestService {
       Boolean(intake.externalStatus) && !sameText(existing.externalStatus, intake.externalStatus);
     const noteLines: string[] = [];
     let changed = false;
+
+    // First-touch attribution: fill blanks only, never overwrite what CRM already has.
+    const incomingAttribution = payloadAttribution(payload);
+    const attributionFill: Attribution = {};
+    for (const key of ATTRIBUTION_FIELDS) {
+      if (!existing[key]?.trim() && incomingAttribution[key]) {
+        attributionFill[key] = incomingAttribution[key];
+      }
+    }
+    if (Object.keys(attributionFill).length) {
+      await this.prisma.order.update({ where: { id: existing.id }, data: attributionFill });
+      changed = true;
+    }
 
     if (existing.status === INCOMPLETE_ORDER_STATUS) {
       const patch = this.diffIncompleteFields(existing, payload, lineItems);

@@ -123,6 +123,9 @@ export type CreateOrderInput = CreateOrderPayload & {
   utmId?: string;
   utmContent?: string;
   utmCampaign?: string;
+  utmMedium?: string;
+  landingUrl?: string;
+  referrerUrl?: string;
   courierWeightKg?: number;
   courierDeliveryType?: 'normal' | 'express';
   attachmentNames?: string[];
@@ -2540,6 +2543,9 @@ export class OrdersService {
           utmId: input.utmId?.trim() || null,
           utmContent: input.utmContent?.trim() || null,
           utmCampaign: input.utmCampaign?.trim() || null,
+          utmMedium: input.utmMedium?.trim() || null,
+          landingUrl: input.landingUrl?.trim() || null,
+          referrerUrl: input.referrerUrl?.trim() || null,
           courierWeightKg:
             input.courierWeightKg !== undefined && input.courierWeightKg !== null
               ? Math.max(0.1, Number(input.courierWeightKg))
@@ -5218,6 +5224,9 @@ export class OrdersService {
       utmId: (row as { utmId?: string | null }).utmId ?? undefined,
       utmContent: (row as { utmContent?: string | null }).utmContent ?? undefined,
       utmCampaign: (row as { utmCampaign?: string | null }).utmCampaign ?? undefined,
+      utmMedium: (row as { utmMedium?: string | null }).utmMedium ?? undefined,
+      landingUrl: (row as { landingUrl?: string | null }).landingUrl ?? undefined,
+      referrerUrl: (row as { referrerUrl?: string | null }).referrerUrl ?? undefined,
       courierWeightKg: (row as { courierWeightKg?: number | null }).courierWeightKg ?? undefined,
       courierDeliveryType: (() => {
         const v = (row as { courierDeliveryType?: string | null }).courierDeliveryType;

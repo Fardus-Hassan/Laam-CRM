@@ -102,6 +102,10 @@ export const websiteOrderIngestPayloadSchema = z.object({
   utmId: z.string().optional(),
   utmContent: z.string().optional(),
   utmCampaign: z.string().optional(),
+  utmMedium: z.string().max(200).optional(),
+  /** Full URL the shopper landed on (http/https, utm/fbclid query kept). */
+  landingUrl: z.string().max(2000).optional(),
+  referrerUrl: z.string().max(500).optional(),
   /**
    * CRM order status slug (e.g. incomplete | pending).
    * Woo adapter maps WooCommerce status → this field.

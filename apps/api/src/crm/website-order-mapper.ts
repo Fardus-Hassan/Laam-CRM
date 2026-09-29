@@ -32,6 +32,9 @@ export const websiteIngestPayloadSchema = z.object({
   utmId: z.string().optional(),
   utmContent: z.string().optional(),
   utmCampaign: z.string().optional(),
+  utmMedium: z.string().max(200).optional(),
+  landingUrl: z.string().max(2000).optional(),
+  referrerUrl: z.string().max(500).optional(),
   status: z.string().min(1).max(64).optional(),
   incompleteReason: z.string().max(40).optional(),
   externalStatus: z.string().max(64).optional(),
@@ -47,6 +50,52 @@ function metaValue(
   if (value == null) return undefined;
   const text = String(value).trim();
   return text || undefined;
+}
+
+/** http(s) URL only, truncated — anything else (javascript:, junk) is dropped. */
+export function safeHttpUrl(value: string | undefined, max: number): string | undefined {
+  const text = value?.trim();
+  if (!text) return undefined;
+  try {
+    const url = new URL(text);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
+  } catch {
+    return undefined;
+  }
+  return text.slice(0, max);
+}
+
+function urlQueryParam(url: string | undefined, key: string): string | undefined {
+  if (!url) return undefined;
+  try {
+    return new URL(url).searchParams.get(key)?.trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Landing attribution from Woo meta. Laam checkout plugin writes `laam_*` keys;
+ * plain `utm_*` meta (other plugins) and the landing URL query are fallbacks.
+ */
+function wooAttribution(meta: Array<Record<string, unknown>>) {
+  const landingUrl = safeHttpUrl(metaValue(meta, 'laam_landing_url'), 2000);
+  const referrerUrl = safeHttpUrl(metaValue(meta, 'laam_referrer'), 500);
+  const pick = (key: string) =>
+    (
+      metaValue(meta, `laam_${key}`) ||
+      metaValue(meta, key) ||
+      urlQueryParam(landingUrl, key)
+    )?.slice(0, 200);
+  return {
+    landingUrl,
+    referrerUrl,
+    utmSource: pick('utm_source'),
+    utmMedium: pick('utm_medium'),
+    utmCampaign: pick('utm_campaign'),
+    utmContent: pick('utm_content'),
+    utmId: pick('utm_id'),
+  };
 }
 
 /** First non-empty trimmed string (empty Woo shipping fields must not block billing). */
@@ -294,10 +343,7 @@ export function mapWooCommercePayload(body: unknown): WebsiteOrderIngestPayload 
     orderDate:
       String(order['date_created'] ?? order['date_created_gmt'] ?? '').trim() || undefined,
     clientIp: clientIp || undefined,
-    utmSource: metaValue(meta, 'utm_source') || undefined,
-    utmCampaign: metaValue(meta, 'utm_campaign') || undefined,
-    utmContent: metaValue(meta, 'utm_content') || undefined,
-    utmId: metaValue(meta, 'utm_id') || undefined,
+    ...wooAttribution(meta),
     status: intake.status,
     incompleteReason: intake.incompleteReason,
     externalStatus: intake.externalStatus,

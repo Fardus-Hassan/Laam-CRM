@@ -215,6 +215,10 @@ export const orderDetailSchema = orderListItemSchema.extend({
   utmId: z.string().optional(),
   utmContent: z.string().optional(),
   utmCampaign: z.string().optional(),
+  utmMedium: z.string().optional(),
+  /** Full landing page URL captured by the website (utm / fbclid kept). */
+  landingUrl: z.string().optional(),
+  referrerUrl: z.string().optional(),
   /** Override package weight for courier booking (kg). When omitted, sum of variant weights. */
   courierWeightKg: z.number().positive().optional(),
   /** Courier service level: normal | express */
