@@ -407,6 +407,16 @@ export const incompleteSyncStatusSchema = z.object({
   syncableStores: z.number().int(),
   /** Enabled Woo stores missing REST keys or URL. */
   storesMissingKeys: z.number().int(),
+  /** Background sync that re-pulls recent Woo orders (missed-webhook safety net). */
+  autoSync: z
+    .object({
+      enabled: z.boolean(),
+      intervalMinutes: z.number().int(),
+      /** Oldest successful run across syncable stores (ISO). */
+      lastRunAt: z.string().optional(),
+      lastError: z.string().optional(),
+    })
+    .optional(),
 });
 export type IncompleteSyncStatus = z.infer<typeof incompleteSyncStatusSchema>;
 

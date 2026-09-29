@@ -13,8 +13,9 @@ import { incompleteReportQuerySchema } from '@laam/types';
 import { PrismaService } from '../prisma/prisma.service';
 import { FailedOrdersService } from './failed-orders.service';
 import { mapWooCommercePayload } from './website-order-mapper';
-import { WebsiteIntegrationsService } from './website-integrations.service';
+import { WebsiteIntegrationsService, type WooSyncTarget } from './website-integrations.service';
 import { WebsiteOrdersIngestService } from './website-orders-ingest.service';
+import { wooAutoSyncConfig } from './woo-auto-sync.util';
 
 const DHAKA_OFFSET = '+06:00';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -161,7 +162,23 @@ export class IncompleteOrdersService {
 
   async syncStatus(organizationId: string): Promise<IncompleteSyncStatus> {
     const targets = await this.websites.listWooSyncTargets(organizationId);
-    return { syncableStores: targets.ready.length, storesMissingKeys: targets.missingKeys };
+    const config = wooAutoSyncConfig();
+    const runs = targets.ready.map((t) => t.lastAutoSyncAt?.getTime() ?? 0);
+    const oldestRun = runs.length && runs.every((t) => t > 0) ? Math.min(...runs) : 0;
+    const lastError = targets.ready
+      .filter((t) => t.lastAutoSyncError)
+      .map((t) => `${t.store.name}: ${t.lastAutoSyncError}`)
+      .join(' · ');
+    return {
+      syncableStores: targets.ready.length,
+      storesMissingKeys: targets.missingKeys,
+      autoSync: {
+        enabled: config.enabled,
+        intervalMinutes: config.intervalMinutes,
+        lastRunAt: oldestRun ? new Date(oldestRun).toISOString() : undefined,
+        lastError: lastError || undefined,
+      },
+    };
   }
 
   /**
@@ -189,42 +206,11 @@ export class IncompleteOrdersService {
     this.lastSyncAt.set(organizationId, Date.now());
     await this.ensureLegacyMigrated(organizationId);
 
-    const modifiedAfter = new Date(Date.now() - SYNC_LOOKBACK_DAYS * DAY_MS).toISOString();
+    const modifiedAfter = new Date(Date.now() - SYNC_LOOKBACK_DAYS * DAY_MS);
     const stores: IncompleteSyncResult['stores'] = [];
     for (const target of targets.ready) {
-      const summary = {
-        storeId: target.store.id,
-        name: target.store.name,
-        fetched: 0,
-        created: 0,
-        updated: 0,
-        failed: 0,
-      } as IncompleteSyncResult['stores'][number];
-      try {
-        const base = await this.assertSafeStoreUrl(target.storeUrl);
-        const auth = Buffer.from(`${target.consumerKey}:${target.consumerSecret}`).toString('base64');
-        const wooOrders = await this.fetchRecentWooOrders(base, auth, modifiedAfter);
-        summary.fetched = wooOrders.length;
-        for (const wooOrder of wooOrders) {
-          try {
-            const result = await this.ingest.ingestCanonical(
-              target.store,
-              mapWooCommercePayload(wooOrder),
-            );
-            if (result.action === 'created') summary.created += 1;
-            else if (result.action === 'updated' || result.action === 'linked') summary.updated += 1;
-          } catch (error) {
-            summary.failed += 1;
-            const message = error instanceof Error ? error.message : 'Ingest failed';
-            const externalOrderId = String((wooOrder as { id?: unknown })?.id ?? '?');
-            this.logger.warn(`Woo sync ${target.store.name} #${externalOrderId}: ${message}`);
-            if ((summary.failures ??= []).length < 5) {
-              summary.failures.push({ externalOrderId, message: message.slice(0, 200) });
-            }
-          }
-        }
-      } catch (error) {
-        summary.error = error instanceof Error ? error.message : 'Sync failed';
+      const summary = await this.syncStore(target, modifiedAfter);
+      if (summary.error) {
         await this.websites.markIngestError(target.store.id, `Woo sync: ${summary.error}`);
       }
       stores.push(summary);
@@ -233,15 +219,68 @@ export class IncompleteOrdersService {
     return { syncedAt: new Date().toISOString(), stores };
   }
 
+  /**
+   * Pull one store's Woo orders modified since `modifiedAfter` through the
+   * webhook ingest path. Never throws — store-level failure is `summary.error`.
+   * Shared by the manual button and the background auto-sync.
+   */
+  async syncStore(
+    target: WooSyncTarget,
+    modifiedAfter: Date,
+    opts?: { maxPages?: number },
+  ): Promise<IncompleteSyncResult['stores'][number]> {
+    const summary: IncompleteSyncResult['stores'][number] = {
+      storeId: target.store.id,
+      name: target.store.name,
+      fetched: 0,
+      created: 0,
+      updated: 0,
+      failed: 0,
+    };
+    try {
+      const base = await this.assertSafeStoreUrl(target.storeUrl);
+      const auth = Buffer.from(`${target.consumerKey}:${target.consumerSecret}`).toString('base64');
+      const wooOrders = await this.fetchRecentWooOrders(
+        base,
+        auth,
+        modifiedAfter.toISOString(),
+        opts?.maxPages ?? SYNC_MAX_PAGES,
+      );
+      summary.fetched = wooOrders.length;
+      for (const wooOrder of wooOrders) {
+        try {
+          const result = await this.ingest.ingestCanonical(
+            target.store,
+            mapWooCommercePayload(wooOrder),
+          );
+          if (result.action === 'created') summary.created += 1;
+          else if (result.action === 'updated' || result.action === 'linked') summary.updated += 1;
+        } catch (error) {
+          summary.failed += 1;
+          const message = error instanceof Error ? error.message : 'Ingest failed';
+          const externalOrderId = String((wooOrder as { id?: unknown })?.id ?? '?');
+          this.logger.warn(`Woo sync ${target.store.name} #${externalOrderId}: ${message}`);
+          if ((summary.failures ??= []).length < 5) {
+            summary.failures.push({ externalOrderId, message: message.slice(0, 200) });
+          }
+        }
+      }
+    } catch (error) {
+      summary.error = error instanceof Error ? error.message : 'Sync failed';
+    }
+    return summary;
+  }
+
   /** Recently modified Woo orders (core + plugin statuses), de-duplicated by id. */
   private async fetchRecentWooOrders(
     base: URL,
     auth: string,
     modifiedAfter: string,
+    maxPages: number,
   ): Promise<unknown[]> {
     const byId = new Map<string, unknown>();
     for (const status of [undefined, ...SYNC_EXTRA_STATUSES]) {
-      for (let page = 1; page <= SYNC_MAX_PAGES; page += 1) {
+      for (let page = 1; page <= maxPages; page += 1) {
         const url = new URL('wp-json/wc/v3/orders', base);
         url.searchParams.set('modified_after', modifiedAfter);
         url.searchParams.set('dates_are_gmt', 'true');

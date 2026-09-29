@@ -36,6 +36,14 @@ const PRESETS = [
   { id: '30d', label: '30 days', days: 29 },
 ] as const;
 
+function minutesAgo(iso: string): string {
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} d ago`;
+}
+
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
@@ -134,6 +142,7 @@ export function IncompleteOrdersPanel({
       : undefined;
   const showSetupLink =
     useHttpApi && allowed && syncStatus?.syncableStores === 0 && can('settings.manage');
+  const autoSync = syncStatus?.syncableStores ? syncStatus.autoSync : undefined;
 
   const tiles = report
     ? [
@@ -231,6 +240,23 @@ export function IncompleteOrdersPanel({
                     </Link>
                   </>
                 ) : null}
+              </p>
+            ) : null}
+            {autoSync ? (
+              <p
+                className={cn(
+                  'max-w-xs text-right text-[11px]',
+                  autoSync.lastError ? 'text-destructive' : 'text-muted-foreground',
+                )}
+                title={autoSync.lastError}
+              >
+                {!autoSync.enabled
+                  ? 'Auto-sync off'
+                  : autoSync.lastError
+                    ? `Auto-sync failing: ${autoSync.lastError}`
+                    : `Auto-sync every ${autoSync.intervalMinutes} min${
+                        autoSync.lastRunAt ? ` · last ${minutesAgo(autoSync.lastRunAt)}` : ''
+                      }`}
               </p>
             ) : null}
           </div>
