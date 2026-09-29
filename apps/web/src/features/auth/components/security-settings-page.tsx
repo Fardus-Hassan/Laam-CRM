@@ -16,6 +16,7 @@ import { OtpDeliveryHint } from '@/features/auth/components/otp-delivery-hint';
 import { OtpInboxPanel } from '@/features/auth/components/otp-inbox-panel';
 import { OtpInput } from '@/features/auth/components/otp-input';
 import { useAuth } from '@/features/auth/hooks/use-auth';
+import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { parseApiErrorMessage } from '@/lib/api/parse-api-error';
 import type { OtpChallengeResponse } from '@laam/types';
 
@@ -34,7 +35,8 @@ export function SecuritySettingsPage() {
   const [loading, setLoading] = React.useState(false);
   const [challenge, setChallenge] = React.useState<OtpChallengeResponse | null>(null);
 
-  const isOrgAdmin = user?.role === 'org_admin';
+  const { can } = usePermissions();
+  const canUseOtpInbox = can('security.otp_inbox');
 
   async function handleStartChange(event: React.FormEvent) {
     event.preventDefault();
@@ -175,7 +177,7 @@ export function SecuritySettingsPage() {
           </CardContent>
         </Card>
 
-        {isOrgAdmin ? (
+        {canUseOtpInbox ? (
           <OtpInboxPanel />
         ) : (
           <Card className="shadow-none">
@@ -190,8 +192,9 @@ export function SecuritySettingsPage() {
                 <p>Super admin OTPs are sent to your registered email address.</p>
               ) : (
                 <p>
-                  Your verification codes are relayed through your Organization Admin. Contact them
-                  if you need a login, password reset, or device verification code.
+                  Your verification codes are relayed through your Organization Admin (or a teammate
+                  with Staff OTP inbox access). Contact them if you need a login, password reset, or
+                  device verification code.
                 </p>
               )}
             </CardContent>

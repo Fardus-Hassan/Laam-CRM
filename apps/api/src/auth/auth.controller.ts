@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  ForbiddenException,
   Get,
   Post,
   Query,
@@ -10,7 +9,12 @@ import {
 import { IsEmail, IsString, IsUUID, MinLength } from 'class-validator';
 import type { Request } from 'express';
 
-import { CurrentUser, Public, type AuthUserPayload } from '../common/decorators';
+import {
+  CurrentUser,
+  Public,
+  RequirePermissions,
+  type AuthUserPayload,
+} from '../common/decorators';
 import { resolveTenantSlugFromRequest } from '../common/tenant.util';
 import { AuthService } from './auth.service';
 
@@ -238,10 +242,8 @@ export class AuthController {
   }
 
   @Get('otp-inbox')
+  @RequirePermissions('security.otp_inbox')
   otpInbox(@CurrentUser() user: AuthUserPayload) {
-    if (user.systemRole !== 'org_admin') {
-      throw new ForbiddenException('Organization admin only');
-    }
     if (!user.organizationId) {
       return [];
     }
