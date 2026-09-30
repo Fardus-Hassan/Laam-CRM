@@ -717,10 +717,40 @@ model WebsiteStore {
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
   orders           Order[]
+  ingestLogs       WebsiteIngestLog[]
 
   @@unique([organizationId, slug])
   @@unique([ingestTokenHash])
   @@index([organizationId, enabled])
+}
+
+/// One row per order delivery from a connected store (webhook / auto-sync / manual sync).
+/// Sync re-reads that changed nothing are not logged. Purged after the retention window.
+model WebsiteIngestLog {
+  id              String       @id @default(cuid())
+  organizationId  String
+  websiteStoreId  String
+  websiteStore    WebsiteStore @relation(fields: [websiteStoreId], references: [id], onDelete: Cascade)
+  /// webhook | auto_sync | manual_sync
+  channel         String
+  /// created | updated | linked | duplicate | rejected
+  result          String
+  externalOrderId String?
+  /// Status on the website (e.g. processing, checkout-draft)
+  externalStatus  String?
+  orderId         String?
+  orderNumber     String?
+  /// CRM status right after this delivery
+  crmStatus       String?
+  customerName    String?
+  customerPhone   String?
+  amount          Float?
+  message         String?
+  createdAt       DateTime     @default(now())
+
+  @@index([organizationId, websiteStoreId, createdAt])
+  @@index([organizationId, createdAt])
+  @@index([createdAt])
 }
 
 /// Website / sync intake that failed (duplicate, blocked, invalid) — org-scoped queue.

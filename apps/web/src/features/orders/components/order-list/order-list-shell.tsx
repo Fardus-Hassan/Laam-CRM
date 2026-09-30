@@ -137,6 +137,7 @@ export function OrderListShell({ queue }: OrderListShellProps) {
       excludeStatus: filters.excludeStatus,
       excludeSource: filters.excludeSource,
       excludeCourier: filters.excludeCourier,
+      websiteStoreIds: filters.websiteStoreIds,
       paymentStatus: filters.paymentStatus,
       courier: filters.courier,
       courierStatusSlug: filters.courierStatusSlug,

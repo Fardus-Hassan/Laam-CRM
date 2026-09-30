@@ -8,6 +8,7 @@ import type { TenantUser } from '@laam/types';
 import { CollapsibleSection } from '@/components/form/collapsible-section';
 import { FormField } from '@/components/form/form-field';
 import { FormInput } from '@/components/form/form-input';
+import { FormMultiSelect } from '@/components/form/form-multi-select';
 import { FormSearchSelect } from '@/components/form/form-search-select';
 import { FormSelect } from '@/components/form/form-select';
 import { Button } from '@/components/ui/button';
@@ -29,6 +30,10 @@ import {
 } from '@/features/orders/lib/courier-status-filter-options';
 import { useConnectedCouriers } from '@/features/courier/hooks/use-connected-couriers';
 import { rbacApi } from '@/features/rbac/api/rbac-api';
+import {
+  useWebsiteStores,
+  websiteStoreOptions,
+} from '@/features/settings/hooks/use-website-stores';
 import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import {
   detectDateRangePreset,
@@ -48,6 +53,7 @@ export type OrderFilterValues = Pick<
   | 'excludeStatus'
   | 'excludeSource'
   | 'excludeCourier'
+  | 'websiteStoreIds'
   | 'paymentStatus'
   | 'courier'
   | 'courierStatusSlug'
@@ -74,6 +80,7 @@ const EMPTY_FILTERS: OrderFilterValues = {
   excludeStatus: undefined,
   excludeSource: undefined,
   excludeCourier: undefined,
+  websiteStoreIds: undefined,
   paymentStatus: undefined,
   courier: undefined,
   courierStatusSlug: undefined,
@@ -137,6 +144,11 @@ export function OrderFilterPanel({
     Array<{ value: string; label: string }>
   >([]);
   const { connected, isProviderConnected } = useConnectedCouriers();
+  const websiteStores = useWebsiteStores();
+  const websiteStoreFilterOptions = React.useMemo(
+    () => websiteStoreOptions(websiteStores),
+    [websiteStores],
+  );
   const showPathao = isProviderConnected('pathao');
   const showCarrybee = isProviderConnected('carrybee');
   const courierFilterOptions = React.useMemo(
@@ -374,6 +386,17 @@ export function OrderFilterPanel({
           </label>
         </div>
       </FormField>
+      {websiteStoreFilterOptions.length ? (
+        <FormField label="Website / Store">
+          <FormMultiSelect
+            value={values.websiteStoreIds ? values.websiteStoreIds.split(',') : []}
+            onChange={(ids) => patch({ websiteStoreIds: ids.length ? ids.join(',') : undefined })}
+            options={websiteStoreFilterOptions}
+            placeholder="All sites"
+            searchPlaceholder="Search sites…"
+          />
+        </FormField>
+      ) : null}
       <FormField label="Employee">
         <FormSearchSelect
           value={values.employee ?? ''}

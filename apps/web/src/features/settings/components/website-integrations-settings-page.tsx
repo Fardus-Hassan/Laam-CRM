@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import type { WebsiteIngestConfig, WebsitePlatform, WebsiteStore } from '@laam/types';
-import { ArrowLeft, Copy, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { ArrowLeft, Copy, Plus, RefreshCw, ScrollText, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Can } from '@/components/auth/can';
@@ -17,6 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
 import { websiteSettingsApi } from '@/features/settings/api/website-settings-api';
 import { WebsiteIntegrationApiGuide } from '@/features/settings/components/website-integration-api-guide';
+import { WebsiteStoreIngestLogDialog } from '@/features/settings/components/website-store-ingest-log-dialog';
 import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
@@ -68,6 +69,7 @@ export function WebsiteIntegrationsSettingsPage() {
     consumerSecret: string;
   } | null>(null);
   const [savingRest, setSavingRest] = React.useState(false);
+  const [logStore, setLogStore] = React.useState<WebsiteStore | null>(null);
 
   const refresh = React.useCallback(async () => {
     setLoading(true);
@@ -453,6 +455,16 @@ export function WebsiteIntegrationsSettingsPage() {
                           </p>
                         ) : null}
                       </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => setLogStore(store)}
+                        >
+                          <ScrollText className="size-3.5" />
+                          Order log
+                        </Button>
                       <Can permission="settings.manage">
                         <div className="flex flex-wrap gap-1.5">
                           <Button
@@ -513,6 +525,7 @@ export function WebsiteIntegrationsSettingsPage() {
                           </Button>
                         </div>
                       </Can>
+                      </div>
                     </div>
                     {restEdit?.storeId === store.id ? (
                       <div className="mt-3 space-y-3 rounded-md border bg-muted/30 p-3">
@@ -636,6 +649,12 @@ export function WebsiteIntegrationsSettingsPage() {
         <WebsiteIntegrationApiGuide />
       </div>
       {confirmDialog}
+      <WebsiteStoreIngestLogDialog
+        store={logStore}
+        onOpenChange={(open) => {
+          if (!open) setLogStore(null);
+        }}
+      />
     </PageShell>
   );
 }

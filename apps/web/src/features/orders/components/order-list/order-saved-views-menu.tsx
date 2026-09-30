@@ -36,6 +36,7 @@ function presetToFilters(preset: OrderFilterPreset): OrderFilterValues {
     excludeStatus: f.excludeStatus === 'true' ? true : undefined,
     excludeSource: f.excludeSource === 'true' ? true : undefined,
     excludeCourier: f.excludeCourier === 'true' ? true : undefined,
+    websiteStoreIds: f.websiteStoreIds,
     paymentStatus: f.paymentStatus as OrderFilterValues['paymentStatus'],
     courier: f.courier,
     courierStatusSlug: f.courierStatusSlug,

@@ -63,6 +63,7 @@ import { OrderPaymentsService } from './order-payments.service';
 import { FailedOrdersService } from './failed-orders.service';
 import { IncompleteOrdersService } from './incomplete-orders.service';
 import { WooAutoSyncService } from './woo-auto-sync.service';
+import { WebsiteIngestLogService } from './website-ingest-log.service';
 import { ProductBrandsController } from './product-brands.controller';
 import { ProductsController } from './products.controller';
 import { RecycleBinController } from './recycle-bin.controller';
@@ -210,6 +211,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     FailedOrdersService,
     IncompleteOrdersService,
     WooAutoSyncService,
+    WebsiteIngestLogService,
     CouponsService,
     InventoryCatalogService,
     OrgOrderStatusesService,
