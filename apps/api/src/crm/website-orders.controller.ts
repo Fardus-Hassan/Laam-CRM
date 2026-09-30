@@ -37,6 +37,7 @@ import {
   clientIpFromRequestLike,
   verifyWooWebhookSignature,
 } from './website-ingest-security.util';
+import { WebsiteIngestLogService } from './website-ingest-log.service';
 import { WebsiteIntegrationsService } from './website-integrations.service';
 import { WebsiteOrdersIngestService } from './website-orders-ingest.service';
 
@@ -122,7 +123,10 @@ async function authenticateIngest(
 @ApiTags('CRM — Website stores')
 @Controller('crm/settings/websites')
 export class WebsiteIntegrationsController {
-  constructor(private readonly websites: WebsiteIntegrationsService) {}
+  constructor(
+    private readonly websites: WebsiteIntegrationsService,
+    private readonly ingestLog: WebsiteIngestLogService,
+  ) {}
 
   @Get()
   @RequirePermissions('settings.manage', 'orders.view')
@@ -163,6 +167,46 @@ export class WebsiteIntegrationsController {
       user.organizationId!,
       parseBody(updateWebsiteIngestConfigPayloadSchema, body),
     );
+  }
+
+  @Get(':id/ingest-summary')
+  @RequirePermissions('settings.manage', 'orders.view')
+  @ApiOperation({ summary: 'Orders per day from this store + rejected deliveries' })
+  ingestSummary(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('tz') tz?: string,
+  ) {
+    this.websites.requireOrg(user.organizationId);
+    return this.ingestLog.summary(user.organizationId!, id, { from, to, timeZone: tz });
+  }
+
+  @Get(':id/ingest-logs')
+  @RequirePermissions('settings.manage', 'orders.view')
+  @ApiOperation({ summary: 'Delivery log for this store (webhook / auto-sync / manual sync)' })
+  ingestLogs(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('result') result?: string,
+    @Query('channel') channel?: string,
+    @Query('search') search?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    this.websites.requireOrg(user.organizationId);
+    return this.ingestLog.list(user.organizationId!, id, {
+      from,
+      to,
+      result,
+      channel,
+      search,
+      page: Number(page) || 1,
+      pageSize: Number(pageSize) || 25,
+    });
   }
 
   @Get(':id')
@@ -242,6 +286,7 @@ export class WebsiteOrdersIngestController {
     const requestIp = clientIpFromRequestLike(req);
     const store = await authenticateIngest(this.websites, token, requestIp);
     return this.ingest.ingestCanonical(store, body, {
+      channel: 'webhook',
       clientIp: requestIp,
     });
   }
@@ -296,8 +341,8 @@ export class WebsiteOrdersIngestController {
       return { ok: true, message: 'WooCommerce webhook endpoint is reachable' };
     }
 
-    const canonical = this.ingest.mapWooCommercePayload(body);
-    return this.ingest.ingestCanonical(store, canonical, {
+    return this.ingest.ingestWooCommerce(store, body, {
+      channel: 'webhook',
       // Transport IP is Woo/hosting — only use if mapper has no customer IP meta.
       clientIp: requestIp,
     });

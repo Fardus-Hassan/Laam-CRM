@@ -3,6 +3,8 @@ import type {
   UpdateWebsiteIngestConfigPayload,
   UpdateWebsiteStorePayload,
   WebsiteIngestConfig,
+  WebsiteIngestLogListResponse,
+  WebsiteIngestSummary,
   WebsiteOrderIngestPayload,
   WebsiteOrderIngestResult,
   WebsiteStore,
@@ -55,6 +57,37 @@ export const websiteSettingsApi = {
     return apiRequest<WebsiteStore>(
       `/crm/settings/websites/${encodeURIComponent(id)}/rotate-webhook-secret`,
       { method: 'POST' },
+    );
+  },
+
+  ingestSummary(
+    id: string,
+    query: { from: string; to: string; tz: string },
+  ): Promise<WebsiteIngestSummary> {
+    const params = new URLSearchParams(query);
+    return apiRequest<WebsiteIngestSummary>(
+      `/crm/settings/websites/${encodeURIComponent(id)}/ingest-summary?${params}`,
+    );
+  },
+
+  ingestLogs(
+    id: string,
+    query: {
+      from?: string;
+      to?: string;
+      result?: string;
+      channel?: string;
+      search?: string;
+      page?: number;
+      pageSize?: number;
+    },
+  ): Promise<WebsiteIngestLogListResponse> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined && value !== '') params.set(key, String(value));
+    }
+    return apiRequest<WebsiteIngestLogListResponse>(
+      `/crm/settings/websites/${encodeURIComponent(id)}/ingest-logs?${params}`,
     );
   },
 

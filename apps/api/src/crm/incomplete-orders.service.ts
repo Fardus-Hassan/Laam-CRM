@@ -12,7 +12,6 @@ import { incompleteReportQuerySchema } from '@laam/types';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { FailedOrdersService } from './failed-orders.service';
-import { mapWooCommercePayload } from './website-order-mapper';
 import { WebsiteIntegrationsService, type WooSyncTarget } from './website-integrations.service';
 import { WebsiteOrdersIngestService } from './website-orders-ingest.service';
 import { wooAutoSyncConfig } from './woo-auto-sync.util';
@@ -209,7 +208,7 @@ export class IncompleteOrdersService {
     const modifiedAfter = new Date(Date.now() - SYNC_LOOKBACK_DAYS * DAY_MS);
     const stores: IncompleteSyncResult['stores'] = [];
     for (const target of targets.ready) {
-      const summary = await this.syncStore(target, modifiedAfter);
+      const summary = await this.syncStore(target, modifiedAfter, { channel: 'manual_sync' });
       if (summary.error) {
         await this.websites.markIngestError(target.store.id, `Woo sync: ${summary.error}`);
       }
@@ -227,7 +226,7 @@ export class IncompleteOrdersService {
   async syncStore(
     target: WooSyncTarget,
     modifiedAfter: Date,
-    opts?: { maxPages?: number },
+    opts: { channel: 'auto_sync' | 'manual_sync'; maxPages?: number },
   ): Promise<IncompleteSyncResult['stores'][number]> {
     const summary: IncompleteSyncResult['stores'][number] = {
       storeId: target.store.id,
@@ -244,15 +243,14 @@ export class IncompleteOrdersService {
         base,
         auth,
         modifiedAfter.toISOString(),
-        opts?.maxPages ?? SYNC_MAX_PAGES,
+        opts.maxPages ?? SYNC_MAX_PAGES,
       );
       summary.fetched = wooOrders.length;
       for (const wooOrder of wooOrders) {
         try {
-          const result = await this.ingest.ingestCanonical(
-            target.store,
-            mapWooCommercePayload(wooOrder),
-          );
+          const result = await this.ingest.ingestWooCommerce(target.store, wooOrder, {
+            channel: opts.channel,
+          });
           if (result.action === 'created') summary.created += 1;
           else if (result.action === 'updated' || result.action === 'linked') summary.updated += 1;
         } catch (error) {

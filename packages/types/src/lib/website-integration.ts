@@ -133,6 +133,69 @@ export const websiteOrderIngestResultSchema = z.object({
 
 export type WebsiteOrderIngestResult = z.infer<typeof websiteOrderIngestResultSchema>;
 
+export const websiteIngestChannelSchema = z.enum(['webhook', 'auto_sync', 'manual_sync']);
+export type WebsiteIngestChannel = z.infer<typeof websiteIngestChannelSchema>;
+
+export const websiteIngestLogResultSchema = z.enum([
+  'created',
+  'updated',
+  'linked',
+  'duplicate',
+  'rejected',
+]);
+export type WebsiteIngestLogResult = z.infer<typeof websiteIngestLogResultSchema>;
+
+export const websiteIngestLogEntrySchema = z.object({
+  id: z.string(),
+  channel: websiteIngestChannelSchema,
+  result: websiteIngestLogResultSchema,
+  externalOrderId: z.string().nullable(),
+  externalStatus: z.string().nullable(),
+  orderId: z.string().nullable(),
+  orderNumber: z.string().nullable(),
+  crmStatus: z.string().nullable(),
+  customerName: z.string().nullable(),
+  customerPhone: z.string().nullable(),
+  amount: z.number().nullable(),
+  message: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type WebsiteIngestLogEntry = z.infer<typeof websiteIngestLogEntrySchema>;
+
+export const websiteIngestLogListResponseSchema = z.object({
+  items: z.array(websiteIngestLogEntrySchema),
+  total: z.number(),
+  page: z.number(),
+  pageSize: z.number(),
+  /** Log rows older than this many days are purged. */
+  retentionDays: z.number(),
+});
+export type WebsiteIngestLogListResponse = z.infer<typeof websiteIngestLogListResponseSchema>;
+
+/** Per-day counts for one store, bucketed in the caller's time zone. */
+export const websiteIngestSummaryDaySchema = z.object({
+  /** YYYY-MM-DD */
+  date: z.string(),
+  /** CRM orders from this store (Incomplete excluded — same as the order list). */
+  orders: z.number(),
+  cancelled: z.number(),
+  /** Leads still sitting in Incomplete. */
+  incomplete: z.number(),
+  /** Deliveries CRM could not accept (see log for the reason). */
+  rejected: z.number(),
+});
+export type WebsiteIngestSummaryDay = z.infer<typeof websiteIngestSummaryDaySchema>;
+
+export const websiteIngestSummarySchema = z.object({
+  storeId: z.string(),
+  from: z.string(),
+  to: z.string(),
+  timeZone: z.string(),
+  days: z.array(websiteIngestSummaryDaySchema),
+  totals: websiteIngestSummaryDaySchema.omit({ date: true }),
+});
+export type WebsiteIngestSummary = z.infer<typeof websiteIngestSummarySchema>;
+
 /** Org-level Woo/website ingest ops rules (stored in Organization.settings). */
 export const websiteIngestConfigSchema = z.object({
   /** Numeric amount for the duplicate-match window. */

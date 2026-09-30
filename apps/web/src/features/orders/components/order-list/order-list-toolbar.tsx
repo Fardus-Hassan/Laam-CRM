@@ -13,6 +13,7 @@ import {
 import { OrderSavedViewsMenu } from '@/features/orders/components/order-list/order-saved-views-menu';
 import { ORDER_SOURCE_LABELS } from '@/features/orders/config/order-status';
 import { getStatusConfigBySlug } from '@/features/orders/data/mock-status-config';
+import { useWebsiteStores } from '@/features/settings/hooks/use-website-stores';
 import { cn } from '@/lib/utils';
 
 type OrderListToolbarProps = {
@@ -41,7 +42,8 @@ function useFineHover() {
 
 function buildActiveFilterChips(
   filters: OrderFilterValues,
-  hideStatus?: boolean,
+  hideStatus: boolean | undefined,
+  storeNames: Map<string, string>,
 ): { key: keyof OrderFilterValues; label: string }[] {
   const chips: { key: keyof OrderFilterValues; label: string }[] = [];
 
@@ -55,6 +57,15 @@ function buildActiveFilterChips(
     chips.push({
       key: 'source',
       label: `${filters.excludeSource ? 'Not ' : ''}${ORDER_SOURCE_LABELS[filters.source]}`,
+    });
+  }
+  if (filters.websiteStoreIds) {
+    const names = filters.websiteStoreIds
+      .split(',')
+      .map((id) => storeNames.get(id) ?? 'Unknown site');
+    chips.push({
+      key: 'websiteStoreIds',
+      label: names.length > 2 ? `${names.length} sites` : `Site: ${names.join(', ')}`,
     });
   }
   if (filters.employee) {
@@ -122,7 +133,12 @@ export function OrderListToolbar({
   hideStatusFilter,
   className,
 }: OrderListToolbarProps) {
-  const chips = buildActiveFilterChips(filters, hideStatusFilter);
+  const websiteStores = useWebsiteStores();
+  const storeNames = React.useMemo(
+    () => new Map(websiteStores.map((s) => [s.id, s.name])),
+    [websiteStores],
+  );
+  const chips = buildActiveFilterChips(filters, hideStatusFilter, storeNames);
   const fineHover = useFineHover();
   const [pinned, setPinned] = React.useState(false);
   const [hovered, setHovered] = React.useState(false);

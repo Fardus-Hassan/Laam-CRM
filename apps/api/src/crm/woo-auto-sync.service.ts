@@ -99,7 +99,7 @@ export class WooAutoSyncService implements OnModuleInit, OnModuleDestroy {
     const summary = await this.incomplete.syncStore(
       target,
       wooAutoSyncWindowStart(target.lastAutoSyncAt, now),
-      { maxPages: WOO_AUTO_SYNC_MAX_PAGES },
+      { channel: 'auto_sync', maxPages: WOO_AUTO_SYNC_MAX_PAGES },
     );
 
     if (summary.error) {

@@ -1,6 +1,7 @@
 import { BadRequestException, HttpException, Injectable } from '@nestjs/common';
 import type {
   IncompleteReason,
+  WebsiteIngestChannel,
   WebsiteIngestConfig,
   WebsiteOrderIngestLine,
   WebsiteOrderIngestPayload,
@@ -32,7 +33,57 @@ import {
   safeHttpUrl,
   websiteIngestPayloadSchema,
 } from './website-order-mapper';
+import { WebsiteIngestLogService } from './website-ingest-log.service';
 import { WebsiteIntegrationsService } from './website-integrations.service';
+
+export type IngestOptions = {
+  channel: WebsiteIngestChannel;
+  clientIp?: string;
+};
+
+type LogIdentity = {
+  externalOrderId?: string;
+  externalStatus?: string;
+  customerName?: string;
+  customerPhone?: string;
+};
+
+function textField(value: unknown): string | undefined {
+  if (typeof value === 'number') return String(value);
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+/** Who/what a canonical body is about, read defensively (body may be invalid). */
+function canonicalLogIdentity(raw: unknown): LogIdentity {
+  const body = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return {
+    externalOrderId: textField(body['externalOrderId']),
+    externalStatus: textField(body['externalStatus']) ?? textField(body['status']),
+    customerName: textField(body['customerName']),
+    customerPhone: textField(body['customerPhone']),
+  };
+}
+
+/** Same for a raw WooCommerce order that failed mapping. */
+function wooLogIdentity(raw: unknown): LogIdentity {
+  const root = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const order = (root['id'] != null
+    ? root
+    : ((root['data'] ?? root['order'] ?? root) as Record<string, unknown>)) as Record<
+    string,
+    unknown
+  >;
+  const billing = (order['billing'] ?? {}) as Record<string, unknown>;
+  const name = [textField(billing['first_name']), textField(billing['last_name'])]
+    .filter(Boolean)
+    .join(' ');
+  return {
+    externalOrderId: textField(order['id']),
+    externalStatus: textField(order['status']),
+    customerName: name || undefined,
+    customerPhone: textField(billing['phone']),
+  };
+}
 
 type WebsiteStoreRow = {
   id: string;
@@ -192,14 +243,35 @@ export class WebsiteOrdersIngestService {
     private readonly securityBlocks: SecurityBlocksService,
     private readonly orgOrderStatuses: OrgOrderStatusesService,
     private readonly orderRealtime: OrderRealtimeService,
+    private readonly ingestLog: WebsiteIngestLogService,
   ) {}
-
-  mapWooCommercePayload(body: unknown): WebsiteOrderIngestPayload {
-    return mapWooCommercePayload(body);
-  }
 
   async getIngestConfig(organizationId: string): Promise<WebsiteIngestConfig> {
     return this.websites.getIngestConfig(organizationId);
+  }
+
+  /** WooCommerce order JSON (webhook body or REST row) → canonical ingest, logged. */
+  async ingestWooCommerce(
+    store: WebsiteStoreRow,
+    body: unknown,
+    opts: IngestOptions,
+  ): Promise<WebsiteOrderIngestResult> {
+    let canonical: WebsiteOrderIngestPayload;
+    try {
+      canonical = mapWooCommercePayload(body);
+    } catch (error) {
+      await this.ingestLog.record({
+        ...wooLogIdentity(body),
+        organizationId: store.organizationId,
+        websiteStoreId: store.id,
+        channel: opts.channel,
+        result: 'rejected',
+        message: exceptionMessage(error),
+      });
+      await this.websites.markIngestError(store.id, exceptionMessage(error));
+      throw error;
+    }
+    return this.ingestCanonical(store, canonical, opts);
   }
 
   /**
@@ -207,11 +279,43 @@ export class WebsiteOrdersIngestService {
    * "Sync from Woo". Real submits become `pending`; everything else (checkout
    * in progress, abandoned, repeat/IP blocked, cancelled, CRM-blocked shopper)
    * is parked in Incomplete and kept live as the shop updates it.
+   * Every outcome is written to the store's ingest log (sync no-ops excepted).
    */
   async ingestCanonical(
     store: WebsiteStoreRow,
     raw: unknown,
-    opts?: { clientIp?: string },
+    opts: IngestOptions,
+  ): Promise<WebsiteOrderIngestResult> {
+    const identity = canonicalLogIdentity(raw);
+    const base = {
+      ...identity,
+      organizationId: store.organizationId,
+      websiteStoreId: store.id,
+      channel: opts.channel,
+    };
+    let result: WebsiteOrderIngestResult;
+    try {
+      result = await this.ingestCanonicalInner(store, raw, opts);
+    } catch (error) {
+      await this.ingestLog.record({ ...base, result: 'rejected', message: exceptionMessage(error) });
+      throw error;
+    }
+    const noOpSync = result.action === 'duplicate' && opts.channel !== 'webhook';
+    if (!noOpSync) {
+      await this.ingestLog.record({
+        ...base,
+        result: result.action ?? (result.duplicate ? 'duplicate' : 'created'),
+        orderId: result.orderId,
+        message: result.message,
+      });
+    }
+    return result;
+  }
+
+  private async ingestCanonicalInner(
+    store: WebsiteStoreRow,
+    raw: unknown,
+    opts: IngestOptions,
   ): Promise<WebsiteOrderIngestResult> {
     let payload: WebsiteOrderIngestPayload;
     try {
@@ -226,7 +330,7 @@ export class WebsiteOrdersIngestService {
     const externalOrderId = payload.externalOrderId.trim();
     const clientIp = resolveIngestShopperIp({
       payloadIp: payload.clientIp,
-      requestIp: opts?.clientIp,
+      requestIp: opts.clientIp,
       sanitize: (rawIp) => this.securityBlocks.sanitizeClientIp(rawIp),
     });
     const intake = await this.resolveIntake(store, payload, clientIp);

@@ -1734,6 +1734,8 @@ export class OrdersService {
         where.source = query.source;
       }
     }
+    const websiteStoreIds = parseIdList(query.websiteStoreIds);
+    if (websiteStoreIds.length) where.websiteStoreId = { in: websiteStoreIds };
     if (query.paymentStatus) where.paymentStatus = query.paymentStatus;
     if (query.district?.trim()) {
       const d = query.district.trim();
@@ -2961,8 +2963,9 @@ export class OrdersService {
    * Incomplete funnel bookkeeping. `incompleteAt` marks when a lead entered
    * Incomplete; `incompleteResolvedAt` marks conversion to a real order
    * (any status except incomplete / cancelled), `incompleteResolvedVia` who did it.
-   * On conversion `createdAt` moves to the submit time so the order lists and
-   * date-filters as a new order that day; the lead time stays in `incompleteAt`.
+   * On conversion `createdAt` / `orderDate` move to the submit time so the order
+   * lists, date-filters and reports as a new order that day; the lead time stays
+   * in `incompleteAt`.
    */
   private incompleteTrackingPatch(
     existing: {
@@ -2975,7 +2978,12 @@ export class OrdersService {
     resolvedVia: IncompleteResolvedVia = 'team',
   ): Pick<
     Prisma.OrderUncheckedUpdateInput,
-    'incompleteAt' | 'incompleteResolvedAt' | 'incompleteResolvedVia' | 'incompleteReason' | 'createdAt'
+    | 'incompleteAt'
+    | 'incompleteResolvedAt'
+    | 'incompleteResolvedVia'
+    | 'incompleteReason'
+    | 'createdAt'
+    | 'orderDate'
   > {
     if (status === INCOMPLETE_ORDER_STATUS) {
       return {
@@ -2990,7 +2998,12 @@ export class OrdersService {
     }
     if (existing.incompleteAt && !existing.incompleteResolvedAt && status !== 'cancelled') {
       const now = new Date();
-      return { incompleteResolvedAt: now, incompleteResolvedVia: resolvedVia, createdAt: now };
+      return {
+        incompleteResolvedAt: now,
+        incompleteResolvedVia: resolvedVia,
+        createdAt: now,
+        orderDate: now,
+      };
     }
     return {};
   }
@@ -5458,6 +5471,18 @@ function resolveCreatedAtFilter(
     default:
       return undefined;
   }
+}
+
+function parseIdList(raw: string | undefined, max = 50): string[] {
+  if (!raw?.trim()) return [];
+  return [
+    ...new Set(
+      raw
+        .split(',')
+        .map((id) => id.trim())
+        .filter((id) => id && id.length <= 64),
+    ),
+  ].slice(0, max);
 }
 
 function resolveOrderListSort(
