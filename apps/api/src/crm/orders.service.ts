@@ -27,6 +27,7 @@ import { INCOMPLETE_ORDER_STATUS, incompleteReasonSchema } from '@laam/types';
 
 import type { ActorLabel } from '../common/actor.util';
 import { clampPageSize } from '../common/pagination';
+import { resolveZonedDateFilter } from '../common/zoned-date-range';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CarrybeeCourierService } from './carrybee-courier.service';
@@ -1822,6 +1823,7 @@ export class OrdersService {
       query.dateRange,
       query.dateFrom,
       query.dateTo,
+      query.tz,
     );
     if (createdAtFilter) where.createdAt = createdAtFilter;
 
@@ -1829,6 +1831,7 @@ export class OrdersService {
       query.courierDateRange,
       query.courierDateFrom,
       query.courierDateTo,
+      query.tz,
     );
     if (courierBookedFilter) where.courierBookedAt = courierBookedFilter;
 
@@ -5395,82 +5398,14 @@ export class OrdersService {
   }
 }
 
+/** Day bounds in the shopper-facing business zone, never the server's local TZ. */
 function resolveCreatedAtFilter(
   dateRange?: string,
   dateFrom?: string,
   dateTo?: string,
+  timeZone?: string,
 ): { gte?: Date; lte?: Date } | undefined {
-  // Explicit ISO bounds win (custom + pinned presets from client)
-  if (dateFrom?.trim() || dateTo?.trim()) {
-    const filter: { gte?: Date; lte?: Date } = {};
-    if (dateFrom?.trim()) {
-      const gte = new Date(dateFrom.trim());
-      if (!Number.isNaN(gte.getTime())) {
-        gte.setHours(0, 0, 0, 0);
-        filter.gte = gte;
-      }
-    }
-    if (dateTo?.trim()) {
-      const lte = new Date(dateTo.trim());
-      if (!Number.isNaN(lte.getTime())) {
-        lte.setHours(23, 59, 59, 999);
-        filter.lte = lte;
-      }
-    }
-    if (filter.gte || filter.lte) return filter;
-  }
-
-  if (!dateRange || dateRange === 'all_time') return undefined;
-
-  const now = new Date();
-  const startOfDay = (d: Date) => {
-    const x = new Date(d);
-    x.setHours(0, 0, 0, 0);
-    return x;
-  };
-  const endOfDay = (d: Date) => {
-    const x = new Date(d);
-    x.setHours(23, 59, 59, 999);
-    return x;
-  };
-
-  switch (dateRange) {
-    case 'today':
-      return { gte: startOfDay(now), lte: endOfDay(now) };
-    case 'yesterday': {
-      const y = new Date(now);
-      y.setDate(y.getDate() - 1);
-      return { gte: startOfDay(y), lte: endOfDay(y) };
-    }
-    case 'last_7': {
-      const gte = startOfDay(now);
-      gte.setDate(gte.getDate() - 6);
-      return { gte, lte: endOfDay(now) };
-    }
-    case 'last_30': {
-      const gte = startOfDay(now);
-      gte.setDate(gte.getDate() - 29);
-      return { gte, lte: endOfDay(now) };
-    }
-    case 'this_month':
-      return { gte: new Date(now.getFullYear(), now.getMonth(), 1), lte: endOfDay(now) };
-    case 'last_month': {
-      const gte = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      const lte = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
-      return { gte, lte };
-    }
-    case 'this_year':
-      return { gte: new Date(now.getFullYear(), 0, 1), lte: endOfDay(now) };
-    case 'last_year':
-      return {
-        gte: new Date(now.getFullYear() - 1, 0, 1),
-        lte: new Date(now.getFullYear() - 1, 11, 31, 23, 59, 59, 999),
-      };
-    case 'custom':
-      return undefined;
-    default:
-      return undefined;
-  }
+  return resolveZonedDateFilter({ dateRange, dateFrom, dateTo, timeZone });
 }
 
 function parseIdList(raw: string | undefined, max = 50): string[] {
