@@ -247,6 +247,10 @@ export function createHttpOrdersApi(): OrdersApi {
         params.set(key, String(value));
       }
     }
+    if (!params.has('tz')) {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (tz) params.set('tz', tz);
+    }
 
     const suffix = params.toString() ? `?${params.toString()}` : '';
     const response = await apiRequest<OrderListResponse>(`${crmEndpoints.orders}${suffix}`);

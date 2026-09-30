@@ -1,0 +1,162 @@
+/**
+ * Calendar-day bounds in a business time zone, independent of the server's TZ.
+ * A "day" filter of 2026-09-30 in Asia/Dhaka must mean 00:00–23:59:59.999 Dhaka
+ * time even when the API process runs in UTC.
+ */
+
+export const DEFAULT_BUSINESS_TIME_ZONE = 'Asia/Dhaka';
+
+type Ymd = { y: number; m: number; d: number };
+
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function formatter(timeZone: string): Intl.DateTimeFormat {
+  let f = formatterCache.get(timeZone);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    formatterCache.set(timeZone, f);
+  }
+  return f;
+}
+
+export function isValidTimeZone(timeZone: string | undefined): timeZone is string {
+  if (!timeZone?.trim()) return false;
+  try {
+    formatter(timeZone.trim());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Requested zone if valid, else `LAAM_BUSINESS_TIMEZONE`, else Asia/Dhaka. */
+export function resolveBusinessTimeZone(requested?: string): string {
+  if (isValidTimeZone(requested)) return requested.trim();
+  const fromEnv = process.env['LAAM_BUSINESS_TIMEZONE'];
+  return isValidTimeZone(fromEnv) ? fromEnv.trim() : DEFAULT_BUSINESS_TIME_ZONE;
+}
+
+function wallClockParts(instant: number, timeZone: string) {
+  const parts = formatter(timeZone).formatToParts(new Date(instant));
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  return {
+    y: get('year'),
+    m: get('month'),
+    d: get('day'),
+    h: get('hour'),
+    min: get('minute'),
+    s: get('second'),
+  };
+}
+
+/** Zone offset (ms) at `instant`: local wall clock minus UTC. */
+function offsetMs(instant: number, timeZone: string): number {
+  const p = wallClockParts(instant, timeZone);
+  const asUtc = Date.UTC(p.y, p.m - 1, p.d, p.h, p.min, p.s);
+  const wholeSecond = instant - (((instant % 1000) + 1000) % 1000);
+  return asUtc - wholeSecond;
+}
+
+/** Calendar date of `instant` in `timeZone`. */
+export function zonedYmd(instant: Date, timeZone: string): Ymd {
+  const p = wallClockParts(instant.getTime(), timeZone);
+  return { y: p.y, m: p.m, d: p.d };
+}
+
+/** UTC instant of local midnight starting this calendar day. */
+export function zonedStartOfDay(day: Ymd, timeZone: string): Date {
+  const guess = Date.UTC(day.y, day.m - 1, day.d);
+  let t = guess - offsetMs(guess, timeZone);
+  t = guess - offsetMs(t, timeZone);
+  return new Date(t);
+}
+
+/** Last millisecond of this calendar day in `timeZone`. */
+export function zonedEndOfDay(day: Ymd, timeZone: string): Date {
+  return new Date(zonedStartOfDay(addDays(day, 1), timeZone).getTime() - 1);
+}
+
+export function addDays(day: Ymd, days: number): Ymd {
+  const t = new Date(Date.UTC(day.y, day.m - 1, day.d + days));
+  return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() };
+}
+
+/**
+ * `YYYY-MM-DD` is taken as a calendar day as-is; a full ISO timestamp is
+ * mapped to its calendar day in `timeZone`.
+ */
+export function parseCalendarDay(raw: string | undefined, timeZone: string): Ymd | undefined {
+  const text = raw?.trim();
+  if (!text) return undefined;
+  const plain = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (plain) {
+    const day = { y: Number(plain[1]), m: Number(plain[2]), d: Number(plain[3]) };
+    const check = new Date(Date.UTC(day.y, day.m - 1, day.d));
+    return check.getUTCMonth() + 1 === day.m && check.getUTCDate() === day.d ? day : undefined;
+  }
+  const instant = new Date(text);
+  return Number.isNaN(instant.getTime()) ? undefined : zonedYmd(instant, timeZone);
+}
+
+export type InstantRange = { gte?: Date; lte?: Date };
+
+/**
+ * Order-list style date filter: explicit from/to days win, else a named preset
+ * relative to "today" in the business time zone.
+ */
+export function resolveZonedDateFilter(
+  opts: { dateRange?: string; dateFrom?: string; dateTo?: string; timeZone?: string },
+  now = new Date(),
+): InstantRange | undefined {
+  const tz = resolveBusinessTimeZone(opts.timeZone);
+
+  const fromDay = parseCalendarDay(opts.dateFrom, tz);
+  const toDay = parseCalendarDay(opts.dateTo, tz);
+  if (fromDay || toDay) {
+    return {
+      ...(fromDay ? { gte: zonedStartOfDay(fromDay, tz) } : {}),
+      ...(toDay ? { lte: zonedEndOfDay(toDay, tz) } : {}),
+    };
+  }
+
+  const today = zonedYmd(now, tz);
+  const span = (from: Ymd, to: Ymd): InstantRange => ({
+    gte: zonedStartOfDay(from, tz),
+    lte: zonedEndOfDay(to, tz),
+  });
+
+  switch (opts.dateRange) {
+    case 'today':
+      return span(today, today);
+    case 'yesterday': {
+      const y = addDays(today, -1);
+      return span(y, y);
+    }
+    case 'last_7':
+      return span(addDays(today, -6), today);
+    case 'last_30':
+      return span(addDays(today, -29), today);
+    case 'this_month':
+      return span({ ...today, d: 1 }, today);
+    case 'last_month': {
+      const firstThis = { ...today, d: 1 };
+      const lastPrev = addDays(firstThis, -1);
+      return span({ ...lastPrev, d: 1 }, lastPrev);
+    }
+    case 'this_year':
+      return span({ y: today.y, m: 1, d: 1 }, today);
+    case 'last_year':
+      return span({ y: today.y - 1, m: 1, d: 1 }, { y: today.y - 1, m: 12, d: 31 });
+    default:
+      return undefined;
+  }
+}

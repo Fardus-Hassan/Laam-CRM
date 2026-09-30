@@ -257,6 +257,8 @@ export const orderListQuerySchema = z.object({
   excludeCourier: z.boolean().optional(),
   /** Comma-separated connected store ids (Settings → Website integrations). */
   websiteStoreIds: z.string().optional(),
+  /** IANA zone the date filters are meant in (browser zone). Defaults to the business zone. */
+  tz: z.string().max(64).optional(),
   paymentStatus: paymentStatusSchema.optional(),
   courier: z.string().optional(),
   courierStatusSlug: z.string().optional(),
