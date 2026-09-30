@@ -2961,6 +2961,8 @@ export class OrdersService {
    * Incomplete funnel bookkeeping. `incompleteAt` marks when a lead entered
    * Incomplete; `incompleteResolvedAt` marks conversion to a real order
    * (any status except incomplete / cancelled), `incompleteResolvedVia` who did it.
+   * On conversion `createdAt` moves to the submit time so the order lists and
+   * date-filters as a new order that day; the lead time stays in `incompleteAt`.
    */
   private incompleteTrackingPatch(
     existing: {
@@ -2973,7 +2975,7 @@ export class OrdersService {
     resolvedVia: IncompleteResolvedVia = 'team',
   ): Pick<
     Prisma.OrderUncheckedUpdateInput,
-    'incompleteAt' | 'incompleteResolvedAt' | 'incompleteResolvedVia' | 'incompleteReason'
+    'incompleteAt' | 'incompleteResolvedAt' | 'incompleteResolvedVia' | 'incompleteReason' | 'createdAt'
   > {
     if (status === INCOMPLETE_ORDER_STATUS) {
       return {
@@ -2987,7 +2989,8 @@ export class OrdersService {
       };
     }
     if (existing.incompleteAt && !existing.incompleteResolvedAt && status !== 'cancelled') {
-      return { incompleteResolvedAt: new Date(), incompleteResolvedVia: resolvedVia };
+      const now = new Date();
+      return { incompleteResolvedAt: now, incompleteResolvedVia: resolvedVia, createdAt: now };
     }
     return {};
   }
@@ -5227,6 +5230,8 @@ export class OrdersService {
       utmMedium: (row as { utmMedium?: string | null }).utmMedium ?? undefined,
       landingUrl: (row as { landingUrl?: string | null }).landingUrl ?? undefined,
       referrerUrl: (row as { referrerUrl?: string | null }).referrerUrl ?? undefined,
+      incompleteAt:
+        (row as { incompleteAt?: Date | null }).incompleteAt?.toISOString() ?? undefined,
       courierWeightKg: (row as { courierWeightKg?: number | null }).courierWeightKg ?? undefined,
       courierDeliveryType: (() => {
         const v = (row as { courierDeliveryType?: string | null }).courierDeliveryType;

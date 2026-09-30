@@ -104,6 +104,17 @@ export function OrderDetailSidebarMeta({ order, className }: OrderDetailSidebarM
                 <CalendarClock className="size-3" />
                 {formatDateTime(order.createdAt)}
               </span>
+              {order.incompleteAt &&
+              Math.abs(
+                new Date(order.createdAt).getTime() - new Date(order.incompleteAt).getTime(),
+              ) > 60_000 ? (
+                <>
+                  <span className="text-border">·</span>
+                  <span title="When the customer first filled the checkout form">
+                    Form filled {formatDateTime(order.incompleteAt)}
+                  </span>
+                </>
+              ) : null}
             </p>
             {clientIp ? (
               <p className="flex flex-wrap items-center gap-1.5 pl-5 font-mono text-[11px]">
