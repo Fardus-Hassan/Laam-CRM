@@ -595,7 +595,7 @@ export function IncentiveHubPage() {
                   />
                 ) : (
                   <DateRangePicker
-                    className="w-full"
+                    fullWidth
                     allowAllTime={false}
                     value={rangeFromISO(dateFrom, dateTo)}
                     onChange={applyDateRange}

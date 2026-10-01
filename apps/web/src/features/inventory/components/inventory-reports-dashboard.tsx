@@ -195,7 +195,7 @@ export function InventoryReportsDashboard() {
             <FormField label="Period" className="min-w-[16rem]">
               <DateRangePicker
                 align="start"
-                className="w-full"
+                fullWidth
                 placeholder="All Time"
                 value={draftRange ?? rangeFromISO(appliedFrom || undefined, appliedTo || undefined)}
                 onChange={handleRangeChange}

@@ -297,7 +297,7 @@ export function OrderFilterPanel({
       <FormField label="Order Created At">
         <DateRangePicker
           align="start"
-          className="w-full"
+          fullWidth
           placeholder="All Time"
           value={
             rangeFromISO(values.dateFrom, values.dateTo) ??
@@ -322,7 +322,7 @@ export function OrderFilterPanel({
       <FormField label="Courier Submitted At">
         <DateRangePicker
           align="start"
-          className="w-full"
+          fullWidth
           placeholder="All Time"
           value={
             rangeFromISO(values.courierDateFrom, values.courierDateTo) ??

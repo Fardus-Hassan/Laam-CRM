@@ -229,7 +229,7 @@ export function StockMovementsPage() {
             <FormField label="Period" className="min-w-[16rem]">
               <DateRangePicker
                 align="start"
-                className="w-full"
+                fullWidth
                 placeholder="All Time"
                 value={dateRangeValue}
                 onChange={handleDateRangeChange}

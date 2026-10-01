@@ -5,6 +5,7 @@ import { CalendarIcon } from 'lucide-react';
 import type { DateRange } from 'react-day-picker';
 
 import { cn } from '@/lib/utils';
+import { FORM_CONTROL_HEIGHT_CLASS } from '@/components/form/form-control';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
@@ -38,6 +39,8 @@ type DateRangePickerProps = {
   /** Optional controlled preset highlight. */
   preset?: DateRangePresetId;
   onPresetChange?: (preset: DateRangePresetId) => void;
+  /** Fill the cell like other form controls (filter grids). */
+  fullWidth?: boolean;
 };
 
 export function DateRangePicker({
@@ -53,6 +56,7 @@ export function DateRangePicker({
   disableFuture = true,
   preset: presetProp,
   onPresetChange,
+  fullWidth = false,
 }: DateRangePickerProps) {
   const [open, setOpen] = React.useState(false);
   const [draft, setDraft] = React.useState<DateRange | undefined>(value);
@@ -120,7 +124,8 @@ export function DateRangePicker({
           variant={variant}
           size={size}
           className={cn(
-            'w-full justify-start gap-2 font-normal text-foreground sm:w-auto',
+            'w-full justify-start gap-2 font-normal text-foreground',
+            fullWidth ? cn(FORM_CONTROL_HEIGHT_CLASS, 'min-w-0 px-3') : 'sm:w-auto',
             !value?.from && 'text-muted-foreground',
             className,
           )}

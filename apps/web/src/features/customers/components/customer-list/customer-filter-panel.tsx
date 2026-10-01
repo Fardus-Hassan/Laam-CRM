@@ -314,7 +314,7 @@ function DateRangeField({
     <FormField label={label}>
       <DateRangePicker
         align="start"
-        className="w-full"
+        fullWidth
         placeholder="All Time"
         value={
           range ??
