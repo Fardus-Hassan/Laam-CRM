@@ -34,14 +34,28 @@ import {
 import { apiRequest } from '@/lib/api/client';
 
 export type ReportsApi = {
-  getSummary: (period: ReportPeriod) => Promise<ReportSummary>;
-  getSales: (period: ReportPeriod) => Promise<{ kpis: ReportSummary['kpis']; trend: ChartPoint[] }>;
-  getRevenue: (period: ReportPeriod) => Promise<{ kpis: ReportSummary['kpis']; trend: ChartPoint[]; breakdown: ChartPoint[] }>;
-  getRepeatCustomers: (period: ReportPeriod) => Promise<RepeatCustomerRow[]>;
-  getRankedProducts: (type: ReportViewId, period: ReportPeriod) => Promise<RankedProductRow[]>;
-  getProductDaily: (period: ReportPeriod) => Promise<ChartPoint[]>;
-  getEmployees: (type: ReportViewId, period: ReportPeriod) => Promise<EmployeeMetricRow[]>;
-  getTeamTargets: (period: ReportPeriod) => Promise<TeamTargetRow[]>;
+  getSummary: (period: ReportRangeKey) => Promise<ReportSummary>;
+  getSales: (
+    period: ReportRangeKey,
+  ) => Promise<{ kpis: ReportSummary['kpis']; trend: ChartPoint[] }>;
+  getRevenue: (
+    period: ReportRangeKey,
+  ) => Promise<{
+    kpis: ReportSummary['kpis'];
+    trend: ChartPoint[];
+    breakdown: ChartPoint[];
+  }>;
+  getRepeatCustomers: (period: ReportRangeKey) => Promise<RepeatCustomerRow[]>;
+  getRankedProducts: (
+    type: ReportViewId,
+    period: ReportRangeKey,
+  ) => Promise<RankedProductRow[]>;
+  getProductDaily: (period: ReportRangeKey) => Promise<ChartPoint[]>;
+  getEmployees: (
+    type: ReportViewId,
+    period: ReportRangeKey,
+  ) => Promise<EmployeeMetricRow[]>;
+  getTeamTargets: (period: ReportRangeKey) => Promise<TeamTargetRow[]>;
   listTargets: (monthKey?: string) => Promise<
     Array<{
       id: string;
@@ -63,57 +77,79 @@ export type ReportsApi = {
     targetRevenueBdt: number;
   }>;
   deleteTarget: (id: string) => Promise<void>;
-  getMarketing: (period: ReportPeriod) => Promise<MarketingReport>;
+  getMarketing: (period: ReportRangeKey) => Promise<MarketingReport>;
   listMarketingSpend: (monthKey?: string) => Promise<MarketingSpendRow[]>;
-  upsertMarketingSpend: (payload: UpsertMarketingSpendPayload) => Promise<MarketingSpendRow>;
+  upsertMarketingSpend: (
+    payload: UpsertMarketingSpendPayload,
+  ) => Promise<MarketingSpendRow>;
   deleteMarketingSpend: (id: string) => Promise<void>;
-  getLeadSources: (period: ReportPeriod) => Promise<LeadSourceRow[]>;
-  getUpsales: (period: ReportPeriod) => Promise<UpsellRow[]>;
+  getLeadSources: (period: ReportRangeKey) => Promise<LeadSourceRow[]>;
+  getUpsales: (period: ReportRangeKey) => Promise<UpsellRow[]>;
   getLoginHistory: () => Promise<LoginHistoryRow[]>;
-  getPlatform: () => Promise<{ kpis: ReportSummary['kpis']; trend: ChartPoint[] }>;
+  getPlatform: () => Promise<{
+    kpis: ReportSummary['kpis'];
+    trend: ChartPoint[];
+  }>;
 };
 
 function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function qs(period: ReportPeriod) {
-  return `?period=${period}`;
+/** A preset (`30d`) or a custom calendar range `YYYY-MM-DD~YYYY-MM-DD`. */
+export type ReportRangeKey = ReportPeriod | `${string}~${string}`;
+
+export function reportRangeKey(from: string, to: string): ReportRangeKey {
+  return `${from}~${to}`;
+}
+
+function qs(key: ReportRangeKey) {
+  const [from, to] = key.split('~');
+  if (!to) return `?period=${key}`;
+  const params = new URLSearchParams({ period: 'custom', from, to });
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (tz) params.set('tz', tz);
+  return `?${params.toString()}`;
+}
+
+/** Demo data scales by preset only. */
+function mockPeriod(key: ReportRangeKey): ReportPeriod {
+  return key.includes('~') ? '30d' : (key as ReportPeriod);
 }
 
 export function createMockReportsApi(): ReportsApi {
   return {
     async getSummary(period) {
       await delay(100);
-      return getReportSummary(period);
+      return getReportSummary(mockPeriod(period));
     },
     async getSales(period) {
       await delay(100);
-      return getSalesKpis(period);
+      return getSalesKpis(mockPeriod(period));
     },
     async getRevenue(period) {
       await delay(100);
-      return getRevenueKpis(period);
+      return getRevenueKpis(mockPeriod(period));
     },
     async getRepeatCustomers(period) {
       await delay(80);
-      return getRepeatCustomers(period);
+      return getRepeatCustomers(mockPeriod(period));
     },
     async getRankedProducts(type, period) {
       await delay(80);
-      return getRankedProducts(type, period);
+      return getRankedProducts(type, mockPeriod(period));
     },
     async getProductDaily(period) {
       await delay(80);
-      return getProductDailyTrend(period);
+      return getProductDailyTrend(mockPeriod(period));
     },
     async getEmployees(type, period) {
       await delay(80);
-      return getEmployeeMetrics(type, period);
+      return getEmployeeMetrics(type, mockPeriod(period));
     },
     async getTeamTargets(period) {
       await delay(80);
-      return getTeamTargets(period);
+      return getTeamTargets(mockPeriod(period));
     },
     async listTargets(monthKey) {
       await delay(40);
@@ -128,7 +164,7 @@ export function createMockReportsApi(): ReportsApi {
     },
     async getMarketing(period) {
       await delay(100);
-      return getMarketingReport(period);
+      return getMarketingReport(mockPeriod(period));
     },
     async listMarketingSpend() {
       await delay(40);
@@ -143,11 +179,11 @@ export function createMockReportsApi(): ReportsApi {
     },
     async getLeadSources(period) {
       await delay(80);
-      return getLeadSources(period);
+      return getLeadSources(mockPeriod(period));
     },
     async getUpsales(period) {
       await delay(80);
-      return getUpsales(period);
+      return getUpsales(mockPeriod(period));
     },
     async getLoginHistory() {
       await delay(80);
@@ -166,20 +202,29 @@ export function createHttpReportsApi(): ReportsApi {
     getSummary: (period) => apiRequest(`${base}/summary${qs(period)}`),
     getSales: (period) => apiRequest(`${base}/sales${qs(period)}`),
     getRevenue: (period) => apiRequest(`${base}/revenue${qs(period)}`),
-    getRepeatCustomers: (period) => apiRequest(`${base}/repeat-customers${qs(period)}`),
-    getRankedProducts: (type, period) => apiRequest(`${base}/products/${type}${qs(period)}`),
-    getProductDaily: (period) => apiRequest(`${base}/product-daily${qs(period)}`),
-    getEmployees: (type, period) => apiRequest(`${base}/employees/${type}${qs(period)}`),
+    getRepeatCustomers: (period) =>
+      apiRequest(`${base}/repeat-customers${qs(period)}`),
+    getRankedProducts: (type, period) =>
+      apiRequest(`${base}/products/${type}${qs(period)}`),
+    getProductDaily: (period) =>
+      apiRequest(`${base}/product-daily${qs(period)}`),
+    getEmployees: (type, period) =>
+      apiRequest(`${base}/employees/${type}${qs(period)}`),
     getTeamTargets: (period) => apiRequest(`${base}/team-targets${qs(period)}`),
     listTargets: (monthKey) =>
       apiRequest(`${base}/targets${monthKey ? `?monthKey=${monthKey}` : ''}`),
     upsertTarget: (payload) =>
-      apiRequest(`${base}/targets`, { method: 'POST', body: JSON.stringify(payload) }),
+      apiRequest(`${base}/targets`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
     deleteTarget: (id) =>
       apiRequest(`${base}/targets/${id}`, { method: 'DELETE' }),
     getMarketing: (period) => apiRequest(`${base}/marketing${qs(period)}`),
     listMarketingSpend: (monthKey) =>
-      apiRequest(`${base}/marketing/spend${monthKey ? `?monthKey=${monthKey}` : ''}`),
+      apiRequest(
+        `${base}/marketing/spend${monthKey ? `?monthKey=${monthKey}` : ''}`,
+      ),
     upsertMarketingSpend: (payload) =>
       apiRequest(`${base}/marketing/spend`, {
         method: 'POST',
@@ -195,4 +240,6 @@ export function createHttpReportsApi(): ReportsApi {
 }
 
 const useHttpApi = process.env.NEXT_PUBLIC_USE_API === 'true';
-export const reportsApi = useHttpApi ? createHttpReportsApi() : createMockReportsApi();
+export const reportsApi = useHttpApi
+  ? createHttpReportsApi()
+  : createMockReportsApi();

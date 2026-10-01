@@ -19,7 +19,12 @@ export const accountTypeSchema = z.enum([
 ]);
 export type AccountType = z.infer<typeof accountTypeSchema>;
 
-export const transactionTypeSchema = z.enum(['income', 'expense', 'transfer', 'journal']);
+export const transactionTypeSchema = z.enum([
+  'income',
+  'expense',
+  'transfer',
+  'journal',
+]);
 export type TransactionType = z.infer<typeof transactionTypeSchema>;
 
 export const incomeCategorySchema = z.enum([
@@ -52,7 +57,9 @@ export const inventoryJournalCategorySchema = z.enum([
   'inventory_transfer',
   'inventory_cogs',
 ]);
-export type InventoryJournalCategory = z.infer<typeof inventoryJournalCategorySchema>;
+export type InventoryJournalCategory = z.infer<
+  typeof inventoryJournalCategorySchema
+>;
 
 export const ledgerEntrySchema = z.object({
   id: z.string(),
@@ -149,10 +156,21 @@ export const accountingOverviewSchema = z.object({
 
 export type AccountingOverview = z.infer<typeof accountingOverviewSchema>;
 
-export const incomeFilterSchema = z.enum(['all', 'this_month', 'order_sales', 'other']);
+export const incomeFilterSchema = z.enum([
+  'all',
+  'this_month',
+  'order_sales',
+  'other',
+]);
 export type IncomeFilter = z.infer<typeof incomeFilterSchema>;
 
-export const expenseFilterSchema = z.enum(['all', 'this_month', 'courier', 'ads', 'other']);
+export const expenseFilterSchema = z.enum([
+  'all',
+  'this_month',
+  'courier',
+  'ads',
+  'other',
+]);
 export type ExpenseFilter = z.infer<typeof expenseFilterSchema>;
 
 export const filterCountSchema = z.object({
@@ -170,6 +188,8 @@ export const transactionListQuerySchema = z.object({
   pageSize: z.number().int().positive().default(20),
   dateFrom: z.string().optional(),
   dateTo: z.string().optional(),
+  /** IANA zone for calendar-day dateFrom/dateTo (defaults to business zone). */
+  tz: z.string().optional(),
 });
 
 export type TransactionListQuery = z.infer<typeof transactionListQuerySchema>;
@@ -186,7 +206,9 @@ export const transactionListResponseSchema = z.object({
   filters: z.array(filterCountSchema).optional(),
 });
 
-export type TransactionListResponse = z.infer<typeof transactionListResponseSchema>;
+export type TransactionListResponse = z.infer<
+  typeof transactionListResponseSchema
+>;
 
 export const profitLossReportSchema = z.object({
   periodLabel: z.string(),

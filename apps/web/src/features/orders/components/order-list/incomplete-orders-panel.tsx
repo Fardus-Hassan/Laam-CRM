@@ -3,41 +3,41 @@
 import * as React from 'react';
 import Link from 'next/link';
 import type { IncompleteReport, IncompleteSyncStatus } from '@laam/types';
-import { INCOMPLETE_REASON_LABELS, incompleteReasonLabel, incompleteReasonSchema } from '@laam/types';
+import {
+  INCOMPLETE_REASON_LABELS,
+  incompleteReasonLabel,
+  incompleteReasonSchema,
+} from '@laam/types';
 import { RefreshCw } from 'lucide-react';
+import type { DateRange } from 'react-day-picker';
 import { toast } from 'sonner';
 
+import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { ORDER_CARD_CLASS } from '@/features/orders/components/create-order/section-layout';
 import { incompleteOrdersApi } from '@/features/orders/api/incomplete-orders-api';
 import { requestOrderNavCountsRefresh } from '@/features/orders/data/order-status-counts-store';
+import {
+  getRangeDayCount,
+  resolvePresetToRange,
+  toISODateRange,
+} from '@/lib/date-range';
 import { cn } from '@/lib/utils';
 
 const useHttpApi = process.env.NEXT_PUBLIC_USE_API === 'true';
 
 const REASONS = incompleteReasonSchema.options;
 
-function dhakaYmd(offsetDays = 0): string {
-  const date = new Date(Date.now() + offsetDays * 24 * 60 * 60 * 1000);
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Dhaka',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(date);
-}
-
-const PRESETS = [
-  { id: 'today', label: 'Today', days: 0 },
-  { id: '7d', label: '7 days', days: 6 },
-  { id: '30d', label: '30 days', days: 29 },
-] as const;
+/** Report endpoint caps the window at 366 days. */
+const MAX_REPORT_DAYS = 366;
 
 function minutesAgo(iso: string): string {
-  const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
+  const minutes = Math.max(
+    0,
+    Math.round((Date.now() - new Date(iso).getTime()) / 60_000),
+  );
   if (minutes < 1) return 'just now';
   if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.round(minutes / 60);
@@ -62,15 +62,24 @@ export function IncompleteOrdersPanel({
   refreshKey,
   onSynced,
 }: IncompleteOrdersPanelProps) {
-  const [from, setFrom] = React.useState(() => dhakaYmd(-29));
-  const [to, setTo] = React.useState(() => dhakaYmd());
+  const [range, setRange] = React.useState<DateRange | undefined>(() =>
+    resolvePresetToRange('last_30'),
+  );
+  const iso = toISODateRange(range);
+  const from = iso?.from ?? '';
+  const to = iso?.to ?? '';
   const [report, setReport] = React.useState<IncompleteReport | null>(null);
   const [reportError, setReportError] = React.useState<string | null>(null);
-  const [syncStatus, setSyncStatus] = React.useState<IncompleteSyncStatus | null>(null);
+  const [syncStatus, setSyncStatus] =
+    React.useState<IncompleteSyncStatus | null>(null);
   const [syncing, setSyncing] = React.useState(false);
   const { can } = usePermissions();
 
-  const rangeValid = Boolean(from && to && from <= to);
+  const rangeValid = Boolean(
+    range?.from &&
+      range.to &&
+      getRangeDayCount(range.from, range.to) <= MAX_REPORT_DAYS,
+  );
 
   React.useEffect(() => {
     if (!rangeValid) return;
@@ -83,7 +92,8 @@ export function IncompleteOrdersPanel({
         setReportError(null);
       })
       .catch((error: unknown) => {
-        if (!cancelled) setReportError(errorMessage(error, 'Could not load the report.'));
+        if (!cancelled)
+          setReportError(errorMessage(error, 'Could not load the report.'));
       });
     return () => {
       cancelled = true;
@@ -106,7 +116,9 @@ export function IncompleteOrdersPanel({
       const updated = result.stores.reduce((sum, s) => sum + s.updated, 0);
       const failedStores = result.stores.filter((s) => s.error);
       if (failedStores.length) {
-        toast.error(failedStores.map((s) => `${s.name}: ${s.error}`).join(' · '));
+        toast.error(
+          failedStores.map((s) => `${s.name}: ${s.error}`).join(' · '),
+        );
       }
       const failures = result.stores.flatMap((s) => s.failures ?? []);
       const failedCount = result.stores.reduce((sum, s) => sum + s.failed, 0);
@@ -120,7 +132,9 @@ export function IncompleteOrdersPanel({
       }
       if (failedStores.length < result.stores.length) {
         const fetched = result.stores.reduce((sum, s) => sum + s.fetched, 0);
-        toast.success(`Woo sync done — ${fetched} checked, ${created} new, ${updated} updated`);
+        toast.success(
+          `Woo sync done — ${fetched} checked, ${created} new, ${updated} updated`,
+        );
       }
       requestOrderNavCountsRefresh();
       onSynced();
@@ -132,21 +146,30 @@ export function IncompleteOrdersPanel({
   }
 
   const allowed = can('orders.create');
-  const canSync = allowed && useHttpApi && (syncStatus?.syncableStores ?? 0) > 0;
+  const canSync =
+    allowed && useHttpApi && (syncStatus?.syncableStores ?? 0) > 0;
   const syncHint = !useHttpApi
     ? 'Sync needs the live API.'
     : !allowed
       ? 'You need order create permission to sync.'
       : syncStatus && syncStatus.syncableStores === 0
-      ? 'Woo REST API keys not set yet.'
-      : undefined;
+        ? 'Woo REST API keys not set yet.'
+        : undefined;
   const showSetupLink =
-    useHttpApi && allowed && syncStatus?.syncableStores === 0 && can('settings.manage');
+    useHttpApi &&
+    allowed &&
+    syncStatus?.syncableStores === 0 &&
+    can('settings.manage');
   const autoSync = syncStatus?.syncableStores ? syncStatus.autoSync : undefined;
 
   const tiles = report
     ? [
-        { id: 'total', label: 'Incomplete', value: report.total, tone: 'text-foreground' },
+        {
+          id: 'total',
+          label: 'Incomplete',
+          value: report.total,
+          tone: 'text-foreground',
+        },
         {
           id: 'recovered',
           label: `Recovered by team · ${report.recoveryRate}%`,
@@ -165,8 +188,18 @@ export function IncompleteOrdersPanel({
           value: report.stillIncomplete,
           tone: 'text-amber-600 dark:text-amber-400',
         },
-        { id: 'cancelled', label: 'Cancelled', value: report.cancelled, tone: 'text-muted-foreground' },
-        { id: 'deleted', label: 'Deleted', value: report.deleted, tone: 'text-muted-foreground' },
+        {
+          id: 'cancelled',
+          label: 'Cancelled',
+          value: report.cancelled,
+          tone: 'text-muted-foreground',
+        },
+        {
+          id: 'deleted',
+          label: 'Deleted',
+          value: report.deleted,
+          tone: 'text-muted-foreground',
+        },
       ]
     : [];
 
@@ -174,45 +207,13 @@ export function IncompleteOrdersPanel({
     <Card className={cn(ORDER_CARD_CLASS, 'min-w-0')}>
       <CardContent className="space-y-3 p-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="grid gap-1 text-xs text-muted-foreground">
-              From
-              <Input
-                type="date"
-                value={from}
-                max={to || undefined}
-                onChange={(event) => setFrom(event.target.value)}
-                className="h-8 w-[9.5rem]"
-              />
-            </label>
-            <label className="grid gap-1 text-xs text-muted-foreground">
-              To
-              <Input
-                type="date"
-                value={to}
-                min={from || undefined}
-                onChange={(event) => setTo(event.target.value)}
-                className="h-8 w-[9.5rem]"
-              />
-            </label>
-            <div className="flex gap-1">
-              {PRESETS.map((preset) => (
-                <Button
-                  key={preset.id}
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-8 px-2 text-xs"
-                  onClick={() => {
-                    setFrom(dhakaYmd(-preset.days));
-                    setTo(dhakaYmd());
-                  }}
-                >
-                  {preset.label}
-                </Button>
-              ))}
-            </div>
-          </div>
+          <DateRangePicker
+            align="start"
+            value={range}
+            onChange={(next) => next?.from && setRange(next)}
+            allowAllTime={false}
+            placeholder="Last 30 days"
+          />
           <div className="flex flex-col items-end gap-1">
             <Button
               type="button"
@@ -223,7 +224,9 @@ export function IncompleteOrdersPanel({
               onClick={() => void handleSync()}
               title={syncHint}
             >
-              <RefreshCw className={cn('size-3.5', syncing && 'animate-spin')} />
+              <RefreshCw
+                className={cn('size-3.5', syncing && 'animate-spin')}
+              />
               {syncing ? 'Syncing…' : 'Sync from Woo'}
             </Button>
             {syncHint ? (
@@ -246,7 +249,9 @@ export function IncompleteOrdersPanel({
               <p
                 className={cn(
                   'max-w-xs text-right text-[11px]',
-                  autoSync.lastError ? 'text-destructive' : 'text-muted-foreground',
+                  autoSync.lastError
+                    ? 'text-destructive'
+                    : 'text-muted-foreground',
                 )}
                 title={autoSync.lastError}
               >
@@ -255,7 +260,9 @@ export function IncompleteOrdersPanel({
                   : autoSync.lastError
                     ? `Auto-sync failing: ${autoSync.lastError}`
                     : `Auto-sync every ${autoSync.intervalMinutes} min${
-                        autoSync.lastRunAt ? ` · last ${minutesAgo(autoSync.lastRunAt)}` : ''
+                        autoSync.lastRunAt
+                          ? ` · last ${minutesAgo(autoSync.lastRunAt)}`
+                          : ''
                       }`}
               </p>
             ) : null}
@@ -263,15 +270,27 @@ export function IncompleteOrdersPanel({
         </div>
 
         {!rangeValid ? (
-          <p className="text-xs text-destructive">From must be on or before To.</p>
+          <p className="text-xs text-destructive">
+            Pick a range of up to {MAX_REPORT_DAYS} days.
+          </p>
         ) : reportError ? (
           <p className="text-xs text-destructive">{reportError}</p>
         ) : (
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
             {(report ? tiles : PRESET_SKELETON).map((tile) => (
-              <div key={tile.id} className="rounded-md border bg-muted/30 px-3 py-2">
-                <p className="text-[11px] text-muted-foreground">{tile.label}</p>
-                <p className={cn('text-lg font-semibold tabular-nums', tile.tone)}>
+              <div
+                key={tile.id}
+                className="rounded-md border bg-muted/30 px-3 py-2"
+              >
+                <p className="text-[11px] text-muted-foreground">
+                  {tile.label}
+                </p>
+                <p
+                  className={cn(
+                    'text-lg font-semibold tabular-nums',
+                    tile.tone,
+                  )}
+                >
                   {report ? tile.value : '—'}
                 </p>
               </div>
@@ -293,7 +312,10 @@ export function IncompleteOrdersPanel({
         ) : null}
 
         <div className="flex flex-wrap gap-1.5 border-t pt-3">
-          <ReasonChip active={!reason} onClick={() => onReasonChange(undefined)}>
+          <ReasonChip
+            active={!reason}
+            onClick={() => onReasonChange(undefined)}
+          >
             All reasons
           </ReasonChip>
           {REASONS.map((slug) => (
