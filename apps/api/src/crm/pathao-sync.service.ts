@@ -16,7 +16,14 @@ import { NotificationsService } from './notifications.service';
 const TICK_MS = 60_000;
 const BATCH_SIZE = 40;
 const CONCURRENCY = 4;
-const TERMINAL_CRM = new Set(['delivered', 'completed', 'cancelled', 'returned']);
+const TERMINAL_CRM = new Set([
+  'delivered',
+  'completed',
+  'cancelled',
+  'returned',
+]);
+/** Keep each org's pass short so one large org cannot starve the others. */
+const SYNC_BUDGET_MS = 40_000;
 
 @Injectable()
 export class PathaoSyncService implements OnModuleInit, OnModuleDestroy {
@@ -63,10 +70,14 @@ export class PathaoSyncService implements OnModuleInit, OnModuleDestroy {
         this.lastOrgRun.set(org.organizationId, now);
         try {
           await this.syncOrganization(org.organizationId);
-          await this.integrations.markSyncResult(org.organizationId, { ok: true });
+          await this.integrations.markSyncResult(org.organizationId, {
+            ok: true,
+          });
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
-          this.logger.warn(`Pathao sync failed for ${org.organizationId}: ${message}`);
+          this.logger.warn(
+            `Pathao sync failed for ${org.organizationId}: ${message}`,
+          );
           await this.integrations.markSyncResult(org.organizationId, {
             ok: false,
             error: message,
@@ -96,37 +107,43 @@ export class PathaoSyncService implements OnModuleInit, OnModuleDestroy {
   }
 
   async syncOrganization(organizationId: string): Promise<{ synced: number }> {
-    const staleBefore = new Date(Date.now() - 90_000);
-    const rows = await this.prisma.order.findMany({
-      where: {
-        organizationId,
-        courierProvider: 'pathao',
-        courierConsignmentId: { not: null },
-        status: { notIn: [...TERMINAL_CRM] },
-        OR: [
-          { courierStatusSyncedAt: null },
-          { courierStatusSyncedAt: { lt: staleBefore } },
-        ],
-      },
-      orderBy: { courierStatusSyncedAt: 'asc' },
-      take: BATCH_SIZE,
-      select: {
-        id: true,
-        orderNumber: true,
-        status: true,
-        courierConsignmentId: true,
-        courierStatusSlug: true,
-        courierStatus: true,
-      },
-    });
-
+    const startedAt = Date.now();
+    const staleBefore = new Date(startedAt - 90_000);
     let synced = 0;
-    for (let i = 0; i < rows.length; i += CONCURRENCY) {
-      const chunk = rows.slice(i, i + CONCURRENCY);
-      const results = await Promise.all(
-        chunk.map((row) => this.syncOne(organizationId, row)),
-      );
-      synced += results.filter((r) => r.updated).length;
+    // Synced rows get a fresh courierStatusSyncedAt, so each batch moves on.
+    while (Date.now() - startedAt < SYNC_BUDGET_MS) {
+      const rows = await this.prisma.order.findMany({
+        where: {
+          organizationId,
+          courierProvider: 'pathao',
+          courierConsignmentId: { not: null },
+          status: { notIn: [...TERMINAL_CRM] },
+          OR: [
+            { courierStatusSyncedAt: null },
+            { courierStatusSyncedAt: { lt: staleBefore } },
+          ],
+        },
+        orderBy: { courierStatusSyncedAt: 'asc' },
+        take: BATCH_SIZE,
+        select: {
+          id: true,
+          orderNumber: true,
+          status: true,
+          courierConsignmentId: true,
+          courierStatusSlug: true,
+          courierStatus: true,
+        },
+      });
+      if (!rows.length) break;
+
+      for (let i = 0; i < rows.length; i += CONCURRENCY) {
+        const chunk = rows.slice(i, i + CONCURRENCY);
+        const results = await Promise.all(
+          chunk.map((row) => this.syncOne(organizationId, row)),
+        );
+        synced += results.filter((r) => r.updated).length;
+      }
+      if (rows.length < BATCH_SIZE) break;
     }
     return { synced };
   }
