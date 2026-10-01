@@ -99,6 +99,8 @@ export type CreateOrderInput = CreateOrderPayload & {
   packingNote?: string;
   referenceNo?: string;
   orderDate?: string;
+  /** Intake moment when known from the source (e.g. Woo submit time); DB default otherwise. */
+  createdAt?: Date;
   courierChargedToMe?: number;
   websiteStoreId?: string;
   externalOrderId?: string;
@@ -2539,7 +2541,8 @@ export class OrdersService {
           courierNote: input.courierNote?.trim() || null,
           packingNote: input.packingNote?.trim() || null,
           referenceNo: input.referenceNo?.trim() || null,
-          orderDate: input.orderDate ? new Date(input.orderDate) : new Date(),
+          orderDate: input.orderDate ? new Date(input.orderDate) : (input.createdAt ?? new Date()),
+          ...(input.createdAt ? { createdAt: input.createdAt } : {}),
           skipFollowup: Boolean(input.skipFollowup),
           couponCode,
           courierChargedToMe: Number(input.courierChargedToMe ?? 0) || 0,
@@ -2580,7 +2583,7 @@ export class OrdersService {
           externalStatus: input.externalStatus?.trim().slice(0, 64) || null,
           ...(status === INCOMPLETE_ORDER_STATUS
             ? {
-                incompleteAt: new Date(),
+                incompleteAt: input.createdAt ?? new Date(),
                 incompleteReason: normalizeIncompleteReason(
                   input.incompleteReason,
                   inboundWebsite ? 'other' : 'manual',
@@ -2713,6 +2716,8 @@ export class OrdersService {
       incompleteReason?: string;
       /** Leaving Incomplete: `customer` when the shopper submitted on the website. */
       incompleteResolvedVia?: IncompleteResolvedVia;
+      /** Leaving Incomplete: when the shopper actually submitted (defaults to now). */
+      resolvedAt?: Date;
     },
   ): Promise<OrderDetail> {
     if (!nextStatus?.trim()) {
@@ -2847,6 +2852,7 @@ export class OrdersService {
             status,
             options?.incompleteReason,
             options?.incompleteResolvedVia,
+            options?.resolvedAt,
           ),
           ...(shouldCut && cutWarehouseId
             ? { fulfillmentWarehouseId: cutWarehouseId }
@@ -2979,6 +2985,7 @@ export class OrdersService {
     status: string,
     reason?: string,
     resolvedVia: IncompleteResolvedVia = 'team',
+    resolvedAt?: Date,
   ): Pick<
     Prisma.OrderUncheckedUpdateInput,
     | 'incompleteAt'
@@ -3001,11 +3008,16 @@ export class OrdersService {
     }
     if (existing.incompleteAt && !existing.incompleteResolvedAt && status !== 'cancelled') {
       const now = new Date();
+      // Never before the lead itself, never in the future.
+      const at =
+        resolvedAt && resolvedAt <= now
+          ? new Date(Math.max(resolvedAt.getTime(), existing.incompleteAt.getTime()))
+          : now;
       return {
-        incompleteResolvedAt: now,
+        incompleteResolvedAt: at,
         incompleteResolvedVia: resolvedVia,
-        createdAt: now,
-        orderDate: now,
+        createdAt: at,
+        orderDate: at,
       };
     }
     return {};
