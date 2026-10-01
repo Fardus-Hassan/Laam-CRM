@@ -135,6 +135,9 @@ export class AccountingController {
     @Query('search') search?: string,
     @Query('page') page = '1',
     @Query('pageSize') pageSize = '20',
+    @Query('dateFrom') dateFrom?: string,
+    @Query('dateTo') dateTo?: string,
+    @Query('tz') tz?: string,
   ) {
     this.accounting.requireOrg(user.organizationId);
     return this.accounting.listIncome(user.organizationId!, {
@@ -142,12 +145,18 @@ export class AccountingController {
       search,
       page: Number(page) || 1,
       pageSize: Number(pageSize) || 20,
+      dateFrom,
+      dateTo,
+      tz,
     });
   }
 
   @Post('income')
   @RequirePermissions('accounting.create')
-  createIncome(@CurrentUser() user: AuthUserPayload, @Body() body: CreateIncomeDto) {
+  createIncome(
+    @CurrentUser() user: AuthUserPayload,
+    @Body() body: CreateIncomeDto,
+  ) {
     this.accounting.requireOrg(user.organizationId);
     const payload: CreateIncomePayload = { ...body };
     return this.accounting.createIncome(
@@ -165,6 +174,9 @@ export class AccountingController {
     @Query('search') search?: string,
     @Query('page') page = '1',
     @Query('pageSize') pageSize = '20',
+    @Query('dateFrom') dateFrom?: string,
+    @Query('dateTo') dateTo?: string,
+    @Query('tz') tz?: string,
   ) {
     this.accounting.requireOrg(user.organizationId);
     return this.accounting.listExpenses(user.organizationId!, {
@@ -172,12 +184,18 @@ export class AccountingController {
       search,
       page: Number(page) || 1,
       pageSize: Number(pageSize) || 20,
+      dateFrom,
+      dateTo,
+      tz,
     });
   }
 
   @Post('expenses')
   @RequirePermissions('accounting.create')
-  createExpense(@CurrentUser() user: AuthUserPayload, @Body() body: CreateExpenseDto) {
+  createExpense(
+    @CurrentUser() user: AuthUserPayload,
+    @Body() body: CreateExpenseDto,
+  ) {
     this.accounting.requireOrg(user.organizationId);
     const payload: CreateExpensePayload = { ...body };
     return this.accounting.createExpense(
@@ -196,6 +214,7 @@ export class AccountingController {
     @Query('pageSize') pageSize = '20',
     @Query('dateFrom') dateFrom?: string,
     @Query('dateTo') dateTo?: string,
+    @Query('tz') tz?: string,
   ) {
     this.accounting.requireOrg(user.organizationId);
     return this.accounting.listLedger(user.organizationId!, {
@@ -204,6 +223,7 @@ export class AccountingController {
       pageSize: Number(pageSize) || 20,
       dateFrom,
       dateTo,
+      tz,
     });
   }
 
@@ -216,7 +236,10 @@ export class AccountingController {
 
   @Post('receivables/:id/collect')
   @RequirePermissions('accounting.create', 'accounting.edit')
-  collectReceivable(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
+  collectReceivable(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+  ) {
     this.accounting.requireOrg(user.organizationId);
     return this.accounting.markReceivableCollected(user.organizationId!, id);
   }
@@ -251,7 +274,10 @@ export class AccountingController {
 
   @Post('chart-of-accounts')
   @RequirePermissions('accounting.manage')
-  createAccount(@CurrentUser() user: AuthUserPayload, @Body() body: CreateAccountDto) {
+  createAccount(
+    @CurrentUser() user: AuthUserPayload,
+    @Body() body: CreateAccountDto,
+  ) {
     this.accounting.requireOrg(user.organizationId);
     return this.accounting.createAccount(user.organizationId!, body);
   }
@@ -264,7 +290,11 @@ export class AccountingController {
     @Body() body: SetActiveDto,
   ) {
     this.accounting.requireOrg(user.organizationId);
-    return this.accounting.setAccountActive(user.organizationId!, id, body.isActive);
+    return this.accounting.setAccountActive(
+      user.organizationId!,
+      id,
+      body.isActive,
+    );
   }
 
   @Get('reports/profit-loss')

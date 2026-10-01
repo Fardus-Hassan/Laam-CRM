@@ -1,7 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-} from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import type {
   ChartPoint,
   EmployeeMetricRow,
@@ -52,17 +49,29 @@ type OrderRow = {
   itemsCount: number;
 };
 
+/** A preset period, or an explicit window (custom range from the date picker). */
+export type ReportPeriodInput = ReportPeriod | { from: Date; to: Date };
+
 @Injectable()
 export class ReportsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  requireOrg(organizationId: string | null | undefined): asserts organizationId is string {
+  requireOrg(
+    organizationId: string | null | undefined,
+  ): asserts organizationId is string {
     if (!organizationId) {
       throw new BadRequestException('Organization context required');
     }
   }
 
-  resolveRange(period: ReportPeriod): { from: Date; to: Date; period: ReportPeriod } {
+  resolveRange(period: ReportPeriodInput): {
+    from: Date;
+    to: Date;
+    period: ReportPeriod;
+  } {
+    if (typeof period === 'object') {
+      return { from: period.from, to: period.to, period: 'custom' };
+    }
     const to = new Date();
     const from = new Date(to);
     switch (period) {
@@ -87,13 +96,15 @@ export class ReportsService {
 
   async getSummary(
     organizationId: string,
-    period: ReportPeriod,
+    period: ReportPeriodInput,
   ): Promise<ReportSummary> {
     const range = this.resolveRange(period);
     const orders = await this.loadOrders(organizationId, range.from, range.to);
     const previous = await this.loadOrders(
       organizationId,
-      new Date(range.from.getTime() - (range.to.getTime() - range.from.getTime())),
+      new Date(
+        range.from.getTime() - (range.to.getTime() - range.from.getTime()),
+      ),
       range.from,
     );
 
@@ -103,7 +114,9 @@ export class ReportsService {
     const prevRevenue = prevActive.reduce((s, o) => s + o.amount, 0);
     const confirmed = orders.filter((o) => CONFIRMED.has(o.status)).length;
     const confirmRate =
-      orders.length > 0 ? Math.round((confirmed / orders.length) * 1000) / 10 : 0;
+      orders.length > 0
+        ? Math.round((confirmed / orders.length) * 1000) / 10
+        : 0;
 
     const leads = await this.prisma.lead.count({
       where: {
@@ -123,14 +136,26 @@ export class ReportsService {
 
     const multiItem = active.filter((o) => o.itemsCount > 1).length;
     const attachRate =
-      active.length > 0 ? Math.round((multiItem / active.length) * 1000) / 10 : 0;
+      active.length > 0
+        ? Math.round((multiItem / active.length) * 1000) / 10
+        : 0;
 
-    const topProducts = await this.rankSoldProducts(organizationId, range.from, range.to, 5);
+    const topProducts = await this.rankSoldProducts(
+      organizationId,
+      range.from,
+      range.to,
+      5,
+    );
     const topProduct = topProducts[0];
     const agentRows = this.aggregateAgents(orders);
     const topAgent = agentRows[0];
 
-    const revenueTrend = this.dailyTrend(active, range.from, range.to, (o) => o.amount);
+    const revenueTrend = this.dailyTrend(
+      active,
+      range.from,
+      range.to,
+      (o) => o.amount,
+    );
     const ordersTrend = this.dailyTrend(active, range.from, range.to, () => 1);
 
     const bestDay = [...revenueTrend].sort((a, b) => b.value - a.value)[0];
@@ -173,7 +198,9 @@ export class ReportsService {
         {
           id: 'collected',
           label: 'Collected',
-          value: this.money(active.reduce((s, o) => s + (o.paidAmount || 0), 0)),
+          value: this.money(
+            active.reduce((s, o) => s + (o.paidAmount || 0), 0),
+          ),
           hint: 'paidAmount sum',
         },
       ],
@@ -213,7 +240,7 @@ export class ReportsService {
 
   async getSales(
     organizationId: string,
-    period: ReportPeriod,
+    period: ReportPeriodInput,
   ): Promise<{ kpis: ReportKpi[]; trend: ChartPoint[] }> {
     const range = this.resolveRange(period);
     const orders = await this.loadOrders(organizationId, range.from, range.to);
@@ -234,10 +261,14 @@ export class ReportsService {
         o.paymentStatus === 'cod',
     ).length;
     const codPct =
-      orders.length > 0 ? Math.round((codCount / orders.length) * 1000) / 10 : 0;
+      orders.length > 0
+        ? Math.round((codCount / orders.length) * 1000) / 10
+        : 0;
     const multiItem = active.filter((o) => o.itemsCount > 1).length;
     const attach =
-      active.length > 0 ? Math.round((multiItem / active.length) * 1000) / 10 : 0;
+      active.length > 0
+        ? Math.round((multiItem / active.length) * 1000) / 10
+        : 0;
 
     return {
       kpis: [
@@ -256,8 +287,12 @@ export class ReportsService {
 
   async getRevenue(
     organizationId: string,
-    period: ReportPeriod,
-  ): Promise<{ kpis: ReportKpi[]; trend: ChartPoint[]; breakdown: ChartPoint[] }> {
+    period: ReportPeriodInput,
+  ): Promise<{
+    kpis: ReportKpi[];
+    trend: ChartPoint[];
+    breakdown: ChartPoint[];
+  }> {
     const range = this.resolveRange(period);
     const orders = await this.loadOrders(organizationId, range.from, range.to);
     const active = orders.filter((o) => !CANCELLED.has(o.status));
@@ -288,8 +323,16 @@ export class ReportsService {
       kpis: [
         { id: 'total', label: 'Total revenue', value: this.money(total) },
         { id: 'cod', label: 'COD collected', value: this.money(codCollected) },
-        { id: 'prepaid', label: 'Prepaid collected', value: this.money(prepaid) },
-        { id: 'pending', label: 'Pending collection', value: this.money(pending) },
+        {
+          id: 'prepaid',
+          label: 'Prepaid collected',
+          value: this.money(prepaid),
+        },
+        {
+          id: 'pending',
+          label: 'Pending collection',
+          value: this.money(pending),
+        },
       ],
       trend: this.dailyTrend(active, range.from, range.to, (o) => o.amount),
       breakdown,
@@ -298,7 +341,7 @@ export class ReportsService {
 
   async getRepeatCustomers(
     organizationId: string,
-    period: ReportPeriod,
+    period: ReportPeriodInput,
   ): Promise<RepeatCustomerRow[]> {
     const range = this.resolveRange(period);
     const customers = await this.prisma.customer.findMany({
@@ -327,7 +370,7 @@ export class ReportsService {
   async getRankedProducts(
     organizationId: string,
     type: ReportViewId,
-    period: ReportPeriod,
+    period: ReportPeriodInput,
   ): Promise<RankedProductRow[]> {
     const range = this.resolveRange(period);
 
@@ -349,7 +392,7 @@ export class ReportsService {
 
   async getProductDaily(
     organizationId: string,
-    period: ReportPeriod,
+    period: ReportPeriodInput,
   ): Promise<ChartPoint[]> {
     const range = this.resolveRange(period);
     const items = await this.prisma.orderItem.findMany({
@@ -380,7 +423,7 @@ export class ReportsService {
   async getEmployees(
     organizationId: string,
     type: ReportViewId,
-    period: ReportPeriod,
+    period: ReportPeriodInput,
   ): Promise<EmployeeMetricRow[]> {
     const range = this.resolveRange(period);
     const orders = await this.loadOrders(organizationId, range.from, range.to);
@@ -447,7 +490,7 @@ export class ReportsService {
 
   async getTeamTargets(
     organizationId: string,
-    period: ReportPeriod,
+    period: ReportPeriodInput,
   ): Promise<TeamTargetRow[]> {
     const range = this.resolveRange(period);
     const monthKey = this.monthKey(range.to);
@@ -565,7 +608,7 @@ export class ReportsService {
 
   async getMarketing(
     organizationId: string,
-    period: ReportPeriod,
+    period: ReportPeriodInput,
   ): Promise<MarketingReport> {
     const range = this.resolveRange(period);
     const monthKeys = this.monthKeysInRange(range.from, range.to);
@@ -609,7 +652,11 @@ export class ReportsService {
 
     // Include spend-only campaigns with no attributed orders
     for (const s of spends) {
-      if (![...byCampaign.keys()].some((k) => k.toLowerCase() === s.campaignName.trim().toLowerCase())) {
+      if (
+        ![...byCampaign.keys()].some(
+          (k) => k.toLowerCase() === s.campaignName.trim().toLowerCase(),
+        )
+      ) {
         byCampaign.set(s.campaignName.trim(), { revenue: 0, orders: 0 });
       }
     }
@@ -685,7 +732,8 @@ export class ReportsService {
   ): Promise<MarketingSpendRow> {
     const campaignName = input.campaignName.trim();
     if (!campaignName) throw new BadRequestException('Campaign name required');
-    if (!(input.spendBdt >= 0)) throw new BadRequestException('Spend must be >= 0');
+    if (!(input.spendBdt >= 0))
+      throw new BadRequestException('Spend must be >= 0');
     if (!/^\d{4}-\d{2}$/.test(input.monthKey)) {
       throw new BadRequestException('monthKey must be YYYY-MM');
     }
@@ -719,7 +767,10 @@ export class ReportsService {
     };
   }
 
-  async deleteMarketingSpend(organizationId: string, id: string): Promise<void> {
+  async deleteMarketingSpend(
+    organizationId: string,
+    id: string,
+  ): Promise<void> {
     const existing = await this.prisma.marketingSpend.findFirst({
       where: { id, organizationId },
     });
@@ -822,7 +873,7 @@ export class ReportsService {
 
   async getLeadSources(
     organizationId: string,
-    period: ReportPeriod,
+    period: ReportPeriodInput,
   ): Promise<LeadSourceRow[]> {
     const range = this.resolveRange(period);
     const [leads, orders] = await Promise.all([
@@ -837,8 +888,13 @@ export class ReportsService {
       this.loadOrders(organizationId, range.from, range.to),
     ]);
 
-    const leadMap = new Map(leads.map((l) => [l.source || 'unknown', l._count._all]));
-    const orderBySource = new Map<string, { orders: number; revenue: number }>();
+    const leadMap = new Map(
+      leads.map((l) => [l.source || 'unknown', l._count._all]),
+    );
+    const orderBySource = new Map<
+      string,
+      { orders: number; revenue: number }
+    >();
     for (const o of orders.filter((x) => !CANCELLED.has(x.status))) {
       const src = o.source || 'unknown';
       const cur = orderBySource.get(src) ?? { orders: 0, revenue: 0 };
@@ -870,7 +926,7 @@ export class ReportsService {
 
   async getUpsales(
     organizationId: string,
-    period: ReportPeriod,
+    period: ReportPeriodInput,
   ): Promise<UpsellRow[]> {
     const range = this.resolveRange(period);
     const orders = await this.prisma.order.findMany({
@@ -926,9 +982,7 @@ export class ReportsService {
         count: p.count,
         revenueBdt: Math.round(p.revenue),
         rate:
-          multiOrders > 0
-            ? Math.round((p.count / multiOrders) * 1000) / 10
-            : 0,
+          multiOrders > 0 ? Math.round((p.count / multiOrders) * 1000) / 10 : 0,
       }));
   }
 
@@ -1211,7 +1265,9 @@ export class ReportsService {
     });
 
     const productIds = [
-      ...new Set(items.map((i) => i.productId).filter((id): id is string => Boolean(id))),
+      ...new Set(
+        items.map((i) => i.productId).filter((id): id is string => Boolean(id)),
+      ),
     ];
     const products =
       productIds.length > 0
@@ -1262,11 +1318,8 @@ export class ReportsService {
         orders: v.orders,
         revenueBdt: Math.round(v.revenue),
         conversionRate:
-          v.orders > 0
-            ? Math.round((v.delivered / v.orders) * 1000) / 10
-            : 0,
-        avgOrderValue:
-          v.orders > 0 ? Math.round(v.revenue / v.orders) : 0,
+          v.orders > 0 ? Math.round((v.delivered / v.orders) * 1000) / 10 : 0,
+        avgOrderValue: v.orders > 0 ? Math.round(v.revenue / v.orders) : 0,
       }))
       .sort((a, b) => b.revenueBdt - a.revenueBdt);
   }
@@ -1281,7 +1334,10 @@ export class ReportsService {
       1,
       Math.ceil((to.getTime() - from.getTime()) / (24 * 60 * 60 * 1000)),
     );
-    const bucketCount = Math.min(days, days <= 14 ? days : days <= 60 ? 14 : 12);
+    const bucketCount = Math.min(
+      days,
+      days <= 14 ? days : days <= 60 ? 14 : 12,
+    );
     const bucketMs = (to.getTime() - from.getTime()) / bucketCount;
     const buckets: ChartPoint[] = [];
 
@@ -1345,7 +1401,10 @@ export class ReportsService {
     if (targetOrders > 0) parts.push((actualOrders / targetOrders) * 100);
     if (targetRevenue > 0) parts.push((actualRevenue / targetRevenue) * 100);
     if (!parts.length) return 0;
-    return Math.min(999, Math.round(parts.reduce((a, b) => a + b, 0) / parts.length));
+    return Math.min(
+      999,
+      Math.round(parts.reduce((a, b) => a + b, 0) / parts.length),
+    );
   }
 
   private async computeTeamActuals(

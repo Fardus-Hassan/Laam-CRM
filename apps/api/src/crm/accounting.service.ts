@@ -25,6 +25,13 @@ import type {
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 
+import {
+  parseCalendarDay,
+  resolveBusinessTimeZone,
+  zonedEndOfDay,
+  zonedStartOfDay,
+  zonedYmd,
+} from '../common/zoned-date-range';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ACCOUNT_BY_CODE,
@@ -38,11 +45,23 @@ type JournalWithLines = Prisma.AccountingJournalEntryGetPayload<{
   include: { lines: true };
 }>;
 
+type JournalTypeRow = Pick<
+  JournalWithLines,
+  'sourceType' | 'category' | 'eventKey'
+> & {
+  lines: Pick<
+    JournalWithLines['lines'][number],
+    'accountCode' | 'debit' | 'credit'
+  >[];
+};
+
 @Injectable()
 export class AccountingService {
   constructor(private readonly prisma: PrismaService) {}
 
-  requireOrg(organizationId: string | null | undefined): asserts organizationId is string {
+  requireOrg(
+    organizationId: string | null | undefined,
+  ): asserts organizationId is string {
     if (!organizationId) {
       throw new BadRequestException('Organization context required');
     }
@@ -185,8 +204,16 @@ export class AccountingService {
       payablesTotal: payables.items
         .filter((p) => p.status !== 'paid')
         .reduce((s, p) => s + (p.amount - p.paidAmount), 0),
-      incomeThisMonth: this.sumByType(month.balances, 'income', month.typeByCode),
-      expenseThisMonth: this.sumByType(month.balances, 'expense', month.typeByCode),
+      incomeThisMonth: this.sumByType(
+        month.balances,
+        'income',
+        month.typeByCode,
+      ),
+      expenseThisMonth: this.sumByType(
+        month.balances,
+        'expense',
+        month.typeByCode,
+      ),
       recentTransactions: recent.items,
     };
   }
@@ -200,15 +227,18 @@ export class AccountingService {
     const page = Math.max(1, query.page ?? 1);
     const pageSize = Math.min(1000, Math.max(1, query.pageSize ?? 20));
     const search = query.search?.trim();
+    const timeZone = resolveBusinessTimeZone(query.tz);
+    const fromDay = parseCalendarDay(query.dateFrom, timeZone);
+    const toDay = parseCalendarDay(query.dateTo, timeZone);
 
     const where: Prisma.AccountingJournalEntryWhereInput = {
       organizationId,
       status: 'posted',
-      ...(query.dateFrom || query.dateTo
+      ...(fromDay || toDay
         ? {
             entryDate: {
-              ...(query.dateFrom ? { gte: new Date(query.dateFrom) } : {}),
-              ...(query.dateTo ? { lte: new Date(query.dateTo) } : {}),
+              ...(fromDay ? { gte: zonedStartOfDay(fromDay, timeZone) } : {}),
+              ...(toDay ? { lte: zonedEndOfDay(toDay, timeZone) } : {}),
             },
           }
         : {}),
@@ -226,36 +256,50 @@ export class AccountingService {
         : {}),
     };
 
-    const [total, rows] = await Promise.all([
-      this.prisma.accountingJournalEntry.count({ where }),
-      this.prisma.accountingJournalEntry.findMany({
-        where,
-        include: { lines: true },
-        orderBy: [{ entryDate: 'desc' }, { postedAt: 'desc' }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
-      }),
-    ]);
+    const orderBy: Prisma.AccountingJournalEntryOrderByWithRelationInput[] = [
+      { entryDate: 'desc' },
+      { postedAt: 'desc' },
+    ];
 
-    let items = rows.map((row) => this.journalToLedgerEntry(row));
-    if (options?.types?.length) {
-      items = items.filter((i) => options.types!.includes(i.type));
-    }
-
-    // Re-filter after type mapping if needed — recount from mapped when types filter
-    const filteredTotal = options?.types?.length ? items.length : total;
-    const pageItems = options?.types?.length
-      ? items.slice(0, pageSize)
-      : items;
+    // Type (income/expense) is inferred from lines, so match before paginating
+    // or a page of other journals hides the rows and skews totals.
+    const candidates = await this.prisma.accountingJournalEntry.findMany({
+      where,
+      select: {
+        id: true,
+        sourceType: true,
+        category: true,
+        eventKey: true,
+        lines: { select: { accountCode: true, debit: true, credit: true } },
+      },
+      orderBy,
+    });
+    const types = options?.types;
+    const matched = types?.length
+      ? candidates.filter((row) => types.includes(this.inferType(row)))
+      : candidates;
+    const pageIds = matched
+      .slice((page - 1) * pageSize, page * pageSize)
+      .map((row) => row.id);
+    const rows = pageIds.length
+      ? await this.prisma.accountingJournalEntry.findMany({
+          where: { organizationId, id: { in: pageIds } },
+          include: { lines: true },
+          orderBy,
+        })
+      : [];
 
     return {
-      items: pageItems,
-      total: filteredTotal,
+      items: rows.map((row) => this.journalToLedgerEntry(row)),
+      total: matched.length,
       page,
       pageSize,
       summary: {
-        totalAmount: pageItems.reduce((s, i) => s + i.amount, 0),
-        count: filteredTotal,
+        totalAmount: matched.reduce(
+          (s, row) => s + this.journalAmount(row.lines),
+          0,
+        ),
+        count: matched.length,
       },
     };
   }
@@ -270,11 +314,7 @@ export class AccountingService {
         : query.filter === 'other'
           ? ['other_income', 'refund_reversal']
           : undefined;
-    const dateQuery =
-      query.filter === 'this_month'
-        ? { ...query, dateFrom: this.monthStartIso() }
-        : query;
-    return this.listLedger(organizationId, dateQuery, {
+    return this.listLedger(organizationId, this.withMonthFilter(query), {
       types: ['income'],
       categories: filterCats,
     });
@@ -292,11 +332,7 @@ export class AccountingService {
           : query.filter === 'other'
             ? ['other_expense', 'salary', 'rent', 'utilities', 'packaging']
             : undefined;
-    const dateQuery =
-      query.filter === 'this_month'
-        ? { ...query, dateFrom: this.monthStartIso() }
-        : query;
-    return this.listLedger(organizationId, dateQuery, {
+    return this.listLedger(organizationId, this.withMonthFilter(query), {
       types: ['expense'],
       categories: filterCats,
     });
@@ -321,13 +357,24 @@ export class AccountingService {
       sourceType: 'manual_income',
       sourceId,
       description: input.description.trim(),
-      reference: input.reference?.trim() || input.relatedOrderId?.trim() || undefined,
+      reference:
+        input.reference?.trim() || input.relatedOrderId?.trim() || undefined,
       entryDate,
       category: input.category,
       paymentMethod: input.paymentMethod,
       lines: [
-        { accountCode: cash.code, accountName: cash.name, debit: amount, credit: 0 },
-        { accountCode: credit.code, accountName: credit.name, debit: 0, credit: amount },
+        {
+          accountCode: cash.code,
+          accountName: cash.name,
+          debit: amount,
+          credit: 0,
+        },
+        {
+          accountCode: credit.code,
+          accountName: credit.name,
+          debit: 0,
+          credit: amount,
+        },
       ],
     });
 
@@ -398,7 +445,8 @@ export class AccountingService {
       sourceType: 'manual_expense',
       sourceId,
       description: input.description.trim(),
-      reference: input.reference?.trim() || input.relatedSupplier?.trim() || undefined,
+      reference:
+        input.reference?.trim() || input.relatedSupplier?.trim() || undefined,
       entryDate,
       category: input.category,
       paymentMethod: input.paymentMethod,
@@ -457,8 +505,7 @@ export class AccountingService {
       const due = o.amount - (o.paidAmount || 0);
       if (due <= 0.001) continue;
       const dueDate = o.orderDate ?? o.createdAt;
-      const overdue =
-        Date.now() - dueDate.getTime() > 7 * 24 * 60 * 60 * 1000;
+      const overdue = Date.now() - dueDate.getTime() > 7 * 24 * 60 * 60 * 1000;
       items.push({
         id: o.id,
         customerName: o.customerName,
@@ -503,8 +550,7 @@ export class AccountingService {
       );
       if (amount <= 0) continue;
       const dueDate = p.dueDate ?? p.purchaseDate;
-      const overdue =
-        Date.now() - dueDate.getTime() > 14 * 24 * 60 * 60 * 1000;
+      const overdue = Date.now() - dueDate.getTime() > 14 * 24 * 60 * 60 * 1000;
       items.push({
         id: p.id,
         supplierName: p.supplier?.name ?? 'Supplier',
@@ -535,7 +581,8 @@ export class AccountingService {
     });
     if (!order) throw new NotFoundException('Receivable not found');
 
-    const due = Math.round((order.amount - (order.paidAmount || 0)) * 100) / 100;
+    const due =
+      Math.round((order.amount - (order.paidAmount || 0)) * 100) / 100;
     if (due <= 0) {
       throw new BadRequestException('Nothing left to collect');
     }
@@ -627,7 +674,12 @@ export class AccountingService {
       category: 'cod_collection',
       paymentMethod: method,
       lines: [
-        { accountCode: cash.code, accountName: cash.name, debit: amount, credit: 0 },
+        {
+          accountCode: cash.code,
+          accountName: cash.name,
+          debit: amount,
+          credit: 0,
+        },
         {
           accountCode: '4000',
           accountName: ACCOUNT_BY_CODE['4000']!.name,
@@ -678,7 +730,12 @@ export class AccountingService {
           debit: amount,
           credit: 0,
         },
-        { accountCode: cash.code, accountName: cash.name, debit: 0, credit: amount },
+        {
+          accountCode: cash.code,
+          accountName: cash.name,
+          debit: 0,
+          credit: amount,
+        },
       ],
     });
   }
@@ -748,7 +805,9 @@ export class AccountingService {
     to?: string,
   ): Promise<ProfitLossReport> {
     await this.ensureChartOfAccounts(organizationId);
-    const rangeFrom = from ? new Date(from) : new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+    const rangeFrom = from
+      ? new Date(from)
+      : new Date(new Date().getFullYear(), new Date().getMonth(), 1);
     const rangeTo = to ? new Date(to) : new Date();
     const { balances } = await this.accountBalances(organizationId, {
       from: rangeFrom,
@@ -783,7 +842,8 @@ export class AccountingService {
       totalRevenue,
       totalExpenses,
       netProfit: totalRevenue - totalExpenses,
-      grossMargin: totalRevenue > 0 ? Math.round((gross / totalRevenue) * 1000) / 10 : 0,
+      grossMargin:
+        totalRevenue > 0 ? Math.round((gross / totalRevenue) * 1000) / 10 : 0,
     };
   }
 
@@ -793,9 +853,12 @@ export class AccountingService {
   ): Promise<BalanceSheetReport> {
     await this.ensureChartOfAccounts(organizationId);
     const asOfDate = asOf ? new Date(asOf) : new Date();
-    const { balances, typeByCode } = await this.accountBalances(organizationId, {
-      to: asOfDate,
-    });
+    const { balances, typeByCode } = await this.accountBalances(
+      organizationId,
+      {
+        to: asOfDate,
+      },
+    );
 
     const accounts = await this.prisma.accountingAccount.findMany({
       where: { organizationId, isActive: true },
@@ -899,7 +962,10 @@ export class AccountingService {
   private async accountBalances(
     organizationId: string,
     range?: { from?: Date; to?: Date },
-  ): Promise<{ balances: Map<string, number>; typeByCode: Map<string, string> }> {
+  ): Promise<{
+    balances: Map<string, number>;
+    typeByCode: Map<string, string>;
+  }> {
     const lines = await this.prisma.accountingJournalLine.findMany({
       where: {
         journalEntry: {
@@ -938,8 +1004,13 @@ export class AccountingService {
       const type = typeByCode.get(line.accountCode);
       // Assets/expenses: debit increases; Liabilities/equity/income: credit increases
       const signed =
-        type === 'asset' || type === 'expense' ? debit - credit : credit - debit;
-      balances.set(line.accountCode, (balances.get(line.accountCode) ?? 0) + signed);
+        type === 'asset' || type === 'expense'
+          ? debit - credit
+          : credit - debit;
+      balances.set(
+        line.accountCode,
+        (balances.get(line.accountCode) ?? 0) + signed,
+      );
     }
     return { balances, typeByCode };
   }
@@ -956,8 +1027,15 @@ export class AccountingService {
     return sum;
   }
 
+  private journalAmount(lines: JournalTypeRow['lines']): number {
+    return lines.reduce(
+      (max, l) => Math.max(max, Number(l.debit), Number(l.credit)),
+      0,
+    );
+  }
+
   private journalToLedgerEntry(row: JournalWithLines): LedgerEntry {
-    const amount = row.lines.reduce((max, l) => Math.max(max, Number(l.debit), Number(l.credit)), 0);
+    const amount = this.journalAmount(row.lines);
     const type = this.inferType(row);
     const cashLine = row.lines.find((l) =>
       ['1000', '1010', '1020', '1030', '1100'].includes(l.accountCode),
@@ -970,26 +1048,35 @@ export class AccountingService {
       description: row.description,
       amount,
       paymentMethod: (row.paymentMethod as PaymentMethod) || 'cash',
-      accountName: cashLine?.accountName ?? row.lines[0]?.accountName ?? 'General',
+      accountName:
+        cashLine?.accountName ?? row.lines[0]?.accountName ?? 'General',
       reference: row.reference ?? undefined,
       relatedOrderId:
-        row.sourceType.includes('order') || row.sourceType === 'order_collection'
+        row.sourceType.includes('order') ||
+        row.sourceType === 'order_collection'
           ? row.sourceId
           : undefined,
-      relatedSupplier:
-        row.sourceType.includes('purchase') ? row.reference ?? undefined : undefined,
+      relatedSupplier: row.sourceType.includes('purchase')
+        ? (row.reference ?? undefined)
+        : undefined,
       createdAt: row.postedAt.toISOString(),
     };
   }
 
-  private inferType(row: JournalWithLines): TransactionType {
+  private inferType(row: JournalTypeRow): TransactionType {
     if (row.sourceType === 'manual_income' || row.category === 'order_sales') {
       return 'income';
     }
-    if (row.sourceType === 'manual_expense' || row.sourceType === 'purchase_payment') {
+    if (
+      row.sourceType === 'manual_expense' ||
+      row.sourceType === 'purchase_payment'
+    ) {
       return 'expense';
     }
-    if (row.sourceType === 'order_collection' || row.sourceType === 'order_sales') {
+    if (
+      row.sourceType === 'order_collection' ||
+      row.sourceType === 'order_sales'
+    ) {
       return 'income';
     }
     // Inventory journals
@@ -1013,8 +1100,13 @@ export class AccountingService {
     return 'journal';
   }
 
-  private monthStartIso(): string {
-    const d = new Date();
-    return new Date(d.getFullYear(), d.getMonth(), 1).toISOString();
+  /** "This month" chip applies only when no explicit date range was picked. */
+  private withMonthFilter(query: TransactionListQuery): TransactionListQuery {
+    if (query.filter !== 'this_month' || query.dateFrom || query.dateTo)
+      return query;
+    const timeZone = resolveBusinessTimeZone(query.tz);
+    const today = zonedYmd(new Date(), timeZone);
+    const first = `${today.y}-${String(today.m).padStart(2, '0')}-01`;
+    return { ...query, dateFrom: first };
   }
 }

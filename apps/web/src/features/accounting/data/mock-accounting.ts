@@ -283,6 +283,9 @@ function filterTransactions(
   const filtered = items.filter((item) => {
     const filterDef = filterDefs.find((f) => f.id === query.filter);
     if (query.filter && query.filter !== 'all' && filterDef?.match && !filterDef.match(item)) return false;
+    const day = item.date.slice(0, 10);
+    if (query.dateFrom && day < query.dateFrom) return false;
+    if (query.dateTo && day > query.dateTo) return false;
     if (!search) return true;
     return (
       item.description.toLowerCase().includes(search) ||

@@ -4,7 +4,10 @@ import * as React from 'react';
 import Link from 'next/link';
 import type { AccountingFilterCount, CreateIncomePayload } from '@laam/types';
 import { Plus, RefreshCw, Search } from 'lucide-react';
+import type { DateRange } from 'react-day-picker';
 
+import { DateRangePicker } from '@/components/date-range/date-range-picker';
+import { formatDateRangeLabel, toISODateRange } from '@/lib/date-range';
 import { FormField } from '@/components/form/form-field';
 import { FormInput } from '@/components/form/form-input';
 import { FormSearchSelect } from '@/components/form/form-search-select';
@@ -42,7 +45,9 @@ import { cn } from '@/lib/utils';
 import { CRM_PAGE_SIZE_OPTIONS } from '@/components/data-table/page-size-options';
 
 const PAGE_SIZE_OPTIONS = [...CRM_PAGE_SIZE_OPTIONS];
-const PAYMENT_OPTIONS = Object.entries(PAYMENT_METHOD_LABELS).map(([value, label]) => ({ value, label }));
+const PAYMENT_OPTIONS = Object.entries(PAYMENT_METHOD_LABELS).map(
+  ([value, label]) => ({ value, label }),
+);
 const ACCOUNT_OPTIONS = [
   { value: 'Cash Register', label: 'Cash Register' },
   { value: 'bKash Business', label: 'bKash Business' },
@@ -65,10 +70,15 @@ export function TransactionListShell({
   listFn,
   createLabel,
 }: TransactionListShellProps) {
-  const { createIncome, createExpense, isLoading: saving } = useAccountingMutations();
+  const {
+    createIncome,
+    createExpense,
+    isLoading: saving,
+  } = useAccountingMutations();
   const incomeCategoryOptions = useOrgCategoryOptions('income');
   const expenseCategoryOptions = useOrgCategoryOptions('expense');
-  const categoryOptions = mode === 'income' ? incomeCategoryOptions : expenseCategoryOptions;
+  const categoryOptions =
+    mode === 'income' ? incomeCategoryOptions : expenseCategoryOptions;
   const [search, setSearch] = React.useState('');
   const [filter, setFilter] = React.useState('all');
   const [page, setPage] = React.useState(1);
@@ -85,34 +95,66 @@ export function TransactionListShell({
     reference: '',
   });
 
+  const [range, setRange] = React.useState<DateRange | undefined>(undefined);
+  const isoRange = toISODateRange(range);
+
   const debouncedSearch = useDebouncedValue(search, 300);
   const { data, isLoading, error, refresh } = useTransactionList(
     listFn,
-    { filter: filter === 'all' ? undefined : filter, search: debouncedSearch || undefined, page, pageSize },
+    {
+      filter: filter === 'all' ? undefined : filter,
+      search: debouncedSearch || undefined,
+      page,
+      pageSize,
+      dateFrom: isoRange?.from,
+      dateTo: isoRange?.to,
+    },
     listVersion,
   );
 
   const summaryItems = [
-    { id: 'count', label: 'Transactions', value: data ? String(data.summary.count) : '—' },
-    { id: 'total', label: 'Total amount', value: data ? formatCurrency(data.summary.totalAmount) : '—' },
-    { id: 'page', label: 'Page', value: data ? `${page} / ${Math.ceil(data.total / pageSize) || 1}` : '—' },
+    {
+      id: 'count',
+      label: 'Transactions',
+      value: data ? String(data.summary.count) : '—',
+    },
+    {
+      id: 'total',
+      label: 'Total amount',
+      value: data ? formatCurrency(data.summary.totalAmount) : '—',
+    },
+    {
+      id: 'page',
+      label: 'Page',
+      value: data ? `${page} / ${Math.ceil(data.total / pageSize) || 1}` : '—',
+    },
   ];
 
   async function handleCreate() {
     const amount = Number(draft.amount);
-    if (!draft.description.trim() || !Number.isFinite(amount) || amount <= 0) return;
+    if (!draft.description.trim() || !Number.isFinite(amount) || amount <= 0)
+      return;
     const base = {
       date: draft.date,
       description: draft.description.trim(),
       amount,
-      paymentMethod: draft.paymentMethod as CreateIncomePayload['paymentMethod'],
+      paymentMethod:
+        draft.paymentMethod as CreateIncomePayload['paymentMethod'],
       accountName: draft.accountName,
       reference: draft.reference.trim() || undefined,
     };
     if (mode === 'income') {
-      await createIncome({ ...base, category: draft.category, relatedOrderId: draft.reference.trim() || undefined });
+      await createIncome({
+        ...base,
+        category: draft.category,
+        relatedOrderId: draft.reference.trim() || undefined,
+      });
     } else if (mode === 'expense') {
-      await createExpense({ ...base, category: draft.category, relatedSupplier: undefined });
+      await createExpense({
+        ...base,
+        category: draft.category,
+        relatedSupplier: undefined,
+      });
     }
     setCreateOpen(false);
     setDraft((d) => ({ ...d, description: '', amount: '', reference: '' }));
@@ -130,14 +172,32 @@ export function TransactionListShell({
             <p className="text-sm text-muted-foreground">{description}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" variant="outline" className="h-8 shrink-0" onClick={() => { setListVersion((v) => v + 1); void refresh(); }}>
-              <RefreshCw className={cn('size-3.5', isLoading && 'animate-spin')} />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 shrink-0"
+              onClick={() => {
+                setListVersion((v) => v + 1);
+                void refresh();
+              }}
+            >
+              <RefreshCw
+                className={cn('size-3.5', isLoading && 'animate-spin')}
+              />
               <span className="hidden sm:inline">Refresh</span>
             </Button>
             <Can permission="accounting.export">
               <ExportMenu
                 filename={`${mode}-export`}
-                headers={['Date', 'Description', 'Category', 'Amount', 'Method', 'Account']}
+                headers={[
+                  'Date',
+                  'Description',
+                  'Category',
+                  'Amount',
+                  'Method',
+                  'Account',
+                ]}
                 rows={(data?.items ?? []).map((r) => [
                   r.date,
                   r.description,
@@ -150,23 +210,59 @@ export function TransactionListShell({
               />
             </Can>
             {mode !== 'ledger' && createLabel ? (
-              <Button type="button" size="sm" className="h-8 shrink-0" onClick={() => setCreateOpen(true)}>
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 shrink-0"
+                onClick={() => setCreateOpen(true)}
+              >
                 <Plus className="size-3.5" />
-                <span className="max-w-[9rem] truncate sm:max-w-none">{createLabel}</span>
+                <span className="max-w-[9rem] truncate sm:max-w-none">
+                  {createLabel}
+                </span>
               </Button>
             ) : null}
           </div>
         </div>
 
-        <CrmSummaryStrip items={summaryItems} className="grid-cols-1 sm:grid-cols-3" />
+        <CrmSummaryStrip
+          items={summaryItems}
+          className="grid-cols-1 sm:grid-cols-3"
+        />
 
         {data?.filters ? (
-          <FilterChips filters={data.filters} activeFilterId={filter} onChange={(id) => { setFilter(id); setPage(1); }} />
+          <FilterChips
+            filters={data.filters}
+            activeFilterId={filter}
+            onChange={(id) => {
+              setFilter(id);
+              setPage(1);
+            }}
+          />
         ) : null}
 
-        <div className="relative w-full max-w-md min-w-0">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <FormInput value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Search description, reference…" className="pl-9" />
+        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative w-full max-w-md min-w-0">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <FormInput
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search description, reference…"
+              className="pl-9"
+            />
+          </div>
+          <DateRangePicker
+            align="start"
+            value={range}
+            onChange={(next) => {
+              setRange(next);
+              setPage(1);
+            }}
+            placeholder="All Time"
+          />
         </div>
 
         <ActiveFilterChips
@@ -176,17 +272,26 @@ export function TransactionListShell({
                   {
                     id: 'filter',
                     label:
-                      data?.filters?.find((f) => f.id === filter)?.label ?? filter,
+                      data?.filters?.find((f) => f.id === filter)?.label ??
+                      filter,
                   },
                 ]
               : []),
             ...(search.trim()
               ? [{ id: 'search', label: `Search: ${search.trim()}` }]
               : []),
+            ...(range?.from
+              ? [{ id: 'date', label: `Date: ${formatDateRangeLabel(range)}` }]
+              : []),
           ]}
           onRemove={(id) => {
             if (id === 'search') {
               setSearch('');
+              setPage(1);
+              return;
+            }
+            if (id === 'date') {
+              setRange(undefined);
               setPage(1);
               return;
             }
@@ -198,6 +303,7 @@ export function TransactionListShell({
           onClearAll={() => {
             setSearch('');
             setFilter('all');
+            setRange(undefined);
             setPage(1);
           }}
         />
@@ -205,7 +311,9 @@ export function TransactionListShell({
         <Card className={cn(ORDER_CARD_CLASS, 'min-w-0 overflow-visible')}>
           <CardContent className={cn('p-0', ORDER_SECTION_BODY_CLASS)}>
             {error ? (
-              <p className="px-4 py-8 text-center text-sm text-destructive">{error}</p>
+              <p className="px-4 py-8 text-center text-sm text-destructive">
+                {error}
+              </p>
             ) : !isLoading && data && data.items.length === 0 ? (
               <div className="flex flex-col items-center gap-4 px-4 py-8">
                 <EmptyState
@@ -223,7 +331,10 @@ export function TransactionListShell({
                 total={data?.total}
                 pageSizeOptions={PAGE_SIZE_OPTIONS}
                 onPageChange={setPage}
-                onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setPage(1);
+                }}
                 showPagination={Boolean(data)}
                 rowOffset={(page - 1) * pageSize}
                 showType={mode === 'ledger'}
@@ -240,37 +351,94 @@ export function TransactionListShell({
           </DialogHeader>
           <div className="space-y-3">
             <FormField label="Date">
-              <input type="date" className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={draft.date} onChange={(e) => setDraft((d) => ({ ...d, date: e.target.value }))} />
+              <input
+                type="date"
+                className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                value={draft.date}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, date: e.target.value }))
+                }
+              />
             </FormField>
             <FormField label="Category">
-              <FormSearchSelect value={draft.category} onChange={(v) => setDraft((d) => ({ ...d, category: v }))} options={categoryOptions} searchable={false} />
+              <FormSearchSelect
+                value={draft.category}
+                onChange={(v) => setDraft((d) => ({ ...d, category: v }))}
+                options={categoryOptions}
+                searchable={false}
+              />
               <p className="mt-1.5 text-xs text-muted-foreground">
-                <Link href="/dashboard/settings/categories" className="font-medium text-primary hover:underline">
+                <Link
+                  href="/dashboard/settings/categories"
+                  className="font-medium text-primary hover:underline"
+                >
                   Manage categories
                 </Link>
               </p>
             </FormField>
             <FormField label="Description" required>
-              <FormTextarea rows={2} value={draft.description} onChange={(e) => setDraft((d) => ({ ...d, description: e.target.value }))} placeholder="What was this for?" />
+              <FormTextarea
+                rows={2}
+                value={draft.description}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, description: e.target.value }))
+                }
+                placeholder="What was this for?"
+              />
             </FormField>
             <FormField label="Amount (৳)" required>
-              <FormInput type="number" value={draft.amount} onChange={(e) => setDraft((d) => ({ ...d, amount: e.target.value }))} />
+              <FormInput
+                type="number"
+                value={draft.amount}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, amount: e.target.value }))
+                }
+              />
             </FormField>
             <div className="grid gap-3 sm:grid-cols-2">
               <FormField label="Payment method">
-                <FormSearchSelect value={draft.paymentMethod} onChange={(v) => setDraft((d) => ({ ...d, paymentMethod: v }))} options={PAYMENT_OPTIONS} searchable={false} />
+                <FormSearchSelect
+                  value={draft.paymentMethod}
+                  onChange={(v) =>
+                    setDraft((d) => ({ ...d, paymentMethod: v }))
+                  }
+                  options={PAYMENT_OPTIONS}
+                  searchable={false}
+                />
               </FormField>
               <FormField label="Account">
-                <FormSearchSelect value={draft.accountName} onChange={(v) => setDraft((d) => ({ ...d, accountName: v }))} options={ACCOUNT_OPTIONS} />
+                <FormSearchSelect
+                  value={draft.accountName}
+                  onChange={(v) => setDraft((d) => ({ ...d, accountName: v }))}
+                  options={ACCOUNT_OPTIONS}
+                />
               </FormField>
             </div>
             <FormField label="Reference (order #, PO, etc.)">
-              <FormInput value={draft.reference} onChange={(e) => setDraft((d) => ({ ...d, reference: e.target.value }))} placeholder="ORD-12345" />
+              <FormInput
+                value={draft.reference}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, reference: e.target.value }))
+                }
+                placeholder="ORD-12345"
+              />
             </FormField>
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
-            <Button type="button" disabled={saving} onClick={() => void handleCreate()}>Save</Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setCreateOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleCreate()}
+            >
+              Save
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -304,7 +472,12 @@ function FilterChips({
             )}
           >
             {filter.label}
-            <span className={cn('rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums', isActive ? 'bg-primary-foreground/20' : 'bg-muted')}>
+            <span
+              className={cn(
+                'rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
+                isActive ? 'bg-primary-foreground/20' : 'bg-muted',
+              )}
+            >
               {filter.count}
             </span>
           </button>

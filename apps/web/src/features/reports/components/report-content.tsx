@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import type { ReportPeriod, ReportViewId } from '@laam/types';
+import type { ReportViewId } from '@laam/types';
 
 import { SimpleBarChart } from '@/components/charts/simple-bar-chart';
 import { DualAxisLineChart } from '@/components/charts/dual-axis-line-chart';
@@ -21,7 +21,7 @@ import {
 import { FormField } from '@/components/form/form-field';
 import { FormInput } from '@/components/form/form-input';
 import { FormSearchSelect } from '@/components/form/form-search-select';
-import { reportsApi } from '@/features/reports/api/reports-api';
+import { reportsApi, type ReportRangeKey } from '@/features/reports/api/reports-api';
 import {
   ORDER_CARD_CLASS,
   ORDER_SECTION_BODY_CLASS,
@@ -38,7 +38,7 @@ function currentMonthKey() {
 
 type ReportContentProps = {
   view: ReportViewId;
-  period: ReportPeriod;
+  period: ReportRangeKey;
 };
 
 export function ReportContent({ view, period }: ReportContentProps) {
@@ -83,7 +83,7 @@ export function ReportContent({ view, period }: ReportContentProps) {
   }
 }
 
-function SummaryPanel({ period }: { period: ReportPeriod }) {
+function SummaryPanel({ period }: { period: ReportRangeKey }) {
   const [data, setData] = React.useState<Awaited<ReturnType<typeof reportsApi.getSummary>> | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -143,7 +143,7 @@ function SummaryPanel({ period }: { period: ReportPeriod }) {
   );
 }
 
-function SalesPanel({ period }: { period: ReportPeriod }) {
+function SalesPanel({ period }: { period: ReportRangeKey }) {
   const [data, setData] = React.useState<Awaited<ReturnType<typeof reportsApi.getSales>> | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   React.useEffect(() => {
@@ -164,7 +164,7 @@ function SalesPanel({ period }: { period: ReportPeriod }) {
   );
 }
 
-function RevenuePanel({ period }: { period: ReportPeriod }) {
+function RevenuePanel({ period }: { period: ReportRangeKey }) {
   const [data, setData] = React.useState<Awaited<ReturnType<typeof reportsApi.getRevenue>> | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   React.useEffect(() => {
@@ -188,7 +188,7 @@ function RevenuePanel({ period }: { period: ReportPeriod }) {
   );
 }
 
-function RepeatCustomersPanel({ period }: { period: ReportPeriod }) {
+function RepeatCustomersPanel({ period }: { period: ReportRangeKey }) {
   const [rows, setRows] = React.useState<Awaited<ReturnType<typeof reportsApi.getRepeatCustomers>> | null>(null);
   React.useEffect(() => { void reportsApi.getRepeatCustomers(period).then(setRows); }, [period]);
   if (!rows) return <LoadingPlaceholder />;
@@ -201,7 +201,7 @@ function RepeatCustomersPanel({ period }: { period: ReportPeriod }) {
   );
 }
 
-function ProductRankPanel({ view, period }: { view: ReportViewId; period: ReportPeriod }) {
+function ProductRankPanel({ view, period }: { view: ReportViewId; period: ReportRangeKey }) {
   const [rows, setRows] = React.useState<Awaited<ReturnType<typeof reportsApi.getRankedProducts>> | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   React.useEffect(() => {
@@ -234,14 +234,14 @@ function ProductRankPanel({ view, period }: { view: ReportViewId; period: Report
   );
 }
 
-function ProductDailyPanel({ period }: { period: ReportPeriod }) {
+function ProductDailyPanel({ period }: { period: ReportRangeKey }) {
   const [data, setData] = React.useState<Awaited<ReturnType<typeof reportsApi.getProductDaily>> | null>(null);
   React.useEffect(() => { void reportsApi.getProductDaily(period).then(setData); }, [period]);
   if (!data) return <LoadingPlaceholder />;
   return <ChartCard title="Daily units sold"><SimpleBarChart data={data} valueFormatter={(v) => String(v)} size="lg" showValueLabels /></ChartCard>;
 }
 
-function EmployeePanel({ view, period }: { view: ReportViewId; period: ReportPeriod }) {
+function EmployeePanel({ view, period }: { view: ReportViewId; period: ReportRangeKey }) {
   const [rows, setRows] = React.useState<Awaited<ReturnType<typeof reportsApi.getEmployees>> | null>(null);
   React.useEffect(() => { void reportsApi.getEmployees(view, period).then(setRows); }, [view, period]);
   if (!rows) return <LoadingPlaceholder />;
@@ -262,7 +262,7 @@ function EmployeePanel({ view, period }: { view: ReportViewId; period: ReportPer
   );
 }
 
-function TeamTargetsPanel({ period }: { period: ReportPeriod }) {
+function TeamTargetsPanel({ period }: { period: ReportRangeKey }) {
   const [rows, setRows] = React.useState<Awaited<ReturnType<typeof reportsApi.getTeamTargets>> | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
@@ -408,7 +408,7 @@ function TeamTargetsPanel({ period }: { period: ReportPeriod }) {
   );
 }
 
-function MarketingPanel({ period }: { period: ReportPeriod }) {
+function MarketingPanel({ period }: { period: ReportRangeKey }) {
   const [data, setData] = React.useState<Awaited<ReturnType<typeof reportsApi.getMarketing>> | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
@@ -522,7 +522,7 @@ function MarketingPanel({ period }: { period: ReportPeriod }) {
   );
 }
 
-function SourcesPanel({ period }: { period: ReportPeriod }) {
+function SourcesPanel({ period }: { period: ReportRangeKey }) {
   const [rows, setRows] = React.useState<Awaited<ReturnType<typeof reportsApi.getLeadSources>> | null>(null);
   React.useEffect(() => { void reportsApi.getLeadSources(period).then(setRows); }, [period]);
   if (!rows) return <LoadingPlaceholder />;
@@ -535,7 +535,7 @@ function SourcesPanel({ period }: { period: ReportPeriod }) {
   );
 }
 
-function UpsalesPanel({ period }: { period: ReportPeriod }) {
+function UpsalesPanel({ period }: { period: ReportRangeKey }) {
   const [rows, setRows] = React.useState<Awaited<ReturnType<typeof reportsApi.getUpsales>> | null>(null);
   React.useEffect(() => { void reportsApi.getUpsales(period).then(setRows); }, [period]);
   if (!rows) return <LoadingPlaceholder />;

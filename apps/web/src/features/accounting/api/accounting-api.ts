@@ -38,7 +38,9 @@ import {
 export type AccountingApi = {
   getOverview: () => Promise<AccountingOverview>;
   listIncome: (query: TransactionListQuery) => Promise<TransactionListResponse>;
-  listExpenses: (query: TransactionListQuery) => Promise<TransactionListResponse>;
+  listExpenses: (
+    query: TransactionListQuery,
+  ) => Promise<TransactionListResponse>;
   listLedger: (query: TransactionListQuery) => Promise<TransactionListResponse>;
   createIncome: (payload: CreateIncomePayload) => Promise<IncomeListItem>;
   createExpense: (payload: CreateExpensePayload) => Promise<ExpenseListItem>;
@@ -53,7 +55,10 @@ export type AccountingApi = {
     name: string;
     type: ChartOfAccount['type'];
   }) => Promise<ChartOfAccount>;
-  setChartOfAccountActive: (id: string, isActive: boolean) => Promise<ChartOfAccount>;
+  setChartOfAccountActive: (
+    id: string,
+    isActive: boolean,
+  ) => Promise<ChartOfAccount>;
   getProfitLoss: () => Promise<ProfitLossReport>;
   getBalanceSheet: () => Promise<BalanceSheetReport>;
 };
@@ -90,11 +95,17 @@ export function createMockAccountingApi(): AccountingApi {
     },
     async listReceivables() {
       await delay(80);
-      return { items: MOCK_RECEIVABLES.map((r) => ({ ...r })), total: MOCK_RECEIVABLES.length };
+      return {
+        items: MOCK_RECEIVABLES.map((r) => ({ ...r })),
+        total: MOCK_RECEIVABLES.length,
+      };
     },
     async listPayables() {
       await delay(80);
-      return { items: MOCK_PAYABLES.map((p) => ({ ...p })), total: MOCK_PAYABLES.length };
+      return {
+        items: MOCK_PAYABLES.map((p) => ({ ...p })),
+        total: MOCK_PAYABLES.length,
+      };
     },
     async markReceivableCollected(id) {
       await delay(100);
@@ -142,6 +153,21 @@ export function createMockAccountingApi(): AccountingApi {
   };
 }
 
+function transactionParams(query: TransactionListQuery): URLSearchParams {
+  const params = new URLSearchParams();
+  if (query.filter) params.set('filter', query.filter);
+  if (query.search) params.set('search', query.search);
+  params.set('page', String(query.page));
+  params.set('pageSize', String(query.pageSize));
+  if (query.dateFrom) params.set('dateFrom', query.dateFrom);
+  if (query.dateTo) params.set('dateTo', query.dateTo);
+  if (query.dateFrom || query.dateTo) {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz) params.set('tz', tz);
+  }
+  return params;
+}
+
 export function createHttpAccountingApi(): AccountingApi {
   const base = '/crm/accounting';
   return {
@@ -151,36 +177,35 @@ export function createHttpAccountingApi(): AccountingApi {
     },
     async listIncome(query) {
       const { apiRequest } = await import('@/lib/api/client');
-      const params = new URLSearchParams();
-      if (query.filter) params.set('filter', query.filter);
-      if (query.search) params.set('search', query.search);
-      params.set('page', String(query.page));
-      params.set('pageSize', String(query.pageSize));
-      return apiRequest<TransactionListResponse>(`${base}/income?${params}`);
+      return apiRequest<TransactionListResponse>(
+        `${base}/income?${transactionParams(query)}`,
+      );
     },
     async listExpenses(query) {
       const { apiRequest } = await import('@/lib/api/client');
-      const params = new URLSearchParams();
-      if (query.filter) params.set('filter', query.filter);
-      if (query.search) params.set('search', query.search);
-      params.set('page', String(query.page));
-      params.set('pageSize', String(query.pageSize));
-      return apiRequest<TransactionListResponse>(`${base}/expenses?${params}`);
+      return apiRequest<TransactionListResponse>(
+        `${base}/expenses?${transactionParams(query)}`,
+      );
     },
     async listLedger(query) {
       const { apiRequest } = await import('@/lib/api/client');
-      const params = new URLSearchParams();
-      params.set('page', String(query.page));
-      params.set('pageSize', String(query.pageSize));
-      return apiRequest<TransactionListResponse>(`${base}/ledger?${params}`);
+      return apiRequest<TransactionListResponse>(
+        `${base}/ledger?${transactionParams(query)}`,
+      );
     },
     async createIncome(payload) {
       const { apiRequest } = await import('@/lib/api/client');
-      return apiRequest<IncomeListItem>(`${base}/income`, { method: 'POST', body: JSON.stringify(payload) });
+      return apiRequest<IncomeListItem>(`${base}/income`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
     },
     async createExpense(payload) {
       const { apiRequest } = await import('@/lib/api/client');
-      return apiRequest<ExpenseListItem>(`${base}/expenses`, { method: 'POST', body: JSON.stringify(payload) });
+      return apiRequest<ExpenseListItem>(`${base}/expenses`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
     },
     async listReceivables() {
       const { apiRequest } = await import('@/lib/api/client');
@@ -192,7 +217,9 @@ export function createHttpAccountingApi(): AccountingApi {
     },
     async markReceivableCollected(id) {
       const { apiRequest } = await import('@/lib/api/client');
-      return apiRequest(`${base}/receivables/${id}/collect`, { method: 'POST' });
+      return apiRequest(`${base}/receivables/${id}/collect`, {
+        method: 'POST',
+      });
     },
     async markPayablePaid(id) {
       const { apiRequest } = await import('@/lib/api/client');
@@ -232,4 +259,6 @@ export function createHttpAccountingApi(): AccountingApi {
 }
 
 const useHttpApi = process.env.NEXT_PUBLIC_USE_API === 'true';
-export const accountingApi = useHttpApi ? createHttpAccountingApi() : createMockAccountingApi();
+export const accountingApi = useHttpApi
+  ? createHttpAccountingApi()
+  : createMockAccountingApi();

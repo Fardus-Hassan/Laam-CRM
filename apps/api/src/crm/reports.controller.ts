@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -23,14 +24,35 @@ import {
   RequirePermissions,
   type AuthUserPayload,
 } from '../common/decorators';
-import { ReportsService } from './reports.service';
+import {
+  parseCalendarDay,
+  resolveBusinessTimeZone,
+  zonedEndOfDay,
+  zonedStartOfDay,
+} from '../common/zoned-date-range';
+import { ReportsService, type ReportPeriodInput } from './reports.service';
 
 class PeriodQuery {
   @IsOptional()
   @IsString()
   @IsIn(['7d', '30d', '90d', 'ytd', 'custom'])
   period?: ReportPeriod;
+
+  /** With period=custom: calendar days (YYYY-MM-DD) in `tz`. */
+  @IsOptional()
+  @IsString()
+  from?: string;
+
+  @IsOptional()
+  @IsString()
+  to?: string;
+
+  @IsOptional()
+  @IsString()
+  tz?: string;
 }
+
+const MAX_CUSTOM_REPORT_DAYS = 3660;
 
 class MonthQuery {
   @IsOptional()
@@ -84,14 +106,35 @@ class UpsertTargetDto {
 export class ReportsController {
   constructor(private readonly reports: ReportsService) {}
 
-  private period(query: PeriodQuery): ReportPeriod {
-    return query.period ?? '30d';
+  private period(query: PeriodQuery): ReportPeriodInput {
+    if (query.period !== 'custom') return query.period ?? '30d';
+    const timeZone = resolveBusinessTimeZone(query.tz);
+    const fromDay = parseCalendarDay(query.from, timeZone);
+    const toDay = parseCalendarDay(query.to, timeZone);
+    if (!fromDay || !toDay) {
+      throw new BadRequestException(
+        'Custom period needs from and to dates (YYYY-MM-DD).',
+      );
+    }
+    const from = zonedStartOfDay(fromDay, timeZone);
+    const to = zonedEndOfDay(toDay, timeZone);
+    if (from > to)
+      throw new BadRequestException('From must be on or before To.');
+    if (to.getTime() - from.getTime() > MAX_CUSTOM_REPORT_DAYS * 86_400_000) {
+      throw new BadRequestException(
+        `Pick a range of up to ${MAX_CUSTOM_REPORT_DAYS} days.`,
+      );
+    }
+    return { from, to };
   }
 
   @Get('summary')
   @RequirePermissions('reports.view')
   @ApiOperation({ summary: 'Report summary KPIs + trends' })
-  getSummary(@CurrentUser() user: AuthUserPayload, @Query() query: PeriodQuery) {
+  getSummary(
+    @CurrentUser() user: AuthUserPayload,
+    @Query() query: PeriodQuery,
+  ) {
     this.reports.requireOrg(user.organizationId);
     return this.reports.getSummary(user.organizationId!, this.period(query));
   }
@@ -105,7 +148,10 @@ export class ReportsController {
 
   @Get('revenue')
   @RequirePermissions('reports.view')
-  getRevenue(@CurrentUser() user: AuthUserPayload, @Query() query: PeriodQuery) {
+  getRevenue(
+    @CurrentUser() user: AuthUserPayload,
+    @Query() query: PeriodQuery,
+  ) {
     this.reports.requireOrg(user.organizationId);
     return this.reports.getRevenue(user.organizationId!, this.period(query));
   }
@@ -117,7 +163,10 @@ export class ReportsController {
     @Query() query: PeriodQuery,
   ) {
     this.reports.requireOrg(user.organizationId);
-    return this.reports.getRepeatCustomers(user.organizationId!, this.period(query));
+    return this.reports.getRepeatCustomers(
+      user.organizationId!,
+      this.period(query),
+    );
   }
 
   @Get('products/:type')
@@ -142,7 +191,10 @@ export class ReportsController {
     @Query() query: PeriodQuery,
   ) {
     this.reports.requireOrg(user.organizationId);
-    return this.reports.getProductDaily(user.organizationId!, this.period(query));
+    return this.reports.getProductDaily(
+      user.organizationId!,
+      this.period(query),
+    );
   }
 
   @Get('employees/:type')
@@ -167,19 +219,28 @@ export class ReportsController {
     @Query() query: PeriodQuery,
   ) {
     this.reports.requireOrg(user.organizationId);
-    return this.reports.getTeamTargets(user.organizationId!, this.period(query));
+    return this.reports.getTeamTargets(
+      user.organizationId!,
+      this.period(query),
+    );
   }
 
   @Get('targets')
   @RequirePermissions('reports.view', 'reports.export')
-  listTargets(@CurrentUser() user: AuthUserPayload, @Query() query: MonthQuery) {
+  listTargets(
+    @CurrentUser() user: AuthUserPayload,
+    @Query() query: MonthQuery,
+  ) {
     this.reports.requireOrg(user.organizationId);
     return this.reports.listTargets(user.organizationId!, query.monthKey);
   }
 
   @Post('targets')
   @RequirePermissions('reports.export', 'reports.view')
-  upsertTarget(@CurrentUser() user: AuthUserPayload, @Body() body: UpsertTargetDto) {
+  upsertTarget(
+    @CurrentUser() user: AuthUserPayload,
+    @Body() body: UpsertTargetDto,
+  ) {
     this.reports.requireOrg(user.organizationId);
     return this.reports.upsertTarget(user.organizationId!, body);
   }
@@ -209,12 +270,18 @@ export class ReportsController {
   @RequirePermissions('reports.view')
   listSpend(@CurrentUser() user: AuthUserPayload, @Query() query: MonthQuery) {
     this.reports.requireOrg(user.organizationId);
-    return this.reports.listMarketingSpend(user.organizationId!, query.monthKey);
+    return this.reports.listMarketingSpend(
+      user.organizationId!,
+      query.monthKey,
+    );
   }
 
   @Post('marketing/spend')
   @RequirePermissions('reports.export', 'reports.view')
-  upsertSpend(@CurrentUser() user: AuthUserPayload, @Body() body: UpsertSpendDto) {
+  upsertSpend(
+    @CurrentUser() user: AuthUserPayload,
+    @Body() body: UpsertSpendDto,
+  ) {
     this.reports.requireOrg(user.organizationId);
     return this.reports.upsertMarketingSpend(user.organizationId!, body);
   }
@@ -237,12 +304,18 @@ export class ReportsController {
     @Query() query: PeriodQuery,
   ) {
     this.reports.requireOrg(user.organizationId);
-    return this.reports.getLeadSources(user.organizationId!, this.period(query));
+    return this.reports.getLeadSources(
+      user.organizationId!,
+      this.period(query),
+    );
   }
 
   @Get('upsales')
   @RequirePermissions('reports.view')
-  getUpsales(@CurrentUser() user: AuthUserPayload, @Query() query: PeriodQuery) {
+  getUpsales(
+    @CurrentUser() user: AuthUserPayload,
+    @Query() query: PeriodQuery,
+  ) {
     this.reports.requireOrg(user.organizationId);
     return this.reports.getUpsales(user.organizationId!, this.period(query));
   }

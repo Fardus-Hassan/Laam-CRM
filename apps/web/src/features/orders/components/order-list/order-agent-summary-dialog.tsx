@@ -9,8 +9,9 @@ import type {
 } from '@laam/types';
 import { UNASSIGNED_EMPLOYEE_FILTER } from '@laam/types';
 import { Download, RefreshCw } from 'lucide-react';
+import type { DateRange } from 'react-day-picker';
 
-import { FormSelect } from '@/components/form/form-select';
+import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -21,23 +22,29 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { ordersApi } from '@/features/orders/api/orders-api';
+import {
+  detectDateRangePreset,
+  presetToOrderQuery,
+  rangeFromISO,
+  resolvePresetToRange,
+  type DateRangePresetId,
+} from '@/lib/date-range';
 import { downloadExcel } from '@/lib/export-csv';
 import { formatCurrency, formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
-type DateChoice = 'list' | NonNullable<OrderListFilters['dateRange']>;
+type DateFilter = Pick<OrderListFilters, 'dateRange' | 'dateFrom' | 'dateTo'>;
 
-const DATE_OPTIONS: { value: DateChoice; label: string }[] = [
-  { value: 'list', label: 'Same as order list' },
-  { value: 'all_time', label: 'All time' },
-  { value: 'today', label: 'Today' },
-  { value: 'yesterday', label: 'Yesterday' },
-  { value: 'last_7', label: 'Last 7 days' },
-  { value: 'last_30', label: 'Last 30 days' },
-  { value: 'this_month', label: 'This month' },
-  { value: 'last_month', label: 'Last month' },
-  { value: 'this_year', label: 'This year' },
-];
+function dateFilterToRange(filter: DateFilter): DateRange | undefined {
+  return (
+    rangeFromISO(filter.dateFrom, filter.dateTo) ??
+    (filter.dateRange &&
+    filter.dateRange !== 'all_time' &&
+    filter.dateRange !== 'custom'
+      ? resolvePresetToRange(filter.dateRange as DateRangePresetId)
+      : undefined)
+  );
+}
 
 export type AgentSummaryDrill = { employee: string; status?: string };
 
@@ -68,25 +75,25 @@ export function OrderAgentSummaryDialog({
 }: Props) {
   const [groupBy, setGroupBy] =
     React.useState<OrderAgentSummaryGroupBy>('sales');
-  const [dateChoice, setDateChoice] = React.useState<DateChoice>('list');
+  /** null = follow the order list's dates. */
+  const [dateOverride, setDateOverride] = React.useState<DateFilter | null>(
+    null,
+  );
   const [includeShipping, setIncludeShipping] = React.useState(true);
   const [data, setData] = React.useState<OrderAgentSummary | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [reloadKey, setReloadKey] = React.useState(0);
 
+  React.useEffect(() => {
+    if (open) setDateOverride(null);
+  }, [open]);
+
   const effectiveQuery = React.useMemo<OrderListFilters>(
-    () =>
-      dateChoice === 'list'
-        ? query
-        : {
-            ...query,
-            dateRange: dateChoice,
-            dateFrom: undefined,
-            dateTo: undefined,
-          },
-    [query, dateChoice],
+    () => (dateOverride ? { ...query, ...dateOverride } : query),
+    [query, dateOverride],
   );
+  const dateFilter: DateFilter = dateOverride ?? query;
   const queryKey = JSON.stringify(effectiveQuery);
 
   React.useEffect(() => {
@@ -290,13 +297,31 @@ export function OrderAgentSummaryDialog({
               </Button>
             ))}
           </div>
-          <FormSelect
-            value={dateChoice}
-            onChange={(next) => setDateChoice((next || 'list') as DateChoice)}
-            options={DATE_OPTIONS}
-            searchable={false}
-            className="w-48"
+          <DateRangePicker
+            align="start"
+            placeholder="All Time"
+            value={dateFilterToRange(dateFilter)}
+            preset={(dateFilter.dateRange as DateRangePresetId) ?? 'all_time'}
+            onChange={(range) => {
+              const q = presetToOrderQuery(detectDateRangePreset(range), range);
+              setDateOverride({
+                dateRange: q.dateRange as OrderListFilters['dateRange'],
+                dateFrom: q.dateFrom,
+                dateTo: q.dateTo,
+              });
+            }}
           />
+          {dateOverride ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2 text-xs"
+              onClick={() => setDateOverride(null)}
+            >
+              Use list dates
+            </Button>
+          ) : null}
           <label className="flex items-center gap-1.5 text-xs">
             <Checkbox
               checked={includeShipping}
@@ -372,7 +397,12 @@ export function OrderAgentSummaryDialog({
               No orders match these filters.
             </p>
           ) : data ? (
-            <table className={cn('w-full whitespace-nowrap text-xs', loading && 'opacity-60')}>
+            <table
+              className={cn(
+                'w-full whitespace-nowrap text-xs',
+                loading && 'opacity-60',
+              )}
+            >
               <thead className="sticky top-0 z-20 bg-muted text-muted-foreground">
                 <tr>
                   <th className="sticky left-0 z-30 bg-muted px-3 py-2 text-left font-medium">
