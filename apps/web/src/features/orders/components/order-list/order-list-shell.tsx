@@ -152,6 +152,9 @@ export function OrderListShell({ queue }: OrderListShellProps) {
     excludeSource: filters.excludeSource,
     excludeCourier: filters.excludeCourier,
     websiteStoreIds: filters.websiteStoreIds,
+    recoveredFromIncomplete: isIncompleteQueue
+      ? undefined
+      : filters.recoveredFromIncomplete,
     paymentStatus: filters.paymentStatus,
     courier: filters.courier,
     courierStatusSlug: filters.courierStatusSlug,
@@ -363,6 +366,7 @@ export function OrderListShell({ queue }: OrderListShellProps) {
             onClearFilters={handleClearFilters}
             onRemoveFilter={handleRemoveFilter}
             hideStatusFilter={Boolean(queue.statusFilter)}
+            hideRecoveredFilter={isIncompleteQueue}
             onOpenAgentSummary={
               AGENT_SUMMARY_AVAILABLE && !isIncompleteQueue
                 ? () => setAgentSummaryOpen(true)

@@ -2,7 +2,12 @@
 
 import Link from 'next/link';
 import type { OrderListRow } from '@laam/types';
-import { MessageCircle, MessageSquare, MessageSquarePlus, Phone } from 'lucide-react';
+import {
+  MessageCircle,
+  MessageSquare,
+  MessageSquarePlus,
+  Phone,
+} from 'lucide-react';
 import { toast } from 'sonner';
 
 import {
@@ -24,6 +29,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ORDER_SOURCE_LABELS } from '@/features/orders/config/order-status';
 import { IncompleteReasonBadge } from '@/features/orders/components/order-list/incomplete-reason-badge';
+import { RecoveredBadge } from '@/features/orders/components/order-list/recovered-badge';
 import { OrderDateStack } from '@/features/orders/components/order-list/order-date-stack';
 import { OrderAgeBadge } from '@/features/orders/components/shared/order-age-badge';
 import { OrderFollowUpControl } from '@/features/orders/components/shared/order-follow-up-control';
@@ -78,10 +84,14 @@ export function OrderTableMobileCard({
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             {row.incompleteReason ? (
-              <IncompleteReasonBadge reason={row.incompleteReason} externalStatus={row.externalStatus} />
+              <IncompleteReasonBadge
+                reason={row.incompleteReason}
+                externalStatus={row.externalStatus}
+              />
             ) : (
               <StatusBadge status={row.status} kind="order" />
             )}
+            {row.recoveredFromIncomplete ? <RecoveredBadge /> : null}
             <OrderAgeBadge createdAt={row.createdAt} status={row.status} />
             <Link
               href={`/dashboard/orders/${row.orderNumber}`}
@@ -91,7 +101,13 @@ export function OrderTableMobileCard({
             </Link>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            <Button type="button" size="sm" variant="outline" className="h-7 px-2" asChild>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 px-2"
+              asChild
+            >
               <a href={`tel:${phoneDigits}`}>
                 <Phone className="size-3.5" />
                 Call
@@ -103,7 +119,11 @@ export function OrderTableMobileCard({
               variant="outline"
               className="h-7 px-2"
               onClick={() => {
-                window.open(`https://wa.me/${phoneDigits}`, '_blank', 'noopener,noreferrer');
+                window.open(
+                  `https://wa.me/${phoneDigits}`,
+                  '_blank',
+                  'noopener,noreferrer',
+                );
               }}
             >
               <MessageCircle className="size-3.5" />
@@ -113,7 +133,11 @@ export function OrderTableMobileCard({
               type="button"
               size="sm"
               variant="outline"
-              className={row.hasNote ? 'h-7 px-2 text-primary' : 'h-7 px-2 text-muted-foreground'}
+              className={
+                row.hasNote
+                  ? 'h-7 px-2 text-primary'
+                  : 'h-7 px-2 text-muted-foreground'
+              }
               onClick={() => onNoteClick?.(row)}
             >
               {row.hasNote ? (
@@ -158,7 +182,9 @@ export function OrderTableMobileCard({
                   orderNumber={row.orderNumber}
                   followUpDueAt={row.followUpDueAt}
                   followUpSetAt={row.followUpSetAt}
-                  onSaved={(followUpDueAt) => onFollowUpSaved?.(row.id, followUpDueAt)}
+                  onSaved={(followUpDueAt) =>
+                    onFollowUpSaved?.(row.id, followUpDueAt)
+                  }
                 />
               </div>
             }
@@ -201,17 +227,23 @@ export function OrderTableMobileCard({
                 .join(' · ')}
             />
           </LabeledSection>
-        ) : row.courierProvider || row.courierStatus || row.courierConsignmentId ? (
+        ) : row.courierProvider ||
+          row.courierStatus ||
+          row.courierConsignmentId ? (
           <LabeledSection title="Courier">
             <div className="space-y-0.5 text-sm leading-snug">
               <p className="font-semibold capitalize">
-                {row.courierProvider === 'pathao' ? 'Pathao' : row.courierProvider || 'Courier'}
+                {row.courierProvider === 'pathao'
+                  ? 'Pathao'
+                  : row.courierProvider || 'Courier'}
               </p>
               {row.courierStatus ? (
                 <p className="text-muted-foreground">{row.courierStatus}</p>
               ) : null}
               {row.courierConsignmentId ? (
-                <p className="font-mono text-xs text-muted-foreground">{row.courierConsignmentId}</p>
+                <p className="font-mono text-xs text-muted-foreground">
+                  {row.courierConsignmentId}
+                </p>
               ) : null}
             </div>
           </LabeledSection>
@@ -235,8 +267,14 @@ export function OrderTableMobileCard({
         </LabeledSection>
 
         <LabeledSection title="Address">
-          <DataTableCopyableText copyValue={row.shippingAddress} copyToastMessage="Address copied">
-            <TruncatedText className="text-sm leading-relaxed text-muted-foreground" lines={3}>
+          <DataTableCopyableText
+            copyValue={row.shippingAddress}
+            copyToastMessage="Address copied"
+          >
+            <TruncatedText
+              className="text-sm leading-relaxed text-muted-foreground"
+              lines={3}
+            >
               {row.shippingAddress}
             </TruncatedText>
           </DataTableCopyableText>

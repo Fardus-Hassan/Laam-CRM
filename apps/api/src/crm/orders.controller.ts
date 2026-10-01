@@ -19,10 +19,22 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { memoryStorage } from 'multer';
-import { bulkDeleteIncompletePayloadSchema, INCOMPLETE_ORDER_STATUS } from '@laam/types';
+import {
+  bulkDeleteIncompletePayloadSchema,
+  INCOMPLETE_ORDER_STATUS,
+} from '@laam/types';
 
 import {
   CurrentUser,
@@ -421,21 +433,27 @@ class UpdateOrderDto {
 
   @IsOptional()
   @Transform(({ value }) =>
-    value === null || value === undefined || value === '' ? value : Number(value),
+    value === null || value === undefined || value === ''
+      ? value
+      : Number(value),
   )
   @IsNumber()
   pathaoCityId?: number | null;
 
   @IsOptional()
   @Transform(({ value }) =>
-    value === null || value === undefined || value === '' ? value : Number(value),
+    value === null || value === undefined || value === ''
+      ? value
+      : Number(value),
   )
   @IsNumber()
   pathaoZoneId?: number | null;
 
   @IsOptional()
   @Transform(({ value }) =>
-    value === null || value === undefined || value === '' ? value : Number(value),
+    value === null || value === undefined || value === ''
+      ? value
+      : Number(value),
   )
   @IsNumber()
   pathaoAreaId?: number | null;
@@ -454,21 +472,27 @@ class UpdateOrderDto {
 
   @IsOptional()
   @Transform(({ value }) =>
-    value === null || value === undefined || value === '' ? value : Number(value),
+    value === null || value === undefined || value === ''
+      ? value
+      : Number(value),
   )
   @IsNumber()
   carrybeeCityId?: number | null;
 
   @IsOptional()
   @Transform(({ value }) =>
-    value === null || value === undefined || value === '' ? value : Number(value),
+    value === null || value === undefined || value === ''
+      ? value
+      : Number(value),
   )
   @IsNumber()
   carrybeeZoneId?: number | null;
 
   @IsOptional()
   @Transform(({ value }) =>
-    value === null || value === undefined || value === '' ? value : Number(value),
+    value === null || value === undefined || value === ''
+      ? value
+      : Number(value),
   )
   @IsNumber()
   carrybeeAreaId?: number | null;
@@ -507,7 +531,9 @@ class UpdateOrderDto {
 
   @IsOptional()
   @Transform(({ value }) =>
-    value === null || value === undefined || value === '' ? value : Number(value),
+    value === null || value === undefined || value === ''
+      ? value
+      : Number(value),
   )
   @IsNumber()
   courierWeightKg?: number | null;
@@ -565,7 +591,9 @@ function optionalNumberQuery(value?: string): number | undefined {
 }
 
 /** Order list filters from the query string — shared by the list and its summaries. */
-function parseOrderListFilters(q: Record<string, string | undefined>): OrderListFilterQuery {
+function parseOrderListFilters(
+  q: Record<string, string | undefined>,
+): OrderListFilterQuery {
   return {
     status: q.status as never,
     source: q.source as never,
@@ -579,6 +607,7 @@ function parseOrderListFilters(q: Record<string, string | undefined>): OrderList
     excludeSource: parseBoolQuery(q.excludeSource),
     excludeCourier: parseBoolQuery(q.excludeCourier),
     websiteStoreIds: q.websiteStoreIds,
+    recoveredFromIncomplete: parseBoolQuery(q.recoveredFromIncomplete),
     tz: q.tz,
     paymentStatus: q.paymentStatus as never,
     product: q.product,
@@ -677,7 +706,9 @@ export class OrdersController {
 
   @Get('meta/form-options')
   @RequirePermissions('orders.view', 'orders.create')
-  @ApiOperation({ summary: 'Create-order dropdowns and defaults (org-configurable)' })
+  @ApiOperation({
+    summary: 'Create-order dropdowns and defaults (org-configurable)',
+  })
   formOptions(@CurrentUser() user: AuthUserPayload) {
     this.orders.requireOrg(user.organizationId);
     return this.orders.getFormOptions(user.organizationId!);
@@ -701,7 +732,8 @@ export class OrdersController {
   @Get('meta/agent-summary')
   @RequirePermissions('orders.view')
   @ApiOperation({
-    summary: 'Per-agent breakdown (status, value, upsell) of the orders the list filters select',
+    summary:
+      'Per-agent breakdown (status, value, upsell) of the orders the list filters select',
   })
   async agentSummary(
     @CurrentUser() user: AuthUserPayload,
@@ -722,7 +754,9 @@ export class OrdersController {
 
   @Sse('meta/realtime')
   @RequirePermissions('orders.view')
-  @ApiOperation({ summary: 'SSE stream for org order list / nav count updates' })
+  @ApiOperation({
+    summary: 'SSE stream for org order list / nav count updates',
+  })
   realtime(@CurrentUser() user: AuthUserPayload): Observable<MessageEvent> {
     this.orders.requireOrg(user.organizationId);
     return this.orderRealtime.watchOrganization(user.organizationId!);
@@ -748,7 +782,12 @@ export class OrdersController {
   }
 
   @Post('bulk')
-  @RequirePermissions('orders.confirm', 'orders.create', 'orders.assign', 'orders.cancel')
+  @RequirePermissions(
+    'orders.confirm',
+    'orders.create',
+    'orders.assign',
+    'orders.cancel',
+  )
   @ApiOperation({ summary: 'Bulk order actions (status change, assign, …)' })
   bulkAction(
     @CurrentUser() user: AuthUserPayload,
@@ -793,7 +832,9 @@ export class OrdersController {
 
   @Get('meta/routing-config')
   @RequirePermissions('orders.assign', 'settings.manage')
-  @ApiOperation({ summary: 'Get org default routing config for order/courier assignment' })
+  @ApiOperation({
+    summary: 'Get org default routing config for order/courier assignment',
+  })
   getRoutingConfig(@CurrentUser() user: AuthUserPayload) {
     this.orders.requireOrg(user.organizationId);
     return this.orders.getRoutingConfig(user.organizationId!);
@@ -801,7 +842,9 @@ export class OrdersController {
 
   @Patch('meta/routing-config')
   @RequirePermissions('orders.assign', 'settings.manage')
-  @ApiOperation({ summary: 'Update org default routing config for order/courier assignment' })
+  @ApiOperation({
+    summary: 'Update org default routing config for order/courier assignment',
+  })
   updateRoutingConfig(
     @CurrentUser() user: AuthUserPayload,
     @Body() body: RoutingConfigDto,
@@ -828,20 +871,27 @@ export class OrdersController {
   @Patch('meta/customer-create-source')
   @RequirePermissions('orders.create', 'settings.manage')
   @ApiOperation({
-    summary: 'Default order source when creating an order from a customer record',
+    summary:
+      'Default order source when creating an order from a customer record',
   })
   setCustomerCreateSource(
     @CurrentUser() user: AuthUserPayload,
     @Body() body: CustomerCreateSourceDto,
   ) {
     this.orders.requireOrg(user.organizationId);
-    return this.orders.setCustomerCreateSource(user.organizationId!, body.value ?? '');
+    return this.orders.setCustomerCreateSource(
+      user.organizationId!,
+      body.value ?? '',
+    );
   }
 
   @Get('meta/form-options/manage')
   @RequirePermissions('orders.create', 'settings.manage')
   @ApiOperation({ summary: 'List form options for settings CRUD' })
-  listFormOptions(@CurrentUser() user: AuthUserPayload, @Query('kind') kind?: string) {
+  listFormOptions(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('kind') kind?: string,
+  ) {
     this.orders.requireOrg(user.organizationId);
     return this.orders.listFormOptionRows(user.organizationId!, kind);
   }
@@ -851,7 +901,8 @@ export class OrdersController {
   @ApiOperation({ summary: 'Create form option' })
   createFormOption(
     @CurrentUser() user: AuthUserPayload,
-    @Body() body: { kind: string; value: string; label: string; sortOrder?: number },
+    @Body()
+    body: { kind: string; value: string; label: string; sortOrder?: number },
   ) {
     this.orders.requireOrg(user.organizationId);
     return this.orders.createFormOption(user.organizationId!, body);
@@ -860,7 +911,8 @@ export class OrdersController {
   @Post('meta/statuses/ensure')
   @RequirePermissions('orders.create', 'orders.confirm', 'settings.manage')
   @ApiOperation({
-    summary: 'Ensure a status exists in org form options (ops + settings can call)',
+    summary:
+      'Ensure a status exists in org form options (ops + settings can call)',
   })
   ensureStatus(
     @CurrentUser() user: AuthUserPayload,
@@ -879,7 +931,13 @@ export class OrdersController {
   updateFormOption(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
-    @Body() body: { label?: string; value?: string; sortOrder?: number; isActive?: boolean },
+    @Body()
+    body: {
+      label?: string;
+      value?: string;
+      sortOrder?: number;
+      isActive?: boolean;
+    },
   ) {
     this.orders.requireOrg(user.organizationId);
     return this.orders.updateFormOption(user.organizationId!, id, body);
@@ -889,22 +947,32 @@ export class OrdersController {
   @RequirePermissions('orders.create', 'settings.manage')
   @HttpCode(204)
   @ApiOperation({ summary: 'Delete form option' })
-  async deleteFormOption(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
+  async deleteFormOption(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+  ) {
     this.orders.requireOrg(user.organizationId);
     await this.orders.deleteFormOption(user.organizationId!, id);
   }
 
   @Get('meta/customer-lookup')
   @RequirePermissions('orders.view', 'orders.create')
-  @ApiOperation({ summary: 'Lookup customer profile by phone from past orders' })
-  customerLookup(@CurrentUser() user: AuthUserPayload, @Query('phone') phone?: string) {
+  @ApiOperation({
+    summary: 'Lookup customer profile by phone from past orders',
+  })
+  customerLookup(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('phone') phone?: string,
+  ) {
     this.orders.requireOrg(user.organizationId);
     return this.orders.lookupCustomer(user.organizationId!, phone ?? '');
   }
 
   @Get('check-duplicate')
   @RequirePermissions('orders.view', 'orders.create')
-  @ApiOperation({ summary: 'Check duplicate order by phone (optional 72h window + products)' })
+  @ApiOperation({
+    summary: 'Check duplicate order by phone (optional 72h window + products)',
+  })
   checkDuplicate(
     @CurrentUser() user: AuthUserPayload,
     @Query('phone') phone?: string,
@@ -916,7 +984,10 @@ export class OrdersController {
     const productIds = Array.isArray(productIdsRaw)
       ? productIdsRaw
       : typeof productIdsRaw === 'string' && productIdsRaw.trim()
-        ? productIdsRaw.split(',').map((id) => id.trim()).filter(Boolean)
+        ? productIdsRaw
+            .split(',')
+            .map((id) => id.trim())
+            .filter(Boolean)
         : undefined;
     return this.orders.checkDuplicate(user.organizationId!, phone ?? '', {
       windowHours: Number.isFinite(windowHours) ? windowHours : undefined,
@@ -938,7 +1009,10 @@ export class OrdersController {
 
   @Get(':idOrNumber/courier')
   @RequirePermissions('orders.view')
-  @ApiOperation({ summary: 'Courier progress for an order (status-derived until booking live)' })
+  @ApiOperation({
+    summary:
+      'Courier progress for an order (status-derived until booking live)',
+  })
   courierTracking(
     @CurrentUser() user: AuthUserPayload,
     @Param('idOrNumber') idOrNumber: string,
@@ -970,9 +1044,14 @@ export class OrdersController {
     const filters = parseOrderListFilters(query);
     const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
     if (filters.status && !canAccessOrderSlug(acl, filters.status)) {
-      throw new ForbiddenException('You do not have access to this order status');
+      throw new ForbiddenException(
+        'You do not have access to this order status',
+      );
     }
-    return { ...filters, allowedStatusSlugs: acl.restricted ? acl.allowedSlugs : undefined };
+    return {
+      ...filters,
+      allowedStatusSlugs: acl.restricted ? acl.allowedSlugs : undefined,
+    };
   }
 
   @Get('payments')
@@ -1037,13 +1116,17 @@ export class OrdersController {
   private async assertIncompleteAccess(user: AuthUserPayload) {
     const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
     if (!canAccessOrderSlug(acl, INCOMPLETE_ORDER_STATUS)) {
-      throw new ForbiddenException('You do not have access to Incomplete orders');
+      throw new ForbiddenException(
+        'You do not have access to Incomplete orders',
+      );
     }
   }
 
   @Get('incomplete/report')
   @RequirePermissions('orders.view')
-  @ApiOperation({ summary: 'Incomplete funnel for a Dhaka date range (from/to YYYY-MM-DD)' })
+  @ApiOperation({
+    summary: 'Incomplete funnel for a Dhaka date range (from/to YYYY-MM-DD)',
+  })
   async incompleteReport(
     @CurrentUser() user: AuthUserPayload,
     @Query('from') from?: string,
@@ -1056,7 +1139,9 @@ export class OrdersController {
 
   @Get('incomplete/sync')
   @RequirePermissions('orders.view')
-  @ApiOperation({ summary: 'Whether "Sync from Woo" is possible (REST keys present)' })
+  @ApiOperation({
+    summary: 'Whether "Sync from Woo" is possible (REST keys present)',
+  })
   async incompleteSyncStatus(@CurrentUser() user: AuthUserPayload) {
     this.orders.requireOrg(user.organizationId);
     await this.assertIncompleteAccess(user);
@@ -1066,7 +1151,10 @@ export class OrdersController {
   @Post('incomplete/sync')
   @HttpCode(200)
   @RequirePermissions('orders.create')
-  @ApiOperation({ summary: 'Pull recently modified WooCommerce orders (missed webhooks, live CIP edits)' })
+  @ApiOperation({
+    summary:
+      'Pull recently modified WooCommerce orders (missed webhooks, live CIP edits)',
+  })
   async incompleteSync(@CurrentUser() user: AuthUserPayload) {
     this.orders.requireOrg(user.organizationId);
     await this.assertIncompleteAccess(user);
@@ -1076,7 +1164,9 @@ export class OrdersController {
   @Post('incomplete/bulk-delete')
   @HttpCode(200)
   @RequirePermissions('orders.cancel')
-  @ApiOperation({ summary: 'Move selected Incomplete orders to the recycle bin' })
+  @ApiOperation({
+    summary: 'Move selected Incomplete orders to the recycle bin',
+  })
   async incompleteBulkDelete(
     @CurrentUser() user: AuthUserPayload,
     @Body() body: BulkDeleteIncompleteDto,
@@ -1085,7 +1175,9 @@ export class OrdersController {
     await this.assertIncompleteAccess(user);
     const parsed = bulkDeleteIncompletePayloadSchema.safeParse(body);
     if (!parsed.success) {
-      throw new BadRequestException(parsed.error.issues[0]?.message ?? 'Select 1–200 orders');
+      throw new BadRequestException(
+        parsed.error.issues[0]?.message ?? 'Select 1–200 orders',
+      );
     }
     return this.orders.bulkDeleteIncomplete(
       user.organizationId!,
@@ -1097,7 +1189,10 @@ export class OrdersController {
   @Get(':idOrNumber')
   @RequirePermissions('orders.view')
   @ApiOperation({ summary: 'Get order by ID or order number' })
-  async get(@CurrentUser() user: AuthUserPayload, @Param('idOrNumber') idOrNumber: string) {
+  async get(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('idOrNumber') idOrNumber: string,
+  ) {
     this.orders.requireOrg(user.organizationId);
     if (idOrNumber.startsWith('ORD-')) {
       return this.orders.getByOrderNumber(user.organizationId!, idOrNumber);
@@ -1110,7 +1205,11 @@ export class OrdersController {
   @ApiOperation({ summary: 'Create order' })
   create(@CurrentUser() user: AuthUserPayload, @Body() body: CreateOrderDto) {
     this.orders.requireOrg(user.organizationId);
-    return this.orders.create(user.organizationId!, this.toCreateInput(body), this.actor(user));
+    return this.orders.create(
+      user.organizationId!,
+      this.toCreateInput(body),
+      this.actor(user),
+    );
   }
 
   @Post('attachments')
@@ -1143,10 +1242,16 @@ export class OrdersController {
 
   @Post(':id/courier/pathao/book')
   @RequirePermissions('courier.manage', 'orders.confirm')
-  @ApiOperation({ summary: 'Book order with Pathao (org Settings credentials)' })
+  @ApiOperation({
+    summary: 'Book order with Pathao (org Settings credentials)',
+  })
   bookPathao(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
     this.orders.requireOrg(user.organizationId);
-    return this.orders.bookWithPathao(user.organizationId!, id, this.actor(user));
+    return this.orders.bookWithPathao(
+      user.organizationId!,
+      id,
+      this.actor(user),
+    );
   }
 
   @Post(':id/courier/pathao/sync')
@@ -1159,10 +1264,16 @@ export class OrdersController {
 
   @Post(':id/courier/carrybee/book')
   @RequirePermissions('courier.manage', 'orders.confirm')
-  @ApiOperation({ summary: 'Book order with Carrybee (org Settings credentials)' })
+  @ApiOperation({
+    summary: 'Book order with Carrybee (org Settings credentials)',
+  })
   bookCarrybee(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
     this.orders.requireOrg(user.organizationId);
-    return this.orders.bookWithCarrybee(user.organizationId!, id, this.actor(user));
+    return this.orders.bookWithCarrybee(
+      user.organizationId!,
+      id,
+      this.actor(user),
+    );
   }
 
   @Post(':id/courier/carrybee/sync')
@@ -1215,7 +1326,9 @@ export class OrdersController {
 
   @Post(':id/return-lines')
   @RequirePermissions('orders.confirm', 'orders.cancel', 'orders.create')
-  @ApiOperation({ summary: 'Record partial/full line returns and restock returned qty' })
+  @ApiOperation({
+    summary: 'Record partial/full line returns and restock returned qty',
+  })
   returnLines(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
@@ -1238,7 +1351,12 @@ export class OrdersController {
   }
 
   @Patch(':id')
-  @RequirePermissions('orders.create', 'orders.confirm', 'orders.cancel', 'orders.assign')
+  @RequirePermissions(
+    'orders.create',
+    'orders.confirm',
+    'orders.cancel',
+    'orders.assign',
+  )
   @ApiOperation({ summary: 'Update order fields and/or status' })
   update(
     @CurrentUser() user: AuthUserPayload,
@@ -1257,7 +1375,9 @@ export class OrdersController {
   @Delete(':id')
   @RequirePermissions('orders.cancel')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Soft-delete order (recycle bin + restock if needed)' })
+  @ApiOperation({
+    summary: 'Soft-delete order (recycle bin + restock if needed)',
+  })
   remove(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
     this.orders.requireOrg(user.organizationId);
     return this.orders.softDelete(user.organizationId!, id, this.actor(user));

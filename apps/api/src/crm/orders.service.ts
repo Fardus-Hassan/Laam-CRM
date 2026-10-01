@@ -67,7 +67,10 @@ export type OrderFormOptionDto = {
   label: string;
 };
 
-export function normalizeIncompleteReason(raw: string | null | undefined, fallback: string): string {
+export function normalizeIncompleteReason(
+  raw: string | null | undefined,
+  fallback: string,
+): string {
   const parsed = incompleteReasonSchema.safeParse(raw?.trim());
   return parsed.success ? parsed.data : fallback;
 }
@@ -209,6 +212,24 @@ export type UpdateOrderInput = {
   fulfillmentWarehouseId?: string | null;
 };
 
+/** Same rule as the Incomplete report's "recovered": team-converted, not shopper self-completes. */
+const RECOVERED_FROM_INCOMPLETE_WHERE: Prisma.OrderWhereInput = {
+  incompleteResolvedAt: { not: null },
+  OR: [
+    { incompleteResolvedVia: null },
+    { incompleteResolvedVia: { not: 'customer' } },
+  ],
+};
+
+function isRecoveredFromIncomplete(row: {
+  incompleteResolvedAt?: Date | null;
+  incompleteResolvedVia?: string | null;
+}): boolean | undefined {
+  return row.incompleteResolvedAt && row.incompleteResolvedVia !== 'customer'
+    ? true
+    : undefined;
+}
+
 const STOCK_CUT_STATUSES = new Set([
   'confirmed',
   'processing',
@@ -336,20 +357,28 @@ export class OrdersService {
     private readonly sms: SmsService,
     private readonly automations: AutomationsService,
     private readonly securityBlocks: SecurityBlocksService,
-    @Inject(forwardRef(() => require('./pathao-sync.service').PathaoSyncService))
+    @Inject(
+      forwardRef(() => require('./pathao-sync.service').PathaoSyncService),
+    )
     private readonly pathaoSync: PathaoSyncService,
-    @Inject(forwardRef(() => require('./carrybee-sync.service').CarrybeeSyncService))
+    @Inject(
+      forwardRef(() => require('./carrybee-sync.service').CarrybeeSyncService),
+    )
     private readonly carrybeeSync: CarrybeeSyncService,
     private readonly orderRealtime: OrderRealtimeService,
   ) {}
 
-  requireOrg(organizationId: string | null | undefined): asserts organizationId is string {
+  requireOrg(
+    organizationId: string | null | undefined,
+  ): asserts organizationId is string {
     if (!organizationId) {
       throw new BadRequestException('Organization required');
     }
   }
 
-  private normalizeRoutingMode(value: string | null | undefined): AssignmentMode {
+  private normalizeRoutingMode(
+    value: string | null | undefined,
+  ): AssignmentMode {
     if (value === 'specific_member') return 'specific_member';
     return 'auto_split';
   }
@@ -428,7 +457,8 @@ export class OrdersService {
       const key =
         scope === 'order'
           ? (row as { assignedUserId: string | null }).assignedUserId
-          : (row as { logisticAssignedUserId: string | null }).logisticAssignedUserId;
+          : (row as { logisticAssignedUserId: string | null })
+              .logisticAssignedUserId;
       if (key) base.set(key, row._count._all);
     }
     if (loadMemo) {
@@ -480,7 +510,10 @@ export class OrdersService {
       input.courierRouting?.teamIds ?? current.courierTeamIds,
     );
 
-    if (!ROUTING_MODES.includes(nextOrderMode) || !ROUTING_MODES.includes(nextCourierMode)) {
+    if (
+      !ROUTING_MODES.includes(nextOrderMode) ||
+      !ROUTING_MODES.includes(nextCourierMode)
+    ) {
       throw new BadRequestException('Invalid routing mode');
     }
 
@@ -500,7 +533,9 @@ export class OrdersService {
       });
       if (!user) throw new BadRequestException(`${label} assignee not found`);
       if (teamIds.length && (!user.teamId || !teamIds.includes(user.teamId))) {
-        throw new BadRequestException(`${label} assignee must be a member of selected team(s)`);
+        throw new BadRequestException(
+          `${label} assignee must be a member of selected team(s)`,
+        );
       }
       return user.id;
     };
@@ -538,13 +573,17 @@ export class OrdersService {
   ): Promise<{ userId: string; userName: string } | null> {
     const cfg = await this.getOrCreateRoutingConfig(organizationId);
     const configuredMode = scope === 'order' ? cfg.orderMode : cfg.courierMode;
-    const configuredTeamIds = scope === 'order' ? cfg.orderTeamIds : cfg.courierTeamIds;
+    const configuredTeamIds =
+      scope === 'order' ? cfg.orderTeamIds : cfg.courierTeamIds;
     const configuredUserId =
       scope === 'order' ? cfg.orderAssigneeUserId : cfg.courierAssigneeUserId;
 
     const mode = this.normalizeRoutingMode(override?.mode ?? configuredMode);
-    const teamIds = this.normalizeTeamIds(override?.teamIds ?? configuredTeamIds);
-    const explicitUserId = override?.assigneeUserId?.trim() || configuredUserId || null;
+    const teamIds = this.normalizeTeamIds(
+      override?.teamIds ?? configuredTeamIds,
+    );
+    const explicitUserId =
+      override?.assigneeUserId?.trim() || configuredUserId || null;
 
     const pool = await this.resolveTeamMemberPool(organizationId, teamIds);
     if (mode === 'specific_member') {
@@ -558,7 +597,12 @@ export class OrdersService {
       if (!user) return null;
       return { userId: user.id, userName: user.name };
     }
-    const pick = await this.resolveLeastLoadUser(organizationId, scope, pool, loadMemo);
+    const pick = await this.resolveLeastLoadUser(
+      organizationId,
+      scope,
+      pool,
+      loadMemo,
+    );
     return pick;
   }
 
@@ -592,7 +636,10 @@ export class OrdersService {
       'hand_delivery_completed',
     ]);
     if (fulfillment.has(slug)) return true;
-    const meta = await this.orgOrderStatuses.getStatusMeta(organizationId, slug);
+    const meta = await this.orgOrderStatuses.getStatusMeta(
+      organizationId,
+      slug,
+    );
     if (!meta) return false;
     if (meta.group === 'confirm') return true;
     if (meta.group === 'fulfillment' || meta.group === 'delivery') return true;
@@ -611,7 +658,10 @@ export class OrdersService {
     logisticAssignedUserId?: string;
     logisticAssignedAgentName?: string;
   }> {
-    if (existing.logisticAssignedUserId || existing.logisticAssignedAgentName?.trim()) {
+    if (
+      existing.logisticAssignedUserId ||
+      existing.logisticAssignedAgentName?.trim()
+    ) {
       return {};
     }
     const pick = await this.resolveRoutingAssignee(
@@ -656,7 +706,8 @@ export class OrdersService {
         }
       | null
       | undefined;
-    if (!snap?.lines?.length || !Number.isFinite(snap.amount ?? NaN)) return null;
+    if (!snap?.lines?.length || !Number.isFinite(snap.amount ?? NaN))
+      return null;
 
     const originalAmount = Number(snap.amount ?? 0);
     if (!(input.nextAmount > originalAmount)) {
@@ -678,13 +729,19 @@ export class OrdersService {
     for (const line of snap.lines) {
       const key = normalizeKey(line);
       if (!key) continue;
-      originalMap.set(key, (originalMap.get(key) ?? 0) + Math.max(0, Number(line.quantity ?? 0)));
+      originalMap.set(
+        key,
+        (originalMap.get(key) ?? 0) + Math.max(0, Number(line.quantity ?? 0)),
+      );
     }
     const nextMap = new Map<string, number>();
     for (const line of input.nextLines) {
       const key = normalizeKey(line);
       if (!key) continue;
-      nextMap.set(key, (nextMap.get(key) ?? 0) + Math.max(0, Number(line.quantity ?? 0)));
+      nextMap.set(
+        key,
+        (nextMap.get(key) ?? 0) + Math.max(0, Number(line.quantity ?? 0)),
+      );
     }
 
     let crossSell = false;
@@ -776,7 +833,9 @@ export class OrdersService {
     await this.prisma.orderFormOption.createMany({ data: rows });
   }
 
-  async getFormOptions(organizationId: string): Promise<OrderFormOptionsResponse> {
+  async getFormOptions(
+    organizationId: string,
+  ): Promise<OrderFormOptionsResponse> {
     await this.ensureFormOptions(organizationId);
     await this.orgOrderStatuses.ensureSeeded(organizationId);
     const rows = await this.prisma.orderFormOption.findMany({
@@ -785,7 +844,9 @@ export class OrdersService {
     });
 
     const pick = (kind: string) =>
-      rows.filter((r) => r.kind === kind).map((r) => ({ value: r.value, label: r.label }));
+      rows
+        .filter((r) => r.kind === kind)
+        .map((r) => ({ value: r.value, label: r.label }));
 
     const noteRow = rows.find((r) => r.kind === 'default_courier_note');
     const shippingRow = rows.find((r) => r.kind === 'default_shipping');
@@ -801,7 +862,10 @@ export class OrdersService {
 
     const [districtRows, cityRows, zoneRows] = await Promise.all([
       this.prisma.order.findMany({
-        where: { organizationId, OR: [{ district: { not: null } }, { shippingArea: { not: '' } }] },
+        where: {
+          organizationId,
+          OR: [{ district: { not: null } }, { shippingArea: { not: '' } }],
+        },
         select: { district: true, shippingArea: true },
         distinct: ['district'],
         take: 200,
@@ -821,7 +885,9 @@ export class OrdersService {
     ]);
 
     const configuredDistricts = pick('district');
-    const liveDistrictMap = new Map(configuredDistricts.map((d) => [d.value.toLowerCase(), d]));
+    const liveDistrictMap = new Map(
+      configuredDistricts.map((d) => [d.value.toLowerCase(), d]),
+    );
     for (const row of districtRows) {
       const label = (row.district || row.shippingArea || '').trim();
       if (!label) continue;
@@ -835,7 +901,9 @@ export class OrdersService {
       statuses: pick('status'),
       paymentMethods: pick('payment_method'),
       sources: pick('source'),
-      districts: [...liveDistrictMap.values()].sort((a, b) => a.label.localeCompare(b.label)),
+      districts: [...liveDistrictMap.values()].sort((a, b) =>
+        a.label.localeCompare(b.label),
+      ),
       orderTags: pick('order_tag'),
       customerTags: pick('customer_tag'),
       pathaoCities: cityRows
@@ -901,7 +969,11 @@ export class OrdersService {
     sourceValue: string,
   ): Promise<void> {
     await this.prisma.orderFormOption.updateMany({
-      where: { organizationId, kind: 'customer_create_source', value: sourceValue },
+      where: {
+        organizationId,
+        kind: 'customer_create_source',
+        value: sourceValue,
+      },
       data: { value: '__none__', label: 'Not set' },
     });
   }
@@ -933,7 +1005,9 @@ export class OrdersService {
       kind === 'default_shipping' ||
       kind === 'customer_create_source'
     ) {
-      throw new BadRequestException('Use the dedicated setting for this option');
+      throw new BadRequestException(
+        'Use the dedicated setting for this option',
+      );
     }
     const maxSort = await this.prisma.orderFormOption.aggregate({
       where: { organizationId, kind },
@@ -1017,7 +1091,12 @@ export class OrdersService {
   async updateFormOption(
     organizationId: string,
     id: string,
-    input: { label?: string; value?: string; sortOrder?: number; isActive?: boolean },
+    input: {
+      label?: string;
+      value?: string;
+      sortOrder?: number;
+      isActive?: boolean;
+    },
   ) {
     const existing = await this.prisma.orderFormOption.findFirst({
       where: { id, organizationId },
@@ -1048,7 +1127,9 @@ export class OrdersService {
         data,
       });
     } catch {
-      throw new BadRequestException('Could not update option (duplicate value?)');
+      throw new BadRequestException(
+        'Could not update option (duplicate value?)',
+      );
     }
   }
 
@@ -1065,7 +1146,10 @@ export class OrdersService {
       throw new BadRequestException('Cannot delete this default setting');
     }
     if (existing.kind === 'source') {
-      await this.clearCustomerCreateSourceIfMatches(organizationId, existing.value);
+      await this.clearCustomerCreateSourceIfMatches(
+        organizationId,
+        existing.value,
+      );
     }
     await this.prisma.orderFormOption.delete({ where: { id } });
     return { ok: true };
@@ -1242,10 +1326,15 @@ export class OrdersService {
     };
   }
 
-  private assertHoldRequiresFollowUpDate(status: string, followUpDate?: string): void {
+  private assertHoldRequiresFollowUpDate(
+    status: string,
+    followUpDate?: string,
+  ): void {
     if (status.trim().toLowerCase() !== 'hold') return;
     if (!followUpDate?.trim()) {
-      throw new BadRequestException('followUpDate is required when status is Hold');
+      throw new BadRequestException(
+        'followUpDate is required when status is Hold',
+      );
     }
   }
 
@@ -1259,7 +1348,9 @@ export class OrdersService {
       throw new BadRequestException('Valid followUpDate required (YYYY-MM-DD)');
     }
     return {
-      scheduleDate: new Date(Date.UTC(parsed.getFullYear(), parsed.getMonth(), parsed.getDate())),
+      scheduleDate: new Date(
+        Date.UTC(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()),
+      ),
       noteLine: `Follow-up due: ${raw.slice(0, 10)}`,
     };
   }
@@ -1270,7 +1361,8 @@ export class OrdersService {
     followUpDate: string,
     actor: ActorLabel,
   ): Promise<void> {
-    const { scheduleDate, noteLine } = this.parseFollowUpDateOrThrow(followUpDate);
+    const { scheduleDate, noteLine } =
+      this.parseFollowUpDateOrThrow(followUpDate);
     const fullOrder = await this.prisma.order.findFirst({
       where: { organizationId, id: order.id },
       include: { lineItems: true },
@@ -1346,15 +1438,19 @@ export class OrdersService {
     },
     actor: ActorLabel,
   ): Promise<{ successCount: number; failedCount: number; message: string }> {
-    const ids = [...new Set(payload.orderIds.map((id) => id.trim()).filter(Boolean))];
+    const ids = [
+      ...new Set(payload.orderIds.map((id) => id.trim()).filter(Boolean)),
+    ];
     if (ids.length === 0) {
       throw new BadRequestException('orderIds required');
     }
 
     if (payload.action === 'status_change') {
       const status = payload.status?.trim();
-      if (!status) throw new BadRequestException('status required for status_change');
-      const warehouseOverride = payload.fulfillmentWarehouseId?.trim() || undefined;
+      if (!status)
+        throw new BadRequestException('status required for status_change');
+      const warehouseOverride =
+        payload.fulfillmentWarehouseId?.trim() || undefined;
       if (STOCK_CUT_STATUSES.has(status) && !warehouseOverride) {
         throw new BadRequestException(FULFILLMENT_WAREHOUSE_REQUIRED_MSG);
       }
@@ -1395,7 +1491,10 @@ export class OrdersService {
             .filter(Boolean),
         ),
       ];
-      if (payload.employeeUserId?.trim() && !multiIds.includes(payload.employeeUserId.trim())) {
+      if (
+        payload.employeeUserId?.trim() &&
+        !multiIds.includes(payload.employeeUserId.trim())
+      ) {
         multiIds.push(payload.employeeUserId.trim());
       }
 
@@ -1408,7 +1507,10 @@ export class OrdersService {
             : null;
 
       // Legacy: single name/id → assign every order to that person.
-      if (!mode && (payload.employeeName?.trim() || payload.employeeUserId?.trim())) {
+      if (
+        !mode &&
+        (payload.employeeName?.trim() || payload.employeeUserId?.trim())
+      ) {
         const name = payload.employeeName?.trim() || null;
         const userId = payload.employeeUserId?.trim() || null;
         let successCount = 0;
@@ -1437,11 +1539,15 @@ export class OrdersService {
       let pool: Array<{ id: string; name: string; teamId: string | null }> = [];
       if (mode === 'auto_split') {
         if (teamIds.length === 0) {
-          throw new BadRequestException('Select at least one team for auto split');
+          throw new BadRequestException(
+            'Select at least one team for auto split',
+          );
         }
         pool = await this.resolveTeamMemberPool(organizationId, teamIds);
         if (pool.length === 0) {
-          throw new BadRequestException('No active members in the selected team(s)');
+          throw new BadRequestException(
+            'No active members in the selected team(s)',
+          );
         }
       } else if (mode === 'specific_member') {
         if (multiIds.length === 0) {
@@ -1458,12 +1564,17 @@ export class OrdersService {
         const byId = new Map(users.map((u) => [u.id, u]));
         pool = multiIds
           .map((id) => byId.get(id))
-          .filter((u): u is { id: string; name: string; teamId: string | null } => Boolean(u));
+          .filter(
+            (u): u is { id: string; name: string; teamId: string | null } =>
+              Boolean(u),
+          );
         if (pool.length === 0) {
           throw new BadRequestException('No active members selected');
         }
       } else {
-        throw new BadRequestException('Select teams (auto split) or members to transfer');
+        throw new BadRequestException(
+          'Select teams (auto split) or members to transfer',
+        );
       }
 
       const loadMemo = new Map<string, number>();
@@ -1478,7 +1589,12 @@ export class OrdersService {
         const pick =
           pool.length === 1
             ? { userId: pool[0]!.id, userName: pool[0]!.name }
-            : await this.resolveLeastLoadUser(organizationId, 'order', pool, loadMemo);
+            : await this.resolveLeastLoadUser(
+                organizationId,
+                'order',
+                pool,
+                loadMemo,
+              );
         if (!pick) continue;
 
         loadMemo.set(pick.userId, (loadMemo.get(pick.userId) ?? 0) + 1);
@@ -1551,7 +1667,10 @@ export class OrdersService {
             throw new BadRequestException(
               'Cannot change fulfillment warehouse after stock was deducted',
             );
-          } else if (!existing.fulfillmentWarehouseId && !existing.stockDeductedAt) {
+          } else if (
+            !existing.fulfillmentWarehouseId &&
+            !existing.stockDeductedAt
+          ) {
             await this.prisma.order.update({
               where: { id: existing.id },
               data: { fulfillmentWarehouseId: warehouseId },
@@ -1728,20 +1847,31 @@ export class OrdersService {
     // Incomplete leads are not orders: only the Incomplete queue lists them.
     if (query.status) {
       if (query.excludeStatus) {
-        andFilters.push({ status: { notIn: [query.status, INCOMPLETE_ORDER_STATUS] } });
+        andFilters.push({
+          status: { notIn: [query.status, INCOMPLETE_ORDER_STATUS] },
+        });
       } else {
         where.status = query.status;
       }
     } else if (query.allowedStatusSlugs?.length) {
-      const allowed = query.allowedStatusSlugs.filter((s) => s !== INCOMPLETE_ORDER_STATUS);
+      const allowed = query.allowedStatusSlugs.filter(
+        (s) => s !== INCOMPLETE_ORDER_STATUS,
+      );
       where.status = { in: allowed.length ? allowed : ['__none__'] };
-    } else if (query.allowedStatusSlugs && query.allowedStatusSlugs.length === 0) {
+    } else if (
+      query.allowedStatusSlugs &&
+      query.allowedStatusSlugs.length === 0
+    ) {
       // Restricted role with empty allow-list → no rows
       where.status = { in: ['__none__'] };
     } else {
       where.status = { not: INCOMPLETE_ORDER_STATUS };
     }
-    if (query.status === INCOMPLETE_ORDER_STATUS && !query.excludeStatus && query.incompleteReason?.trim()) {
+    if (
+      query.status === INCOMPLETE_ORDER_STATUS &&
+      !query.excludeStatus &&
+      query.incompleteReason?.trim()
+    ) {
       where.incompleteReason = query.incompleteReason.trim();
     }
     if (query.source) {
@@ -1753,6 +1883,9 @@ export class OrdersService {
     }
     const websiteStoreIds = parseIdList(query.websiteStoreIds);
     if (websiteStoreIds.length) where.websiteStoreId = { in: websiteStoreIds };
+    if (query.recoveredFromIncomplete) {
+      andFilters.push(RECOVERED_FROM_INCOMPLETE_WHERE);
+    }
     if (query.paymentStatus) where.paymentStatus = query.paymentStatus;
     if (query.district?.trim()) {
       const d = query.district.trim();
@@ -1769,11 +1902,14 @@ export class OrdersService {
       }
     }
     if (query.employee?.trim() === UNASSIGNED_EMPLOYEE_FILTER) {
-      andFilters.push({ OR: [{ assignedAgentName: null }, { assignedAgentName: '' }] });
+      andFilters.push({
+        OR: [{ assignedAgentName: null }, { assignedAgentName: '' }],
+      });
     } else if (query.employee?.trim()) {
       where.assignedAgentName = query.employee.trim();
     }
-    if (query.courierStatusSlug) where.courierStatusSlug = query.courierStatusSlug;
+    if (query.courierStatusSlug)
+      where.courierStatusSlug = query.courierStatusSlug;
     if (query.courier === 'pathao' || query.courier === 'carrybee') {
       if (query.excludeCourier) {
         andFilters.push({
@@ -1806,7 +1942,10 @@ export class OrdersService {
       andFilters.push({
         lineItems: {
           some: {
-            productName: { contains: query.product.trim(), mode: 'insensitive' },
+            productName: {
+              contains: query.product.trim(),
+              mode: 'insensitive',
+            },
           },
         },
       });
@@ -1820,10 +1959,16 @@ export class OrdersService {
     }
 
     if (query.pathaoCity?.trim()) {
-      where.pathaoCity = { contains: query.pathaoCity.trim(), mode: 'insensitive' };
+      where.pathaoCity = {
+        contains: query.pathaoCity.trim(),
+        mode: 'insensitive',
+      };
     }
     if (query.pathaoZone?.trim()) {
-      where.pathaoZone = { contains: query.pathaoZone.trim(), mode: 'insensitive' };
+      where.pathaoZone = {
+        contains: query.pathaoZone.trim(),
+        mode: 'insensitive',
+      };
     }
 
     if (query.noteStatus === 'has_note') {
@@ -1928,7 +2073,9 @@ export class OrdersService {
     );
 
     const phones = [
-      ...new Set(rows.map((r) => r.customerPhone).filter((p) => Boolean(p?.trim()))),
+      ...new Set(
+        rows.map((r) => r.customerPhone).filter((p) => Boolean(p?.trim())),
+      ),
     ];
     const [courierByPhone, shopByPhone] = await Promise.all([
       this.courierPhoneHistory.loadCachedStatsByPhones(organizationId, phones),
@@ -2011,8 +2158,12 @@ export class OrdersService {
       self?: { userId: string; name: string };
     },
   ): Promise<OrderAgentSummary> {
-    const groupBy: OrderAgentSummaryGroupBy = query.groupBy === 'logistic' ? 'logistic' : 'sales';
-    const listWhere = (await this.buildListWhere(organizationId, query)) as Prisma.OrderWhereInput;
+    const groupBy: OrderAgentSummaryGroupBy =
+      query.groupBy === 'logistic' ? 'logistic' : 'sales';
+    const listWhere = (await this.buildListWhere(
+      organizationId,
+      query,
+    )) as Prisma.OrderWhereInput;
     const ownOrders: Prisma.OrderWhereInput | undefined = query.self
       ? groupBy === 'logistic'
         ? {
@@ -2021,9 +2172,16 @@ export class OrdersService {
               { logisticAssignedAgentName: query.self.name },
             ],
           }
-        : { OR: [{ assignedUserId: query.self.userId }, { assignedAgentName: query.self.name }] }
+        : {
+            OR: [
+              { assignedUserId: query.self.userId },
+              { assignedAgentName: query.self.name },
+            ],
+          }
       : undefined;
-    const where: Prisma.OrderWhereInput = ownOrders ? { AND: [listWhere, ownOrders] } : listWhere;
+    const where: Prisma.OrderWhereInput = ownOrders
+      ? { AND: [listWhere, ownOrders] }
+      : listWhere;
 
     const [groups, flagged, statusConfigs] = await Promise.all([
       this.prisma.order.groupBy({
@@ -2055,8 +2213,14 @@ export class OrdersService {
       this.orgOrderStatuses.listAll(organizationId),
     ]);
 
-    const pickName = (row: { assignedAgentName: string | null; logisticAssignedAgentName: string | null }) =>
-      (groupBy === 'logistic' ? row.logisticAssignedAgentName : row.assignedAgentName)?.trim() || '';
+    const pickName = (row: {
+      assignedAgentName: string | null;
+      logisticAssignedAgentName: string | null;
+    }) =>
+      (groupBy === 'logistic'
+        ? row.logisticAssignedAgentName
+        : row.assignedAgentName
+      )?.trim() || '';
     const rows = new Map<string, OrderAgentSummaryRow>();
     const rowFor = (key: string) => {
       let row = rows.get(key);
@@ -2077,18 +2241,27 @@ export class OrdersService {
       );
     }
     for (const order of flagged) {
-      const flags = order.incentiveFlags as { upsell?: boolean; crossSell?: boolean } | null;
-      const snapshot = order.inboundOriginalSnapshot as { amount?: number } | null;
+      const flags = order.incentiveFlags as {
+        upsell?: boolean;
+        crossSell?: boolean;
+      } | null;
+      const snapshot = order.inboundOriginalSnapshot as {
+        amount?: number;
+      } | null;
       const row = rowFor(pickName(order));
       if (flags?.upsell) row.upsellCount += 1;
       if (flags?.crossSell) row.crossSellCount += 1;
       const original = Number(snapshot?.amount);
-      if (Number.isFinite(original)) row.addedValue += Math.max(0, order.amount - original);
+      if (Number.isFinite(original))
+        row.addedValue += Math.max(0, order.amount - original);
     }
 
     const sortedRows = [...rows.values()].sort((a, b) => {
       if (!a.agentName !== !b.agentName) return a.agentName ? -1 : 1;
-      return b.orders - a.orders || (a.agentName ?? '').localeCompare(b.agentName ?? '');
+      return (
+        b.orders - a.orders ||
+        (a.agentName ?? '').localeCompare(b.agentName ?? '')
+      );
     });
     const totals = emptyAgentSummaryRow(null);
     for (const row of sortedRows) mergeAgentSummaryRow(totals, row);
@@ -2097,7 +2270,11 @@ export class OrdersService {
     const statuses = [
       ...statusConfigs
         .filter((s) => totals.byStatus[s.slug])
-        .map((s) => ({ slug: s.slug, label: s.label, color: s.color || undefined })),
+        .map((s) => ({
+          slug: s.slug,
+          label: s.label,
+          color: s.color || undefined,
+        })),
       ...Object.keys(totals.byStatus)
         .filter((slug) => !known.has(slug))
         .map((slug) => ({ slug, label: slug })),
@@ -2112,7 +2289,10 @@ export class OrdersService {
     };
   }
 
-  async getByOrderNumber(organizationId: string, orderNumber: string): Promise<OrderDetail> {
+  async getByOrderNumber(
+    organizationId: string,
+    orderNumber: string,
+  ): Promise<OrderDetail> {
     const row = await this.prisma.order.findFirst({
       where: { organizationId, orderNumber, deletedAt: null },
       include: {
@@ -2167,7 +2347,9 @@ export class OrdersService {
       'completed',
     ];
     if (!courierRelevant.includes(status) && status !== 'cancelled') {
-      throw new NotFoundException('Courier tracking not available for this status');
+      throw new NotFoundException(
+        'Courier tracking not available for this status',
+      );
     }
 
     const findActivity = (match: (type: string, label: string) => boolean) =>
@@ -2221,8 +2403,9 @@ export class OrdersService {
         completed: currentRank >= 2,
         timestamp:
           currentRank >= 2
-            ? (findActivity((_t, l) => l.toLowerCase().includes('processing'))
-                ?.createdAt.toISOString() ?? undefined)
+            ? (findActivity((_t, l) =>
+                l.toLowerCase().includes('processing'),
+              )?.createdAt.toISOString() ?? undefined)
             : undefined,
       },
       {
@@ -2254,11 +2437,10 @@ export class OrdersService {
               : row.carrybeeCity
                 ? 'Carrybee'
                 : 'Courier',
-      trackingId: row.courierConsignmentId ?? row.courierTrackingCode ?? undefined,
+      trackingId:
+        row.courierConsignmentId ?? row.courierTrackingCode ?? undefined,
       currentStatus:
-        status === 'cancelled'
-          ? 'Cancelled'
-          : row.courierStatus || current,
+        status === 'cancelled' ? 'Cancelled' : row.courierStatus || current,
       steps:
         status === 'cancelled'
           ? [
@@ -2267,7 +2449,9 @@ export class OrdersService {
                 id: 'cancelled',
                 label: 'Order cancelled',
                 completed: true,
-                timestamp: findActivity((t) => t === 'cancelled')?.createdAt.toISOString(),
+                timestamp: findActivity(
+                  (t) => t === 'cancelled',
+                )?.createdAt.toISOString(),
               },
             ]
           : steps,
@@ -2292,7 +2476,10 @@ export class OrdersService {
         ...(excludeIdOrNumber
           ? {
               NOT: {
-                OR: [{ id: excludeIdOrNumber }, { orderNumber: excludeIdOrNumber }],
+                OR: [
+                  { id: excludeIdOrNumber },
+                  { orderNumber: excludeIdOrNumber },
+                ],
               },
             }
           : {}),
@@ -2329,7 +2516,10 @@ export class OrdersService {
     const normalized = phone.trim();
     if (!normalized) return { isDuplicate: false };
 
-    const windowHours = options?.windowHours && options.windowHours > 0 ? options.windowHours : 72;
+    const windowHours =
+      options?.windowHours && options.windowHours > 0
+        ? options.windowHours
+        : 72;
     const since = new Date(Date.now() - windowHours * 60 * 60 * 1000);
     const productIds = (options?.productIds ?? []).filter(Boolean);
 
@@ -2339,7 +2529,14 @@ export class OrdersService {
         customerPhone: normalized,
         createdAt: { gte: since },
         deletedAt: null,
-        status: { notIn: ['cancelled', 'delivered', 'completed', INCOMPLETE_ORDER_STATUS] },
+        status: {
+          notIn: [
+            'cancelled',
+            'delivered',
+            'completed',
+            INCOMPLETE_ORDER_STATUS,
+          ],
+        },
         ...(productIds.length
           ? {
               lineItems: {
@@ -2454,7 +2651,8 @@ export class OrdersService {
 
     const clientIp = this.securityBlocks.sanitizeClientIp(input.clientIp);
     const skipBlockCheck =
-      opts?.allowBlockedAsIncomplete && input.status?.trim() === INCOMPLETE_ORDER_STATUS;
+      opts?.allowBlockedAsIncomplete &&
+      input.status?.trim() === INCOMPLETE_ORDER_STATUS;
     if (!skipBlockCheck) {
       await this.securityBlocks.assertNotBlocked(organizationId, {
         phone: input.customerPhone,
@@ -2465,13 +2663,15 @@ export class OrdersService {
 
     const options = await this.getFormOptions(organizationId);
     const inboundWebsite = Boolean(input.websiteStoreId?.trim());
-    const status = input.status?.trim()
-      || (inboundWebsite ? options.statuses[0]?.value || 'pending' : '');
+    const status =
+      input.status?.trim() ||
+      (inboundWebsite ? options.statuses[0]?.value || 'pending' : '');
     if (!status) {
       throw new BadRequestException('Order status is required');
     }
-    const source = input.source?.trim()
-      || (inboundWebsite ? options.sources[0]?.value || 'website' : '');
+    const source =
+      input.source?.trim() ||
+      (inboundWebsite ? options.sources[0]?.value || 'website' : '');
     if (!source) {
       throw new BadRequestException('Order source is required');
     }
@@ -2486,7 +2686,10 @@ export class OrdersService {
     // dropdown was seeded without those values (common on older tenants).
     const inboundSystemSource =
       inboundWebsite && (source === 'website' || source === 'ecommerce');
-    if (!inboundSystemSource && !options.sources.some((s) => s.value === source)) {
+    if (
+      !inboundSystemSource &&
+      !options.sources.some((s) => s.value === source)
+    ) {
       throw new BadRequestException(`Invalid order source: ${source}`);
     }
 
@@ -2557,7 +2760,9 @@ export class OrdersService {
       explicitAssignedAgentName = assignedUser?.name?.trim() || null;
     }
     const hasRoutingOverride = Boolean(
-      input.assignmentMode || input.routingTeamIds?.length || input.routingUserId,
+      input.assignmentMode ||
+        input.routingTeamIds?.length ||
+        input.routingUserId,
     );
     const routingOverride = hasRoutingOverride
       ? {
@@ -2590,7 +2795,10 @@ export class OrdersService {
       salesAssignedUserId = actor.userId ?? null;
       salesAssignedName = actor.name?.trim() || null;
     }
-    const creditNow = await this.shouldSnapshotOrderCredit(organizationId, status);
+    const creditNow = await this.shouldSnapshotOrderCredit(
+      organizationId,
+      status,
+    );
 
     const created = await this.prisma.$transaction(async (tx) => {
       const customer = await this.customers.ensureFromOrder(
@@ -2678,7 +2886,9 @@ export class OrdersService {
           courierNote: input.courierNote?.trim() || null,
           packingNote: input.packingNote?.trim() || null,
           referenceNo: input.referenceNo?.trim() || null,
-          orderDate: input.orderDate ? new Date(input.orderDate) : (input.createdAt ?? new Date()),
+          orderDate: input.orderDate
+            ? new Date(input.orderDate)
+            : (input.createdAt ?? new Date()),
           ...(input.createdAt ? { createdAt: input.createdAt } : {}),
           skipFollowup: Boolean(input.skipFollowup),
           couponCode,
@@ -2692,11 +2902,13 @@ export class OrdersService {
           landingUrl: input.landingUrl?.trim() || null,
           referrerUrl: input.referrerUrl?.trim() || null,
           courierWeightKg:
-            input.courierWeightKg !== undefined && input.courierWeightKg !== null
+            input.courierWeightKg !== undefined &&
+            input.courierWeightKg !== null
               ? Math.max(0.1, Number(input.courierWeightKg))
               : null,
           courierDeliveryType:
-            input.courierDeliveryType === 'express' || input.courierDeliveryType === 'normal'
+            input.courierDeliveryType === 'express' ||
+            input.courierDeliveryType === 'normal'
               ? input.courierDeliveryType
               : null,
           attachmentNames: input.attachmentNames ?? [],
@@ -2818,7 +3030,12 @@ export class OrdersService {
     );
 
     if (created.status === 'hold' && input.followUpDate?.trim()) {
-      await this.upsertOrderFollowUpSchedule(organizationId, created, input.followUpDate, actor);
+      await this.upsertOrderFollowUpSchedule(
+        organizationId,
+        created,
+        input.followUpDate,
+        actor,
+      );
     }
 
     // List success rate is cache-only. Publish create immediately so the row
@@ -2941,7 +3158,8 @@ export class OrdersService {
       if (shouldRestock) {
         const restockLines = existing.lineItems
           .map((l) => {
-            const already = (l as { returnedQuantity?: number }).returnedQuantity ?? 0;
+            const already =
+              (l as { returnedQuantity?: number }).returnedQuantity ?? 0;
             const qty = Math.max(0, l.quantity - already);
             return {
               productId: l.productId,
@@ -2997,7 +3215,7 @@ export class OrdersService {
           ...(status === 'cancelled' && existing.courierConsignmentId
             ? this.courierClearFields()
             : {}),
-          ...( (await this.shouldSnapshotOrderCredit(organizationId, status)) &&
+          ...((await this.shouldSnapshotOrderCredit(organizationId, status)) &&
           !existing.orderCreditedAt
             ? {
                 orderCreditUserId: existing.assignedUserId ?? null,
@@ -3048,7 +3266,9 @@ export class OrdersService {
       const enteredCloseStatus = ORDER_FOLLOWUP_CLOSE_STATUSES.has(status);
       if (leftHoldCallback || enteredCloseStatus) {
         const outcome =
-          status === 'cancelled' || status === 'returned' ? 'done' : 'converted';
+          status === 'cancelled' || status === 'returned'
+            ? 'done'
+            : 'converted';
         try {
           await this.followups.closeOpenForOrder(organizationId, updated.id, {
             outcome,
@@ -3075,7 +3295,9 @@ export class OrdersService {
     }
 
     // Best-effort auto SMS / follow-up — never fail the status change
-    void this.sms.tryAutoSmsOnStatusChange(organizationId, updated.id, status).catch(() => undefined);
+    void this.sms
+      .tryAutoSmsOnStatusChange(organizationId, updated.id, status)
+      .catch(() => undefined);
     void this.automations
       .tryAutoFollowupOnStatusChange(organizationId, updated.id, status)
       .catch(() => undefined);
@@ -3143,12 +3365,18 @@ export class OrdersService {
         ),
       };
     }
-    if (existing.incompleteAt && !existing.incompleteResolvedAt && status !== 'cancelled') {
+    if (
+      existing.incompleteAt &&
+      !existing.incompleteResolvedAt &&
+      status !== 'cancelled'
+    ) {
       const now = new Date();
       // Never before the lead itself, never in the future.
       const at =
         resolvedAt && resolvedAt <= now
-          ? new Date(Math.max(resolvedAt.getTime(), existing.incompleteAt.getTime()))
+          ? new Date(
+              Math.max(resolvedAt.getTime(), existing.incompleteAt.getTime()),
+            )
           : now;
       return {
         incompleteResolvedAt: at,
@@ -3192,10 +3420,13 @@ export class OrdersService {
 
     for (const row of lines) {
       const line = byId.get(row.lineItemId);
-      if (!line) throw new BadRequestException(`Unknown line item: ${row.lineItemId}`);
+      if (!line)
+        throw new BadRequestException(`Unknown line item: ${row.lineItemId}`);
       const addQty = Math.floor(row.quantity);
-      if (addQty <= 0) throw new BadRequestException('Return quantity must be positive');
-      const already = (line as { returnedQuantity?: number }).returnedQuantity ?? 0;
+      if (addQty <= 0)
+        throw new BadRequestException('Return quantity must be positive');
+      const already =
+        (line as { returnedQuantity?: number }).returnedQuantity ?? 0;
       const remaining = line.quantity - already;
       if (addQty > remaining) {
         throw new BadRequestException(
@@ -3240,9 +3471,13 @@ export class OrdersService {
         });
       }
 
-      const refreshed = await tx.orderItem.findMany({ where: { orderId: existing.id } });
+      const refreshed = await tx.orderItem.findMany({
+        where: { orderId: existing.id },
+      });
       const allReturned = refreshed.every(
-        (l) => ((l as { returnedQuantity?: number }).returnedQuantity ?? 0) >= l.quantity,
+        (l) =>
+          ((l as { returnedQuantity?: number }).returnedQuantity ?? 0) >=
+          l.quantity,
       );
       const nextStatus = allReturned ? 'returned' : 'pending_return';
 
@@ -3255,7 +3490,9 @@ export class OrdersService {
             create: {
               organizationId,
               type: 'note',
-              label: allReturned ? 'Return completed' : 'Partial return recorded',
+              label: allReturned
+                ? 'Return completed'
+                : 'Partial return recorded',
               description: deltas
                 .map((d) => `${d.productName} ×${d.addQty}`)
                 .join(', ')
@@ -3297,7 +3534,8 @@ export class OrdersService {
       if (existing.stockDeductedAt) {
         const restockLines = existing.lineItems
           .map((l) => {
-            const already = (l as { returnedQuantity?: number }).returnedQuantity ?? 0;
+            const already =
+              (l as { returnedQuantity?: number }).returnedQuantity ?? 0;
             const qty = Math.max(0, l.quantity - already);
             return {
               productId: l.productId,
@@ -3327,7 +3565,9 @@ export class OrdersService {
         where: { id: existing.id },
         data: {
           deletedAt: new Date(),
-          stockDeductedAt: existing.stockDeductedAt ? null : existing.stockDeductedAt,
+          stockDeductedAt: existing.stockDeductedAt
+            ? null
+            : existing.stockDeductedAt,
           stockRestockedOnDelete: Boolean(existing.stockDeductedAt),
           activities: {
             create: {
@@ -3358,8 +3598,13 @@ export class OrdersService {
     organizationId: string,
     ids: string[],
     actor: ActorLabel,
-  ): Promise<{ deleted: number; skipped: Array<{ id: string; reason: string }> }> {
-    const unique = [...new Set(ids.map((id) => id.trim()).filter(Boolean))].slice(0, 200);
+  ): Promise<{
+    deleted: number;
+    skipped: Array<{ id: string; reason: string }>;
+  }> {
+    const unique = [
+      ...new Set(ids.map((id) => id.trim()).filter(Boolean)),
+    ].slice(0, 200);
     const rows = await this.prisma.order.findMany({
       where: { organizationId, id: { in: unique }, deletedAt: null },
       select: { id: true, status: true },
@@ -3381,13 +3626,20 @@ export class OrdersService {
         await this.softDelete(organizationId, id, actor);
         deleted += 1;
       } catch (error) {
-        skipped.push({ id, reason: error instanceof Error ? error.message : 'Delete failed' });
+        skipped.push({
+          id,
+          reason: error instanceof Error ? error.message : 'Delete failed',
+        });
       }
     }
     return { deleted, skipped };
   }
 
-  async restoreDeleted(organizationId: string, orderId: string, actor: ActorLabel) {
+  async restoreDeleted(
+    organizationId: string,
+    orderId: string,
+    actor: ActorLabel,
+  ) {
     const existing = await this.prisma.order.findFirst({
       where: { organizationId, id: orderId, deletedAt: { not: null } },
       include: { lineItems: true },
@@ -3408,7 +3660,8 @@ export class OrdersService {
       );
       const cutLines = existing.lineItems
         .map((l) => {
-          const already = (l as { returnedQuantity?: number }).returnedQuantity ?? 0;
+          const already =
+            (l as { returnedQuantity?: number }).returnedQuantity ?? 0;
           const qty = Math.max(0, l.quantity - already);
           return {
             productId: l.productId,
@@ -3421,13 +3674,18 @@ export class OrdersService {
 
       await this.prisma.$transaction(async (tx) => {
         if (cutLines.length > 0) {
-          await this.inventory.applyOrderStockDeltas(tx, organizationId, cutLines, {
-            sign: -1,
-            orderNumber: existing.orderNumber,
-            orderId: existing.id,
-            actor: { userId: actor.userId, name: actor.name },
-            warehouseId,
-          });
+          await this.inventory.applyOrderStockDeltas(
+            tx,
+            organizationId,
+            cutLines,
+            {
+              sign: -1,
+              orderNumber: existing.orderNumber,
+              orderId: existing.id,
+              actor: { userId: actor.userId, name: actor.name },
+              warehouseId,
+            },
+          );
         }
         await tx.order.update({
           where: { id: existing.id },
@@ -3441,7 +3699,8 @@ export class OrdersService {
                 organizationId,
                 type: 'note',
                 label: 'Order restored from recycle bin',
-                description: 'Restored and stock re-held for fulfillment status',
+                description:
+                  'Restored and stock re-held for fulfillment status',
                 actorUserId: actor.userId ?? null,
                 actorName: actor.name ?? null,
               },
@@ -3498,9 +3757,24 @@ export class OrdersService {
         ...(search?.trim()
           ? {
               OR: [
-                { orderNumber: { contains: search.trim(), mode: 'insensitive' as const } },
-                { customerName: { contains: search.trim(), mode: 'insensitive' as const } },
-                { customerPhone: { contains: search.trim(), mode: 'insensitive' as const } },
+                {
+                  orderNumber: {
+                    contains: search.trim(),
+                    mode: 'insensitive' as const,
+                  },
+                },
+                {
+                  customerName: {
+                    contains: search.trim(),
+                    mode: 'insensitive' as const,
+                  },
+                },
+                {
+                  customerPhone: {
+                    contains: search.trim(),
+                    mode: 'insensitive' as const,
+                  },
+                },
               ],
             }
           : {}),
@@ -3541,10 +3815,16 @@ export class OrdersService {
       );
     if (statusOnly) {
       this.assertHoldRequiresFollowUpDate(input.status!, input.followUpDate);
-      return this.updateStatus(organizationId, existing.id, input.status, actor, {
-        fulfillmentWarehouseId: input.fulfillmentWarehouseId ?? undefined,
-        followUpDate: input.followUpDate,
-      });
+      return this.updateStatus(
+        organizationId,
+        existing.id,
+        input.status,
+        actor,
+        {
+          fulfillmentWarehouseId: input.fulfillmentWarehouseId ?? undefined,
+          followUpDate: input.followUpDate,
+        },
+      );
     }
 
     if (input.lineItems !== undefined && input.lineItems.length === 0) {
@@ -3573,10 +3853,14 @@ export class OrdersService {
     }
 
     if (
-      (input.attachmentNames !== undefined || input.attachmentUrls !== undefined) &&
-      (input.attachmentNames?.length ?? 0) !== (input.attachmentUrls?.length ?? 0)
+      (input.attachmentNames !== undefined ||
+        input.attachmentUrls !== undefined) &&
+      (input.attachmentNames?.length ?? 0) !==
+        (input.attachmentUrls?.length ?? 0)
     ) {
-      throw new BadRequestException('attachmentNames and attachmentUrls length must match');
+      throw new BadRequestException(
+        'attachmentNames and attachmentUrls length must match',
+      );
     }
 
     if (input.source) {
@@ -3590,13 +3874,17 @@ export class OrdersService {
     if (input.fulfillmentWarehouseId !== undefined) {
       if (
         existing.stockDeductedAt &&
-        (input.fulfillmentWarehouseId ?? null) !== existing.fulfillmentWarehouseId
+        (input.fulfillmentWarehouseId ?? null) !==
+          existing.fulfillmentWarehouseId
       ) {
         throw new BadRequestException(
           'Cannot change fulfillment warehouse after stock was deducted',
         );
       }
-      if (input.fulfillmentWarehouseId === null || input.fulfillmentWarehouseId === '') {
+      if (
+        input.fulfillmentWarehouseId === null ||
+        input.fulfillmentWarehouseId === ''
+      ) {
         nextFulfillmentWarehouseId = null;
       } else {
         await this.assertActiveWarehouse(
@@ -3686,10 +3974,13 @@ export class OrdersService {
       unitPrice: number;
     }>;
     const nextIncentiveFlags =
-      lineRows || input.discount !== undefined || input.deliveryCharge !== undefined
+      lineRows ||
+      input.discount !== undefined ||
+      input.deliveryCharge !== undefined
         ? this.deriveInboundIncentiveFlags({
             source: existing.source,
-            snapshot: (existing as { inboundOriginalSnapshot?: unknown }).inboundOriginalSnapshot,
+            snapshot: (existing as { inboundOriginalSnapshot?: unknown })
+              .inboundOriginalSnapshot,
             nextLines: nextLinesForFlags,
             nextAmount: amount,
           })
@@ -3732,8 +4023,8 @@ export class OrdersService {
       let nextStockDeductedAt: Date | null | undefined = undefined;
       const warehouseForStock =
         nextFulfillmentWarehouseId !== undefined
-          ? nextFulfillmentWarehouseId ?? undefined
-          : existing.fulfillmentWarehouseId ?? undefined;
+          ? (nextFulfillmentWarehouseId ?? undefined)
+          : (existing.fulfillmentWarehouseId ?? undefined);
 
       if (lineRows) {
         const stillNeedsStockHeld = STOCK_CUT_STATUSES.has(existing.status);
@@ -3741,7 +4032,8 @@ export class OrdersService {
         if (existing.stockDeductedAt) {
           const restockLines = existing.lineItems
             .map((l) => {
-              const already = (l as { returnedQuantity?: number }).returnedQuantity ?? 0;
+              const already =
+                (l as { returnedQuantity?: number }).returnedQuantity ?? 0;
               const qty = Math.max(0, l.quantity - already);
               return {
                 productId: l.productId,
@@ -3822,7 +4114,8 @@ export class OrdersService {
               ? input.altMobile.trim() || null
               : undefined,
           shippingAddress: input.shippingAddress?.trim() ?? undefined,
-          shippingArea: input.district || input.shippingArea ? shippingArea : undefined,
+          shippingArea:
+            input.district || input.shippingArea ? shippingArea : undefined,
           district:
             input.district !== undefined
               ? input.district.trim() || null
@@ -3833,11 +4126,15 @@ export class OrdersService {
             input.paymentMethod !== undefined ? paymentMethod : undefined,
           deliveryCharge:
             input.deliveryCharge !== undefined ? deliveryCharge : undefined,
-          discount: input.discount !== undefined || lineRows ? discount : undefined,
+          discount:
+            input.discount !== undefined || lineRows ? discount : undefined,
           paidAmount: input.paidAmount !== undefined ? paidAmount : undefined,
-          amount: lineRows || input.discount !== undefined || input.deliveryCharge !== undefined
-            ? amount
-            : undefined,
+          amount:
+            lineRows ||
+            input.discount !== undefined ||
+            input.deliveryCharge !== undefined
+              ? amount
+              : undefined,
           subtotal: lineRows ? subtotal : undefined,
           itemsCount: lineRows
             ? lineRows.reduce((sum, l) => sum + l.quantity, 0)
@@ -3861,10 +4158,15 @@ export class OrdersService {
               ? input.referenceNo.trim() || null
               : undefined,
           utmSource:
-            input.utmSource !== undefined ? input.utmSource.trim() || null : undefined,
-          utmId: input.utmId !== undefined ? input.utmId.trim() || null : undefined,
+            input.utmSource !== undefined
+              ? input.utmSource.trim() || null
+              : undefined,
+          utmId:
+            input.utmId !== undefined ? input.utmId.trim() || null : undefined,
           utmContent:
-            input.utmContent !== undefined ? input.utmContent.trim() || null : undefined,
+            input.utmContent !== undefined
+              ? input.utmContent.trim() || null
+              : undefined,
           utmCampaign:
             input.utmCampaign !== undefined
               ? input.utmCampaign.trim() || null
@@ -3883,7 +4185,9 @@ export class OrdersService {
                 : null
               : undefined,
           skipFollowup:
-            input.skipFollowup !== undefined ? Boolean(input.skipFollowup) : undefined,
+            input.skipFollowup !== undefined
+              ? Boolean(input.skipFollowup)
+              : undefined,
           couponCode:
             input.couponCode !== undefined
               ? input.couponCode.trim() || null
@@ -3971,9 +4275,13 @@ export class OrdersService {
                 : Math.floor(Number(input.carrybeeAreaId))
               : undefined,
           attachmentNames:
-            input.attachmentNames !== undefined ? input.attachmentNames : undefined,
+            input.attachmentNames !== undefined
+              ? input.attachmentNames
+              : undefined,
           attachmentUrls:
-            input.attachmentUrls !== undefined ? input.attachmentUrls : undefined,
+            input.attachmentUrls !== undefined
+              ? input.attachmentUrls
+              : undefined,
           activities:
             activityCreates.length > 0
               ? { create: activityCreates }
@@ -4009,7 +4317,9 @@ export class OrdersService {
                 ? input.customerEmail
                 : updated.customerEmail,
             altMobile:
-              input.altMobile !== undefined ? input.altMobile : updated.altMobile,
+              input.altMobile !== undefined
+                ? input.altMobile
+                : updated.altMobile,
             district:
               input.district !== undefined ? input.district : updated.district,
             area: updated.shippingArea,
@@ -4064,7 +4374,12 @@ export class OrdersService {
     }
 
     if (existing.status === 'hold' && input.followUpDate?.trim()) {
-      await this.upsertOrderFollowUpSchedule(organizationId, updated, input.followUpDate, actor);
+      await this.upsertOrderFollowUpSchedule(
+        organizationId,
+        updated,
+        input.followUpDate,
+        actor,
+      );
       this.orderRealtime.publish(organizationId, {
         reason: 'updated',
         orderId: updated.id,
@@ -4294,7 +4609,9 @@ export class OrdersService {
       // Never mask the original book/validation failure with a secondary Prisma error.
       this.logger.warn(
         `recordCourierSubmitFailure skipped for ${orderId}: ${
-          persistError instanceof Error ? persistError.message : String(persistError)
+          persistError instanceof Error
+            ? persistError.message
+            : String(persistError)
         }`,
       );
       // Fallback when client is stale but DB columns exist (post migrate).
@@ -4329,7 +4646,9 @@ export class OrdersService {
     courierProvider: string | null;
   }): void {
     if (order.deletedAt) {
-      throw new BadRequestException('Deleted orders cannot be booked — restore it first');
+      throw new BadRequestException(
+        'Deleted orders cannot be booked — restore it first',
+      );
     }
     if (order.status === 'cancelled') {
       throw new BadRequestException('Cancelled orders cannot be booked');
@@ -4397,20 +4716,30 @@ export class OrdersService {
       );
       const itemDescription = existing.lineItems
         .map((l) =>
-          l.variationLabel ? `${l.productName} (${l.variationLabel})` : l.productName,
+          l.variationLabel
+            ? `${l.productName} (${l.variationLabel})`
+            : l.productName,
         )
         .slice(0, 5)
         .join(', ')
         .slice(0, 200);
 
-      const itemWeightKg = await this.resolveCourierWeightKg(organizationId, existing);
+      const itemWeightKg = await this.resolveCourierWeightKg(
+        organizationId,
+        existing,
+      );
       const deliveryType = this.resolvePathaoDeliveryType(
-        (existing as { courierDeliveryType?: string | null }).courierDeliveryType,
+        (existing as { courierDeliveryType?: string | null })
+          .courierDeliveryType,
       );
 
       const storeId = await this.pathao.resolveStoreId(organizationId);
 
-      stockHeldNow = await this.holdStockForCourierBook(organizationId, existing, actor);
+      stockHeldNow = await this.holdStockForCourierBook(
+        organizationId,
+        existing,
+        actor,
+      );
 
       const booked = await this.pathao.createOrder(organizationId, {
         storeId,
@@ -4420,7 +4749,11 @@ export class OrdersService {
         recipientSecondaryPhone: (() => {
           const alt = existing.altMobile?.replace(/\D/g, '') ?? '';
           const normalized =
-            alt.length === 11 ? alt : alt.length === 10 ? `0${alt}` : alt.slice(-11);
+            alt.length === 11
+              ? alt
+              : alt.length === 10
+                ? `0${alt}`
+                : alt.slice(-11);
           return normalized.length === 11 ? normalized : undefined;
         })(),
         recipientAddress: address.slice(0, 220),
@@ -4476,14 +4809,24 @@ export class OrdersService {
       });
 
       // Stock already held — status move will not cut again.
-      return this.updateStatus(organizationId, existing.id, 'in_courier', actor);
+      return this.updateStatus(
+        organizationId,
+        existing.id,
+        'in_courier',
+        actor,
+      );
     } catch (error) {
       if (!existing.courierConsignmentId) {
-        await this.compensateFailedCourierBook(organizationId, existing, actor, {
-          stockHeldNow,
-          provider: 'pathao',
-          remoteConsignmentId,
-        });
+        await this.compensateFailedCourierBook(
+          organizationId,
+          existing,
+          actor,
+          {
+            stockHeldNow,
+            provider: 'pathao',
+            remoteConsignmentId,
+          },
+        );
         // "Already booked" is not a failed submit of an unbooked order.
         if (!isAlreadyBookedCourierError(error)) {
           await this.recordCourierSubmitFailure(
@@ -4542,7 +4885,10 @@ export class OrdersService {
     try {
       this.assertCourierBookable(existing);
       // Carrybee accepts address-only booking (city/zone optional — API auto-resolves).
-      if (!existing.shippingAddress?.trim() || existing.shippingAddress.trim().length < 10) {
+      if (
+        !existing.shippingAddress?.trim() ||
+        existing.shippingAddress.trim().length < 10
+      ) {
         throw new BadRequestException(
           'Shipping address must be at least 10 characters for Carrybee',
         );
@@ -4568,21 +4914,31 @@ export class OrdersService {
       );
       const itemDescription = existing.lineItems
         .map((l) =>
-          l.variationLabel ? `${l.productName} (${l.variationLabel})` : l.productName,
+          l.variationLabel
+            ? `${l.productName} (${l.variationLabel})`
+            : l.productName,
         )
         .slice(0, 5)
         .join(', ')
         .slice(0, 200);
 
-      const itemWeightKg = await this.resolveCourierWeightKg(organizationId, existing);
+      const itemWeightKg = await this.resolveCourierWeightKg(
+        organizationId,
+        existing,
+      );
       const itemWeightGrams = Math.max(1, Math.round(itemWeightKg * 1000));
       const deliveryType = this.resolveCarrybeeDeliveryType(
-        (existing as { courierDeliveryType?: string | null }).courierDeliveryType,
+        (existing as { courierDeliveryType?: string | null })
+          .courierDeliveryType,
       );
 
       const storeId = await this.carrybee.assertStoreReady(organizationId);
 
-      stockHeldNow = await this.holdStockForCourierBook(organizationId, existing, actor);
+      stockHeldNow = await this.holdStockForCourierBook(
+        organizationId,
+        existing,
+        actor,
+      );
 
       const booked = await this.carrybee.createOrder(organizationId, {
         storeId,
@@ -4592,7 +4948,11 @@ export class OrdersService {
         recipientSecondaryPhone: (() => {
           const alt = existing.altMobile?.replace(/\D/g, '') ?? '';
           const normalized =
-            alt.length === 11 ? alt : alt.length === 10 ? `0${alt}` : alt.slice(-11);
+            alt.length === 11
+              ? alt
+              : alt.length === 10
+                ? `0${alt}`
+                : alt.slice(-11);
           return normalized.length === 11 ? normalized : undefined;
         })(),
         recipientAddress: existing.shippingAddress.trim().slice(0, 200),
@@ -4648,14 +5008,24 @@ export class OrdersService {
       });
 
       // Stock already held — status move will not cut again.
-      return this.updateStatus(organizationId, existing.id, 'in_courier', actor);
+      return this.updateStatus(
+        organizationId,
+        existing.id,
+        'in_courier',
+        actor,
+      );
     } catch (error) {
       if (!existing.courierConsignmentId) {
-        await this.compensateFailedCourierBook(organizationId, existing, actor, {
-          stockHeldNow,
-          provider: 'carrybee',
-          remoteConsignmentId,
-        });
+        await this.compensateFailedCourierBook(
+          organizationId,
+          existing,
+          actor,
+          {
+            stockHeldNow,
+            provider: 'carrybee',
+            remoteConsignmentId,
+          },
+        );
         if (!isAlreadyBookedCourierError(error)) {
           await this.recordCourierSubmitFailure(
             existing.id,
@@ -4689,12 +5059,18 @@ export class OrdersService {
     });
     if (!existing) throw new NotFoundException('Order not found');
     if (!existing.courierConsignmentId || !existing.courierProvider) {
-      throw new BadRequestException('No courier booking to cancel on this order');
+      throw new BadRequestException(
+        'No courier booking to cancel on this order',
+      );
     }
 
-    const remote = await this.cancelRemoteCourierOrThrow(organizationId, existing, {
-      reason,
-    });
+    const remote = await this.cancelRemoteCourierOrThrow(
+      organizationId,
+      existing,
+      {
+        reason,
+      },
+    );
 
     await this.prisma.order.update({
       where: { id: existing.id },
@@ -4887,7 +5263,10 @@ export class OrdersService {
     );
   }
 
-  private isRemoteCourierCancelledStatus(status: string, slug?: string): boolean {
+  private isRemoteCourierCancelledStatus(
+    status: string,
+    slug?: string,
+  ): boolean {
     return isPathaoCancelledStatus(status, slug);
   }
 
@@ -4907,7 +5286,12 @@ export class OrdersService {
     for (const delay of delaysMs) {
       if (delay > 0) await this.sleep(delay);
       last = await this.pathao.getOrderInfo(organizationId, consignmentId);
-      if (this.isRemoteCourierCancelledStatus(last.orderStatus, last.orderStatusSlug)) {
+      if (
+        this.isRemoteCourierCancelledStatus(
+          last.orderStatus,
+          last.orderStatusSlug,
+        )
+      ) {
         return last;
       }
     }
@@ -4933,7 +5317,11 @@ export class OrdersService {
     try {
       if (provider === 'pathao') {
         try {
-          await this.pathao.cancelOrder(organizationId, consignmentId, opts.reason);
+          await this.pathao.cancelOrder(
+            organizationId,
+            consignmentId,
+            opts.reason,
+          );
         } catch (cancelErr) {
           const cancelMsg =
             cancelErr instanceof Error ? cancelErr.message : String(cancelErr);
@@ -4953,7 +5341,11 @@ export class OrdersService {
         }
         await this.waitForPathaoCancelled(organizationId, consignmentId);
       } else if (provider === 'carrybee') {
-        await this.carrybee.cancelOrder(organizationId, consignmentId, opts.reason);
+        await this.carrybee.cancelOrder(
+          organizationId,
+          consignmentId,
+          opts.reason,
+        );
         try {
           const details = await this.carrybee.getOrderDetails(
             organizationId,
@@ -5011,7 +5403,8 @@ export class OrdersService {
     amount: number,
   ): PaymentStatus {
     if (explicit) return explicit;
-    if (paymentMethod === 'paid' || (amount > 0 && paidAmount >= amount)) return 'paid';
+    if (paymentMethod === 'paid' || (amount > 0 && paidAmount >= amount))
+      return 'paid';
     if (paidAmount > 0) return 'partial';
     return 'cod';
   }
@@ -5030,7 +5423,11 @@ export class OrdersService {
         : undefined;
     const customPrefix =
       typeof rawPrefix === 'string'
-        ? rawPrefix.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
+        ? rawPrefix
+            .trim()
+            .toUpperCase()
+            .replace(/[^A-Z0-9]/g, '')
+            .slice(0, 8)
         : '';
     const prefix = `${customPrefix || 'ORD'}-${year}-`;
     const latest = await this.prisma.order.findFirst({
@@ -5151,7 +5548,8 @@ export class OrdersService {
       return order.fulfillmentWarehouseId;
     }
 
-    const warehouseId = trimmedOverride || order.fulfillmentWarehouseId || undefined;
+    const warehouseId =
+      trimmedOverride || order.fulfillmentWarehouseId || undefined;
     if (!warehouseId) {
       throw new BadRequestException(FULFILLMENT_WAREHOUSE_REQUIRED_MSG);
     }
@@ -5212,16 +5610,19 @@ export class OrdersService {
       assignedUserId:
         (row as { assignedUserId?: string | null }).assignedUserId ?? undefined,
       logisticAssignedUserId:
-        (row as { logisticAssignedUserId?: string | null }).logisticAssignedUserId ?? undefined,
+        (row as { logisticAssignedUserId?: string | null })
+          .logisticAssignedUserId ?? undefined,
       logisticAssignedAgentName:
-        (row as { logisticAssignedAgentName?: string | null }).logisticAssignedAgentName ??
-        undefined,
+        (row as { logisticAssignedAgentName?: string | null })
+          .logisticAssignedAgentName ?? undefined,
       shippingArea: row.shippingArea,
       incompleteReason:
         row.status === INCOMPLETE_ORDER_STATUS
-          ? (row as { incompleteReason?: string | null }).incompleteReason ?? 'other'
+          ? ((row as { incompleteReason?: string | null }).incompleteReason ??
+            'other')
           : undefined,
-      externalStatus: (row as { externalStatus?: string | null }).externalStatus ?? undefined,
+      externalStatus:
+        (row as { externalStatus?: string | null }).externalStatus ?? undefined,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
       followUpDueAt: dates?.followUpDueAt,
@@ -5229,6 +5630,12 @@ export class OrdersService {
       courierBookedAt: row.courierBookedAt
         ? row.courierBookedAt.toISOString()
         : undefined,
+      recoveredFromIncomplete: isRecoveredFromIncomplete(
+        row as {
+          incompleteResolvedAt?: Date | null;
+          incompleteResolvedVia?: string | null;
+        },
+      ),
       products: (row.lineItems ?? []).map((l) => ({
         name: l.productName,
         variationLabel: l.variationLabel ?? undefined,
@@ -5245,25 +5652,36 @@ export class OrdersService {
       hasNote: Boolean(row.notes?.trim()),
       lastNotePreview: row.notes?.trim() || undefined,
       courierProvider:
-        (row as { courierProvider?: string | null }).courierProvider ?? undefined,
-      courierStatus: (row as { courierStatus?: string | null }).courierStatus ?? undefined,
+        (row as { courierProvider?: string | null }).courierProvider ??
+        undefined,
+      courierStatus:
+        (row as { courierStatus?: string | null }).courierStatus ?? undefined,
       courierStatusSlug:
-        (row as { courierStatusSlug?: string | null }).courierStatusSlug ?? undefined,
+        (row as { courierStatusSlug?: string | null }).courierStatusSlug ??
+        undefined,
       courierConsignmentId:
-        (row as { courierConsignmentId?: string | null }).courierConsignmentId ?? undefined,
+        (row as { courierConsignmentId?: string | null })
+          .courierConsignmentId ?? undefined,
       courierSubmitFailed: Boolean(
-        (row as { courierSubmitFailedAt?: Date | null }).courierSubmitFailedAt ||
-          (row as { courierSubmitError?: string | null }).courierSubmitError?.trim(),
+        (row as { courierSubmitFailedAt?: Date | null })
+          .courierSubmitFailedAt ||
+          (
+            row as { courierSubmitError?: string | null }
+          ).courierSubmitError?.trim(),
       ),
       courierSubmitError:
-        (row as { courierSubmitError?: string | null }).courierSubmitError?.trim() || undefined,
+        (
+          row as { courierSubmitError?: string | null }
+        ).courierSubmitError?.trim() || undefined,
       fulfillmentWarehouseId:
-        (row as { fulfillmentWarehouseId?: string | null }).fulfillmentWarehouseId ??
-        (row as { fulfillmentWarehouse?: { id: string } | null }).fulfillmentWarehouse?.id ??
+        (row as { fulfillmentWarehouseId?: string | null })
+          .fulfillmentWarehouseId ??
+        (row as { fulfillmentWarehouse?: { id: string } | null })
+          .fulfillmentWarehouse?.id ??
         undefined,
       fulfillmentWarehouseName:
-        (row as { fulfillmentWarehouse?: { name: string } | null }).fulfillmentWarehouse
-          ?.name ?? undefined,
+        (row as { fulfillmentWarehouse?: { name: string } | null })
+          .fulfillmentWarehouse?.name ?? undefined,
       stockDeducted: Boolean(
         (row as { stockDeductedAt?: Date | null }).stockDeductedAt,
       ),
@@ -5281,82 +5699,82 @@ export class OrdersService {
 
   private toDetail(
     row: {
-    id: string;
-    orderNumber: string;
-    status: string;
-    customerName: string;
-    customerPhone: string;
-    customerEmail: string | null;
-    altMobile?: string | null;
-    source: string;
-    itemsCount: number;
-    subtotal: number;
-    discount: number;
-    deliveryCharge: number;
-    amount: number;
-    paidAmount?: number;
-    paymentStatus: string;
-    paymentMethod?: string | null;
-    assignedAgentName: string | null;
-    shippingArea: string;
-    shippingAddress: string | null;
-    district?: string | null;
-    notes: string | null;
-    customerNote?: string | null;
-    courierNote?: string | null;
-    packingNote?: string | null;
-    referenceNo?: string | null;
-    skipFollowup?: boolean;
-    couponCode?: string | null;
-    customerTag?: string | null;
-    orderTag?: string | null;
-    pathaoCity?: string | null;
-    pathaoZone?: string | null;
-    pathaoArea?: string | null;
-    pathaoCityId?: number | null;
-    pathaoZoneId?: number | null;
-    pathaoAreaId?: number | null;
-    carrybeeCity?: string | null;
-    carrybeeZone?: string | null;
-    carrybeeArea?: string | null;
-    carrybeeCityId?: number | null;
-    carrybeeZoneId?: number | null;
-    carrybeeAreaId?: number | null;
-    courierProvider?: string | null;
-    courierConsignmentId?: string | null;
-    courierTrackingCode?: string | null;
-    courierCollectAmount?: number | null;
-    courierBookedAt?: Date | null;
-    courierStatus?: string | null;
-    courierStatusSlug?: string | null;
-    courierStatusSyncedAt?: Date | null;
-    attachmentNames?: string[];
-    attachmentUrls?: string[];
-    stockDeductedAt?: Date | null;
-    leadId: string | null;
-    createdAt: Date;
-    updatedAt: Date;
-    lineItems: Array<{
       id: string;
-      productId?: string | null;
-      variantId?: string | null;
-      productName: string;
-      variationLabel?: string | null;
-      sku: string | null;
-      quantity: number;
-      unitPrice: number;
-      discount?: number;
-      lineTotal: number;
-    }>;
-    activities: Array<{
-      id: string;
-      type: string;
-      label: string;
-      description: string | null;
-      actorName: string | null;
+      orderNumber: string;
+      status: string;
+      customerName: string;
+      customerPhone: string;
+      customerEmail: string | null;
+      altMobile?: string | null;
+      source: string;
+      itemsCount: number;
+      subtotal: number;
+      discount: number;
+      deliveryCharge: number;
+      amount: number;
+      paidAmount?: number;
+      paymentStatus: string;
+      paymentMethod?: string | null;
+      assignedAgentName: string | null;
+      shippingArea: string;
+      shippingAddress: string | null;
+      district?: string | null;
+      notes: string | null;
+      customerNote?: string | null;
+      courierNote?: string | null;
+      packingNote?: string | null;
+      referenceNo?: string | null;
+      skipFollowup?: boolean;
+      couponCode?: string | null;
+      customerTag?: string | null;
+      orderTag?: string | null;
+      pathaoCity?: string | null;
+      pathaoZone?: string | null;
+      pathaoArea?: string | null;
+      pathaoCityId?: number | null;
+      pathaoZoneId?: number | null;
+      pathaoAreaId?: number | null;
+      carrybeeCity?: string | null;
+      carrybeeZone?: string | null;
+      carrybeeArea?: string | null;
+      carrybeeCityId?: number | null;
+      carrybeeZoneId?: number | null;
+      carrybeeAreaId?: number | null;
+      courierProvider?: string | null;
+      courierConsignmentId?: string | null;
+      courierTrackingCode?: string | null;
+      courierCollectAmount?: number | null;
+      courierBookedAt?: Date | null;
+      courierStatus?: string | null;
+      courierStatusSlug?: string | null;
+      courierStatusSyncedAt?: Date | null;
+      attachmentNames?: string[];
+      attachmentUrls?: string[];
+      stockDeductedAt?: Date | null;
+      leadId: string | null;
       createdAt: Date;
-    }>;
-  },
+      updatedAt: Date;
+      lineItems: Array<{
+        id: string;
+        productId?: string | null;
+        variantId?: string | null;
+        productName: string;
+        variationLabel?: string | null;
+        sku: string | null;
+        quantity: number;
+        unitPrice: number;
+        discount?: number;
+        lineTotal: number;
+      }>;
+      activities: Array<{
+        id: string;
+        type: string;
+        label: string;
+        description: string | null;
+        actorName: string | null;
+        createdAt: Date;
+      }>;
+    },
     imageByProductId?: Map<string, string | undefined>,
   ): OrderDetail {
     const names = row.attachmentNames ?? [];
@@ -5390,16 +5808,24 @@ export class OrdersService {
       orderTag: row.orderTag ?? undefined,
       utmSource: (row as { utmSource?: string | null }).utmSource ?? undefined,
       utmId: (row as { utmId?: string | null }).utmId ?? undefined,
-      utmContent: (row as { utmContent?: string | null }).utmContent ?? undefined,
-      utmCampaign: (row as { utmCampaign?: string | null }).utmCampaign ?? undefined,
+      utmContent:
+        (row as { utmContent?: string | null }).utmContent ?? undefined,
+      utmCampaign:
+        (row as { utmCampaign?: string | null }).utmCampaign ?? undefined,
       utmMedium: (row as { utmMedium?: string | null }).utmMedium ?? undefined,
-      landingUrl: (row as { landingUrl?: string | null }).landingUrl ?? undefined,
-      referrerUrl: (row as { referrerUrl?: string | null }).referrerUrl ?? undefined,
+      landingUrl:
+        (row as { landingUrl?: string | null }).landingUrl ?? undefined,
+      referrerUrl:
+        (row as { referrerUrl?: string | null }).referrerUrl ?? undefined,
       incompleteAt:
-        (row as { incompleteAt?: Date | null }).incompleteAt?.toISOString() ?? undefined,
-      courierWeightKg: (row as { courierWeightKg?: number | null }).courierWeightKg ?? undefined,
+        (row as { incompleteAt?: Date | null }).incompleteAt?.toISOString() ??
+        undefined,
+      courierWeightKg:
+        (row as { courierWeightKg?: number | null }).courierWeightKg ??
+        undefined,
       courierDeliveryType: (() => {
-        const v = (row as { courierDeliveryType?: string | null }).courierDeliveryType;
+        const v = (row as { courierDeliveryType?: string | null })
+          .courierDeliveryType;
         return v === 'express' || v === 'normal' ? v : undefined;
       })(),
       pathaoCity: row.pathaoCity ?? undefined,
@@ -5423,24 +5849,35 @@ export class OrdersService {
       courierStatusSlug: row.courierStatusSlug ?? undefined,
       courierStatusSyncedAt: row.courierStatusSyncedAt?.toISOString(),
       courierSubmitFailed: Boolean(
-        (row as { courierSubmitFailedAt?: Date | null }).courierSubmitFailedAt ||
-          (row as { courierSubmitError?: string | null }).courierSubmitError?.trim(),
+        (row as { courierSubmitFailedAt?: Date | null })
+          .courierSubmitFailedAt ||
+          (
+            row as { courierSubmitError?: string | null }
+          ).courierSubmitError?.trim(),
       ),
       courierSubmitError:
-        (row as { courierSubmitError?: string | null }).courierSubmitError?.trim() || undefined,
+        (
+          row as { courierSubmitError?: string | null }
+        ).courierSubmitError?.trim() || undefined,
       attachments: attachments.length > 0 ? attachments : undefined,
       stockDeducted: Boolean(row.stockDeductedAt),
-      clientIp: (row as { clientIp?: string | null }).clientIp?.trim() || undefined,
+      clientIp:
+        (row as { clientIp?: string | null }).clientIp?.trim() || undefined,
       assignedUserId:
         (row as { assignedUserId?: string | null }).assignedUserId?.trim() ||
         undefined,
       orderCreditUserId:
-        (row as { orderCreditUserId?: string | null }).orderCreditUserId?.trim() || undefined,
+        (
+          row as { orderCreditUserId?: string | null }
+        ).orderCreditUserId?.trim() || undefined,
       orderCreditAgentName:
-        (row as { orderCreditAgentName?: string | null }).orderCreditAgentName?.trim() ||
-        undefined,
+        (
+          row as { orderCreditAgentName?: string | null }
+        ).orderCreditAgentName?.trim() || undefined,
       orderCreditedAt:
-        (row as { orderCreditedAt?: Date | null }).orderCreditedAt?.toISOString() || undefined,
+        (
+          row as { orderCreditedAt?: Date | null }
+        ).orderCreditedAt?.toISOString() || undefined,
       incentiveFlags: (() => {
         const raw = (row as { incentiveFlags?: unknown }).incentiveFlags as
           | { crossSell?: boolean; upsell?: boolean }
@@ -5457,7 +5894,8 @@ export class OrdersService {
         productName: l.productName,
         sku: l.sku ?? undefined,
         quantity: l.quantity,
-        returnedQuantity: (l as { returnedQuantity?: number }).returnedQuantity ?? 0,
+        returnedQuantity:
+          (l as { returnedQuantity?: number }).returnedQuantity ?? 0,
         unitPrice: l.unitPrice,
         lineTotal: l.lineTotal,
         productId: l.productId ?? undefined,
@@ -5531,7 +5969,14 @@ export class OrdersService {
 
   private mapTimelineType(
     type: string,
-  ): 'created' | 'confirmed' | 'hold' | 'cancelled' | 'delivered' | 'note' | 'assigned' {
+  ):
+    | 'created'
+    | 'confirmed'
+    | 'hold'
+    | 'cancelled'
+    | 'delivered'
+    | 'note'
+    | 'assigned' {
     if (
       type === 'created' ||
       type === 'confirmed' ||
@@ -5557,7 +6002,11 @@ function resolveCreatedAtFilter(
   return resolveZonedDateFilter({ dateRange, dateFrom, dateTo, timeZone });
 }
 
-const AGENT_SUMMARY_DELIVERED = new Set(['delivered', 'completed', 'partial_delivered']);
+const AGENT_SUMMARY_DELIVERED = new Set([
+  'delivered',
+  'completed',
+  'partial_delivered',
+]);
 const AGENT_SUMMARY_RETURNED = new Set(['returned', 'pending_return']);
 const AGENT_SUMMARY_CANCELLED = new Set(['cancelled']);
 
@@ -5587,7 +6036,11 @@ function addAgentSummaryOrders(
   row.orders += count;
   row.amount += amount;
   row.deliveryCharge += deliveryCharge;
-  const cell = row.byStatus[status] ?? { count: 0, amount: 0, deliveryCharge: 0 };
+  const cell = row.byStatus[status] ?? {
+    count: 0,
+    amount: 0,
+    deliveryCharge: 0,
+  };
   cell.count += count;
   cell.amount += amount;
   cell.deliveryCharge += deliveryCharge;
@@ -5597,7 +6050,10 @@ function addAgentSummaryOrders(
   if (AGENT_SUMMARY_CANCELLED.has(status)) row.cancelled += count;
 }
 
-function mergeAgentSummaryRow(into: OrderAgentSummaryRow, from: OrderAgentSummaryRow): void {
+function mergeAgentSummaryRow(
+  into: OrderAgentSummaryRow,
+  from: OrderAgentSummaryRow,
+): void {
   into.orders += from.orders;
   into.amount += from.amount;
   into.deliveryCharge += from.deliveryCharge;
@@ -5608,7 +6064,11 @@ function mergeAgentSummaryRow(into: OrderAgentSummaryRow, from: OrderAgentSummar
   into.returned += from.returned;
   into.cancelled += from.cancelled;
   for (const [status, cell] of Object.entries(from.byStatus)) {
-    const target = into.byStatus[status] ?? { count: 0, amount: 0, deliveryCharge: 0 };
+    const target = into.byStatus[status] ?? {
+      count: 0,
+      amount: 0,
+      deliveryCharge: 0,
+    };
     target.count += cell.count;
     target.amount += cell.amount;
     target.deliveryCharge += cell.deliveryCharge;

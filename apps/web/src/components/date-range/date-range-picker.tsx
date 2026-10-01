@@ -67,8 +67,7 @@ export function DateRangePicker({
   const months = isMobile ? 1 : numberOfMonths;
 
   const presets = React.useMemo(
-    () =>
-      DATE_RANGE_PRESETS.filter((p) => allowAllTime || p.id !== 'all_time'),
+    () => DATE_RANGE_PRESETS.filter((p) => allowAllTime || p.id !== 'all_time'),
     [allowAllTime],
   );
 
@@ -80,7 +79,11 @@ export function DateRangePicker({
 
   const label = value?.from ? formatDateRangeLabel(value) : placeholder;
   const footerLabel = formatDateRangeLabelLong(
-    draft?.from && draft?.to ? draft : activePreset === 'all_time' ? undefined : draft,
+    draft?.from && draft?.to
+      ? draft
+      : activePreset === 'all_time'
+        ? undefined
+        : draft,
   );
 
   function commit(next: DateRange | undefined, preset: DateRangePresetId) {
@@ -125,7 +128,9 @@ export function DateRangePicker({
           size={size}
           className={cn(
             'w-full justify-start gap-2 font-normal text-foreground',
-            fullWidth ? cn(FORM_CONTROL_HEIGHT_CLASS, 'min-w-0 px-3') : 'sm:w-auto',
+            fullWidth
+              ? cn(FORM_CONTROL_HEIGHT_CLASS, 'min-w-0 px-3')
+              : 'sm:w-auto',
             !value?.from && 'text-muted-foreground',
             className,
           )}
@@ -171,14 +176,21 @@ export function DateRangePicker({
             <div className="flex flex-col gap-2 border-t px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs text-muted-foreground">{footerLabel}</p>
               <div className="flex justify-end gap-2">
-                <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setOpen(false)}
+                >
                   Cancel
                 </Button>
                 <Button
                   type="button"
                   size="sm"
                   onClick={handleApply}
-                  disabled={activePreset === 'custom' && !(draft?.from && draft?.to)}
+                  disabled={
+                    activePreset === 'custom' && !(draft?.from && draft?.to)
+                  }
                 >
                   Apply
                 </Button>

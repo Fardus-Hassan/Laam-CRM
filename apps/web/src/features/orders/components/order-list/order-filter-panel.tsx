@@ -14,13 +14,16 @@ import { FormSearchSelect } from '@/components/form/form-search-select';
 import { FormSelect } from '@/components/form/form-select';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import type { OrderListQuery, OrderSource, PaymentStatus, OrderStatusType } from '@laam/types';
+import type {
+  OrderListQuery,
+  OrderSource,
+  PaymentStatus,
+  OrderStatusType,
+} from '@laam/types';
 import { ORDER_SOURCE_LABELS } from '@/features/orders/config/order-status';
 import { getOrderStatusSelectOptions } from '@/features/orders/lib/order-status-hierarchy';
 import { ordersApi } from '@/features/orders/api/orders-api';
-import {
-  ORDER_SECTION_GRID_GAP,
-} from '@/features/orders/components/create-order/section-layout';
+import { ORDER_SECTION_GRID_GAP } from '@/features/orders/components/create-order/section-layout';
 import {
   loadOrderFilterPresets,
   saveOrderFilterPreset,
@@ -55,6 +58,7 @@ export type OrderFilterValues = Pick<
   | 'excludeSource'
   | 'excludeCourier'
   | 'websiteStoreIds'
+  | 'recoveredFromIncomplete'
   | 'paymentStatus'
   | 'courier'
   | 'courierStatusSlug'
@@ -82,6 +86,7 @@ const EMPTY_FILTERS: OrderFilterValues = {
   excludeSource: undefined,
   excludeCourier: undefined,
   websiteStoreIds: undefined,
+  recoveredFromIncomplete: undefined,
   paymentStatus: undefined,
   courier: undefined,
   courierStatusSlug: undefined,
@@ -101,11 +106,18 @@ const EMPTY_FILTERS: OrderFilterValues = {
   status: undefined,
 };
 
+const RECOVERY_OPTIONS = [
+  { value: '', label: 'All orders' },
+  { value: 'recovered', label: 'Recovered from Incomplete' },
+];
+
 type OrderFilterPanelProps = {
   values: OrderFilterValues;
   onChange: (values: OrderFilterValues) => void;
   onClear?: () => void;
   hideStatus?: boolean;
+  /** Incomplete queue: rows are not orders yet, so recovery does not apply. */
+  hideRecovered?: boolean;
   search?: string;
   /** Floating popover chrome (header + scroll). Default: inline collapsible. */
   variant?: 'inline' | 'popover';
@@ -119,6 +131,7 @@ export function OrderFilterPanel({
   onChange,
   onClear,
   hideStatus,
+  hideRecovered,
   search,
   variant = 'inline',
   onClose,
@@ -130,7 +143,10 @@ export function OrderFilterPanel({
   const [courierStatusOptions, setCourierStatusOptions] = React.useState<
     Array<{ value: string; label: string }>
   >(() =>
-    buildCourierStatusFilterOptions([], []).map((o) => ({ value: o.value, label: o.label })),
+    buildCourierStatusFilterOptions([], []).map((o) => ({
+      value: o.value,
+      label: o.label,
+    })),
   );
   const [districtOptions, setDistrictOptions] = React.useState<
     Array<{ value: string; label: string }>
@@ -205,7 +221,9 @@ export function OrderFilterPanel({
         setProductOptions(
           (res.items ?? []).map((product) => ({
             value: product.id,
-            label: product.sku ? `${product.name} (${product.sku})` : product.name,
+            label: product.sku
+              ? `${product.name} (${product.sku})`
+              : product.name,
           })),
         );
       })
@@ -229,13 +247,20 @@ export function OrderFilterPanel({
     ])
       .then(([pathaoMaps, carrybeeMaps]) => {
         if (cancelled) return;
-        const options = buildCourierStatusFilterOptions(pathaoMaps, carrybeeMaps);
-        setCourierStatusOptions(options.map((o) => ({ value: o.value, label: o.label })));
+        const options = buildCourierStatusFilterOptions(
+          pathaoMaps,
+          carrybeeMaps,
+        );
+        setCourierStatusOptions(
+          options.map((o) => ({ value: o.value, label: o.label })),
+        );
       })
       .catch(() => {
         if (cancelled) return;
         const options = buildCourierStatusFilterOptions([], []);
-        setCourierStatusOptions(options.map((o) => ({ value: o.value, label: o.label })));
+        setCourierStatusOptions(
+          options.map((o) => ({ value: o.value, label: o.label })),
+        );
       });
     return () => {
       cancelled = true;
@@ -279,10 +304,12 @@ export function OrderFilterPanel({
 
   const statusOptions = getOrderStatusSelectOptions();
 
-  const sourceOptions = Object.entries(ORDER_SOURCE_LABELS).map(([value, label]) => ({
-    value,
-    label,
-  }));
+  const sourceOptions = Object.entries(ORDER_SOURCE_LABELS).map(
+    ([value, label]) => ({
+      value,
+      label,
+    }),
+  );
 
   const employeeOptions = [
     ...teamUsers.map((u) => ({
@@ -293,7 +320,12 @@ export function OrderFilterPanel({
   ];
 
   const fields = (
-    <div className={cn('grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4', ORDER_SECTION_GRID_GAP)}>
+    <div
+      className={cn(
+        'grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4',
+        ORDER_SECTION_GRID_GAP,
+      )}
+    >
       <FormField label="Order Created At">
         <DateRangePicker
           align="start"
@@ -329,7 +361,9 @@ export function OrderFilterPanel({
             (values.courierDateRange &&
             values.courierDateRange !== 'all_time' &&
             values.courierDateRange !== 'custom'
-              ? resolvePresetToRange(values.courierDateRange as DateRangePresetId)
+              ? resolvePresetToRange(
+                  values.courierDateRange as DateRangePresetId,
+                )
               : undefined)
           }
           preset={(values.courierDateRange as DateRangePresetId) ?? 'all_time'}
@@ -337,7 +371,8 @@ export function OrderFilterPanel({
             const preset = detectDateRangePreset(range);
             const q = presetToOrderQuery(preset, range);
             patch({
-              courierDateRange: q.dateRange as OrderFilterValues['courierDateRange'],
+              courierDateRange:
+                q.dateRange as OrderFilterValues['courierDateRange'],
               courierDateFrom: q.dateFrom,
               courierDateTo: q.dateTo,
             });
@@ -350,7 +385,9 @@ export function OrderFilterPanel({
             <FormSearchSelect
               value={values.status ?? ''}
               onChange={(status) =>
-                patch({ status: (status || undefined) as OrderStatusType | undefined })
+                patch({
+                  status: (status || undefined) as OrderStatusType | undefined,
+                })
               }
               options={statusOptions}
               placeholder="All"
@@ -373,7 +410,9 @@ export function OrderFilterPanel({
           <FormSearchSelect
             value={values.source ?? ''}
             onChange={(source) =>
-              patch({ source: (source || undefined) as OrderSource | undefined })
+              patch({
+                source: (source || undefined) as OrderSource | undefined,
+              })
             }
             options={sourceOptions}
             placeholder="All"
@@ -390,11 +429,30 @@ export function OrderFilterPanel({
           </label>
         </div>
       </FormField>
+      {hideRecovered ? null : (
+        <FormField label="Recovery">
+          <FormSearchSelect
+            value={values.recoveredFromIncomplete ? 'recovered' : ''}
+            onChange={(v) =>
+              patch({
+                recoveredFromIncomplete: v === 'recovered' ? true : undefined,
+              })
+            }
+            options={RECOVERY_OPTIONS}
+            placeholder="All orders"
+            searchable={false}
+          />
+        </FormField>
+      )}
       {websiteStoreFilterOptions.length ? (
         <FormField label="Website / Store">
           <FormMultiSelect
-            value={values.websiteStoreIds ? values.websiteStoreIds.split(',') : []}
-            onChange={(ids) => patch({ websiteStoreIds: ids.length ? ids.join(',') : undefined })}
+            value={
+              values.websiteStoreIds ? values.websiteStoreIds.split(',') : []
+            }
+            onChange={(ids) =>
+              patch({ websiteStoreIds: ids.length ? ids.join(',') : undefined })
+            }
             options={websiteStoreFilterOptions}
             placeholder="All sites"
             searchPlaceholder="Search sites…"
@@ -488,17 +546,25 @@ export function OrderFilterPanel({
           <FormField label="Pathao city">
             <FormSearchSelect
               value={values.pathaoCity ?? ''}
-              onChange={(pathaoCity) => patch({ pathaoCity: pathaoCity || undefined })}
+              onChange={(pathaoCity) =>
+                patch({ pathaoCity: pathaoCity || undefined })
+              }
               options={pathaoCityOptions}
-              placeholder={pathaoCityOptions.length ? 'All' : 'No Pathao cities yet'}
+              placeholder={
+                pathaoCityOptions.length ? 'All' : 'No Pathao cities yet'
+              }
             />
           </FormField>
           <FormField label="Pathao zone">
             <FormSearchSelect
               value={values.pathaoZone ?? ''}
-              onChange={(pathaoZone) => patch({ pathaoZone: pathaoZone || undefined })}
+              onChange={(pathaoZone) =>
+                patch({ pathaoZone: pathaoZone || undefined })
+              }
               options={pathaoZoneOptions}
-              placeholder={pathaoZoneOptions.length ? 'All' : 'No Pathao zones yet'}
+              placeholder={
+                pathaoZoneOptions.length ? 'All' : 'No Pathao zones yet'
+              }
             />
           </FormField>
         </>
@@ -508,7 +574,9 @@ export function OrderFilterPanel({
           value={values.paymentStatus ?? ''}
           onChange={(paymentStatus) =>
             patch({
-              paymentStatus: (paymentStatus || undefined) as PaymentStatus | undefined,
+              paymentStatus: (paymentStatus || undefined) as
+                | PaymentStatus
+                | undefined,
             })
           }
           options={[
@@ -526,7 +594,9 @@ export function OrderFilterPanel({
           onChange={(noteStatus) =>
             patch({
               noteStatus:
-                noteStatus === 'all' ? undefined : (noteStatus as 'has_note' | 'no_note'),
+                noteStatus === 'all'
+                  ? undefined
+                  : (noteStatus as 'has_note' | 'no_note'),
             })
           }
           options={[
@@ -544,7 +614,10 @@ export function OrderFilterPanel({
           value={values.amountMin ?? ''}
           onChange={(event) =>
             patch({
-              amountMin: event.target.value === '' ? undefined : Number(event.target.value),
+              amountMin:
+                event.target.value === ''
+                  ? undefined
+                  : Number(event.target.value),
             })
           }
           placeholder="0"
@@ -557,7 +630,10 @@ export function OrderFilterPanel({
           value={values.amountMax ?? ''}
           onChange={(event) =>
             patch({
-              amountMax: event.target.value === '' ? undefined : Number(event.target.value),
+              amountMax:
+                event.target.value === ''
+                  ? undefined
+                  : Number(event.target.value),
             })
           }
           placeholder="Any"
@@ -604,7 +680,12 @@ export function OrderFilterPanel({
             placeholder="View name"
           />
         </FormField>
-        <Button type="button" size="sm" variant="secondary" onClick={handleSavePreset}>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          onClick={handleSavePreset}
+        >
           Save
         </Button>
       </div>

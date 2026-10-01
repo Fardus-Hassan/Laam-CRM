@@ -745,6 +745,9 @@ function orderMatchesFilters(order: OrderDetail, query: OrderListQuery): boolean
   if (query.paymentStatus && order.paymentStatus !== query.paymentStatus) {
     return false;
   }
+  if (query.recoveredFromIncomplete && !order.recoveredFromIncomplete) {
+    return false;
+  }
   if (query.employee && order.assignedAgentName !== query.employee) {
     return false;
   }

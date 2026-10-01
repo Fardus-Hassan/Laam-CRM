@@ -15,7 +15,12 @@ export const orderSourceSchema = z.enum([
 
 export type OrderSource = z.infer<typeof orderSourceSchema>;
 
-export const paymentStatusSchema = z.enum(['cod', 'paid', 'partial', 'refunded']);
+export const paymentStatusSchema = z.enum([
+  'cod',
+  'paid',
+  'partial',
+  'refunded',
+]);
 
 export type PaymentStatus = z.infer<typeof paymentStatusSchema>;
 
@@ -28,7 +33,9 @@ export const orderListProductPreviewSchema = z.object({
   variationLabel: z.string().optional(),
 });
 
-export type OrderListProductPreview = z.infer<typeof orderListProductPreviewSchema>;
+export type OrderListProductPreview = z.infer<
+  typeof orderListProductPreviewSchema
+>;
 
 /** Phone-wise delivery trust score shown in the orders Courier column. */
 export const orderCourierStatsSchema = z.object({
@@ -76,6 +83,8 @@ export const orderListItemSchema = z.object({
   followUpSetAt: z.string().optional(),
   /** When courier consignment was booked. */
   courierBookedAt: z.string().optional(),
+  /** Team turned this Incomplete lead into a real order. */
+  recoveredFromIncomplete: z.boolean().optional(),
   /** Present on live list responses for the orders table. */
   products: z.array(orderListProductPreviewSchema).optional(),
   shippingAddress: z.string().optional(),
@@ -140,7 +149,9 @@ export const returnOrderLinesPayloadSchema = z.object({
     .min(1),
 });
 
-export type ReturnOrderLinesPayload = z.infer<typeof returnOrderLinesPayloadSchema>;
+export type ReturnOrderLinesPayload = z.infer<
+  typeof returnOrderLinesPayloadSchema
+>;
 
 export const orderAttachmentSchema = z.object({
   id: z.string(),
@@ -154,7 +165,15 @@ export type OrderAttachment = z.infer<typeof orderAttachmentSchema>;
 
 export const orderTimelineEventSchema = z.object({
   id: z.string(),
-  type: z.enum(['created', 'confirmed', 'hold', 'cancelled', 'delivered', 'note', 'assigned']),
+  type: z.enum([
+    'created',
+    'confirmed',
+    'hold',
+    'cancelled',
+    'delivered',
+    'note',
+    'assigned',
+  ]),
   label: z.string(),
   description: z.string().optional(),
   timestamp: z.string(),
@@ -257,6 +276,8 @@ export const orderListQuerySchema = z.object({
   excludeCourier: z.boolean().optional(),
   /** Comma-separated connected store ids (Settings → Website integrations). */
   websiteStoreIds: z.string().optional(),
+  /** Only orders the team recovered from Incomplete (shopper self-completes excluded). */
+  recoveredFromIncomplete: z.boolean().optional(),
   /** IANA zone the date filters are meant in (browser zone). Defaults to the business zone. */
   tz: z.string().max(64).optional(),
   paymentStatus: paymentStatusSchema.optional(),
@@ -316,7 +337,10 @@ export const orderListQuerySchema = z.object({
 
 export type OrderListQuery = z.infer<typeof orderListQuerySchema>;
 /** List filters without paging / sort — what summaries over the list accept. */
-export type OrderListFilters = Omit<OrderListQuery, 'page' | 'pageSize' | 'sortBy' | 'sortDir'>;
+export type OrderListFilters = Omit<
+  OrderListQuery,
+  'page' | 'pageSize' | 'sortBy' | 'sortDir'
+>;
 
 // ── Incomplete orders ───────────────────────────────────────────────────────
 
@@ -360,7 +384,10 @@ const ymdString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 
 export const incompleteReportQuerySchema = z
   .object({ from: ymdString, to: ymdString })
-  .refine((v) => v.from <= v.to, { message: 'From must be on or before To', path: ['to'] });
+  .refine((v) => v.from <= v.to, {
+    message: 'From must be on or before To',
+    path: ['to'],
+  });
 export type IncompleteReportQuery = z.infer<typeof incompleteReportQuerySchema>;
 
 export const incompleteReportSchema = z.object({
@@ -431,13 +458,17 @@ export type IncompleteSyncStatus = z.infer<typeof incompleteSyncStatusSchema>;
 export const bulkDeleteIncompletePayloadSchema = z
   .object({ ids: z.array(z.string().min(1)).min(1).max(200) })
   .strict();
-export type BulkDeleteIncompletePayload = z.infer<typeof bulkDeleteIncompletePayloadSchema>;
+export type BulkDeleteIncompletePayload = z.infer<
+  typeof bulkDeleteIncompletePayloadSchema
+>;
 
 export const bulkDeleteIncompleteResultSchema = z.object({
   deleted: z.number().int(),
   skipped: z.array(z.object({ id: z.string(), reason: z.string() })),
 });
-export type BulkDeleteIncompleteResult = z.infer<typeof bulkDeleteIncompleteResultSchema>;
+export type BulkDeleteIncompleteResult = z.infer<
+  typeof bulkDeleteIncompleteResultSchema
+>;
 
 export const orderListSummarySchema = z.object({
   count: z.number(),
@@ -471,7 +502,9 @@ export type OrderListResponse = z.infer<typeof orderListResponseSchema>;
 export const UNASSIGNED_EMPLOYEE_FILTER = '__unassigned__';
 
 export const orderAgentSummaryGroupBySchema = z.enum(['sales', 'logistic']);
-export type OrderAgentSummaryGroupBy = z.infer<typeof orderAgentSummaryGroupBySchema>;
+export type OrderAgentSummaryGroupBy = z.infer<
+  typeof orderAgentSummaryGroupBySchema
+>;
 
 export const orderAgentSummaryCellSchema = z.object({
   count: z.number().int().nonnegative(),
@@ -501,7 +534,13 @@ export const orderAgentSummarySchema = z.object({
   groupBy: orderAgentSummaryGroupBySchema,
   /** `self` when the caller may only see their own orders. */
   scope: z.enum(['team', 'self']),
-  statuses: z.array(z.object({ slug: z.string(), label: z.string(), color: z.string().optional() })),
+  statuses: z.array(
+    z.object({
+      slug: z.string(),
+      label: z.string(),
+      color: z.string().optional(),
+    }),
+  ),
   rows: z.array(orderAgentSummaryRowSchema),
   totals: orderAgentSummaryRowSchema,
 });
@@ -556,7 +595,9 @@ export const failedOrderListResponseSchema = z.object({
   websites: z.array(z.string()).default([]),
 });
 
-export type FailedOrderListResponse = z.infer<typeof failedOrderListResponseSchema>;
+export type FailedOrderListResponse = z.infer<
+  typeof failedOrderListResponseSchema
+>;
 
 /** Rich table row for order list (Batch 5b). */
 export const orderListRowSchema = orderListItemSchema.extend({
@@ -641,7 +682,9 @@ export const createOrderLinePayloadSchema = z.object({
   discount: z.number().optional(),
 });
 
-export type CreateOrderLinePayload = z.infer<typeof createOrderLinePayloadSchema>;
+export type CreateOrderLinePayload = z.infer<
+  typeof createOrderLinePayloadSchema
+>;
 
 export const createOrderPayloadSchema = z.object({
   customerName: z.string(),
@@ -708,7 +751,9 @@ export const enqueueFailedOrderPayloadSchema = createOrderPayloadSchema.extend({
   lastUpdateNote: z.string().optional(),
 });
 
-export type EnqueueFailedOrderPayload = z.infer<typeof enqueueFailedOrderPayloadSchema>;
+export type EnqueueFailedOrderPayload = z.infer<
+  typeof enqueueFailedOrderPayloadSchema
+>;
 
 export const orderFormOptionSchema = z.object({
   value: z.string(),
@@ -733,7 +778,9 @@ export const orderFormOptionsResponseSchema = z.object({
   customerCreateSource: z.string().default(''),
 });
 
-export type OrderFormOptionsResponse = z.infer<typeof orderFormOptionsResponseSchema>;
+export type OrderFormOptionsResponse = z.infer<
+  typeof orderFormOptionsResponseSchema
+>;
 
 export const orderCustomerLookupSchema = z.object({
   mobile: z.string(),
@@ -865,7 +912,9 @@ export const orderBulkActionPayloadSchema = z.object({
   routingUserId: z.string().optional(),
 });
 
-export type OrderBulkActionPayload = z.infer<typeof orderBulkActionPayloadSchema>;
+export type OrderBulkActionPayload = z.infer<
+  typeof orderBulkActionPayloadSchema
+>;
 
 export const bulkActionResultSchema = z.object({
   successCount: z.number().int().nonnegative(),
@@ -891,11 +940,21 @@ export const orgRoutingConfigSchema = z.object({
 });
 export type OrgRoutingConfig = z.infer<typeof orgRoutingConfigSchema>;
 
-export const orderPaymentStatusSchema = z.enum(['pending', 'collected', 'reconciled']);
+export const orderPaymentStatusSchema = z.enum([
+  'pending',
+  'collected',
+  'reconciled',
+]);
 
 export type OrderPaymentRecordStatus = z.infer<typeof orderPaymentStatusSchema>;
 
-export const orderPaymentMethodSchema = z.enum(['cod', 'bkash', 'nagad', 'bank', 'cash']);
+export const orderPaymentMethodSchema = z.enum([
+  'cod',
+  'bkash',
+  'nagad',
+  'bank',
+  'cash',
+]);
 
 export type OrderPaymentMethod = z.infer<typeof orderPaymentMethodSchema>;
 
@@ -938,7 +997,9 @@ export const orderPaymentListResponseSchema = z.object({
   }),
 });
 
-export type OrderPaymentListResponse = z.infer<typeof orderPaymentListResponseSchema>;
+export type OrderPaymentListResponse = z.infer<
+  typeof orderPaymentListResponseSchema
+>;
 
 export const orderCourierTrackingStepSchema = z.object({
   id: z.string(),
@@ -947,7 +1008,9 @@ export const orderCourierTrackingStepSchema = z.object({
   completed: z.boolean(),
 });
 
-export type OrderCourierTrackingStep = z.infer<typeof orderCourierTrackingStepSchema>;
+export type OrderCourierTrackingStep = z.infer<
+  typeof orderCourierTrackingStepSchema
+>;
 
 export const orderCourierTrackingSchema = z.object({
   courierName: z.string(),
