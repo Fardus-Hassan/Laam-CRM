@@ -257,7 +257,7 @@ export function OrderAgentSummaryDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[90vh] max-w-[min(96vw,90rem)] flex-col gap-4 overflow-hidden">
+      <DialogContent className="flex max-h-[90vh] max-w-[min(96vw,90rem)] flex-col gap-4 overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Agent summary</DialogTitle>
           <DialogDescription>
@@ -362,7 +362,7 @@ export function OrderAgentSummaryDialog({
           </div>
         ) : null}
 
-        <div className="min-h-0 flex-1 overflow-auto rounded-lg border">
+        <div className="min-h-64 flex-1 shrink-0 overflow-auto rounded-lg border">
           {!data && loading ? (
             <p className="px-4 py-10 text-center text-sm text-muted-foreground">
               Loading…
@@ -372,7 +372,7 @@ export function OrderAgentSummaryDialog({
               No orders match these filters.
             </p>
           ) : data ? (
-            <table className={cn('w-full text-xs', loading && 'opacity-60')}>
+            <table className={cn('w-full whitespace-nowrap text-xs', loading && 'opacity-60')}>
               <thead className="sticky top-0 z-20 bg-muted text-muted-foreground">
                 <tr>
                   <th className="sticky left-0 z-30 bg-muted px-3 py-2 text-left font-medium">
