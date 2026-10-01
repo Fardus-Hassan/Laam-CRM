@@ -19,9 +19,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
 import { OrderAgeBadge } from '@/features/orders/components/shared/order-age-badge';
-import {
-  ORDER_SECTION_BODY_CLASS,
-} from '@/features/orders/components/create-order/section-layout';
+import { RecoveredBadge } from '@/features/orders/components/order-list/recovered-badge';
+import { ORDER_SECTION_BODY_CLASS } from '@/features/orders/components/create-order/section-layout';
 import { ORDER_SOURCE_LABELS } from '@/features/orders/config/order-status';
 import { calcOrderPaymentTotals } from '@/features/orders/lib/order-payment-totals';
 import { securityApi } from '@/features/security/api/security-api';
@@ -39,7 +38,10 @@ type OrderPaymentStripProps = {
 };
 
 /** Compact order identity for the detail sidebar (replaces the old full-width header). */
-export function OrderDetailSidebarMeta({ order, className }: OrderDetailSidebarMetaProps) {
+export function OrderDetailSidebarMeta({
+  order,
+  className,
+}: OrderDetailSidebarMetaProps) {
   const phoneDigits = order.customerPhone.replace(/\D/g, '');
   const clientIp = order.clientIp?.trim();
   const { confirm, confirmDialog } = useConfirmDialog();
@@ -65,7 +67,9 @@ export function OrderDetailSidebarMeta({ order, className }: OrderDetailSidebarM
       });
       toast.success(`${label} blocked for 30 days`);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : `Failed to block ${label}`);
+      toast.error(
+        error instanceof Error ? error.message : `Failed to block ${label}`,
+      );
     }
   }
 
@@ -78,12 +82,19 @@ export function OrderDetailSidebarMeta({ order, className }: OrderDetailSidebarM
   ].filter(Boolean);
 
   return (
-    <Card className={cn('w-full gap-0 overflow-hidden py-0 shadow-none', className)}>
+    <Card
+      className={cn('w-full gap-0 overflow-hidden py-0 shadow-none', className)}
+    >
       <CardContent className={cn('space-y-3', ORDER_SECTION_BODY_CLASS)}>
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-1.5">
-            <h2 className="text-base font-semibold tracking-tight">{order.orderNumber}</h2>
+            <h2 className="text-base font-semibold tracking-tight">
+              {order.orderNumber}
+            </h2>
             <StatusBadge status={order.status} kind="order" />
+            {order.recoveredFromIncomplete ? (
+              <RecoveredBadge className="text-[10px]" />
+            ) : null}
             <OrderAgeBadge createdAt={order.createdAt} status={order.status} />
             {order.orderTag ? (
               <Badge variant="outline" className="rounded-md font-normal">
@@ -106,7 +117,8 @@ export function OrderDetailSidebarMeta({ order, className }: OrderDetailSidebarM
               </span>
               {order.incompleteAt &&
               Math.abs(
-                new Date(order.createdAt).getTime() - new Date(order.incompleteAt).getTime(),
+                new Date(order.createdAt).getTime() -
+                  new Date(order.incompleteAt).getTime(),
               ) > 60_000 ? (
                 <>
                   <span className="text-border">·</span>
@@ -127,7 +139,10 @@ export function OrderDetailSidebarMeta({ order, className }: OrderDetailSidebarM
               </p>
             )}
             {utmBits.length ? (
-              <p className="truncate pl-5 text-[11px]" title={utmBits.join(' · ')}>
+              <p
+                className="truncate pl-5 text-[11px]"
+                title={utmBits.join(' · ')}
+              >
                 UTM · {utmBits.join(' · ')}
               </p>
             ) : null}
@@ -151,7 +166,13 @@ export function OrderDetailSidebarMeta({ order, className }: OrderDetailSidebarM
             <Copy className="size-3" />
             <span className="truncate">{order.customerPhone}</span>
           </Button>
-          <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" asChild>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 px-2 text-xs"
+            asChild
+          >
             <a href={`tel:${phoneDigits}`}>
               <Phone className="size-3" />
               Call
@@ -163,7 +184,11 @@ export function OrderDetailSidebarMeta({ order, className }: OrderDetailSidebarM
             variant="outline"
             className="h-7 px-2 text-xs"
             onClick={() => {
-              window.open(`https://wa.me/${phoneDigits}`, '_blank', 'noopener,noreferrer');
+              window.open(
+                `https://wa.me/${phoneDigits}`,
+                '_blank',
+                'noopener,noreferrer',
+              );
             }}
           >
             <MessageCircle className="size-3" />
@@ -175,7 +200,9 @@ export function OrderDetailSidebarMeta({ order, className }: OrderDetailSidebarM
           <div className="space-y-1.5 border-t border-border/60 pt-2">
             <p className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
               <Globe className="size-3 shrink-0" />
-              <span className="text-[10px] uppercase tracking-wide">Customer IP</span>
+              <span className="text-[10px] uppercase tracking-wide">
+                Customer IP
+              </span>
               {clientIp ? (
                 <span className="text-foreground">{clientIp}</span>
               ) : (
@@ -223,13 +250,23 @@ export function OrderDetailSidebarMeta({ order, className }: OrderDetailSidebarM
 }
 
 /** Compact payment snapshot — sits under money totals in the sidebar. */
-export function OrderPaymentStrip({ order, className }: OrderPaymentStripProps) {
+export function OrderPaymentStrip({
+  order,
+  className,
+}: OrderPaymentStripProps) {
   const { paid, due } = calcOrderPaymentTotals(order);
   const paidRatio =
-    order.amount > 0 ? Math.min(100, Math.round((paid / order.amount) * 100)) : 0;
+    order.amount > 0
+      ? Math.min(100, Math.round((paid / order.amount) * 100))
+      : 0;
 
   return (
-    <div className={cn('space-y-2 rounded-lg border border-border/70 bg-muted/20 p-2.5', className)}>
+    <div
+      className={cn(
+        'space-y-2 rounded-lg border border-border/70 bg-muted/20 p-2.5',
+        className,
+      )}
+    >
       <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
           Payment
@@ -250,11 +287,15 @@ export function OrderPaymentStrip({ order, className }: OrderPaymentStripProps) 
       <div className="grid grid-cols-3 gap-1.5 text-sm">
         <div className="rounded-md bg-background/80 px-2 py-1.5">
           <p className="text-[10px] text-muted-foreground">Total</p>
-          <p className="text-xs font-semibold tabular-nums">{formatCurrency(order.amount)}</p>
+          <p className="text-xs font-semibold tabular-nums">
+            {formatCurrency(order.amount)}
+          </p>
         </div>
         <div className="rounded-md bg-primary/5 px-2 py-1.5">
           <p className="text-[10px] text-muted-foreground">Paid</p>
-          <p className="text-xs font-semibold tabular-nums text-primary">{formatCurrency(paid)}</p>
+          <p className="text-xs font-semibold tabular-nums text-primary">
+            {formatCurrency(paid)}
+          </p>
         </div>
         <div className="rounded-md bg-background/80 px-2 py-1.5">
           <p className="text-[10px] text-muted-foreground">Due</p>

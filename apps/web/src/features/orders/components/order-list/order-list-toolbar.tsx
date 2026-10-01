@@ -27,6 +27,7 @@ type OrderListToolbarProps = {
   onApplySavedView?: (filters: OrderFilterValues, search?: string) => void;
   onOpenAgentSummary?: () => void;
   hideStatusFilter?: boolean;
+  hideRecoveredFilter?: boolean;
   className?: string;
 };
 
@@ -46,6 +47,7 @@ function buildActiveFilterChips(
   filters: OrderFilterValues,
   hideStatus: boolean | undefined,
   storeNames: Map<string, string>,
+  hideRecovered?: boolean,
 ): { key: keyof OrderFilterValues; label: string }[] {
   const chips: { key: keyof OrderFilterValues; label: string }[] = [];
 
@@ -61,19 +63,31 @@ function buildActiveFilterChips(
       label: `${filters.excludeSource ? 'Not ' : ''}${ORDER_SOURCE_LABELS[filters.source]}`,
     });
   }
+  if (filters.recoveredFromIncomplete && !hideRecovered) {
+    chips.push({
+      key: 'recoveredFromIncomplete',
+      label: 'Recovered from Incomplete',
+    });
+  }
   if (filters.websiteStoreIds) {
     const names = filters.websiteStoreIds
       .split(',')
       .map((id) => storeNames.get(id) ?? 'Unknown site');
     chips.push({
       key: 'websiteStoreIds',
-      label: names.length > 2 ? `${names.length} sites` : `Site: ${names.join(', ')}`,
+      label:
+        names.length > 2
+          ? `${names.length} sites`
+          : `Site: ${names.join(', ')}`,
     });
   }
   if (filters.employee) {
     chips.push({
       key: 'employee',
-      label: filters.employee === UNASSIGNED_EMPLOYEE_FILTER ? 'Unassigned' : filters.employee,
+      label:
+        filters.employee === UNASSIGNED_EMPLOYEE_FILTER
+          ? 'Unassigned'
+          : filters.employee,
     });
   }
   if (filters.district) {
@@ -83,7 +97,10 @@ function buildActiveFilterChips(
     });
   }
   if (filters.paymentStatus) {
-    chips.push({ key: 'paymentStatus', label: filters.paymentStatus.toUpperCase() });
+    chips.push({
+      key: 'paymentStatus',
+      label: filters.paymentStatus.toUpperCase(),
+    });
   }
   if (filters.courier) {
     chips.push({
@@ -137,6 +154,7 @@ export function OrderListToolbar({
   onApplySavedView,
   onOpenAgentSummary,
   hideStatusFilter,
+  hideRecoveredFilter,
   className,
 }: OrderListToolbarProps) {
   const websiteStores = useWebsiteStores();
@@ -144,12 +162,19 @@ export function OrderListToolbar({
     () => new Map(websiteStores.map((s) => [s.id, s.name])),
     [websiteStores],
   );
-  const chips = buildActiveFilterChips(filters, hideStatusFilter, storeNames);
+  const chips = buildActiveFilterChips(
+    filters,
+    hideStatusFilter,
+    storeNames,
+    hideRecoveredFilter,
+  );
   const fineHover = useFineHover();
   const [pinned, setPinned] = React.useState(false);
   const [hovered, setHovered] = React.useState(false);
   const openTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  const closeTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
   const rootRef = React.useRef<HTMLDivElement>(null);
 
   const isOpen = pinned || hovered;
@@ -188,11 +213,14 @@ export function OrderListToolbar({
     function onPointerDown(event: MouseEvent | TouchEvent) {
       // Nested date/select popovers own the interaction — never dismiss filters mid-pick.
       if (
-        document.querySelector('[data-slot="popover-content"][data-state="open"]')
+        document.querySelector(
+          '[data-slot="popover-content"][data-state="open"]',
+        )
       ) {
         return;
       }
-      const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+      const path =
+        typeof event.composedPath === 'function' ? event.composedPath() : [];
       const hit = path.find((node) => node instanceof Element) ?? event.target;
       if (!isInsideFilterUi(hit)) {
         closeAll();
@@ -281,7 +309,9 @@ export function OrderListToolbar({
                   {chips.length}
                 </span>
               ) : null}
-              {isOpen ? <ChevronUp className="ml-0.5 size-3.5 opacity-70" /> : null}
+              {isOpen ? (
+                <ChevronUp className="ml-0.5 size-3.5 opacity-70" />
+              ) : null}
             </Button>
 
             {isOpen ? (
@@ -322,6 +352,7 @@ export function OrderListToolbar({
                       values={filters}
                       search={search}
                       hideStatus={hideStatusFilter}
+                      hideRecovered={hideRecoveredFilter}
                       pinned={pinned}
                       onChange={onFiltersChange}
                       onClear={onClearFilters}
@@ -333,7 +364,10 @@ export function OrderListToolbar({
             ) : null}
           </div>
           {onApplySavedView ? (
-            <OrderSavedViewsMenu onApply={onApplySavedView} className="shrink-0" />
+            <OrderSavedViewsMenu
+              onApply={onApplySavedView}
+              className="shrink-0"
+            />
           ) : null}
           {onOpenAgentSummary ? (
             <Button

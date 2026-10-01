@@ -261,10 +261,40 @@ export class AccountingService {
       { postedAt: 'desc' },
     ];
 
+    const types = options?.types;
+    if (!types?.length) {
+      const [total, rows, debitSum] = await Promise.all([
+        this.prisma.accountingJournalEntry.count({ where }),
+        this.prisma.accountingJournalEntry.findMany({
+          where,
+          include: { lines: true },
+          orderBy,
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+        }),
+        this.prisma.accountingJournalLine.aggregate({
+          where: { journalEntry: where },
+          _sum: { debit: true },
+        }),
+      ]);
+      return {
+        items: rows.map((row) => this.journalToLedgerEntry(row)),
+        total,
+        page,
+        pageSize,
+        summary: {
+          totalAmount: Number(debitSum._sum.debit ?? 0),
+          count: total,
+        },
+      };
+    }
+
     // Type (income/expense) is inferred from lines, so match before paginating
-    // or a page of other journals hides the rows and skews totals.
+    // or a page of other journals hides the rows and skews totals. The DB
+    // pre-filter is a superset of inferType; the exact match runs below.
+    const typeSuperset = this.typeSupersetWhere(types);
     const candidates = await this.prisma.accountingJournalEntry.findMany({
-      where,
+      where: typeSuperset ? { AND: [where, typeSuperset] } : where,
       select: {
         id: true,
         sourceType: true,
@@ -274,10 +304,9 @@ export class AccountingService {
       },
       orderBy,
     });
-    const types = options?.types;
-    const matched = types?.length
-      ? candidates.filter((row) => types.includes(this.inferType(row)))
-      : candidates;
+    const matched = candidates.filter((row) =>
+      types.includes(this.inferType(row)),
+    );
     const pageIds = matched
       .slice((page - 1) * pageSize, page * pageSize)
       .map((row) => row.id);
@@ -1061,6 +1090,50 @@ export class AccountingService {
         : undefined,
       createdAt: row.postedAt.toISOString(),
     };
+  }
+
+  /** Rows inferType could classify as one of `types`; undefined = no narrowing. */
+  private typeSupersetWhere(
+    types: TransactionType[],
+  ): Prisma.AccountingJournalEntryWhereInput | undefined {
+    const codesOf = (kind: string) =>
+      STANDARD_COA.filter((a) => a.type === kind).map((a) => a.code);
+    const branches: Prisma.AccountingJournalEntryWhereInput[] = [];
+    for (const type of types) {
+      if (type === 'income') {
+        branches.push(
+          {
+            sourceType: {
+              in: ['manual_income', 'order_collection', 'order_sales'],
+            },
+          },
+          { category: 'order_sales' },
+          {
+            lines: {
+              some: {
+                accountCode: { in: codesOf('income') },
+                credit: { gt: 0 },
+              },
+            },
+          },
+        );
+      } else if (type === 'expense') {
+        branches.push(
+          { sourceType: { in: ['manual_expense', 'purchase_payment'] } },
+          {
+            lines: {
+              some: {
+                accountCode: { in: codesOf('expense') },
+                debit: { gt: 0 },
+              },
+            },
+          },
+        );
+      } else {
+        return undefined;
+      }
+    }
+    return { OR: branches };
   }
 
   private inferType(row: JournalTypeRow): TransactionType {
