@@ -36,7 +36,11 @@ import { ObjectStorageService } from './object-storage.service';
 import { OrderPaymentsService } from './order-payments.service';
 import { IncompleteOrdersService } from './incomplete-orders.service';
 import { OrderRealtimeService } from './order-realtime.service';
-import { OrdersService, type CreateOrderInput } from './orders.service';
+import {
+  OrdersService,
+  type CreateOrderInput,
+  type OrderListFilterQuery,
+} from './orders.service';
 import type { Observable } from 'rxjs';
 
 class CreateOrderLineDto {
@@ -556,6 +560,47 @@ function parseBoolQuery(value?: string): boolean | undefined {
   return undefined;
 }
 
+function optionalNumberQuery(value?: string): number | undefined {
+  return value != null && value !== '' ? Number(value) : undefined;
+}
+
+/** Order list filters from the query string — shared by the list and its summaries. */
+function parseOrderListFilters(q: Record<string, string | undefined>): OrderListFilterQuery {
+  return {
+    status: q.status as never,
+    source: q.source as never,
+    search: q.search,
+    courier: q.courier as never,
+    courierStatusSlug: q.courierStatusSlug,
+    employee: q.employee,
+    district: q.district,
+    excludeDistrict: parseBoolQuery(q.excludeDistrict),
+    excludeStatus: parseBoolQuery(q.excludeStatus),
+    excludeSource: parseBoolQuery(q.excludeSource),
+    excludeCourier: parseBoolQuery(q.excludeCourier),
+    websiteStoreIds: q.websiteStoreIds,
+    tz: q.tz,
+    paymentStatus: q.paymentStatus as never,
+    product: q.product,
+    productId: q.productId,
+    amountMin: optionalNumberQuery(q.amountMin),
+    amountMax: optionalNumberQuery(q.amountMax),
+    pathaoCity: q.pathaoCity,
+    pathaoZone: q.pathaoZone,
+    noteStatus: q.noteStatus as 'all' | 'has_note' | 'no_note' | undefined,
+    dateRange: q.dateRange as never,
+    dateFrom: q.dateFrom,
+    dateTo: q.dateTo,
+    courierDateRange: q.courierDateRange as never,
+    courierDateFrom: q.courierDateFrom,
+    courierDateTo: q.courierDateTo,
+    followUpDue: parseBoolQuery(q.followUpDue),
+    incompleteReason: q.incompleteReason,
+    sortBy: q.sortBy as never,
+    sortDir: q.sortDir as never,
+  };
+}
+
 @ApiTags('CRM — Orders')
 @Controller('crm/orders')
 export class OrdersController {
@@ -651,6 +696,28 @@ export class OrdersController {
       if (canAccessOrderSlug(acl, slug)) byStatus[slug] = count;
     }
     return { ...counts, byStatus };
+  }
+
+  @Get('meta/agent-summary')
+  @RequirePermissions('orders.view')
+  @ApiOperation({
+    summary: 'Per-agent breakdown (status, value, upsell) of the orders the list filters select',
+  })
+  async agentSummary(
+    @CurrentUser() user: AuthUserPayload,
+    @Query() query: Record<string, string | undefined>,
+  ) {
+    this.orders.requireOrg(user.organizationId);
+    const filters = await this.aclScopedListFilters(user, query);
+    const teamView = await this.permissions.userHasPermission(user.userId, [
+      'orders.assign',
+      'reports.view',
+    ]);
+    return this.orders.agentSummary(user.organizationId!, {
+      ...filters,
+      groupBy: query.groupBy === 'logistic' ? 'logistic' : 'sales',
+      self: teamView ? undefined : { userId: user.userId, name: user.name },
+    });
   }
 
   @Sse('meta/realtime')
@@ -885,81 +952,27 @@ export class OrdersController {
   @ApiOperation({ summary: 'List orders' })
   async list(
     @CurrentUser() user: AuthUserPayload,
-    @Query('status') status?: string,
-    @Query('source') source?: string,
-    @Query('search') search?: string,
-    @Query('courier') courier?: string,
-    @Query('courierStatusSlug') courierStatusSlug?: string,
-    @Query('employee') employee?: string,
-    @Query('district') district?: string,
-    @Query('excludeDistrict') excludeDistrict?: string,
-    @Query('excludeStatus') excludeStatus?: string,
-    @Query('excludeSource') excludeSource?: string,
-    @Query('excludeCourier') excludeCourier?: string,
-    @Query('websiteStoreIds') websiteStoreIds?: string,
-    @Query('tz') tz?: string,
-    @Query('paymentStatus') paymentStatus?: string,
-    @Query('product') product?: string,
-    @Query('productId') productId?: string,
-    @Query('amountMin') amountMin?: string,
-    @Query('amountMax') amountMax?: string,
-    @Query('pathaoCity') pathaoCity?: string,
-    @Query('pathaoZone') pathaoZone?: string,
-    @Query('noteStatus') noteStatus?: string,
-    @Query('dateRange') dateRange?: string,
-    @Query('dateFrom') dateFrom?: string,
-    @Query('dateTo') dateTo?: string,
-    @Query('courierDateRange') courierDateRange?: string,
-    @Query('courierDateFrom') courierDateFrom?: string,
-    @Query('courierDateTo') courierDateTo?: string,
-    @Query('followUpDue') followUpDue?: string,
-    @Query('incompleteReason') incompleteReason?: string,
-    @Query('sortBy') sortBy?: string,
-    @Query('sortDir') sortDir?: string,
-    @Query('page') page = '1',
-    @Query('pageSize') pageSize = '20',
+    @Query() query: Record<string, string | undefined>,
   ) {
     this.orders.requireOrg(user.organizationId);
+    const filters = await this.aclScopedListFilters(user, query);
+    return this.orders.list(user.organizationId!, {
+      ...filters,
+      page: Number(query.page ?? 1) || 1,
+      pageSize: Number(query.pageSize ?? 20) || 20,
+    });
+  }
+
+  private async aclScopedListFilters(
+    user: AuthUserPayload,
+    query: Record<string, string | undefined>,
+  ): Promise<OrderListFilterQuery> {
+    const filters = parseOrderListFilters(query);
     const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
-    if (status && !canAccessOrderSlug(acl, status)) {
+    if (filters.status && !canAccessOrderSlug(acl, filters.status)) {
       throw new ForbiddenException('You do not have access to this order status');
     }
-    return this.orders.list(user.organizationId!, {
-      status: status as never,
-      source: source as never,
-      search,
-      courier: courier as never,
-      courierStatusSlug,
-      employee,
-      district,
-      excludeDistrict: parseBoolQuery(excludeDistrict),
-      excludeStatus: parseBoolQuery(excludeStatus),
-      excludeSource: parseBoolQuery(excludeSource),
-      excludeCourier: parseBoolQuery(excludeCourier),
-      websiteStoreIds,
-      tz,
-      paymentStatus: paymentStatus as never,
-      product,
-      productId,
-      amountMin: amountMin != null && amountMin !== '' ? Number(amountMin) : undefined,
-      amountMax: amountMax != null && amountMax !== '' ? Number(amountMax) : undefined,
-      pathaoCity,
-      pathaoZone,
-      noteStatus: noteStatus as 'all' | 'has_note' | 'no_note' | undefined,
-      dateRange: dateRange as never,
-      dateFrom,
-      dateTo,
-      courierDateRange: courierDateRange as never,
-      courierDateFrom,
-      courierDateTo,
-      followUpDue: parseBoolQuery(followUpDue),
-      incompleteReason,
-      sortBy: sortBy as never,
-      sortDir: sortDir as never,
-      page: Number(page) || 1,
-      pageSize: Number(pageSize) || 20,
-      allowedStatusSlugs: acl.restricted ? acl.allowedSlugs : undefined,
-    });
+    return { ...filters, allowedStatusSlugs: acl.restricted ? acl.allowedSlugs : undefined };
   }
 
   @Get('payments')

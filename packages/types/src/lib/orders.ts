@@ -315,6 +315,8 @@ export const orderListQuerySchema = z.object({
 });
 
 export type OrderListQuery = z.infer<typeof orderListQuerySchema>;
+/** List filters without paging / sort — what summaries over the list accept. */
+export type OrderListFilters = Omit<OrderListQuery, 'page' | 'pageSize' | 'sortBy' | 'sortDir'>;
 
 // ── Incomplete orders ───────────────────────────────────────────────────────
 
@@ -462,6 +464,48 @@ export const orderListResponseSchema = z.object({
 });
 
 export type OrderListResponse = z.infer<typeof orderListResponseSchema>;
+
+// ── Agent summary (order list filters → per-assignee breakdown) ─────────────
+
+/** `employee` filter value that matches orders with no sales assignee. */
+export const UNASSIGNED_EMPLOYEE_FILTER = '__unassigned__';
+
+export const orderAgentSummaryGroupBySchema = z.enum(['sales', 'logistic']);
+export type OrderAgentSummaryGroupBy = z.infer<typeof orderAgentSummaryGroupBySchema>;
+
+export const orderAgentSummaryCellSchema = z.object({
+  count: z.number().int().nonnegative(),
+  /** Order totals, delivery charge included. */
+  amount: z.number(),
+  deliveryCharge: z.number(),
+});
+
+export const orderAgentSummaryRowSchema = z.object({
+  /** Agent name, or null for unassigned orders. */
+  agentName: z.string().nullable(),
+  orders: z.number().int().nonnegative(),
+  amount: z.number(),
+  deliveryCharge: z.number(),
+  byStatus: z.record(z.string(), orderAgentSummaryCellSchema),
+  upsellCount: z.number().int().nonnegative(),
+  crossSellCount: z.number().int().nonnegative(),
+  /** Value added over the original website cart on upsell / cross-sell orders. */
+  addedValue: z.number(),
+  delivered: z.number().int().nonnegative(),
+  returned: z.number().int().nonnegative(),
+  cancelled: z.number().int().nonnegative(),
+});
+export type OrderAgentSummaryRow = z.infer<typeof orderAgentSummaryRowSchema>;
+
+export const orderAgentSummarySchema = z.object({
+  groupBy: orderAgentSummaryGroupBySchema,
+  /** `self` when the caller may only see their own orders. */
+  scope: z.enum(['team', 'self']),
+  statuses: z.array(z.object({ slug: z.string(), label: z.string(), color: z.string().optional() })),
+  rows: z.array(orderAgentSummaryRowSchema),
+  totals: orderAgentSummaryRowSchema,
+});
+export type OrderAgentSummary = z.infer<typeof orderAgentSummarySchema>;
 
 export const failedOrderTypeSchema = z.enum(['duplicate', 'blocked', 'other']);
 

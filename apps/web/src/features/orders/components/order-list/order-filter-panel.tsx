@@ -4,6 +4,7 @@ import * as React from 'react';
 import { X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { TenantUser } from '@laam/types';
+import { UNASSIGNED_EMPLOYEE_FILTER } from '@laam/types';
 
 import { CollapsibleSection } from '@/components/form/collapsible-section';
 import { FormField } from '@/components/form/form-field';
@@ -283,10 +284,13 @@ export function OrderFilterPanel({
     label,
   }));
 
-  const employeeOptions = teamUsers.map((u) => ({
-    value: u.name,
-    label: u.email ? `${u.name} · ${u.email}` : u.name,
-  }));
+  const employeeOptions = [
+    ...teamUsers.map((u) => ({
+      value: u.name,
+      label: u.email ? `${u.name} · ${u.email}` : u.name,
+    })),
+    { value: UNASSIGNED_EMPLOYEE_FILTER, label: 'Unassigned (no agent)' },
+  ];
 
   const fields = (
     <div className={cn('grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4', ORDER_SECTION_GRID_GAP)}>

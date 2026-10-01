@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import type { BulkActionId, OrderListRow } from '@laam/types';
+import type { BulkActionId, OrderListFilters, OrderListRow } from '@laam/types';
 import { INCOMPLETE_ORDER_STATUS } from '@laam/types';
 import { Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -28,6 +28,7 @@ import {
   EMPTY_FILTERS,
   type OrderFilterValues,
 } from '@/features/orders/components/order-list/order-filter-panel';
+import { OrderAgentSummaryDialog } from '@/features/orders/components/order-list/order-agent-summary-dialog';
 import { OrderGroupByStatus } from '@/features/orders/components/order-list/order-group-by-status';
 import { OrderListToolbar } from '@/features/orders/components/order-list/order-list-toolbar';
 import { OrderNoteModal } from '@/features/orders/components/order-list/modals/order-note-modal';
@@ -40,7 +41,10 @@ import { ORDERS_REALTIME_CHANGED } from '@/features/orders/data/order-realtime-s
 import { createOrdersListBreadcrumbs } from '@/features/orders/lib/order-breadcrumbs';
 import { shouldRefreshOrderListForRealtime } from '@/features/orders/lib/order-realtime-relevance';
 import type { OrderRealtimePayload } from '@/features/orders/lib/order-realtime-stream';
-import { clampCrmPageSize, CRM_PAGE_SIZE_OPTIONS } from '@/components/data-table/page-size-options';
+import {
+  clampCrmPageSize,
+  CRM_PAGE_SIZE_OPTIONS,
+} from '@/components/data-table/page-size-options';
 import { formatCurrency } from '@/lib/format';
 import { usePageDataRefresh } from '@/lib/page-data-refresh';
 import { cn } from '@/lib/utils';
@@ -51,6 +55,9 @@ type OrderListShellProps = {
 };
 
 const PAGE_SIZE_OPTIONS = [...CRM_PAGE_SIZE_OPTIONS];
+
+/** Needs the live API — mock mode has no assignee data to summarise honestly. */
+const AGENT_SUMMARY_AVAILABLE = process.env.NEXT_PUBLIC_USE_API === 'true';
 
 const INCOMPLETE_HIDDEN_BULK_ACTIONS = new Set<BulkActionId>([
   'submit_pathao',
@@ -72,13 +79,19 @@ export function OrderListShell({ queue }: OrderListShellProps) {
     clampCrmPageSize(Number(searchParams.get('pageSize') ?? 10)),
   );
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
-  const [sort, setSort] = React.useState<{ id: string; desc: boolean } | null>(null);
-  const [filters, setFilters] = React.useState<OrderFilterValues>(EMPTY_FILTERS);
+  const [sort, setSort] = React.useState<{ id: string; desc: boolean } | null>(
+    null,
+  );
+  const [filters, setFilters] =
+    React.useState<OrderFilterValues>(EMPTY_FILTERS);
   const [noteRow, setNoteRow] = React.useState<OrderListRow | null>(null);
   const [listVersion, setListVersion] = React.useState(0);
-  const [incompleteReason, setIncompleteReason] = React.useState<string | undefined>();
+  const [incompleteReason, setIncompleteReason] = React.useState<
+    string | undefined
+  >();
   const [confirmDeleteOpen, setConfirmDeleteOpen] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
+  const [agentSummaryOpen, setAgentSummaryOpen] = React.useState(false);
   const { updateNote } = useOrderMutations();
   const isIncompleteQueue = queue.statusFilter === INCOMPLETE_ORDER_STATUS;
   const { can } = usePermissions();
@@ -112,7 +125,9 @@ export function OrderListShell({ queue }: OrderListShellProps) {
     }
     const next = params.toString();
     if (next !== searchParamsKey) {
-      router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
+      router.replace(next ? `${pathname}?${next}` : pathname, {
+        scroll: false,
+      });
     }
   }, [
     debouncedSearch,
@@ -126,36 +141,40 @@ export function OrderListShell({ queue }: OrderListShellProps) {
     searchParamsKey,
   ]);
 
+  const listFilters: OrderListFilters = {
+    status: queue.statusFilter ?? filters.status,
+    search: debouncedSearch || undefined,
+    source: filters.source,
+    employee: filters.employee,
+    district: filters.district,
+    excludeDistrict: filters.excludeDistrict,
+    excludeStatus: filters.excludeStatus,
+    excludeSource: filters.excludeSource,
+    excludeCourier: filters.excludeCourier,
+    websiteStoreIds: filters.websiteStoreIds,
+    paymentStatus: filters.paymentStatus,
+    courier: filters.courier,
+    courierStatusSlug: filters.courierStatusSlug,
+    product: filters.product,
+    productId: filters.productId,
+    amountMin: filters.amountMin,
+    amountMax: filters.amountMax,
+    pathaoCity: filters.pathaoCity,
+    pathaoZone: filters.pathaoZone,
+    noteStatus: filters.noteStatus,
+    dateRange: filters.dateRange,
+    dateFrom: filters.dateFrom,
+    dateTo: filters.dateTo,
+    courierDateRange: filters.courierDateRange,
+    courierDateFrom: filters.courierDateFrom,
+    courierDateTo: filters.courierDateTo,
+    followUpDue: queue.followUpDue,
+    incompleteReason: isIncompleteQueue ? incompleteReason : undefined,
+  };
+
   const { data, isLoading, error } = useOrderRowsList(
     {
-      status: queue.statusFilter ?? filters.status,
-      search: debouncedSearch || undefined,
-      source: filters.source,
-      employee: filters.employee,
-      district: filters.district,
-      excludeDistrict: filters.excludeDistrict,
-      excludeStatus: filters.excludeStatus,
-      excludeSource: filters.excludeSource,
-      excludeCourier: filters.excludeCourier,
-      websiteStoreIds: filters.websiteStoreIds,
-      paymentStatus: filters.paymentStatus,
-      courier: filters.courier,
-      courierStatusSlug: filters.courierStatusSlug,
-      product: filters.product,
-      productId: filters.productId,
-      amountMin: filters.amountMin,
-      amountMax: filters.amountMax,
-      pathaoCity: filters.pathaoCity,
-      pathaoZone: filters.pathaoZone,
-      noteStatus: filters.noteStatus,
-      dateRange: filters.dateRange,
-      dateFrom: filters.dateFrom,
-      dateTo: filters.dateTo,
-      courierDateRange: filters.courierDateRange,
-      courierDateFrom: filters.courierDateFrom,
-      courierDateTo: filters.courierDateTo,
-      followUpDue: queue.followUpDue,
-      incompleteReason: isIncompleteQueue ? incompleteReason : undefined,
+      ...listFilters,
       page,
       pageSize,
       sortBy: sort?.id,
@@ -171,15 +190,14 @@ export function OrderListShell({ queue }: OrderListShellProps) {
   React.useEffect(() => {
     function onRealtime(event: Event) {
       const payload = (event as CustomEvent<OrderRealtimePayload>).detail;
-      if (
-        !shouldRefreshOrderListForRealtime(queue, payload, filters.status)
-      ) {
+      if (!shouldRefreshOrderListForRealtime(queue, payload, filters.status)) {
         return;
       }
       setListVersion((v) => v + 1);
     }
     window.addEventListener(ORDERS_REALTIME_CHANGED, onRealtime);
-    return () => window.removeEventListener(ORDERS_REALTIME_CHANGED, onRealtime);
+    return () =>
+      window.removeEventListener(ORDERS_REALTIME_CHANGED, onRealtime);
   }, [queue, filters.status]);
 
   const selectedRows = React.useMemo(
@@ -211,7 +229,9 @@ export function OrderListShell({ queue }: OrderListShellProps) {
     {
       id: 'page',
       label: 'Page',
-      value: data ? `${data.page} of ${Math.max(1, Math.ceil(data.total / data.pageSize))}` : '—',
+      value: data
+        ? `${data.page} of ${Math.max(1, Math.ceil(data.total / data.pageSize))}`
+        : '—',
     },
   ];
 
@@ -269,7 +289,11 @@ export function OrderListShell({ queue }: OrderListShellProps) {
       requestOrderNavCountsRefresh();
       handleRefresh();
     } catch (error) {
-      toast.error(error instanceof Error && error.message ? error.message : 'Delete failed.');
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Delete failed.',
+      );
     } finally {
       setDeleting(false);
     }
@@ -318,7 +342,10 @@ export function OrderListShell({ queue }: OrderListShellProps) {
         ) : null}
 
         {queue.childStatusSlugs?.length ? (
-          <OrderQueueTabs childStatusSlugs={queue.childStatusSlugs} parentHref={queue.href} />
+          <OrderQueueTabs
+            childStatusSlugs={queue.childStatusSlugs}
+            parentHref={queue.href}
+          />
         ) : null}
 
         {queue.showFilterPanel ? (
@@ -336,6 +363,11 @@ export function OrderListShell({ queue }: OrderListShellProps) {
             onClearFilters={handleClearFilters}
             onRemoveFilter={handleRemoveFilter}
             hideStatusFilter={Boolean(queue.statusFilter)}
+            onOpenAgentSummary={
+              AGENT_SUMMARY_AVAILABLE && !isIncompleteQueue
+                ? () => setAgentSummaryOpen(true)
+                : undefined
+            }
             onApplySavedView={(nextFilters, savedSearch) => {
               setFilters(nextFilters);
               if (savedSearch !== undefined) {
@@ -352,7 +384,9 @@ export function OrderListShell({ queue }: OrderListShellProps) {
             selectedOrderIds={[...selectedIds]}
             selectedRows={selectedRows}
             actionIds={queue.bulkActions}
-            hiddenActionIds={isIncompleteQueue ? INCOMPLETE_HIDDEN_BULK_ACTIONS : undefined}
+            hiddenActionIds={
+              isIncompleteQueue ? INCOMPLETE_HIDDEN_BULK_ACTIONS : undefined
+            }
             onClearSelection={() => setSelectedIds(new Set())}
             onSuccess={() => {
               setSelectedIds(new Set());
@@ -375,7 +409,9 @@ export function OrderListShell({ queue }: OrderListShellProps) {
           />
           <CardContent className={cn('p-0', ORDER_SECTION_BODY_CLASS)}>
             {error ? (
-              <p className="px-4 py-8 text-center text-sm text-destructive">{error}</p>
+              <p className="px-4 py-8 text-center text-sm text-destructive">
+                {error}
+              </p>
             ) : !isLoading && data && data.items.length === 0 ? (
               <div className="flex flex-col items-center gap-4 px-4 py-8">
                 <EmptyState
@@ -383,7 +419,12 @@ export function OrderListShell({ queue }: OrderListShellProps) {
                   description="Try adjusting filters or search, or switch to another queue."
                 />
                 {queue.showFilterPanel ? (
-                  <Button type="button" variant="outline" size="sm" onClick={handleClearFilters}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleClearFilters}
+                  >
                     Clear filters
                   </Button>
                 ) : null}
@@ -417,7 +458,10 @@ export function OrderListShell({ queue }: OrderListShellProps) {
           </CardContent>
         </Card>
 
-        {queue.showSalesSummary && salesSummary && data && data.summary.count > 0 ? (
+        {queue.showSalesSummary &&
+        salesSummary &&
+        data &&
+        data.summary.count > 0 ? (
           <OrderSalesSummaryPanel summary={salesSummary} />
         ) : null}
       </div>
@@ -429,6 +473,23 @@ export function OrderListShell({ queue }: OrderListShellProps) {
         orderNumber={noteRow?.orderNumber ?? ''}
         onSave={handleSaveNote}
       />
+
+      {AGENT_SUMMARY_AVAILABLE ? (
+        <OrderAgentSummaryDialog
+          open={agentSummaryOpen}
+          onOpenChange={setAgentSummaryOpen}
+          query={listFilters}
+          canDrillStatus={!queue.statusFilter}
+          onDrill={({ employee, status }) => {
+            setFilters((current) => ({
+              ...current,
+              employee,
+              ...(status ? { status, excludeStatus: undefined } : {}),
+            }));
+            setPage(1);
+          }}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={confirmDeleteOpen}
