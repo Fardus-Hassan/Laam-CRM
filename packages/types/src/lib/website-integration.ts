@@ -93,6 +93,8 @@ export const websiteOrderIngestPayloadSchema = z.object({
   discount: z.number().nonnegative().optional(),
   notes: z.string().optional(),
   orderDate: z.string().optional(),
+  /** When the shopper placed the order (ISO 8601). Used as the CRM order time. */
+  submittedAt: z.string().max(40).optional(),
   /**
    * Shopper public IP (IPv4/IPv6). Prefer this when your backend posts on behalf of the browser.
    * If omitted, CRM falls back to the HTTP request IP (X-Forwarded-For).

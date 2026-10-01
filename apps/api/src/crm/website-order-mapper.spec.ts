@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 
-import { classifyWooStatus, mapWooCommercePayload } from './website-order-mapper';
+import { classifyWooStatus, mapWooCommercePayload, wooGmtDate } from './website-order-mapper';
 
 describe('mapWooCommercePayload', () => {
   it('maps WooCommerce order payload to canonical shape', () => {
@@ -182,6 +182,63 @@ describe('mapWooCommercePayload', () => {
     expect(canonical.shippingAddress).toContain('Companiganj');
     expect(canonical.shippingAddress).not.toBe('Address not provided');
     expect(canonical.clientIp).toBe('203.0.113.10');
+  });
+
+  it('reads Woo GMT dates as UTC and takes submit time from date_paid', () => {
+    const base = {
+      id: 90,
+      billing: { first_name: 'A', phone: '01700000012', address_1: 'X' },
+      line_items: [{ name: 'Honey', quantity: 1, subtotal: '100', total: '100' }],
+      date_created: '2026-09-30T08:00:00',
+      date_created_gmt: '2026-09-30T02:00:00',
+    };
+    const processing = mapWooCommercePayload({
+      ...base,
+      status: 'processing',
+      date_paid_gmt: '2026-09-30T18:30:00',
+    });
+    expect(processing.orderDate).toBe('2026-09-30T02:00:00.000Z');
+    expect(processing.submittedAt).toBe('2026-09-30T18:30:00.000Z');
+
+    const unpaid = mapWooCommercePayload({ ...base, status: 'completed' });
+    expect(unpaid.submittedAt).toBe('2026-09-30T02:00:00.000Z');
+
+    const lead = mapWooCommercePayload({ ...base, status: 'checkout-in-progress' });
+    expect(lead.submittedAt).toBeUndefined();
+    expect(lead.orderDate).toBe('2026-09-30T02:00:00.000Z');
+  });
+
+  it('never marks COD as paid even though Woo stamps date_paid on processing', () => {
+    const base = {
+      id: 91,
+      status: 'processing',
+      total: '1150',
+      date_paid: '2026-09-30T20:00:00',
+      date_paid_gmt: '2026-09-30T14:00:00',
+      billing: { first_name: 'A', phone: '01700000013', address_1: 'X' },
+      line_items: [{ name: 'Honey', quantity: 1, subtotal: '1150', total: '1150' }],
+    };
+    const cod = mapWooCommercePayload({
+      ...base,
+      payment_method: 'cod',
+      payment_method_title: 'Cash on delivery',
+    });
+    expect(cod.paymentMethod).toBe('cod');
+    expect(cod.paidAmount).toBeUndefined();
+
+    expect(mapWooCommercePayload(base).paidAmount).toBeUndefined();
+
+    expect(mapWooCommercePayload({ ...base, payment_method: 'bkash' }).paidAmount).toBe(1150);
+    expect(
+      mapWooCommercePayload({ ...base, payment_method: 'bkash', date_paid: null, date_paid_gmt: null })
+        .paidAmount,
+    ).toBeUndefined();
+  });
+
+  it('wooGmtDate keeps explicit offsets and drops junk', () => {
+    expect(wooGmtDate('2026-09-30T02:00:00+06:00')).toBe('2026-09-29T20:00:00.000Z');
+    expect(wooGmtDate('nope')).toBeUndefined();
+    expect(wooGmtDate(null)).toBeUndefined();
   });
 
   it('rejects WooCommerce payload without phone', () => {

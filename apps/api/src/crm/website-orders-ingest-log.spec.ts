@@ -1,7 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 
 import type { WebsiteIngestLogService } from './website-ingest-log.service';
-import { WebsiteOrdersIngestService } from './website-orders-ingest.service';
+import { OrdersService } from './orders.service';
+import { shopperTimestamp, WebsiteOrdersIngestService } from './website-orders-ingest.service';
 
 const store = {
   id: 'store-1',
@@ -107,5 +108,48 @@ describe('website ingest log', () => {
         customerName: 'Rahim Uddin',
       }),
     );
+  });
+});
+
+describe('shopper submit time', () => {
+  const now = new Date('2026-10-01T06:00:00.000Z');
+
+  it('accepts past shop times and tolerates small clock skew', () => {
+    expect(shopperTimestamp('2026-09-30T15:00:00.000Z', now)?.toISOString()).toBe(
+      '2026-09-30T15:00:00.000Z',
+    );
+    expect(shopperTimestamp('2026-10-01T06:02:00.000Z', now)).toBe(now);
+  });
+
+  it('rejects junk, far-future and absurdly old times', () => {
+    expect(shopperTimestamp(undefined, now)).toBeUndefined();
+    expect(shopperTimestamp('not a date', now)).toBeUndefined();
+    expect(shopperTimestamp('2026-10-01T09:00:00.000Z', now)).toBeUndefined();
+    expect(shopperTimestamp('1999-01-01T00:00:00.000Z', now)).toBeUndefined();
+  });
+
+  it('incomplete → real moves order time to the submit time, clamped to the lead', () => {
+    const patch = (
+      OrdersService.prototype as unknown as {
+        incompleteTrackingPatch: (
+          existing: { incompleteAt: Date; incompleteResolvedAt: null; incompleteReason: null },
+          status: string,
+          reason?: string,
+          via?: string,
+          resolvedAt?: Date,
+        ) => { createdAt?: Date; orderDate?: Date; incompleteResolvedAt?: Date };
+      }
+    ).incompleteTrackingPatch;
+    const lead = { incompleteAt: new Date('2026-09-30T10:00:00Z'), incompleteResolvedAt: null, incompleteReason: null };
+
+    const submitted = patch(lead, 'pending', undefined, 'customer', new Date('2026-09-30T15:00:00Z'));
+    expect(submitted.createdAt?.toISOString()).toBe('2026-09-30T15:00:00.000Z');
+    expect(submitted.orderDate?.toISOString()).toBe('2026-09-30T15:00:00.000Z');
+
+    const beforeLead = patch(lead, 'pending', undefined, 'customer', new Date('2026-09-30T09:00:00Z'));
+    expect(beforeLead.createdAt?.toISOString()).toBe('2026-09-30T10:00:00.000Z');
+
+    const team = patch(lead, 'confirmed');
+    expect(Date.now() - (team.createdAt?.getTime() ?? 0)).toBeLessThan(5_000);
   });
 });

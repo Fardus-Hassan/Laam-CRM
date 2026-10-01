@@ -199,6 +199,23 @@ function isUniqueExternalOrderConflict(error: unknown): boolean {
   );
 }
 
+const SHOPPER_TIME_FUTURE_TOLERANCE_MS = 5 * 60_000;
+const SHOPPER_TIME_EARLIEST_MS = Date.UTC(2015, 0, 1);
+
+/**
+ * Shop-reported time (ISO). Rejected when unparseable, absurdly old, or ahead of
+ * our clock beyond skew tolerance — callers then fall back to "now".
+ */
+export function shopperTimestamp(raw: string | null | undefined, now = new Date()): Date | undefined {
+  const text = raw?.trim();
+  if (!text) return undefined;
+  const at = new Date(text);
+  const ms = at.getTime();
+  if (Number.isNaN(ms) || ms < SHOPPER_TIME_EARLIEST_MS) return undefined;
+  if (ms > now.getTime() + SHOPPER_TIME_FUTURE_TOLERANCE_MS) return undefined;
+  return ms > now.getTime() ? now : at;
+}
+
 function appendNote(existing: string | null | undefined, line: string): string {
   const base = (existing ?? '').trim();
   return base ? `${base}\n${line}` : line;
@@ -402,6 +419,11 @@ export class WebsiteOrdersIngestService {
       clientIp ? `Client IP: ${clientIp}` : null,
     ].filter(Boolean);
 
+    const placedAt =
+      intake.status === INCOMPLETE_ORDER_STATUS
+        ? shopperTimestamp(payload.orderDate)
+        : (shopperTimestamp(payload.submittedAt) ?? shopperTimestamp(payload.orderDate));
+
     try {
       const order = await this.orders.create(
         store.organizationId,
@@ -422,7 +444,8 @@ export class WebsiteOrdersIngestService {
           deliveryCharge: payload.deliveryCharge ?? 0,
           discount: payload.discount ?? 0,
           notes: noteParts.join('\n'),
-          orderDate: payload.orderDate,
+          orderDate: placedAt?.toISOString(),
+          createdAt: placedAt,
           referenceNo: externalOrderId,
           websiteStoreId: store.id,
           externalOrderId,
@@ -667,6 +690,7 @@ export class WebsiteOrdersIngestService {
       if (intake.status !== INCOMPLETE_ORDER_STATUS) {
         await this.orders.updateStatus(organizationId, existing.id, intake.status, actor, {
           incompleteResolvedVia: 'customer',
+          resolvedAt: shopperTimestamp(payload.submittedAt),
         });
         noteLines.push(`Website submit · ext #${payload.externalOrderId} · incomplete → ${intake.status}`);
         changed = true;
@@ -809,7 +833,7 @@ export class WebsiteOrdersIngestService {
           match.id,
           decision.nextStatus,
           { name: `Website · ${store.name}` },
-          { incompleteResolvedVia: 'customer' },
+          { incompleteResolvedVia: 'customer', resolvedAt: shopperTimestamp(payload.submittedAt) },
         );
         nextStatus = decision.nextStatus;
       }

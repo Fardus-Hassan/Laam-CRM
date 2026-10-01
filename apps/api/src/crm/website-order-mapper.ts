@@ -26,6 +26,8 @@ export const websiteIngestPayloadSchema = z.object({
   discount: z.number().nonnegative().optional(),
   notes: z.string().optional(),
   orderDate: z.string().optional(),
+  /** When the shopper actually placed the order (ISO). Becomes the CRM order time. */
+  submittedAt: z.string().max(40).optional(),
   /** Shopper IP; prefer body over transport IP when your shop backend relays the request. */
   clientIp: z.string().min(3).max(64).optional(),
   utmSource: z.string().optional(),
@@ -50,6 +52,29 @@ function metaValue(
   if (value == null) return undefined;
   const text = String(value).trim();
   return text || undefined;
+}
+
+/**
+ * Money already collected online. Woo also stamps `date_paid` when a COD order
+ * moves to processing, so COD (or an unknown gateway) is never counted as paid —
+ * the courier must collect the full amount.
+ */
+export function wooPrepaidAmount(
+  order: Record<string, unknown>,
+  paymentMethod: string | undefined,
+): number {
+  if (!paymentMethod || paymentMethod === 'cod') return 0;
+  if (!String(order['date_paid'] ?? order['date_paid_gmt'] ?? '').trim()) return 0;
+  return Number(order['total']) || 0;
+}
+
+/** Woo `*_gmt` fields are UTC without a zone suffix ("2026-09-30T20:00:00"). */
+export function wooGmtDate(value: unknown): string | undefined {
+  const text = String(value ?? '').trim();
+  if (!text) return undefined;
+  const iso = /(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(text) ? text : `${text}Z`;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
 /** http(s) URL only, truncated — anything else (javascript:, junk) is dropped. */
@@ -316,9 +341,7 @@ export function mapWooCommercePayload(body: unknown): WebsiteOrderIngestPayload 
     String(order['payment_method'] ?? ''),
     String(order['payment_method_title'] ?? ''),
   );
-  const paidAmount = String(order['date_paid'] ?? '').trim()
-    ? Number(order['total']) || 0
-    : 0;
+  const paidAmount = wooPrepaidAmount(order, paymentMethod);
 
   const clientIp = firstNonEmpty(
     order['customer_ip_address'],
@@ -340,8 +363,13 @@ export function mapWooCommercePayload(body: unknown): WebsiteOrderIngestPayload 
     deliveryCharge: shippingTotal,
     discount: discountTotal,
     notes: String(order['customer_note'] ?? '').trim() || undefined,
-    orderDate:
-      String(order['date_created'] ?? order['date_created_gmt'] ?? '').trim() || undefined,
+    orderDate: wooGmtDate(order['date_created_gmt']),
+    // Woo stamps date_paid when the order reaches processing/completed (COD included) —
+    // that is the submit moment; date_created can be the earlier checkout-draft time.
+    submittedAt:
+      intake.status === 'incomplete'
+        ? undefined
+        : (wooGmtDate(order['date_paid_gmt']) ?? wooGmtDate(order['date_created_gmt'])),
     clientIp: clientIp || undefined,
     ...wooAttribution(meta),
     status: intake.status,
