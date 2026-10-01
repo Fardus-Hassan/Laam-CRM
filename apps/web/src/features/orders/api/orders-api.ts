@@ -4,11 +4,14 @@ import type {
   DuplicateCheckQuery,
   DuplicateCheckResult,
   OrgRoutingConfig,
+  OrderAgentSummary,
+  OrderAgentSummaryGroupBy,
   OrderBulkActionPayload,
   OrderCourierTracking,
   OrderCustomerLookup,
   OrderDetail,
   OrderFormOptionsResponse,
+  OrderListFilters,
   OrderListQuery,
   OrderListResponse,
   OrderListRow,
@@ -36,6 +39,11 @@ import { buildMockCourierTracking } from '@/features/orders/data/mock-courier-tr
 export type OrdersApi = {
   listOrders: (query: OrderListQuery) => Promise<OrderListResponse>;
   listOrderRows: (query: OrderListQuery) => Promise<OrderListRowResponse>;
+  /** Per-agent breakdown of the orders the list filters select. */
+  getAgentSummary: (
+    filters: OrderListFilters,
+    groupBy: OrderAgentSummaryGroupBy,
+  ) => Promise<OrderAgentSummary>;
   getOrder: (orderNumber: string) => Promise<OrderDetail | null>;
   createOrder: (payload: CreateOrderPayload) => Promise<OrderDetail>;
   updateOrder: (id: string, patch: UpdateOrderPayload) => Promise<OrderDetail>;
@@ -69,6 +77,9 @@ export function createMockOrdersApi(): OrdersApi {
     async listOrderRows(query) {
       await delay(100);
       return filterMockOrderRows(query);
+    },
+    async getAgentSummary() {
+      throw new Error('Agent summary needs live data (API mode).');
     },
     async getOrder(orderNumber) {
       await delay(80);
@@ -237,11 +248,8 @@ export function createMockOrdersApi(): OrdersApi {
 }
 
 export function createHttpOrdersApi(): OrdersApi {
-  async function fetchList(query: OrderListQuery): Promise<OrderListRowResponse> {
-    const { apiRequest } = await import('@/lib/api/client');
-    const { crmEndpoints } = await import('@/lib/api/endpoints');
+  function listParams(query: Record<string, unknown>): URLSearchParams {
     const params = new URLSearchParams();
-
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== '') {
         params.set(key, String(value));
@@ -251,7 +259,13 @@ export function createHttpOrdersApi(): OrdersApi {
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
       if (tz) params.set('tz', tz);
     }
+    return params;
+  }
 
+  async function fetchList(query: OrderListQuery): Promise<OrderListRowResponse> {
+    const { apiRequest } = await import('@/lib/api/client');
+    const { crmEndpoints } = await import('@/lib/api/endpoints');
+    const params = listParams(query);
     const suffix = params.toString() ? `?${params.toString()}` : '';
     const response = await apiRequest<OrderListResponse>(`${crmEndpoints.orders}${suffix}`);
     return {
@@ -280,6 +294,14 @@ export function createHttpOrdersApi(): OrdersApi {
     },
     async listOrderRows(query) {
       return fetchList(query);
+    },
+    async getAgentSummary(filters, groupBy) {
+      const { apiRequest } = await import('@/lib/api/client');
+      const { crmEndpoints } = await import('@/lib/api/endpoints');
+      const params = listParams({ ...filters, groupBy });
+      return apiRequest<OrderAgentSummary>(
+        `${crmEndpoints.orders}/meta/agent-summary?${params.toString()}`,
+      );
     },
     async getOrder(orderNumber) {
       const { apiRequest } = await import('@/lib/api/client');

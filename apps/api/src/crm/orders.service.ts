@@ -15,6 +15,9 @@ import type {
   OrgRoutingMode,
   OrderCourierStats,
   OrderCourierTracking,
+  OrderAgentSummary,
+  OrderAgentSummaryGroupBy,
+  OrderAgentSummaryRow,
   OrderDetail,
   OrderListItem,
   OrderListQuery,
@@ -23,7 +26,11 @@ import type {
   OrderStatusType,
   PaymentStatus,
 } from '@laam/types';
-import { INCOMPLETE_ORDER_STATUS, incompleteReasonSchema } from '@laam/types';
+import {
+  INCOMPLETE_ORDER_STATUS,
+  incompleteReasonSchema,
+  UNASSIGNED_EMPLOYEE_FILTER,
+} from '@laam/types';
 
 import type { ActorLabel } from '../common/actor.util';
 import { clampPageSize } from '../common/pagination';
@@ -87,6 +94,13 @@ type RoutingOverrideInput = {
   mode?: AssignmentMode;
   teamIds?: string[];
   assigneeUserId?: string;
+};
+
+export type OrderListFilterQuery = Partial<OrderListQuery> & {
+  dateFrom?: string;
+  dateTo?: string;
+  /** When set, narrow results to these status slugs (role ACL). */
+  allowedStatusSlugs?: string[];
 };
 
 export type CreateOrderInput = CreateOrderPayload & {
@@ -1697,17 +1711,17 @@ export class OrdersService {
 
   async list(
     organizationId: string,
-    query: Partial<OrderListQuery> & {
-      page?: number;
-      pageSize?: number;
-      dateFrom?: string;
-      dateTo?: string;
-      /** When set, narrow results to these status slugs (role ACL). */
-      allowedStatusSlugs?: string[];
-    },
+    query: OrderListFilterQuery & { page?: number; pageSize?: number },
   ): Promise<OrderListResponse> {
-    const page = query.page ?? 1;
-    const pageSize = clampPageSize(query.pageSize, 20);
+    const where = await this.buildListWhere(organizationId, query);
+    return this.listPage(organizationId, query, where);
+  }
+
+  /** Shared by the list and its summaries so the numbers always match the rows. */
+  private async buildListWhere(
+    organizationId: string,
+    query: OrderListFilterQuery,
+  ): Promise<Record<string, unknown>> {
     const where: Record<string, unknown> = { organizationId, deletedAt: null };
     const andFilters: Record<string, unknown>[] = [];
 
@@ -1754,7 +1768,9 @@ export class OrdersService {
         andFilters.push(districtMatch);
       }
     }
-    if (query.employee?.trim()) {
+    if (query.employee?.trim() === UNASSIGNED_EMPLOYEE_FILTER) {
+      andFilters.push({ OR: [{ assignedAgentName: null }, { assignedAgentName: '' }] });
+    } else if (query.employee?.trim()) {
       where.assignedAgentName = query.employee.trim();
     }
     if (query.courierStatusSlug) where.courierStatusSlug = query.courierStatusSlug;
@@ -1856,7 +1872,16 @@ export class OrdersService {
     if (andFilters.length > 0) {
       where.AND = andFilters;
     }
+    return where;
+  }
 
+  private async listPage(
+    organizationId: string,
+    query: OrderListFilterQuery & { page?: number; pageSize?: number },
+    where: Record<string, unknown>,
+  ): Promise<OrderListResponse> {
+    const page = query.page ?? 1;
+    const pageSize = clampPageSize(query.pageSize, 20);
     const orderBy = resolveOrderListSort(query.sortBy, query.sortDir);
 
     const [total, rows, moneyAgg] = await Promise.all([
@@ -1972,6 +1997,118 @@ export class OrdersService {
         paidTotal: moneyAgg._sum.paidAmount ?? 0,
         courierChargeTotal: moneyAgg._sum.courierChargedToMe ?? 0,
       },
+    };
+  }
+
+  /**
+   * Per-assignee breakdown of exactly the orders the list filters select.
+   * `self` narrows to the caller's own orders (members without team view).
+   */
+  async agentSummary(
+    organizationId: string,
+    query: OrderListFilterQuery & {
+      groupBy?: OrderAgentSummaryGroupBy;
+      self?: { userId: string; name: string };
+    },
+  ): Promise<OrderAgentSummary> {
+    const groupBy: OrderAgentSummaryGroupBy = query.groupBy === 'logistic' ? 'logistic' : 'sales';
+    const listWhere = (await this.buildListWhere(organizationId, query)) as Prisma.OrderWhereInput;
+    const ownOrders: Prisma.OrderWhereInput | undefined = query.self
+      ? groupBy === 'logistic'
+        ? {
+            OR: [
+              { logisticAssignedUserId: query.self.userId },
+              { logisticAssignedAgentName: query.self.name },
+            ],
+          }
+        : { OR: [{ assignedUserId: query.self.userId }, { assignedAgentName: query.self.name }] }
+      : undefined;
+    const where: Prisma.OrderWhereInput = ownOrders ? { AND: [listWhere, ownOrders] } : listWhere;
+
+    const [groups, flagged, statusConfigs] = await Promise.all([
+      this.prisma.order.groupBy({
+        by: ['assignedAgentName', 'logisticAssignedAgentName', 'status'],
+        where,
+        _count: { _all: true },
+        _sum: { amount: true, deliveryCharge: true },
+      }),
+      this.prisma.order.findMany({
+        where: {
+          AND: [
+            where,
+            {
+              OR: [
+                { incentiveFlags: { path: ['upsell'], equals: true } },
+                { incentiveFlags: { path: ['crossSell'], equals: true } },
+              ],
+            },
+          ],
+        },
+        select: {
+          assignedAgentName: true,
+          logisticAssignedAgentName: true,
+          amount: true,
+          incentiveFlags: true,
+          inboundOriginalSnapshot: true,
+        },
+      }),
+      this.orgOrderStatuses.listAll(organizationId),
+    ]);
+
+    const pickName = (row: { assignedAgentName: string | null; logisticAssignedAgentName: string | null }) =>
+      (groupBy === 'logistic' ? row.logisticAssignedAgentName : row.assignedAgentName)?.trim() || '';
+    const rows = new Map<string, OrderAgentSummaryRow>();
+    const rowFor = (key: string) => {
+      let row = rows.get(key);
+      if (!row) {
+        row = emptyAgentSummaryRow(key || null);
+        rows.set(key, row);
+      }
+      return row;
+    };
+
+    for (const group of groups) {
+      addAgentSummaryOrders(
+        rowFor(pickName(group)),
+        group.status,
+        group._count._all,
+        group._sum.amount ?? 0,
+        group._sum.deliveryCharge ?? 0,
+      );
+    }
+    for (const order of flagged) {
+      const flags = order.incentiveFlags as { upsell?: boolean; crossSell?: boolean } | null;
+      const snapshot = order.inboundOriginalSnapshot as { amount?: number } | null;
+      const row = rowFor(pickName(order));
+      if (flags?.upsell) row.upsellCount += 1;
+      if (flags?.crossSell) row.crossSellCount += 1;
+      const original = Number(snapshot?.amount);
+      if (Number.isFinite(original)) row.addedValue += Math.max(0, order.amount - original);
+    }
+
+    const sortedRows = [...rows.values()].sort((a, b) => {
+      if (!a.agentName !== !b.agentName) return a.agentName ? -1 : 1;
+      return b.orders - a.orders || (a.agentName ?? '').localeCompare(b.agentName ?? '');
+    });
+    const totals = emptyAgentSummaryRow(null);
+    for (const row of sortedRows) mergeAgentSummaryRow(totals, row);
+
+    const known = new Set(statusConfigs.map((s) => s.slug));
+    const statuses = [
+      ...statusConfigs
+        .filter((s) => totals.byStatus[s.slug])
+        .map((s) => ({ slug: s.slug, label: s.label, color: s.color || undefined })),
+      ...Object.keys(totals.byStatus)
+        .filter((slug) => !known.has(slug))
+        .map((slug) => ({ slug, label: slug })),
+    ];
+
+    return {
+      groupBy,
+      scope: query.self ? 'self' : 'team',
+      statuses,
+      rows: sortedRows,
+      totals,
     };
   }
 
@@ -5418,6 +5555,65 @@ function resolveCreatedAtFilter(
   timeZone?: string,
 ): { gte?: Date; lte?: Date } | undefined {
   return resolveZonedDateFilter({ dateRange, dateFrom, dateTo, timeZone });
+}
+
+const AGENT_SUMMARY_DELIVERED = new Set(['delivered', 'completed', 'partial_delivered']);
+const AGENT_SUMMARY_RETURNED = new Set(['returned', 'pending_return']);
+const AGENT_SUMMARY_CANCELLED = new Set(['cancelled']);
+
+function emptyAgentSummaryRow(agentName: string | null): OrderAgentSummaryRow {
+  return {
+    agentName,
+    orders: 0,
+    amount: 0,
+    deliveryCharge: 0,
+    byStatus: {},
+    upsellCount: 0,
+    crossSellCount: 0,
+    addedValue: 0,
+    delivered: 0,
+    returned: 0,
+    cancelled: 0,
+  };
+}
+
+function addAgentSummaryOrders(
+  row: OrderAgentSummaryRow,
+  status: string,
+  count: number,
+  amount: number,
+  deliveryCharge: number,
+): void {
+  row.orders += count;
+  row.amount += amount;
+  row.deliveryCharge += deliveryCharge;
+  const cell = row.byStatus[status] ?? { count: 0, amount: 0, deliveryCharge: 0 };
+  cell.count += count;
+  cell.amount += amount;
+  cell.deliveryCharge += deliveryCharge;
+  row.byStatus[status] = cell;
+  if (AGENT_SUMMARY_DELIVERED.has(status)) row.delivered += count;
+  if (AGENT_SUMMARY_RETURNED.has(status)) row.returned += count;
+  if (AGENT_SUMMARY_CANCELLED.has(status)) row.cancelled += count;
+}
+
+function mergeAgentSummaryRow(into: OrderAgentSummaryRow, from: OrderAgentSummaryRow): void {
+  into.orders += from.orders;
+  into.amount += from.amount;
+  into.deliveryCharge += from.deliveryCharge;
+  into.upsellCount += from.upsellCount;
+  into.crossSellCount += from.crossSellCount;
+  into.addedValue += from.addedValue;
+  into.delivered += from.delivered;
+  into.returned += from.returned;
+  into.cancelled += from.cancelled;
+  for (const [status, cell] of Object.entries(from.byStatus)) {
+    const target = into.byStatus[status] ?? { count: 0, amount: 0, deliveryCharge: 0 };
+    target.count += cell.count;
+    target.amount += cell.amount;
+    target.deliveryCharge += cell.deliveryCharge;
+    into.byStatus[status] = target;
+  }
 }
 
 function parseIdList(raw: string | undefined, max = 50): string[] {

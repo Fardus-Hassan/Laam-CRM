@@ -1,7 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { ChevronUp, Filter, Search } from 'lucide-react';
+import { ChevronUp, Filter, Search, Users } from 'lucide-react';
+import { UNASSIGNED_EMPLOYEE_FILTER } from '@laam/types';
 
 import { ActiveFilterChips } from '@/components/filters/active-filter-chips';
 import { FormInput } from '@/components/form/form-input';
@@ -24,6 +25,7 @@ type OrderListToolbarProps = {
   onRemoveFilter: (key: keyof OrderFilterValues) => void;
   onFiltersChange: (values: OrderFilterValues) => void;
   onApplySavedView?: (filters: OrderFilterValues, search?: string) => void;
+  onOpenAgentSummary?: () => void;
   hideStatusFilter?: boolean;
   className?: string;
 };
@@ -69,7 +71,10 @@ function buildActiveFilterChips(
     });
   }
   if (filters.employee) {
-    chips.push({ key: 'employee', label: filters.employee });
+    chips.push({
+      key: 'employee',
+      label: filters.employee === UNASSIGNED_EMPLOYEE_FILTER ? 'Unassigned' : filters.employee,
+    });
   }
   if (filters.district) {
     chips.push({
@@ -130,6 +135,7 @@ export function OrderListToolbar({
   onRemoveFilter,
   onFiltersChange,
   onApplySavedView,
+  onOpenAgentSummary,
   hideStatusFilter,
   className,
 }: OrderListToolbarProps) {
@@ -328,6 +334,19 @@ export function OrderListToolbar({
           </div>
           {onApplySavedView ? (
             <OrderSavedViewsMenu onApply={onApplySavedView} className="shrink-0" />
+          ) : null}
+          {onOpenAgentSummary ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 shrink-0"
+              onClick={onOpenAgentSummary}
+              title="Orders per agent for the current filters"
+            >
+              <Users className="size-3.5" />
+              Agent summary
+            </Button>
           ) : null}
         </div>
         <div className="relative min-w-0 flex-1">
