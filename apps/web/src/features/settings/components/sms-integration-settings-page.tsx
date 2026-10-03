@@ -27,15 +27,21 @@ const GENNET_DEFAULT_PARAMS =
   'api_token=YOUR_TOKEN&sid=LaamMASK&msisdn=88{mobile_number}&sms={sms_text}&csms_id={unique_id}';
 
 export function SmsIntegrationSettingsPage() {
-  const [settings, setSettings] = React.useState<SmsIntegrationSettings | null>(null);
+  const [settings, setSettings] = React.useState<SmsIntegrationSettings | null>(
+    null,
+  );
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [testing, setTesting] = React.useState(false);
 
   const [enabled, setEnabled] = React.useState(false);
-  const [apiUrl, setApiUrl] = React.useState('https://isms.gennet.com.bd/api/v3/send-sms');
+  const [apiUrl, setApiUrl] = React.useState(
+    'https://isms.gennet.com.bd/api/v3/send-sms',
+  );
   const [httpMethod, setHttpMethod] = React.useState<'GET' | 'POST'>('GET');
-  const [paramsTemplate, setParamsTemplate] = React.useState(GENNET_DEFAULT_PARAMS);
+  const [paramsTemplate, setParamsTemplate] = React.useState(
+    GENNET_DEFAULT_PARAMS,
+  );
   const [headersJson, setHeadersJson] = React.useState('');
   const [testPhone, setTestPhone] = React.useState('');
   const [autoSms, setAutoSms] = React.useState(false);
@@ -63,7 +69,11 @@ export function SmsIntegrationSettingsPage() {
         );
       })
       .catch((error) => {
-        toast.error(error instanceof Error ? error.message : 'Failed to load SMS settings');
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : 'Failed to load SMS settings',
+        );
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -100,7 +110,8 @@ export function SmsIntegrationSettingsPage() {
       setEnabled(saved.enabled);
       setHttpMethod(saved.httpMethod);
       if (saved.apiUrlMasked) setApiUrl(saved.apiUrlMasked);
-      if (saved.paramsTemplateMasked) setParamsTemplate(saved.paramsTemplateMasked);
+      if (saved.paramsTemplateMasked)
+        setParamsTemplate(saved.paramsTemplateMasked);
       toast.success('SMS settings saved');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Save failed');
@@ -181,8 +192,8 @@ export function SmsIntegrationSettingsPage() {
                   />
                 </FormField>
                 <p className="text-xs text-muted-foreground">
-                  Booked credentials are per organization (SaaS). Ensure your server IP is
-                  whitelisted at the SMS provider.
+                  Booked credentials are per organization (SaaS). Ensure your
+                  server IP is whitelisted at the SMS provider.
                 </p>
                 <FormField label="API URL" required>
                   <FormInput
@@ -192,7 +203,8 @@ export function SmsIntegrationSettingsPage() {
                   />
                   {settings?.hasCredentials ? (
                     <p className="mt-1 text-xs text-muted-foreground">
-                      Saved: {settings.apiUrlMasked}. Re-paste full URL only if changing.
+                      Saved: {settings.apiUrlMasked}. Re-paste full URL only if
+                      changing.
                     </p>
                   ) : null}
                 </FormField>
@@ -208,7 +220,7 @@ export function SmsIntegrationSettingsPage() {
                 </FormField>
                 <FormField
                   label="Parameters"
-                  hint="Must include {mobile_number}, {sms_text}, and preferably {unique_id}"
+                  hint="Must include {mobile_number} (sent as 01XXXXXXXXX — write 88{mobile_number} if the gateway needs 8801…), {sms_text}, and preferably {unique_id}"
                 >
                   <FormTextarea
                     rows={4}
@@ -218,8 +230,8 @@ export function SmsIntegrationSettingsPage() {
                   />
                   {settings?.hasCredentials ? (
                     <p className="mt-1 text-xs text-muted-foreground">
-                      Token is masked when loaded. Paste full params (with api_token) only when
-                      creating or rotating credentials.
+                      Token is masked when loaded. Paste full params (with
+                      api_token) only when creating or rotating credentials.
                     </p>
                   ) : null}
                 </FormField>
@@ -236,11 +248,17 @@ export function SmsIntegrationSettingsPage() {
                   />
                 </FormField>
                 {settings?.lastError ? (
-                  <p className="text-sm text-destructive">{settings.lastError}</p>
+                  <p className="text-sm text-destructive">
+                    {settings.lastError}
+                  </p>
                 ) : null}
                 <div className="flex flex-wrap gap-2">
                   <Can permission="settings.manage">
-                    <Button type="button" onClick={() => void handleSave()} disabled={saving}>
+                    <Button
+                      type="button"
+                      onClick={() => void handleSave()}
+                      disabled={saving}
+                    >
                       <Save className="size-4" />
                       {saving ? 'Saving…' : 'Save'}
                     </Button>
@@ -290,18 +308,25 @@ export function SmsIntegrationSettingsPage() {
                   setSavingAutomation(true);
                   const statusSmsMap: Record<string, string> = {};
                   for (const line of statusMapText.split('\n')) {
-                    const [status, template] = line.split('=').map((part) => part.trim());
+                    const [status, template] = line
+                      .split('=')
+                      .map((part) => part.trim());
                     if (status && template) statusSmsMap[status] = template;
                   }
                   void smsSettingsApi
-                    .saveAutomation({ autoSmsOnStatusChange: autoSms, statusSmsMap })
+                    .saveAutomation({
+                      autoSmsOnStatusChange: autoSms,
+                      statusSmsMap,
+                    })
                     .then((s) => {
                       setSettings(s);
                       toast.success('Automation settings saved');
                     })
                     .catch((error) =>
                       toast.error(
-                        error instanceof Error ? error.message : 'Failed to save automation',
+                        error instanceof Error
+                          ? error.message
+                          : 'Failed to save automation',
                       ),
                     )
                     .finally(() => setSavingAutomation(false));
@@ -332,7 +357,11 @@ export function SmsIntegrationSettingsPage() {
                 disabled={testing || !settings?.enabled}
                 onClick={() => void handleTest()}
               >
-                {testing ? <RefreshCw className="size-4 animate-spin" /> : <Send className="size-4" />}
+                {testing ? (
+                  <RefreshCw className="size-4 animate-spin" />
+                ) : (
+                  <Send className="size-4" />
+                )}
                 {testing ? 'Sending…' : 'Send Test SMS'}
               </Button>
             </Can>

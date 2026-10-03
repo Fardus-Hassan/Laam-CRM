@@ -17,6 +17,9 @@ import type { ActorLabel } from '../common/actor.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret, encryptSecret } from './credentials-crypto.util';
 
+const SMS_REQUEST_TIMEOUT_MS = 20_000;
+const BULK_SMS_CONCURRENCY = 5;
+
 type StoredSmsSecrets = {
   apiUrl: string;
   httpMethod: 'GET' | 'POST';
@@ -63,7 +66,9 @@ const DEFAULT_TEMPLATES: Array<{
 export class SmsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  requireOrg(organizationId: string | null | undefined): asserts organizationId is string {
+  requireOrg(
+    organizationId: string | null | undefined,
+  ): asserts organizationId is string {
     if (!organizationId) throw new BadRequestException('Organization required');
   }
 
@@ -91,14 +96,18 @@ export class SmsService {
     let secrets: StoredSmsSecrets | null = null;
     if (row.credentialsEnc) {
       try {
-        secrets = JSON.parse(decryptSecret(row.credentialsEnc)) as StoredSmsSecrets;
+        secrets = JSON.parse(
+          decryptSecret(row.credentialsEnc),
+        ) as StoredSmsSecrets;
       } catch {
         secrets = null;
       }
     }
 
     const statusSmsMap =
-      row.statusSmsMap && typeof row.statusSmsMap === 'object' && !Array.isArray(row.statusSmsMap)
+      row.statusSmsMap &&
+      typeof row.statusSmsMap === 'object' &&
+      !Array.isArray(row.statusSmsMap)
         ? (row.statusSmsMap as Record<string, string>)
         : {};
 
@@ -131,7 +140,9 @@ export class SmsService {
     let secrets: StoredSmsSecrets | null = null;
     if (existing?.credentialsEnc) {
       try {
-        secrets = JSON.parse(decryptSecret(existing.credentialsEnc)) as StoredSmsSecrets;
+        secrets = JSON.parse(
+          decryptSecret(existing.credentialsEnc),
+        ) as StoredSmsSecrets;
       } catch {
         secrets = null;
       }
@@ -152,7 +163,7 @@ export class SmsService {
           : secrets?.paramsTemplate || '',
       headersJson:
         input.headersJson === undefined
-          ? secrets?.headersJson ?? null
+          ? (secrets?.headersJson ?? null)
           : input.headersJson?.trim() || null,
     };
 
@@ -185,7 +196,9 @@ export class SmsService {
         ...(input.autoSmsOnStatusChange !== undefined
           ? { autoSmsOnStatusChange: input.autoSmsOnStatusChange }
           : {}),
-        ...(input.statusSmsMap !== undefined ? { statusSmsMap: input.statusSmsMap } : {}),
+        ...(input.statusSmsMap !== undefined
+          ? { statusSmsMap: input.statusSmsMap }
+          : {}),
         lastError: null,
       },
     });
@@ -202,7 +215,10 @@ export class SmsService {
   /** Update auto-SMS toggle/map without requiring credential re-entry. */
   async updateStatusAutomation(
     organizationId: string,
-    input: { autoSmsOnStatusChange?: boolean; statusSmsMap?: Record<string, string> },
+    input: {
+      autoSmsOnStatusChange?: boolean;
+      statusSmsMap?: Record<string, string>;
+    },
   ): Promise<SmsIntegrationSettings> {
     const existing = await this.prisma.smsIntegration.findUnique({
       where: { organizationId },
@@ -224,7 +240,9 @@ export class SmsService {
           ...(input.autoSmsOnStatusChange !== undefined
             ? { autoSmsOnStatusChange: input.autoSmsOnStatusChange }
             : {}),
-          ...(input.statusSmsMap !== undefined ? { statusSmsMap: input.statusSmsMap } : {}),
+          ...(input.statusSmsMap !== undefined
+            ? { statusSmsMap: input.statusSmsMap }
+            : {}),
         },
       });
     }
@@ -245,7 +263,10 @@ export class SmsService {
     organizationId: string,
     input: UpsertSmsTemplatePayload,
   ): Promise<SmsTemplate> {
-    const slug = input.slug.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_');
+    const slug = input.slug
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, '_');
     if (!slug) throw new BadRequestException('slug required');
     if (!input.label.trim()) throw new BadRequestException('label required');
 
@@ -310,6 +331,23 @@ export class SmsService {
     message: string,
     actor?: ActorLabel,
   ): Promise<SendSmsResult> {
+    const result = await this.renderAndSendToOrder(
+      organizationId,
+      orderId,
+      message,
+      actor,
+      false,
+    );
+    return result!;
+  }
+
+  private async renderAndSendToOrder(
+    organizationId: string,
+    orderId: string,
+    message: string,
+    actor: ActorLabel | undefined,
+    skipIfAlreadySent: boolean,
+  ): Promise<SendSmsResult | null> {
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, organizationId },
     });
@@ -331,6 +369,20 @@ export class SmsService {
       reference_no: order.referenceNo ?? '',
     });
 
+    if (skipIfAlreadySent) {
+      // Status can bounce (e.g. In courier → Hold → In courier); the customer gets each text once.
+      const already = await this.prisma.smsLog.findFirst({
+        where: {
+          organizationId,
+          orderId: order.id,
+          status: 'sent',
+          message: rendered.trim(),
+        },
+        select: { id: true },
+      });
+      if (already) return null;
+    }
+
     return this.dispatch(organizationId, {
       phone: order.customerPhone,
       message: rendered,
@@ -346,14 +398,19 @@ export class SmsService {
     actor?: ActorLabel,
   ): Promise<{ successCount: number; failedCount: number; message: string }> {
     const ids = [...new Set(orderIds.map((id) => id.trim()).filter(Boolean))];
+    // Fail fast with the real reason instead of N identical per-order failures.
+    await this.resolveSecrets(organizationId);
     let successCount = 0;
     let failedCount = 0;
-    for (const id of ids) {
-      try {
-        await this.sendToOrder(organizationId, id, message, actor);
-        successCount += 1;
-      } catch {
-        failedCount += 1;
+    for (let i = 0; i < ids.length; i += BULK_SMS_CONCURRENCY) {
+      const results = await Promise.allSettled(
+        ids
+          .slice(i, i + BULK_SMS_CONCURRENCY)
+          .map((id) => this.sendToOrder(organizationId, id, message, actor)),
+      );
+      for (const r of results) {
+        if (r.status === 'fulfilled') successCount += 1;
+        else failedCount += 1;
       }
     }
     return {
@@ -389,11 +446,19 @@ export class SmsService {
     });
     if (!template?.message?.trim()) return;
 
-    await this.sendToOrder(organizationId, orderId, template.message);
+    await this.renderAndSendToOrder(
+      organizationId,
+      orderId,
+      template.message,
+      undefined,
+      true,
+    );
   }
 
   private async ensureDefaultTemplates(organizationId: string): Promise<void> {
-    const count = await this.prisma.smsTemplate.count({ where: { organizationId } });
+    const count = await this.prisma.smsTemplate.count({
+      where: { organizationId },
+    });
     if (count > 0) return;
     await this.prisma.smsTemplate.createMany({
       data: DEFAULT_TEMPLATES.map((t) => ({
@@ -407,7 +472,9 @@ export class SmsService {
     });
   }
 
-  private async resolveSecrets(organizationId: string): Promise<StoredSmsSecrets> {
+  private async resolveSecrets(
+    organizationId: string,
+  ): Promise<StoredSmsSecrets> {
     const row = await this.prisma.smsIntegration.findUnique({
       where: { organizationId },
     });
@@ -417,16 +484,22 @@ export class SmsService {
       );
     }
     if (!row.credentialsEnc) {
-      throw new BadRequestException('SMS credentials missing. Configure API URL and parameters.');
+      throw new BadRequestException(
+        'SMS credentials missing. Configure API URL and parameters.',
+      );
     }
     try {
-      const secrets = JSON.parse(decryptSecret(row.credentialsEnc)) as StoredSmsSecrets;
+      const secrets = JSON.parse(
+        decryptSecret(row.credentialsEnc),
+      ) as StoredSmsSecrets;
       if (!secrets.apiUrl || !secrets.paramsTemplate) {
         throw new Error('incomplete');
       }
       return secrets;
     } catch {
-      throw new BadRequestException('SMS credentials corrupt. Re-save in Settings → SMS.');
+      throw new BadRequestException(
+        'SMS credentials corrupt. Re-save in Settings → SMS.',
+      );
     }
   }
 
@@ -448,23 +521,6 @@ export class SmsService {
       throw new BadRequestException('Message required');
     }
 
-    const uniqueId = randomUUID().replace(/-/g, '').slice(0, 20);
-    const filled = secrets.paramsTemplate
-      .replaceAll(
-        '{mobile_number}',
-        secrets.httpMethod === 'GET' ? encodeURIComponent(localMobile) : localMobile,
-      )
-      .replaceAll(
-        '{sms_text}',
-        secrets.httpMethod === 'GET'
-          ? encodeURIComponent(input.message.trim())
-          : input.message.trim(),
-      )
-      .replaceAll(
-        '{unique_id}',
-        secrets.httpMethod === 'GET' ? encodeURIComponent(uniqueId) : uniqueId,
-      );
-
     let headers: Record<string, string> = {};
     if (secrets.headersJson?.trim()) {
       try {
@@ -473,6 +529,24 @@ export class SmsService {
         throw new BadRequestException('headersJson must be valid JSON object');
       }
     }
+    const customContentType = Object.entries(headers).find(
+      ([key]) => key.toLowerCase() === 'content-type',
+    )?.[1];
+    // Query strings and form bodies must be URL-encoded, or "&" / "+" in the text breaks the request.
+    const urlEncoded =
+      secrets.httpMethod === 'GET' ||
+      !customContentType ||
+      /x-www-form-urlencoded/i.test(customContentType);
+    const encode = (value: string) =>
+      urlEncoded
+        ? encodeURIComponent(value)
+        : JSON.stringify(value).slice(1, -1);
+
+    const uniqueId = randomUUID().replace(/-/g, '').slice(0, 20);
+    const filled = secrets.paramsTemplate
+      .replaceAll('{mobile_number}', encode(localMobile))
+      .replaceAll('{sms_text}', encode(input.message.trim()))
+      .replaceAll('{unique_id}', encode(uniqueId));
 
     let responseText = '';
     let ok = false;
@@ -488,6 +562,7 @@ export class SmsService {
             ...headers,
           },
           body: filled,
+          signal: AbortSignal.timeout(SMS_REQUEST_TIMEOUT_MS),
         });
         httpStatus = res.status;
         responseText = await res.text();
@@ -495,7 +570,11 @@ export class SmsService {
       } else {
         const joiner = secrets.apiUrl.includes('?') ? '&' : '?';
         const url = `${secrets.apiUrl}${joiner}${filled}`;
-        const res = await fetch(url, { method: 'GET', headers });
+        const res = await fetch(url, {
+          method: 'GET',
+          headers,
+          signal: AbortSignal.timeout(SMS_REQUEST_TIMEOUT_MS),
+        });
         httpStatus = res.status;
         responseText = await res.text();
         ok = res.ok;
@@ -548,7 +627,9 @@ export class SmsService {
     }
 
     if (!ok) {
-      throw new BadGatewayException(error || 'SMS provider rejected the request');
+      throw new BadGatewayException(
+        error || 'SMS provider rejected the request',
+      );
     }
 
     return {
@@ -580,13 +661,13 @@ function toTemplateDto(row: {
   };
 }
 
-/** BD local mobile without leading 0 / country code — e.g. 1722092671 */
+/** BD local 11-digit mobile with leading 0 — e.g. 01722092671 (gateways prefix "88"). */
 export function normalizeBdLocalMobile(raw: string): string | null {
   let digits = raw.replace(/\D/g, '');
   if (digits.startsWith('880')) digits = digits.slice(3);
-  if (digits.startsWith('0')) digits = digits.slice(1);
-  if (digits.length < 10 || digits.length > 11) return null;
-  return digits;
+  else if (digits.startsWith('88')) digits = digits.slice(2);
+  if (!digits.startsWith('0')) digits = `0${digits}`;
+  return /^01[3-9]\d{8}$/.test(digits) ? digits : null;
 }
 
 export function renderMessageTemplate(
@@ -642,7 +723,10 @@ function formatSmsNetworkError(error: unknown, apiUrl: string): string {
       ? String((cause as { code?: unknown }).code ?? '')
       : '';
 
-  if (code === 'UND_ERR_CONNECT_TIMEOUT' || /Connect Timeout/i.test(causeMsg ?? '')) {
+  if (
+    code === 'UND_ERR_CONNECT_TIMEOUT' ||
+    /Connect Timeout/i.test(causeMsg ?? '')
+  ) {
     return (
       `Cannot reach SMS provider ${host} (connect timeout). ` +
       `Your server IP may be blocked or not whitelisted at the gateway — ask Gennet to allow your public IP, then retry.`
@@ -658,7 +742,12 @@ function formatSmsNetworkError(error: unknown, apiUrl: string): string {
     return `TLS certificate error talking to ${host}.`;
   }
 
-  const top = error instanceof Error ? error.message : 'SMS provider request failed';
+  if (error instanceof Error && error.name === 'TimeoutError') {
+    return `SMS provider ${host} did not respond within ${SMS_REQUEST_TIMEOUT_MS / 1000}s. Retry, or check the gateway status.`;
+  }
+
+  const top =
+    error instanceof Error ? error.message : 'SMS provider request failed';
   return causeMsg && causeMsg !== top ? `${top}: ${causeMsg}` : top;
 }
 
@@ -674,7 +763,10 @@ function parseSmsProviderError(responseText: string): string | null {
       json['error_message'] ?? json['error'] ?? json['message'] ?? '',
     ).trim();
 
-    if (status && !['SUCCESS', 'OK', 'SENT', 'ACCEPT', 'ACCEPTED'].includes(status)) {
+    if (
+      status &&
+      !['SUCCESS', 'OK', 'SENT', 'ACCEPT', 'ACCEPTED'].includes(status)
+    ) {
       return errMsg || `Provider status: ${status}`;
     }
     if (Number.isFinite(statusCode) && statusCode >= 400) {
@@ -687,7 +779,11 @@ function parseSmsProviderError(responseText: string): string | null {
   } catch {
     // Non-JSON success bodies (plain "OK", etc.)
     const upper = trimmed.toUpperCase();
-    if (upper.includes('ERROR') || upper.includes('FAILED') || upper.includes('INVALID')) {
+    if (
+      upper.includes('ERROR') ||
+      upper.includes('FAILED') ||
+      upper.includes('INVALID')
+    ) {
       return trimmed.slice(0, 300);
     }
     return null;
