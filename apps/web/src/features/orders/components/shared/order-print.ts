@@ -5,8 +5,15 @@ import { formatCurrency, formatDate } from '@/lib/format';
 
 export type OrderPrintType = 'invoice' | 'packing' | 'label' | 'barcode';
 
-export function parseOrderPrintType(value: string | null | undefined): OrderPrintType {
-  if (value === 'packing' || value === 'label' || value === 'barcode' || value === 'invoice') {
+export function parseOrderPrintType(
+  value: string | null | undefined,
+): OrderPrintType {
+  if (
+    value === 'packing' ||
+    value === 'label' ||
+    value === 'barcode' ||
+    value === 'invoice'
+  ) {
     return value;
   }
   return 'invoice';
@@ -32,16 +39,15 @@ function buildBarcodeSvg(value: string): string {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   JsBarcode(svg, value, {
     format: 'CODE128',
-    displayValue: true,
-    fontSize: 14,
-    height: 56,
-    margin: 4,
-    textMargin: 4,
-    width: 1.8,
+    displayValue: false,
+    height: 100,
+    margin: 0,
+    width: 2,
     background: '#ffffff',
-    lineColor: '#111111',
+    lineColor: '#000000',
   });
-  svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  // Bars fill the sticker width and the wrap height; vertical stretch does not affect scanning.
+  svg.setAttribute('preserveAspectRatio', 'none');
   svg.removeAttribute('width');
   svg.removeAttribute('height');
   svg.setAttribute('width', '100%');
@@ -51,7 +57,11 @@ function buildBarcodeSvg(value: string): string {
 
 export function absoluteUrl(url: string) {
   if (!url) return '';
-  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:')) {
+  if (
+    url.startsWith('http://') ||
+    url.startsWith('https://') ||
+    url.startsWith('data:')
+  ) {
     return url;
   }
   if (typeof window === 'undefined') return url;
@@ -167,33 +177,31 @@ const DOCUMENT_PAGE_STYLES = `
   }
 `;
 
-/**
- * Product barcode sticker: exactly one label per printed page.
- * Paper size is not forced — print dialog selection (A4 / A5 / label) wins;
- * sticker card scales so it stays stickable on products.
- */
+/** Barcode sticker roll: 2.4in wide × 4in tall (portrait), one sticker per page. */
+const BARCODE_STICKER_WIDTH = '2.4in';
+const BARCODE_STICKER_HEIGHT = '4in';
+
 const BARCODE_PRINT_STYLES = `
+  @page {
+    size: ${BARCODE_STICKER_WIDTH} ${BARCODE_STICKER_HEIGHT};
+    margin: 0;
+  }
   html, body.barcode-print {
     margin: 0 !important;
     padding: 0 !important;
-    width: 100% !important;
     background: #fff;
-    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-    color: #111;
+    /* Bengali glyphs fall back to Nirmala UI / Noto on Windows & Android. */
+    font-family: "Segoe UI", "Nirmala UI", "Noto Sans Bengali", "Hind Siliguri", system-ui, sans-serif;
+    color: #000;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
-  @page {
-    margin: 5mm;
-  }
   .barcode-page {
     box-sizing: border-box;
-    width: 100%;
-    min-height: 100vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 2mm;
+    width: ${BARCODE_STICKER_WIDTH};
+    height: ${BARCODE_STICKER_HEIGHT};
+    padding: 4mm 3.5mm;
+    overflow: hidden;
     page-break-after: always;
     break-after: page;
     page-break-inside: avoid;
@@ -205,95 +213,96 @@ const BARCODE_PRINT_STYLES = `
   }
   .barcode-sheet {
     box-sizing: border-box;
-    width: min(100%, 95mm);
-    max-width: 100%;
-    padding: clamp(2.5mm, 1.8vw, 5mm) clamp(3mm, 2.2vw, 6mm);
-    border: 1.2pt solid #111;
-    border-radius: 1.5mm;
-    text-align: center;
-    background: #fff;
+    width: 100%;
+    height: 100%;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 1.2mm;
+    align-items: stretch;
+    text-align: center;
+  }
+  .barcode-sheet > * {
+    flex-shrink: 0;
   }
   .barcode-sheet .brand {
-    font-size: clamp(8px, 1.6vw, 11px);
+    font-size: 9px;
     font-weight: 700;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.12em;
     text-transform: uppercase;
-    color: #444;
-    line-height: 1.15;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    color: #333;
+    line-height: 1.3;
   }
   .barcode-sheet .order-no {
-    font-size: clamp(11px, 2.2vw, 14px);
-    font-weight: 700;
-    letter-spacing: 0.02em;
-    line-height: 1.15;
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: 0.01em;
+    line-height: 1.3;
+    margin-top: 0.5mm;
   }
   .barcode-sheet .barcode-wrap {
     width: 100%;
-    height: clamp(22mm, 18vh, 36mm);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
+    height: 26mm;
+    margin-top: 2.5mm;
+  }
+  .barcode-sheet .code {
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    line-height: 1.4;
+    margin-top: 1mm;
   }
   .barcode-sheet .barcode-wrap svg {
     display: block;
     width: 100% !important;
     height: 100% !important;
-    max-width: 100%;
   }
+  .barcode-sheet .divider {
+    border-top: 1px dashed #777;
+    margin: 3mm 0 2.5mm;
+  }
+  /* Bengali vowel signs sit above/below the line: keep line-height roomy and never clip. */
   .barcode-sheet .name {
-    font-size: clamp(11px, 2.1vw, 14px);
+    font-size: 16px;
     font-weight: 700;
-    line-height: 1.15;
-    max-width: 100%;
+    line-height: 1.55;
+    padding: 0.4mm 0;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    flex-shrink: 0;
   }
   .barcode-sheet .phone {
-    font-size: clamp(10px, 1.8vw, 12px);
-    line-height: 1.15;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    line-height: 1.5;
   }
-  .barcode-sheet .meta {
-    font-size: clamp(8px, 1.5vw, 10px);
-    color: #444;
-    line-height: 1.2;
-    max-width: 100%;
+  /* Shrinks first when a long name / many items would push COD off the sticker. */
+  .barcode-sheet .items {
+    font-size: 12px;
+    color: #222;
+    line-height: 1.55;
+    margin-top: 1.5mm;
+    padding-bottom: 0.4mm;
+    overflow-wrap: anywhere;
+    min-height: 0;
+    flex-shrink: 1;
+    overflow: hidden;
+  }
+  .barcode-sheet .items > div {
+    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .barcode-sheet .cod {
-    font-size: clamp(11px, 2vw, 13px);
-    font-weight: 700;
-    line-height: 1.15;
-    margin-top: 0.5mm;
-  }
-  @media print {
-    html, body.barcode-print {
-      width: 100% !important;
-      height: auto !important;
-      margin: 0 !important;
-      padding: 0 !important;
-    }
-    .barcode-page {
-      width: 100%;
-      height: 100vh;
-      min-height: 0;
-      padding: 0;
-    }
-    .barcode-sheet {
-      width: min(92%, 100mm);
-    }
+    flex-shrink: 0;
+    margin-top: auto;
+    border-top: 1.5px solid #000;
+    padding-top: 2mm;
+    font-size: 19px;
+    font-weight: 800;
+    line-height: 1.35;
   }
 `;
 
@@ -340,7 +349,9 @@ function buildInvoiceOrPackingSheet(
           (order.paidAmount ?? 0) > 0
             ? `<div><span>Paid</span><span>${escapeHtml(formatCurrency(order.paidAmount ?? 0))}</span></div>
                <div><span>Due</span><span>${escapeHtml(
-                 formatCurrency(Math.max(0, order.amount - (order.paidAmount ?? 0))),
+                 formatCurrency(
+                   Math.max(0, order.amount - (order.paidAmount ?? 0)),
+                 ),
                )}</span></div>`
             : ''
         }
@@ -445,22 +456,25 @@ function buildLabelSheet(order: OrderDetail, opts: BrandPrintOpts): string {
 function buildBarcodeSheet(order: OrderDetail, opts: BrandPrintOpts): string {
   const due = Math.max(0, order.amount - (order.paidAmount ?? 0));
   const code = order.orderNumber.trim() || order.id;
-  const productLine = order.lineItems
-    .slice(0, 2)
-    .map((line) => `${line.productName} ×${line.quantity}`)
-    .join(' · ');
+  const shownItems = order.lineItems.slice(0, 3);
+  const moreCount = order.lineItems.length - shownItems.length;
+  const itemsHtml = shownItems
+    .map(
+      (line) => `<div>${escapeHtml(line.productName)} ×${line.quantity}</div>`,
+    )
+    .join('');
   return `
   <div class="barcode-sheet">
     <div class="brand">${escapeHtml(opts.brandName)}</div>
     <div class="order-no">${escapeHtml(order.orderNumber)}</div>
     <div class="barcode-wrap">${buildBarcodeSvg(code)}</div>
+    <div class="code">${escapeHtml(code)}</div>
+    <div class="divider"></div>
     <div class="name">${escapeHtml(order.customerName)}</div>
     <div class="phone">${escapeHtml(order.customerPhone)}</div>
     ${
-      productLine
-        ? `<div class="meta">${escapeHtml(productLine)}${
-            order.lineItems.length > 2 ? ` (+${order.lineItems.length - 2})` : ''
-          }</div>`
+      itemsHtml
+        ? `<div class="items">${itemsHtml}${moreCount > 0 ? `<div>+${moreCount} more</div>` : ''}</div>`
         : ''
     }
     <div class="cod">COD: ${escapeHtml(formatCurrency(due))}</div>
@@ -474,7 +488,9 @@ function wrapPrintDocument(
   opts?: { bodyClass?: string },
 ): string {
   const isBarcode = opts?.bodyClass === 'barcode-print';
-  const bodyClass = opts?.bodyClass ? ` class="${escapeHtml(opts.bodyClass)}"` : '';
+  const bodyClass = opts?.bodyClass
+    ? ` class="${escapeHtml(opts.bodyClass)}"`
+    : '';
   const pageStyles = isBarcode ? BARCODE_PRINT_STYLES : DOCUMENT_PAGE_STYLES;
   return `<!DOCTYPE html>
 <html>
@@ -512,8 +528,16 @@ export function buildPrintDocumentHtml({
       primaryColor,
     });
   }
-  const sheet = buildInvoiceOrPackingSheet(order, type, { brandName, logoUrl, primaryColor });
-  return wrapPrintDocument(`${brandName} — ${order.orderNumber}`, primaryColor, sheet);
+  const sheet = buildInvoiceOrPackingSheet(order, type, {
+    brandName,
+    logoUrl,
+    primaryColor,
+  });
+  return wrapPrintDocument(
+    `${brandName} — ${order.orderNumber}`,
+    primaryColor,
+    sheet,
+  );
 }
 
 export function buildBulkPrintDocumentHtml({
@@ -571,12 +595,11 @@ export function buildBulkPrintDocumentHtml({
 export function printHtmlDocument(html: string, opts?: { barcode?: boolean }) {
   const iframe = document.createElement('iframe');
   iframe.setAttribute('title', 'Print document');
-  // Off-screen frame — barcode uses flexible % layout; docs still use A4 preview size.
   iframe.style.position = 'fixed';
   iframe.style.left = '-10000px';
   iframe.style.top = '0';
-  iframe.style.width = opts?.barcode ? '100vw' : '210mm';
-  iframe.style.height = opts?.barcode ? '100vh' : '297mm';
+  iframe.style.width = opts?.barcode ? BARCODE_STICKER_WIDTH : '210mm';
+  iframe.style.height = opts?.barcode ? BARCODE_STICKER_HEIGHT : '297mm';
   iframe.style.border = '0';
   iframe.style.opacity = '0';
   iframe.style.pointerEvents = 'none';
