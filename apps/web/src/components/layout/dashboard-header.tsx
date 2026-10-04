@@ -1,5 +1,7 @@
 'use client';
 
+import * as React from 'react';
+
 import { Separator } from '@/components/ui/separator';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import {
@@ -10,6 +12,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb';
+import { CommandPaletteTrigger } from '@/components/command-palette/command-palette-trigger';
 import { TopBarActions } from '@/components/layout/top-bar/top-bar-actions';
 import { siteConfig } from '@/config/site';
 
@@ -29,11 +32,40 @@ export function DashboardHeader({
   description,
   breadcrumbs = [],
 }: DashboardHeaderProps) {
+  const headerRef = React.useRef<HTMLElement>(null);
+
+  // Sidebar width left of the header; an extra trailing column of this width centers search on the viewport.
+  React.useLayoutEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+    const sync = () => {
+      const offset = Math.max(
+        0,
+        Math.round(header.getBoundingClientRect().left),
+      );
+      header.style.setProperty('--header-offset', `${offset}px`);
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(header);
+    window.addEventListener('resize', sync);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', sync);
+    };
+  }, []);
+
   return (
-    <header className="sticky top-0 z-40 flex h-12 shrink-0 items-center justify-between gap-2 border-b bg-background/95 px-2.5 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:h-14 sm:gap-3 sm:px-3 md:h-16 md:px-4">
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
+    <header
+      ref={headerRef}
+      className="sticky top-0 z-40 grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-b bg-background/95 px-2.5 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:h-14 sm:gap-3 sm:px-3 md:h-16 md:px-4 xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_var(--header-offset,0px)] xl:gap-x-0"
+    >
+      <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
         <SidebarTrigger className="-ml-0.5 size-8 shrink-0 sm:-ml-1" />
-        <Separator orientation="vertical" className="mr-1 hidden h-4 sm:block" />
+        <Separator
+          orientation="vertical"
+          className="mr-1 hidden h-4 sm:block"
+        />
         {breadcrumbs.length > 0 ? (
           <Breadcrumb className="min-w-0">
             <BreadcrumbList className="flex-nowrap">
@@ -43,7 +75,13 @@ export function DashboardHeader({
 
                 return (
                   <span key={`${crumb.label}-${index}`} className="contents">
-                    <BreadcrumbItem className={hideOnMobile ? 'hidden min-w-0 sm:inline-flex' : 'min-w-0'}>
+                    <BreadcrumbItem
+                      className={
+                        hideOnMobile
+                          ? 'hidden min-w-0 sm:inline-flex'
+                          : 'min-w-0'
+                      }
+                    >
                       {isLast || !crumb.href ? (
                         <BreadcrumbPage className="max-w-[11rem] truncate sm:max-w-[20rem]">
                           {crumb.label}
@@ -55,7 +93,9 @@ export function DashboardHeader({
                       )}
                     </BreadcrumbItem>
                     {!isLast ? (
-                      <BreadcrumbSeparator className={hideOnMobile ? 'hidden sm:block' : undefined} />
+                      <BreadcrumbSeparator
+                        className={hideOnMobile ? 'hidden sm:block' : undefined}
+                      />
                     ) : null}
                   </span>
                 );
@@ -64,7 +104,9 @@ export function DashboardHeader({
           </Breadcrumb>
         ) : (
           <div className="min-w-0">
-            <h1 className="truncate text-sm font-medium sm:text-base">{title}</h1>
+            <h1 className="truncate text-sm font-medium sm:text-base">
+              {title}
+            </h1>
             {description ? (
               <p className="hidden truncate text-xs text-muted-foreground sm:block">
                 {description}
@@ -73,7 +115,12 @@ export function DashboardHeader({
           </div>
         )}
       </div>
-      <TopBarActions />
+      <div className="flex justify-center xl:px-4">
+        <CommandPaletteTrigger />
+      </div>
+      <div className="flex min-w-0 justify-end xl:col-span-2">
+        <TopBarActions />
+      </div>
     </header>
   );
 }

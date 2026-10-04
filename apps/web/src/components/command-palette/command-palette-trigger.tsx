@@ -8,7 +8,11 @@ import { useCommandPalette } from '@/components/command-palette/command-palette-
 import { useCommandPaletteSearch } from '@/components/command-palette/use-command-palette-search';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
+import {
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+} from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 
 type CommandPaletteTriggerProps = {
@@ -19,22 +23,25 @@ const fieldShellClass =
   'inline-flex shrink-0 items-center gap-2 rounded-lg border border-border/60 bg-muted/30 px-3 transition-[border-color,box-shadow] focus-within:border-border focus-within:ring-2 focus-within:ring-ring/50';
 
 const mobileIconBtnClass =
-  'size-8 shrink-0 rounded-lg border-border/70 bg-card/80 md:hidden';
+  'size-8 shrink-0 rounded-lg border-border/70 bg-card/80 xl:hidden';
 
 const searchInputClass =
   'h-8 min-h-0 flex-1 border-0 bg-transparent p-0 shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent placeholder:text-muted-foreground/70';
 
-function isWithinNode(node: HTMLElement | null, target: EventTarget | null): boolean {
+function isWithinNode(
+  node: HTMLElement | null,
+  target: EventTarget | null,
+): boolean {
   return target instanceof Node && node?.contains(target) === true;
 }
 
-export function CommandPaletteTrigger({ className }: CommandPaletteTriggerProps) {
+export function CommandPaletteTrigger({
+  className,
+}: CommandPaletteTriggerProps) {
   const { open, setOpen, registerFocusHandler } = useCommandPalette();
   const anchorRef = React.useRef<HTMLDivElement>(null);
   const desktopInputRef = React.useRef<HTMLInputElement>(null);
   const mobileInputRef = React.useRef<HTMLInputElement>(null);
-  const [shortcutLabel, setShortcutLabel] = React.useState('Ctrl+K');
-
   const closePalette = React.useCallback(() => setOpen(false), [setOpen]);
 
   const search = useCommandPaletteSearch({
@@ -43,7 +50,7 @@ export function CommandPaletteTrigger({ className }: CommandPaletteTriggerProps)
   });
 
   const focusSearchInput = React.useCallback(() => {
-    const isDesktop = window.matchMedia('(min-width: 768px)').matches;
+    const isDesktop = window.matchMedia('(min-width: 1280px)').matches;
     const input = isDesktop ? desktopInputRef.current : mobileInputRef.current;
     input?.focus();
   }, []);
@@ -55,19 +62,11 @@ export function CommandPaletteTrigger({ className }: CommandPaletteTriggerProps)
 
   React.useEffect(() => {
     if (!open) return;
-    const isMobile = window.matchMedia('(max-width: 767px)').matches;
+    const isMobile = window.matchMedia('(max-width: 1279px)').matches;
     if (isMobile) {
       requestAnimationFrame(() => mobileInputRef.current?.focus());
     }
   }, [open]);
-
-  React.useEffect(() => {
-    setShortcutLabel(
-      typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.userAgent)
-        ? '⌘K'
-        : 'Ctrl+K',
-    );
-  }, []);
 
   const guardAnchorDismiss = React.useCallback(
     (event: { target: EventTarget | null; preventDefault: () => void }) => {
@@ -123,11 +122,15 @@ export function CommandPaletteTrigger({ className }: CommandPaletteTriggerProps)
           <div
             className={cn(
               fieldShellClass,
-              'hidden h-9 min-w-[16rem] max-w-[22rem] md:inline-flex lg:min-w-[20rem] lg:max-w-[28rem]',
+              // Width leaves room for the right-side actions (~31rem) on both sides so search stays viewport-centered.
+              'hidden h-9 w-[clamp(12rem,calc(100vw-68rem),34rem)] xl:inline-flex',
               className,
             )}
           >
-            <Search className="size-4 shrink-0 text-muted-foreground/70" aria-hidden />
+            <Search
+              className="size-4 shrink-0 text-muted-foreground/70"
+              aria-hidden
+            />
             <Input
               ref={desktopInputRef}
               type="search"
@@ -144,15 +147,12 @@ export function CommandPaletteTrigger({ className }: CommandPaletteTriggerProps)
               aria-label="Search and navigate"
               className={searchInputClass}
             />
-            <kbd className="pointer-events-none hidden shrink-0 rounded border border-border/70 bg-transparent px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground lg:inline">
-              {shortcutLabel}
-            </kbd>
           </div>
         </div>
       </PopoverAnchor>
       <PopoverContent
         id="command-palette-results"
-        align="end"
+        align="center"
         side="bottom"
         sideOffset={6}
         className="w-[var(--radix-popover-anchor-width)] min-w-[min(28rem,calc(100vw-1.5rem))] gap-0 overflow-hidden p-0 sm:min-w-[28rem]"
@@ -162,7 +162,7 @@ export function CommandPaletteTrigger({ className }: CommandPaletteTriggerProps)
         onFocusOutside={guardAnchorDismiss}
         onInteractOutside={guardAnchorDismiss}
       >
-        <div className="border-b px-3 py-2 md:hidden">
+        <div className="border-b px-3 py-2 xl:hidden">
           <div className="relative">
             <Search
               className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"

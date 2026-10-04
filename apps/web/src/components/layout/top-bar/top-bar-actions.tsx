@@ -1,6 +1,5 @@
 'use client';
 
-import { CommandPaletteTrigger } from '@/components/command-palette/command-palette-trigger';
 import { Can } from '@/components/auth/can';
 import { CreateOrderButton } from '@/components/layout/top-bar/create-order-button';
 import { FullscreenToggle } from '@/components/layout/top-bar/fullscreen-toggle';
@@ -15,7 +14,6 @@ export function TopBarActions() {
   return (
     <div className="flex shrink-0 items-center gap-1 sm:gap-1.5 md:gap-2">
       <OrderRealtimeBridge />
-      <CommandPaletteTrigger />
       <CreateOrderButton />
       {/* Desktop: individual utility buttons */}
       <div className="hidden items-center gap-1.5 md:flex md:gap-2">
