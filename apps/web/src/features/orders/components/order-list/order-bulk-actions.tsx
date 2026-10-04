@@ -60,16 +60,7 @@ export function OrderBulkActions({
   const router = useRouter();
   const { can } = usePermissions();
   const { submitBulkActionIds } = useConnectedCouriers();
-  const actionIdsWithCourier = React.useMemo(() => {
-    const ids = [...actionIds];
-    for (const id of submitBulkActionIds) {
-      if (!ids.includes(id as BulkActionId)) {
-        ids.push(id as BulkActionId);
-      }
-    }
-    return ids;
-  }, [actionIds, submitBulkActionIds]);
-  const actions = resolveBulkActions(actionIdsWithCourier).filter((action) => {
+  const actions = resolveBulkActions(actionIds).filter((action) => {
     if (hiddenActionIds?.has(action.id)) {
       return false;
     }
