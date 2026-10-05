@@ -1599,16 +1599,34 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     options: { status?: string } = {},
   ): Promise<AttendanceCorrectionRequest[]> {
     const status = options.status?.trim();
-    const rows = await this.prisma.attendanceCorrectionRequest.findMany({
-      where: {
-        organizationId,
-        ...(status ? { status } : {}),
-      },
-      include: { employee: { select: { name: true, devicePin: true } } },
-      orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
-      take: 100,
-    });
-    return rows.map((row) => this.mapCorrectionRequest(row));
+    const include = { employee: { select: { name: true, devicePin: true } } };
+    if (status) {
+      const rows = await this.prisma.attendanceCorrectionRequest.findMany({
+        where: { organizationId, status },
+        include,
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+      });
+      return rows.map((row) => this.mapCorrectionRequest(row));
+    }
+    // Pending first (needs action), then reviewed — newest first within each.
+    const [pending, reviewed] = await Promise.all([
+      this.prisma.attendanceCorrectionRequest.findMany({
+        where: { organizationId, status: 'pending' },
+        include,
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+      }),
+      this.prisma.attendanceCorrectionRequest.findMany({
+        where: { organizationId, status: { not: 'pending' } },
+        include,
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+      }),
+    ]);
+    return [...pending, ...reviewed]
+      .slice(0, Math.max(100, pending.length))
+      .map((row) => this.mapCorrectionRequest(row));
   }
 
   async reviewCorrectionRequest(
