@@ -9,7 +9,15 @@ import {
   notifyOrdersRealtimeChanged,
   setOrderRealtimeConnected,
 } from '@/features/orders/data/order-realtime-store';
-import { openOrderRealtimeStream } from '@/features/orders/lib/order-realtime-stream';
+import {
+  mergeOrderRealtimePayloads,
+  openOrderRealtimeStream,
+  type OrderRealtimePayload,
+} from '@/features/orders/lib/order-realtime-stream';
+
+/** Every open tab refetches list + counts per flush; cap that DB load. */
+const REALTIME_MIN_INTERVAL_MS = 5_000;
+const REALTIME_SETTLE_MS = 300;
 
 /**
  * Keeps one org-scoped order SSE open while the dashboard is mounted.
@@ -30,15 +38,27 @@ export function OrderRealtimeBridge() {
     const ac = new AbortController();
     let retryTimer = 0;
     let attempt = 0;
-    let debounceTimer = 0;
-    let lastPayload: Parameters<typeof notifyOrdersRealtimeChanged>[0] | null = null;
+    let flushTimer = 0;
+    let lastFlushAt = 0;
+    let pending: OrderRealtimePayload[] = [];
 
     function flushEvent() {
-      if (!lastPayload) return;
-      const payload = lastPayload;
-      lastPayload = null;
+      flushTimer = 0;
+      const payload = mergeOrderRealtimePayloads(pending);
+      pending = [];
+      if (!payload) return;
+      lastFlushAt = Date.now();
       notifyOrdersRealtimeChanged(payload);
       requestOrderNavCountsRefresh(250);
+    }
+
+    function scheduleFlush() {
+      if (flushTimer) return;
+      const wait = Math.max(
+        REALTIME_SETTLE_MS,
+        lastFlushAt + REALTIME_MIN_INTERVAL_MS - Date.now(),
+      );
+      flushTimer = window.setTimeout(flushEvent, wait);
     }
 
     async function connect() {
@@ -48,9 +68,8 @@ export function OrderRealtimeBridge() {
           signal: ac.signal,
           onConnected: () => setOrderRealtimeConnected(true),
           onEvent: (payload) => {
-            lastPayload = payload;
-            window.clearTimeout(debounceTimer);
-            debounceTimer = window.setTimeout(flushEvent, 200);
+            pending.push(payload);
+            scheduleFlush();
           },
         });
       } catch {
@@ -68,7 +87,7 @@ export function OrderRealtimeBridge() {
     return () => {
       ac.abort();
       window.clearTimeout(retryTimer);
-      window.clearTimeout(debounceTimer);
+      window.clearTimeout(flushTimer);
       setOrderRealtimeConnected(false);
     };
   }, [canView, pauseForLayoutEditor]);

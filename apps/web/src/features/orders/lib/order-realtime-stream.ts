@@ -6,10 +6,36 @@ export type OrderRealtimePayload = {
   type?: string;
   reason?: 'created' | 'status' | 'updated' | 'deleted' | 'restored';
   orderId?: string;
+  /** Present on coalesced events (courier sync, client throttle). */
+  orderIds?: string[];
   status?: string;
   organizationId?: string;
   at?: string;
 };
+
+/** One payload that still lets list/detail relevance checks decide correctly. */
+export function mergeOrderRealtimePayloads(
+  payloads: OrderRealtimePayload[],
+): OrderRealtimePayload | null {
+  if (!payloads.length) return null;
+  if (payloads.length === 1) return payloads[0];
+  const orderIds = new Set<string>();
+  let unscoped = false;
+  for (const payload of payloads) {
+    if (payload.orderId) orderIds.add(payload.orderId);
+    else if (payload.orderIds?.length) payload.orderIds.forEach((id) => orderIds.add(id));
+    else unscoped = true;
+  }
+  const first = payloads[0];
+  const sameReason = payloads.every((p) => p.reason === first.reason);
+  const sameStatus = sameReason && payloads.every((p) => p.status === first.status);
+  return {
+    type: 'orders_changed',
+    reason: sameReason ? first.reason : 'updated',
+    ...(sameStatus && first.status ? { status: first.status } : {}),
+    ...(!unscoped && orderIds.size ? { orderIds: [...orderIds] } : {}),
+  };
+}
 
 type OrderRealtimeHandlers = {
   onEvent: (payload: OrderRealtimePayload) => void;

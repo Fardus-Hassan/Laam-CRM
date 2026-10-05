@@ -1,4 +1,5 @@
 import { CarrybeeSyncService } from './carrybee-sync.service';
+import { OrderRealtimeService } from './order-realtime.service';
 
 type Row = {
   id: string;
@@ -45,6 +46,7 @@ function setup(row: Row, mapped: { slug: string; crmStatus: string | null }) {
     carrybee as never,
     orders as never,
     notifications as never,
+    new OrderRealtimeService(),
   );
   return { service, prisma, orders };
 }
