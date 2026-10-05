@@ -8,6 +8,7 @@ import {
   Globe,
   MessageCircle,
   Phone,
+  Truck,
   UserRound,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -19,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
 import { OrderAgeBadge } from '@/features/orders/components/shared/order-age-badge';
+import { CourierConsignmentInline } from '@/features/orders/components/order-list/courier-consignment-inline';
 import { RecoveredBadge } from '@/features/orders/components/order-list/recovered-badge';
 import { ORDER_SECTION_BODY_CLASS } from '@/features/orders/components/create-order/section-layout';
 import { ORDER_SOURCE_LABELS } from '@/features/orders/config/order-status';
@@ -148,6 +150,20 @@ export function OrderDetailSidebarMeta({
             ) : null}
             {order.assignedAgentName ? (
               <p className="pl-5">Agent: {order.assignedAgentName}</p>
+            ) : null}
+            {order.courierConsignmentId ? (
+              <div className="flex items-start gap-1.5">
+                <Truck className="mt-0.5 size-3.5 shrink-0" />
+                <CourierConsignmentInline
+                  orderId={order.id}
+                  orderNumber={order.orderNumber}
+                  provider={order.courierProvider}
+                  consignmentId={order.courierConsignmentId}
+                  courierStatus={order.courierStatus}
+                  customerPhone={order.customerPhone}
+                  className="flex-1"
+                />
+              </div>
             ) : null}
           </div>
         </div>

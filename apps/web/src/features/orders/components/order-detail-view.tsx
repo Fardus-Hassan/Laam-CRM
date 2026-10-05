@@ -18,7 +18,6 @@ import {
   ORDER_STICKY_TOP_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { CustomerOrderHistoryCard } from '@/features/orders/components/shared/customer-order-history-card';
-import { CourierLiveCard } from '@/features/orders/components/shared/courier-live-card';
 import { CourierTrackingCard } from '@/features/orders/components/shared/courier-tracking-card';
 import { CustomerBlock } from '@/features/orders/components/shared/customer-block';
 import { LinkedLeadCard } from '@/features/orders/components/shared/linked-lead-card';
@@ -413,19 +412,7 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
                 currentOrderId={order.id}
                 className="w-full"
               />
-              {(order.courierProvider === 'pathao' ||
-                order.courierProvider === 'carrybee') &&
-              order.courierConsignmentId ? (
-                <CourierLiveCard
-                  key={order.courierConsignmentId}
-                  orderId={order.id}
-                  orderNumber={order.orderNumber}
-                  provider={order.courierProvider}
-                  consignmentId={order.courierConsignmentId}
-                  customerPhone={order.customerPhone}
-                  className="w-full"
-                />
-              ) : courierTracking ? (
+              {courierTracking && !order.courierConsignmentId ? (
                 <CourierTrackingCard tracking={courierTracking} className="w-full" />
               ) : null}
               {order.leadId ? <LinkedLeadCard leadId={order.leadId} className="w-full" /> : null}
