@@ -16,7 +16,8 @@ import { apiRequest } from '@/lib/api/client';
 const base = '/crm/hr/self-service';
 
 export const selfServiceApi = {
-  getSettings: () => apiRequest<EmployeeSelfServiceSettings>(`${base}/settings`),
+  getSettings: () =>
+    apiRequest<EmployeeSelfServiceSettings>(`${base}/settings`),
   saveSettings: (payload: UpdateEmployeeSelfServiceSettingsPayload) =>
     apiRequest<EmployeeSelfServiceSettings>(`${base}/settings`, {
       method: 'PUT',
@@ -39,6 +40,15 @@ export const selfServiceApi = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
+  employeeRoster: (employeeId: string) =>
+    apiRequest<MyRosterSelection>(
+      `${base}/employees/${encodeURIComponent(employeeId)}/roster`,
+    ),
+  updateEmployeeRoster: (employeeId: string, payload: UpdateMyRosterPayload) =>
+    apiRequest<MyRosterSelection>(
+      `${base}/employees/${encodeURIComponent(employeeId)}/roster`,
+      { method: 'PUT', body: JSON.stringify(payload) },
+    ),
   uploadMyPhoto: (file: File) => {
     const body = new FormData();
     body.append('file', file);
@@ -49,15 +59,20 @@ export const selfServiceApi = {
     });
   },
   cancelMyRequest: (id: string) =>
-    apiRequest<EmployeeProfileChangeRequest>(`${base}/me/requests/${id}/cancel`, {
-      method: 'POST',
-    }),
+    apiRequest<EmployeeProfileChangeRequest>(
+      `${base}/me/requests/${id}/cancel`,
+      {
+        method: 'POST',
+      },
+    ),
   listRequests: (params?: { status?: string; employeeId?: string }) => {
     const q = new URLSearchParams();
     if (params?.status) q.set('status', params.status);
     if (params?.employeeId) q.set('employeeId', params.employeeId);
     const suffix = q.toString() ? `?${q.toString()}` : '';
-    return apiRequest<EmployeeProfileChangeRequest[]>(`${base}/requests${suffix}`);
+    return apiRequest<EmployeeProfileChangeRequest[]>(
+      `${base}/requests${suffix}`,
+    );
   },
   approve: (id: string, payload?: ReviewProfileChangeRequestPayload) =>
     apiRequest<EmployeeProfileChangeRequest>(`${base}/requests/${id}/approve`, {
@@ -65,10 +80,13 @@ export const selfServiceApi = {
       body: JSON.stringify(payload ?? {}),
     }),
   bulkApprove: (ids: string[]) =>
-    apiRequest<BulkApproveProfileRequestsResult>(`${base}/requests/bulk-approve`, {
-      method: 'POST',
-      body: JSON.stringify({ ids }),
-    }),
+    apiRequest<BulkApproveProfileRequestsResult>(
+      `${base}/requests/bulk-approve`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ ids }),
+      },
+    ),
   reject: (id: string, payload?: ReviewProfileChangeRequestPayload) =>
     apiRequest<EmployeeProfileChangeRequest>(`${base}/requests/${id}/reject`, {
       method: 'POST',
