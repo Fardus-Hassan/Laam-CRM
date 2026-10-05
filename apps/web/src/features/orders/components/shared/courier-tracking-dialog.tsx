@@ -72,14 +72,7 @@ type Props = {
   consignmentId: string;
 };
 
-export function CourierTrackingDialog({
-  open,
-  onOpenChange,
-  orderId,
-  orderNumber,
-  provider,
-  consignmentId,
-}: Props) {
+export function useCourierLiveTracking(orderId: string, enabled: boolean) {
   const [data, setData] = React.useState<CourierLiveTracking | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
@@ -99,9 +92,21 @@ export function CourierTrackingDialog({
   }, [orderId]);
 
   React.useEffect(() => {
-    if (open) void load();
-  }, [open, load]);
+    if (enabled) void load();
+  }, [enabled, load]);
 
+  return { data, error, loading, load };
+}
+
+export function CourierTrackingDialog({
+  open,
+  onOpenChange,
+  orderId,
+  orderNumber,
+  provider,
+  consignmentId,
+}: Props) {
+  const { data, error, loading, load } = useCourierLiveTracking(orderId, open);
   const brand = COURIER_BRAND[provider];
 
   return (
@@ -142,21 +147,9 @@ export function CourierTrackingDialog({
           {loading && !data ? (
             <TrackingSkeleton />
           ) : error ? (
-            <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed px-6 py-10 text-center">
-              <AlertTriangle className="size-8 text-amber-500" />
-              <p className="max-w-sm text-sm text-muted-foreground">{error}</p>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => void load()}
-              >
-                <RefreshCw className="size-3.5" />
-                Try again
-              </Button>
-            </div>
+            <TrackingError message={error} onRetry={() => void load()} />
           ) : data ? (
-            <TrackingBody data={data} />
+            <CourierLiveTrackingView data={data} />
           ) : null}
         </div>
 
@@ -194,31 +187,64 @@ export function CourierTrackingDialog({
   );
 }
 
-function TrackingSkeleton() {
+export function TrackingError({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry: () => void;
+}) {
   return (
-    <div className="space-y-5">
-      <Skeleton className="h-16 w-full rounded-lg" />
-      <Skeleton className="h-12 w-full rounded-lg" />
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Skeleton className="h-24 rounded-lg" />
-        <Skeleton className="h-24 rounded-lg" />
-      </div>
-      <Skeleton className="h-40 w-full rounded-lg" />
+    <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed px-6 py-8 text-center">
+      <AlertTriangle className="size-7 text-amber-500" />
+      <p className="max-w-sm text-sm text-muted-foreground">{message}</p>
+      <Button type="button" size="sm" variant="outline" onClick={onRetry}>
+        <RefreshCw className="size-3.5" />
+        Try again
+      </Button>
     </div>
   );
 }
 
-function TrackingBody({ data }: { data: CourierLiveTracking }) {
+export function TrackingSkeleton({ compact = false }: { compact?: boolean }) {
+  return (
+    <div className="space-y-4">
+      <Skeleton className="h-16 w-full rounded-lg" />
+      <Skeleton className="h-10 w-full rounded-lg" />
+      <div className={cn('grid gap-3', !compact && 'sm:grid-cols-2')}>
+        <Skeleton className="h-20 rounded-lg" />
+        <Skeleton className="h-20 rounded-lg" />
+      </div>
+      <Skeleton className="h-32 w-full rounded-lg" />
+    </div>
+  );
+}
+
+export function CourierLiveTrackingView({
+  data,
+  compact = false,
+  maxEvents,
+  onShowAllEvents,
+}: {
+  data: CourierLiveTracking;
+  /** Narrow sidebar layout: progress bar instead of stepper, single-column cards. */
+  compact?: boolean;
+  maxEvents?: number;
+  onShowAllEvents?: () => void;
+}) {
   const currentStepIdx = data.steps.reduce(
     (acc, step, i) => (step.done ? i : acc),
     -1,
   );
-  const events = [...data.events].reverse();
+  const allEvents = [...data.events].reverse();
+  const events =
+    maxEvents !== undefined ? allEvents.slice(0, maxEvents) : allEvents;
+  const hiddenEvents = allEvents.length - events.length;
   const collectable = data.collectableAmount;
   const collected = data.collectedAmount;
 
   return (
-    <div className="space-y-5">
+    <div className={compact ? 'space-y-4' : 'space-y-5'}>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-primary/5 px-4 py-3 ring-1 ring-primary/10">
         <div>
           <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -237,7 +263,30 @@ function TrackingBody({ data }: { data: CourierLiveTracking }) {
         ) : null}
       </div>
 
-      {data.steps.length ? (
+      {compact && data.steps.length ? (
+        <div aria-label="Delivery progress">
+          <div className="mb-1.5 flex items-center justify-between text-[11px]">
+            <span className="font-medium text-foreground">
+              {data.steps[currentStepIdx]?.label ?? 'Not started'}
+            </span>
+            <span className="tabular-nums text-muted-foreground">
+              Step {currentStepIdx + 1} of {data.steps.length}
+            </span>
+          </div>
+          <div className="flex gap-1">
+            {data.steps.map((step, i) => (
+              <span
+                key={`${step.label}-${i}`}
+                title={`${step.label}${step.at ? ` · ${displayWhen(step.at)}` : ''}`}
+                className={cn(
+                  'h-1.5 flex-1 rounded-full',
+                  step.done ? 'bg-primary' : 'bg-muted',
+                )}
+              />
+            ))}
+          </div>
+        </div>
+      ) : data.steps.length ? (
         <ol
           className="flex items-start overflow-x-auto pb-1"
           aria-label="Delivery progress"
@@ -307,7 +356,7 @@ function TrackingBody({ data }: { data: CourierLiveTracking }) {
         </ol>
       ) : null}
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className={cn('grid gap-3', !compact && 'sm:grid-cols-2')}>
         <InfoCard icon={User} title="Receiver">
           <p className="font-medium">{data.receiver?.name || '—'}</p>
           {data.receiver?.phone ? (
@@ -427,7 +476,11 @@ function TrackingBody({ data }: { data: CourierLiveTracking }) {
         ) : null}
 
         {data.deliveryAgent ? (
-          <InfoCard icon={Bike} title="Delivery man" className="sm:col-span-2">
+          <InfoCard
+            icon={Bike}
+            title="Delivery man"
+            className={compact ? undefined : 'sm:col-span-2'}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="font-medium">{data.deliveryAgent.name}</p>
@@ -497,6 +550,17 @@ function TrackingBody({ data }: { data: CourierLiveTracking }) {
             No tracking events yet.
           </p>
         )}
+        {hiddenEvents > 0 && onShowAllEvents ? (
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            className="mt-1 h-auto px-0 text-xs"
+            onClick={onShowAllEvents}
+          >
+            View all {allEvents.length} updates
+          </Button>
+        ) : null}
       </section>
     </div>
   );
