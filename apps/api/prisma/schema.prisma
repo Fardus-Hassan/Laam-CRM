@@ -2070,7 +2070,7 @@ model AttendanceEmployee {
   managerUserId  String?
   manager        User?        @relation("AttendanceEmployeeManager", fields: [managerUserId], references: [id], onDelete: SetNull)
   isActive       Boolean      @default(true)
-  /// Optional shift override (HH:mm); null inherits org AttendancePolicy
+  /// Retired per-employee hours (cleared 2026-10-05); use roster / shift preference instead.
   workStartTime  String?
   workEndTime    String?
   createdAt      DateTime     @default(now())

@@ -14,7 +14,10 @@ import {
 
 type ScheduleDb = Pick<
   PrismaService,
-  'rosterAssignment' | 'employeeRosterPreference' | 'attendancePolicy' | 'attendanceEmployee'
+  | 'rosterAssignment'
+  | 'employeeRosterPreference'
+  | 'attendancePolicy'
+  | 'attendanceEmployee'
 >;
 
 export type EffectiveRosterDay = {
@@ -61,7 +64,9 @@ export async function loadPreferenceDays(
     where: {
       organizationId,
       effectiveFrom: { lte: to },
-      ...(options.employeeIds ? { employeeId: { in: options.employeeIds } } : {}),
+      ...(options.employeeIds
+        ? { employeeId: { in: options.employeeIds } }
+        : {}),
       ...(options.activeOnly ? { employee: { isActive: true } } : {}),
     },
     include: { shiftTemplate: { select: PREFERENCE_SHIFT_SELECT } },
@@ -73,18 +78,21 @@ export async function loadPreferenceDays(
       select: { weekendDays: true, workStartTime: true, workEndTime: true },
     }),
     db.attendanceEmployee.findMany({
-      where: { organizationId, id: { in: [...new Set(rows.map((r) => r.employeeId))] } },
+      where: {
+        organizationId,
+        id: { in: [...new Set(rows.map((r) => r.employeeId))] },
+      },
       select: {
         id: true,
         name: true,
         devicePin: true,
         department: true,
-        workStartTime: true,
-        workEndTime: true,
       },
     }),
   ]);
-  const weekendDays = policy?.weekendDays?.length ? policy.weekendDays : DEFAULT_WEEKEND;
+  const weekendDays = policy?.weekendDays?.length
+    ? policy.weekendDays
+    : DEFAULT_WEEKEND;
   const empById = new Map(employees.map((e) => [e.id, e]));
   const out: Array<{
     employee: (typeof employees)[number];
@@ -94,14 +102,16 @@ export async function loadPreferenceDays(
     isOfficeWeekend: boolean;
   }> = [];
   const dates = eachDateInclusive(from, to);
-  for (const [employeeId, list] of groupPreferences(rows as RosterPreferenceRow[])) {
+  const ctx = {
+    weekendDays,
+    fallbackStart: policy?.workStartTime || '10:00',
+    fallbackEnd: policy?.workEndTime || '19:00',
+  };
+  for (const [employeeId, list] of groupPreferences(
+    rows as RosterPreferenceRow[],
+  )) {
     const employee = empById.get(employeeId);
     if (!employee) continue;
-    const ctx = {
-      weekendDays,
-      fallbackStart: employee.workStartTime?.trim() || policy?.workStartTime || '10:00',
-      fallbackEnd: employee.workEndTime?.trim() || policy?.workEndTime || '19:00',
-    };
     for (const date of dates) {
       const pref = preferenceOn(list, date);
       const day = preferenceDay(pref, date, ctx);

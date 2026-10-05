@@ -101,17 +101,24 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  requireOrg(organizationId: string | null | undefined): asserts organizationId is string {
+  requireOrg(
+    organizationId: string | null | undefined,
+  ): asserts organizationId is string {
     if (!organizationId) throw new BadRequestException('Organization required');
   }
 
-  getConnectionInfo(organizationId: string, publicApiBase?: string): AttendanceConnectionInfo {
+  getConnectionInfo(
+    organizationId: string,
+    publicApiBase?: string,
+  ): AttendanceConnectionInfo {
     const base =
-      (publicApiBase ??
+      (
+        publicApiBase ??
         process.env['PUBLIC_API_URL'] ??
         process.env['API_PUBLIC_URL'] ??
         process.env['NEXT_PUBLIC_API_URL'] ??
-        '')
+        ''
+      )
         .trim()
         .replace(/\/api\/?$/, '')
         .replace(/\/$/, '') ||
@@ -262,8 +269,6 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       managerUserId: row.managerUserId ?? null,
       managerName: row.manager?.name ?? null,
       managerEmail: row.manager?.email ?? null,
-      workStartTime: row.workStartTime ?? null,
-      workEndTime: row.workEndTime ?? null,
       careerTrack,
       careerTrackEndsOn: row.careerTrackEndsOn ?? null,
       careerRemindDaysBefore: row.careerRemindDaysBefore ?? null,
@@ -284,7 +289,8 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       where: { id: userId, organizationId },
       select: { id: true, name: true, email: true },
     });
-    if (!user) throw new BadRequestException('CRM user not found in this organization');
+    if (!user)
+      throw new BadRequestException('CRM user not found in this organization');
     return user;
   }
 
@@ -531,9 +537,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       payload.label !== undefined ? payload.label.trim() : current.label;
     if (!nextLabel) throw new BadRequestException('Label is required');
     const nextSlug =
-      payload.label !== undefined
-        ? this.slugifyLabel(nextLabel)
-        : current.slug;
+      payload.label !== undefined ? this.slugifyLabel(nextLabel) : current.slug;
     if (!nextSlug) throw new BadRequestException('Label is required');
     try {
       const row = await this.prisma.hrOrgOption.update({
@@ -616,10 +620,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     const designation = filters?.designation?.trim();
     const crmAccess = filters?.crmAccess ?? 'all';
     const page = Math.max(1, filters?.page ?? 1);
-    const pageSize = Math.min(
-      200,
-      Math.max(1, filters?.pageSize ?? 25),
-    );
+    const pageSize = Math.min(200, Math.max(1, filters?.pageSize ?? 25));
     const sortBy = filters?.sortBy ?? 'name';
     const sortDir = filters?.sortDir === 'desc' ? 'desc' : 'asc';
 
@@ -634,9 +635,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       ...(crmAccess === 'invited'
         ? { user: { is: { status: 'invited' } } }
         : {}),
-      ...(crmAccess === 'active'
-        ? { user: { is: { status: 'active' } } }
-        : {}),
+      ...(crmAccess === 'active' ? { user: { is: { status: 'active' } } } : {}),
       ...(crmAccess === 'suspended'
         ? { user: { is: { status: 'suspended' } } }
         : {}),
@@ -656,21 +655,26 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     };
 
     const joiningSortDir =
-      sortBy === 'tenure'
-        ? sortDir === 'asc'
-          ? 'desc'
-          : 'asc'
-        : sortDir;
+      sortBy === 'tenure' ? (sortDir === 'asc' ? 'desc' : 'asc') : sortDir;
 
     const orderBy =
       sortBy === 'joiningDate' || sortBy === 'tenure'
-        ? [{ joiningDate: joiningSortDir as 'asc' | 'desc' }, { name: 'asc' as const }]
+        ? [
+            { joiningDate: joiningSortDir as 'asc' | 'desc' },
+            { name: 'asc' as const },
+          ]
         : sortBy === 'status'
           ? [{ isActive: sortDir as 'asc' | 'desc' }, { name: 'asc' as const }]
           : sortBy === 'department'
-            ? [{ department: sortDir as 'asc' | 'desc' }, { name: 'asc' as const }]
+            ? [
+                { department: sortDir as 'asc' | 'desc' },
+                { name: 'asc' as const },
+              ]
             : sortBy === 'designation'
-              ? [{ designation: sortDir as 'asc' | 'desc' }, { name: 'asc' as const }]
+              ? [
+                  { designation: sortDir as 'asc' | 'desc' },
+                  { name: 'asc' as const },
+                ]
               : [{ name: sortDir as 'asc' | 'desc' }];
 
     const [total, rows] = await Promise.all([
@@ -720,7 +724,10 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       const invited = await this.rbac.createUser(
         organizationId,
         {
-          name: payload.name?.trim() || payload.inviteCrmLogin.email.split('@')[0] || 'User',
+          name:
+            payload.name?.trim() ||
+            payload.inviteCrmLogin.email.split('@')[0] ||
+            'User',
           email: payload.inviteCrmLogin.email,
           customRoleId: payload.inviteCrmLogin.customRoleId,
           systemRole: payload.inviteCrmLogin.systemRole ?? 'sales_rep',
@@ -735,15 +742,14 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         include: this.employeeInclude,
       });
       if (!ensured) {
-        throw new ConflictException('Invite succeeded but employee profile missing');
+        throw new ConflictException(
+          'Invite succeeded but employee profile missing',
+        );
       }
       const pin =
         payload.devicePin?.trim() ||
         ensured.devicePin ||
         (await this.hrPeople.allocateDevicePin(organizationId));
-      const workStartTime = payload.workStartTime?.trim() || null;
-      const workEndTime = payload.workEndTime?.trim() || null;
-      assertEmployeeShiftOverride(workStartTime, workEndTime);
       const managerUser = await this.resolveLinkedUser(
         organizationId,
         payload.managerUserId,
@@ -778,8 +784,6 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           emergencyContactName: payload.emergencyContactName?.trim() || null,
           emergencyContactPhone: payload.emergencyContactPhone?.trim() || null,
           managerUserId: managerUser?.id ?? null,
-          workStartTime,
-          workEndTime,
           isActive: payload.isActive ?? true,
         },
         include: this.employeeInclude,
@@ -794,24 +798,22 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     const devicePin =
       payload.devicePin?.trim() ||
       (await this.hrPeople.allocateDevicePin(organizationId));
-    const linkedUser = await this.resolveLinkedUser(organizationId, linkedUserId);
+    const linkedUser = await this.resolveLinkedUser(
+      organizationId,
+      linkedUserId,
+    );
     const managerUser = await this.resolveLinkedUser(
       organizationId,
       payload.managerUserId,
     );
-    if (
-      linkedUser &&
-      managerUser &&
-      linkedUser.id === managerUser.id
-    ) {
+    if (linkedUser && managerUser && linkedUser.id === managerUser.id) {
       throw new BadRequestException('Employee cannot be their own manager');
     }
     const name = payload.name?.trim() || linkedUser?.name;
-    if (!name) throw new BadRequestException('Name is required when no CRM user is linked');
-
-    const workStartTime = payload.workStartTime?.trim() || null;
-    const workEndTime = payload.workEndTime?.trim() || null;
-    assertEmployeeShiftOverride(workStartTime, workEndTime);
+    if (!name)
+      throw new BadRequestException(
+        'Name is required when no CRM user is linked',
+      );
 
     try {
       const row = await this.prisma.attendanceEmployee.create({
@@ -821,10 +823,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           name,
           employeeCode: payload.employeeCode?.trim() || null,
           phone: payload.phone?.trim() || null,
-          email:
-            payload.email?.trim() ||
-            linkedUser?.email?.trim() ||
-            null,
+          email: payload.email?.trim() || linkedUser?.email?.trim() || null,
           department: payload.department?.trim() || null,
           designation: payload.designation?.trim() || null,
           joiningDate: payload.joiningDate?.trim() || null,
@@ -843,8 +842,6 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           emergencyContactPhone: payload.emergencyContactPhone?.trim() || null,
           userId: linkedUser?.id ?? null,
           managerUserId: managerUser?.id ?? null,
-          workStartTime,
-          workEndTime,
           isActive: payload.isActive ?? true,
         },
         include: this.employeeInclude,
@@ -921,24 +918,14 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         : await this.resolveLinkedUser(organizationId, payload.managerUserId);
 
     const nextUserId =
-      linkedUser === undefined ? current.userId : linkedUser?.id ?? null;
+      linkedUser === undefined ? current.userId : (linkedUser?.id ?? null);
     const nextManagerId =
       managerUser === undefined
         ? current.managerUserId
-        : managerUser?.id ?? null;
+        : (managerUser?.id ?? null);
     if (nextUserId && nextManagerId && nextUserId === nextManagerId) {
       throw new BadRequestException('Employee cannot be their own manager');
     }
-
-    const nextStart =
-      payload.workStartTime !== undefined
-        ? payload.workStartTime?.trim() || null
-        : current.workStartTime;
-    const nextEnd =
-      payload.workEndTime !== undefined
-        ? payload.workEndTime?.trim() || null
-        : current.workEndTime;
-    assertEmployeeShiftOverride(nextStart, nextEnd);
 
     const nextJoining =
       payload.joiningDate !== undefined
@@ -967,13 +954,12 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       const row = await this.prisma.attendanceEmployee.update({
         where: { id },
         data: {
-          ...(payload.devicePin != null ? { devicePin: payload.devicePin.trim() } : {}),
+          ...(payload.devicePin != null
+            ? { devicePin: payload.devicePin.trim() }
+            : {}),
           ...(payload.name !== undefined
             ? {
-                name:
-                  payload.name?.trim() ||
-                  linkedUser?.name ||
-                  current.name,
+                name: payload.name?.trim() || linkedUser?.name || current.name,
               }
             : linkedUser
               ? { name: current.name?.trim() ? current.name : linkedUser.name }
@@ -1048,12 +1034,6 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
             : {}),
           ...(payload.managerUserId !== undefined
             ? { managerUserId: managerUser?.id ?? null }
-            : {}),
-          ...(payload.workStartTime !== undefined
-            ? { workStartTime: payload.workStartTime?.trim() || null }
-            : {}),
-          ...(payload.workEndTime !== undefined
-            ? { workEndTime: payload.workEndTime?.trim() || null }
             : {}),
           ...(payload.isActive != null ? { isActive: payload.isActive } : {}),
         },
@@ -1218,7 +1198,10 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     }));
   }
 
-  async ingestAttLog(serialNumberRaw: string, body: string): Promise<{ accepted: number }> {
+  async ingestAttLog(
+    serialNumberRaw: string,
+    body: string,
+  ): Promise<{ accepted: number }> {
     const serialNumber = serialNumberRaw.trim().toUpperCase();
     if (!serialNumber) return { accepted: 0 };
 
@@ -1296,7 +1279,9 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     if (!device) throw new NotFoundException('Device not found');
     if (!device.enabled) throw new BadRequestException('Device is disabled');
 
-    const punchedAt = payload.punchedAt ? new Date(payload.punchedAt) : new Date();
+    const punchedAt = payload.punchedAt
+      ? new Date(payload.punchedAt)
+      : new Date();
     // Keep explicit Z so ATTLOG parse does not reinterpret UTC digits as Asia/Dhaka local.
     const stamp = `${punchedAt.toISOString().slice(0, 19).replace('T', ' ')}Z`;
     const body = [
@@ -1540,7 +1525,9 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
 
     const todayBd = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
     if (payload.date > todayBd) {
-      throw new BadRequestException('Cannot request correction for a future date');
+      throw new BadRequestException(
+        'Cannot request correction for a future date',
+      );
     }
 
     const pending = await this.prisma.attendanceCorrectionRequest.findFirst({
@@ -1682,7 +1669,8 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
             })
             .catch(() => undefined);
         }
-        throw err instanceof BadRequestException || err instanceof ConflictException
+        throw err instanceof BadRequestException ||
+          err instanceof ConflictException
           ? err
           : new BadRequestException(
               err instanceof Error
@@ -1752,7 +1740,8 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     const row = await this.prisma.attendancePolicy.findUnique({
       where: { organizationId },
     });
-    if (!row) return { ...FALLBACK_ATTENDANCE_POLICY, timezone: ATTENDANCE_TIMEZONE };
+    if (!row)
+      return { ...FALLBACK_ATTENDANCE_POLICY, timezone: ATTENDANCE_TIMEZONE };
     return this.mapPolicy(row);
   }
 
@@ -1854,8 +1843,12 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
                 {
                   OR: [
                     { name: { contains: q, mode: 'insensitive' as const } },
-                    { devicePin: { contains: q, mode: 'insensitive' as const } },
-                    { department: { contains: q, mode: 'insensitive' as const } },
+                    {
+                      devicePin: { contains: q, mode: 'insensitive' as const },
+                    },
+                    {
+                      department: { contains: q, mode: 'insensitive' as const },
+                    },
                   ],
                 },
               ]
@@ -1927,8 +1920,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         .map((p) => p.punchedAt);
 
       for (const date of dates) {
-        const leavePart =
-          off.leaveByEmployee.get(emp.id)?.get(date) ?? null;
+        const leavePart = off.leaveByEmployee.get(emp.id)?.get(date) ?? null;
         const leaveMeta =
           off.leaveMetaByEmployee?.get(emp.id)?.get(date) ?? null;
         const rosterDay = rosterMap.get(`${emp.id}:${date}`);
@@ -1938,23 +1930,28 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           workStartTime:
             rosterDay && !rosterDay.isOff && rosterDay.startTime
               ? rosterDay.startTime
-              : emp.workStartTime?.trim() || policy.workStartTime,
+              : policy.workStartTime,
           workEndTime:
             rosterDay && !rosterDay.isOff && rosterDay.endTime
               ? rosterDay.endTime
-              : emp.workEndTime?.trim() || policy.workEndTime,
+              : policy.workEndTime,
         };
 
         let previousOvernightEndTime: string | null = null;
-        if (prevRoster && !prevRoster.isOff && prevRoster.startTime && prevRoster.endTime) {
+        if (
+          prevRoster &&
+          !prevRoster.isOff &&
+          prevRoster.startTime &&
+          prevRoster.endTime
+        ) {
           if (isOvernightHm(prevRoster.startTime, prevRoster.endTime)) {
             previousOvernightEndTime = prevRoster.endTime;
           }
         } else {
-          // No roster yesterday — still exclude overnight checkout when static
-          // employee/policy hours are overnight.
-          const prevStart = emp.workStartTime?.trim() || policy.workStartTime;
-          const prevEnd = emp.workEndTime?.trim() || policy.workEndTime;
+          // No roster yesterday — still exclude overnight checkout when policy
+          // hours are overnight.
+          const prevStart = policy.workStartTime;
+          const prevEnd = policy.workEndTime;
           if (isOvernightHm(prevStart, prevEnd)) {
             previousOvernightEndTime = prevEnd;
           }
@@ -1969,7 +1966,10 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         });
 
         const rosteredOnDuty = Boolean(
-          rosterDay && !rosterDay.isOff && rosterDay.startTime && rosterDay.endTime,
+          rosterDay &&
+            !rosterDay.isOff &&
+            rosterDay.startTime &&
+            rosterDay.endTime,
         );
 
         const row = applyEmploymentWindow(
@@ -2200,23 +2200,5 @@ function assertEmploymentWindow(
     throw new BadRequestException(
       'Last working date cannot be before the joining date',
     );
-  }
-}
-
-/** Both blank = inherit org policy. If either set, both required and start < end. */
-function assertEmployeeShiftOverride(
-  start: string | null | undefined,
-  end: string | null | undefined,
-): void {
-  const s = start?.trim() || null;
-  const e = end?.trim() || null;
-  if (!s && !e) return;
-  if (!s || !e) {
-    throw new BadRequestException(
-      'Set both shift start and end, or clear both to use org policy',
-    );
-  }
-  if (parseHm(s) >= parseHm(e)) {
-    throw new BadRequestException('Shift end time must be after start time');
   }
 }

@@ -63,7 +63,6 @@ import {
   ProfileRequestStatusBadge,
 } from '@/features/self-service/components/profile-change-shared';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
-import { formatHmAmPm } from '@/features/attendance/components/attendance-shared';
 import { cn } from '@/lib/utils';
 
 type TextField =
@@ -85,9 +84,17 @@ const TEXT_FIELDS: TextField[] = [
   'nid',
 ];
 
-const PERSONAL_GROUPS: Array<{ title: string; icon: LucideIcon; fields: TextField[] }> = [
+const PERSONAL_GROUPS: Array<{
+  title: string;
+  icon: LucideIcon;
+  fields: TextField[];
+}> = [
   { title: 'Contact', icon: Phone, fields: ['phone', 'address'] },
-  { title: 'Personal', icon: UserRound, fields: ['dateOfBirth', 'gender', 'nid'] },
+  {
+    title: 'Personal',
+    icon: UserRound,
+    fields: ['dateOfBirth', 'gender', 'nid'],
+  },
   {
     title: 'Emergency contact',
     icon: LifeBuoy,
@@ -144,7 +151,9 @@ function toJobDraft(
     devicePin: employee?.devicePin ?? '',
     managerUserId: employee?.managerUserId ?? '',
     grossSalary:
-      options?.salary?.grossBdt != null ? String(Math.round(options.salary.grossBdt)) : '',
+      options?.salary?.grossBdt != null
+        ? String(Math.round(options.salary.grossBdt))
+        : '',
   };
 }
 
@@ -157,7 +166,11 @@ function formatDate(value?: string | null): string | null {
   if (!value) return null;
   const date = new Date(`${value.slice(0, 10)}T00:00:00`);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  return date.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
 }
 
 const FIELD_HINTS: Partial<Record<TextField, string>> = {
@@ -191,7 +204,10 @@ function initials(name: string) {
     .toUpperCase();
 }
 
-function windowNotice(settings: EmployeeSelfServiceSettings | null, today: string) {
+function windowNotice(
+  settings: EmployeeSelfServiceSettings | null,
+  today: string,
+) {
   if (!settings?.enabled) {
     return 'Profile editing is closed. Contact HR to update your details.';
   }
@@ -232,7 +248,9 @@ function CvSection({
     <section className="space-y-3">
       <div className="flex items-center gap-2 border-b pb-2">
         <Icon className="size-4 text-primary" aria-hidden />
-        <h2 className="text-xs font-semibold uppercase tracking-[0.14em]">{title}</h2>
+        <h2 className="text-xs font-semibold uppercase tracking-[0.14em]">
+          {title}
+        </h2>
         {action ? <div className="ml-auto">{action}</div> : null}
       </div>
       {children}
@@ -255,12 +273,17 @@ export function MyProfilePage() {
   const { can } = usePermissions();
   const hasHrAccess = can('attendance.self');
 
-  const [employee, setEmployee] = React.useState<AttendanceEmployee | null>(null);
-  const [settings, setSettings] = React.useState<EmployeeSelfServiceSettings | null>(
+  const [employee, setEmployee] = React.useState<AttendanceEmployee | null>(
     null,
   );
-  const [requests, setRequests] = React.useState<EmployeeProfileChangeRequest[]>([]);
-  const [options, setOptions] = React.useState<SelfServiceMeOptions | null>(null);
+  const [settings, setSettings] =
+    React.useState<EmployeeSelfServiceSettings | null>(null);
+  const [requests, setRequests] = React.useState<
+    EmployeeProfileChangeRequest[]
+  >([]);
+  const [options, setOptions] = React.useState<SelfServiceMeOptions | null>(
+    null,
+  );
   const [job, setJob] = React.useState<JobDraft>(() => toJobDraft(null, null));
   const [jobErrors, setJobErrors] = React.useState<JobErrors>({});
   const [loading, setLoading] = React.useState(true);
@@ -274,7 +297,9 @@ export function MyProfilePage() {
 
   const today = React.useMemo(
     () =>
-      new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()),
+      new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(
+        new Date(),
+      ),
     [],
   );
 
@@ -297,7 +322,9 @@ export function MyProfilePage() {
       setJob(toJobDraft(profileRes.employee, meRes.options));
       setJobErrors({});
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to load profile');
+      toast.error(
+        error instanceof Error ? error.message : 'Failed to load profile',
+      );
     } finally {
       setLoading(false);
     }
@@ -314,7 +341,9 @@ export function MyProfilePage() {
   const canEditField = (field: SelfServiceProfileField) =>
     isOpen && modeOf(field) !== 'locked';
   const salaryEditable =
-    canEditField('salary') && options?.salary != null && !options.salary.blockedReason;
+    canEditField('salary') &&
+    options?.salary != null &&
+    !options.salary.blockedReason;
   const anyJobEditable = SELF_SERVICE_JOB_FIELDS.some((f) =>
     f === 'salary' ? salaryEditable : canEditField(f),
   );
@@ -327,7 +356,10 @@ export function MyProfilePage() {
   }
 
   /** Changed, unlocked job fields → payload, or errors keyed by input. */
-  function buildJobPayload(): { payload: UpdateMyProfilePayload; errors: JobErrors } {
+  function buildJobPayload(): {
+    payload: UpdateMyProfilePayload;
+    errors: JobErrors;
+  } {
     const original = toJobDraft(employee, options);
     const payload: UpdateMyProfilePayload = {};
     const errs: JobErrors = {};
@@ -364,7 +396,8 @@ export function MyProfilePage() {
     }
     if (salaryEditable && changed('grossSalary')) {
       const n = Number(job.grossSalary);
-      if (!Number.isInteger(n) || n <= 0) errs.grossSalary = 'Enter gross salary in whole taka';
+      if (!Number.isInteger(n) || n <= 0)
+        errs.grossSalary = 'Enter gross salary in whole taka';
       else payload.grossSalaryBdt = n;
     }
     return { payload, errors: errs };
@@ -373,7 +406,10 @@ export function MyProfilePage() {
   function patch(field: TextField, value: string) {
     setDraft((d) => ({ ...d, [field]: value }));
     if (errors[field]) {
-      setErrors((e) => ({ ...e, [field]: fieldError(field, value) ?? undefined }));
+      setErrors((e) => ({
+        ...e,
+        [field]: fieldError(field, value) ?? undefined,
+      }));
     }
   }
 
@@ -408,7 +444,10 @@ export function MyProfilePage() {
     Object.assign(payload, jobResult.payload);
     setErrors(nextErrors);
     setJobErrors(jobResult.errors);
-    if (Object.keys(nextErrors).length || Object.keys(jobResult.errors).length) {
+    if (
+      Object.keys(nextErrors).length ||
+      Object.keys(jobResult.errors).length
+    ) {
       toast.error('Fix the highlighted fields and save again');
       return;
     }
@@ -474,7 +513,8 @@ export function MyProfilePage() {
   const displayName = employee?.name || user.name;
   const photoUrl = employee?.imageUrl || user.avatarUrl || null;
   const subtitle =
-    [employee?.designation, employee?.department].filter(Boolean).join(' · ') || roleLabel;
+    [employee?.designation, employee?.department].filter(Boolean).join(' · ') ||
+    roleLabel;
 
   function renderFieldInput(field: TextField) {
     const value = draft[field];
@@ -507,7 +547,15 @@ export function MyProfilePage() {
         inputMode={field === 'nid' ? 'numeric' : isPhone ? 'tel' : undefined}
         autoComplete={field === 'phone' ? 'tel' : undefined}
         placeholder={isPhone ? '01XXXXXXXXX' : undefined}
-        maxLength={field === 'emergencyContactName' ? 120 : field === 'nid' ? 25 : isPhone ? 20 : undefined}
+        maxLength={
+          field === 'emergencyContactName'
+            ? 120
+            : field === 'nid'
+              ? 25
+              : isPhone
+                ? 20
+                : undefined
+        }
         value={value}
         max={field === 'dateOfBirth' ? today : undefined}
         aria-invalid={Boolean(errors[field])}
@@ -519,7 +567,8 @@ export function MyProfilePage() {
 
   function renderFieldValue(field: TextField) {
     const raw = employee?.[field] ?? null;
-    if (field === 'gender' && raw) return GENDER_LABELS[raw as EmployeeGender] ?? raw;
+    if (field === 'gender' && raw)
+      return GENDER_LABELS[raw as EmployeeGender] ?? raw;
     if (field === 'dateOfBirth') return formatDate(raw);
     return raw;
   }
@@ -529,7 +578,12 @@ export function MyProfilePage() {
     const label = SELF_SERVICE_FIELD_LABELS[field];
     if (editing && editable) {
       return (
-        <FormField key={field} label={label} error={errors[field]} hint={FIELD_HINTS[field]}>
+        <FormField
+          key={field}
+          label={label}
+          error={errors[field]}
+          hint={FIELD_HINTS[field]}
+        >
           {renderFieldInput(field)}
         </FormField>
       );
@@ -554,7 +608,12 @@ export function MyProfilePage() {
     const editable = canEditField(field);
     if (editing && editable) {
       return (
-        <FormField key={field} label={label} error={jobErrors[errorKey]} hint={hint}>
+        <FormField
+          key={field}
+          label={label}
+          error={jobErrors[errorKey]}
+          hint={hint}
+        >
           {input()}
         </FormField>
       );
@@ -570,10 +629,16 @@ export function MyProfilePage() {
   /** HR options plus the current value (so an old label still shows selected). */
   function optionList(list: string[] | undefined, current: string) {
     const labels = [...(list ?? [])];
-    if (current && !labels.some((l) => l.toLowerCase() === current.toLowerCase())) {
+    if (
+      current &&
+      !labels.some((l) => l.toLowerCase() === current.toLowerCase())
+    ) {
       labels.unshift(current);
     }
-    return [{ value: '', label: 'Not set' }, ...labels.map((l) => ({ value: l, label: l }))];
+    return [
+      { value: '', label: 'Not set' },
+      ...labels.map((l) => ({ value: l, label: l })),
+    ];
   }
 
   const editActions = !employee ? null : editing ? (
@@ -593,7 +658,12 @@ export function MyProfilePage() {
       >
         Cancel
       </Button>
-      <Button type="button" size="sm" disabled={saving} onClick={() => void handleSave()}>
+      <Button
+        type="button"
+        size="sm"
+        disabled={saving}
+        onClick={() => void handleSave()}
+      >
         {saving ? 'Saving…' : 'Save changes'}
       </Button>
     </div>
@@ -611,15 +681,22 @@ export function MyProfilePage() {
   ].filter((x): x is { icon: LucideIcon; text: string } => Boolean(x?.text));
 
   const metaChips: Array<{ icon: LucideIcon; text: string }> = [
-    employee?.employeeCode ? { icon: Hash, text: `ID ${employee.employeeCode}` } : null,
+    employee?.employeeCode
+      ? { icon: Hash, text: `ID ${employee.employeeCode}` }
+      : null,
     employee?.employmentType
       ? {
           icon: Briefcase,
-          text: EMPLOYMENT_LABEL[employee.employmentType] ?? employee.employmentType,
+          text:
+            EMPLOYMENT_LABEL[employee.employmentType] ??
+            employee.employmentType,
         }
       : null,
     employee?.joiningDate
-      ? { icon: CalendarDays, text: `Joined ${formatDate(employee.joiningDate)}` }
+      ? {
+          icon: CalendarDays,
+          text: `Joined ${formatDate(employee.joiningDate)}`,
+        }
       : null,
   ].filter((x): x is { icon: LucideIcon; text: string } => Boolean(x));
 
@@ -683,7 +760,11 @@ export function MyProfilePage() {
               <div className="relative mx-auto shrink-0 sm:mx-0">
                 <Avatar className="size-28 rounded-xl border-4 border-background shadow-md">
                   {photoUrl ? (
-                    <AvatarImage src={photoUrl} alt={displayName} className="object-cover" />
+                    <AvatarImage
+                      src={photoUrl}
+                      alt={displayName}
+                      className="object-cover"
+                    />
                   ) : null}
                   <AvatarFallback className="rounded-xl bg-primary/10 text-2xl font-semibold text-primary">
                     {initials(displayName)}
@@ -715,12 +796,17 @@ export function MyProfilePage() {
 
               <div className="min-w-0 flex-1 space-y-3 text-center sm:text-left">
                 <div className="space-y-1">
-                  <h1 className="text-2xl font-semibold tracking-tight">{displayName}</h1>
+                  <h1 className="text-2xl font-semibold tracking-tight">
+                    {displayName}
+                  </h1>
                   <p className="text-sm font-medium text-primary">{subtitle}</p>
                 </div>
                 <div className="flex flex-wrap justify-center gap-x-5 gap-y-1.5 text-sm text-muted-foreground sm:justify-start">
                   {contactLine.map(({ icon: Icon, text }) => (
-                    <span key={text} className="inline-flex min-w-0 items-center gap-1.5">
+                    <span
+                      key={text}
+                      className="inline-flex min-w-0 items-center gap-1.5"
+                    >
                       <Icon className="size-3.5 shrink-0" aria-hidden />
                       <span className="truncate">{text}</span>
                     </span>
@@ -731,7 +817,11 @@ export function MyProfilePage() {
                     {roleLabel}
                   </Badge>
                   {metaChips.map(({ icon: Icon, text }) => (
-                    <Badge key={text} variant="outline" className="gap-1 font-normal">
+                    <Badge
+                      key={text}
+                      variant="outline"
+                      className="gap-1 font-normal"
+                    >
                       <Icon className="size-3" aria-hidden />
                       {text}
                     </Badge>
@@ -759,8 +849,14 @@ export function MyProfilePage() {
             <div className="grid lg:grid-cols-[300px_1fr]">
               <aside className="space-y-7 border-b bg-muted/20 px-5 py-6 sm:px-8 lg:border-b-0 lg:border-r lg:px-6">
                 {PERSONAL_GROUPS.map((group) => (
-                  <CvSection key={group.title} title={group.title} icon={group.icon}>
-                    <div className="space-y-3.5">{group.fields.map(personalField)}</div>
+                  <CvSection
+                    key={group.title}
+                    title={group.title}
+                    icon={group.icon}
+                  >
+                    <div className="space-y-3.5">
+                      {group.fields.map(personalField)}
+                    </div>
                   </CvSection>
                 ))}
               </aside>
@@ -771,7 +867,10 @@ export function MyProfilePage() {
                   icon={Briefcase}
                   action={
                     anyJobEditable ? null : (
-                      <Badge variant="outline" className="text-[10px] font-normal">
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] font-normal"
+                      >
                         <Lock className="mr-1 size-3" />
                         HR only
                       </Badge>
@@ -798,76 +897,122 @@ export function MyProfilePage() {
                           />
                         ))
                       : null}
-                    {jobField('designation', 'Designation', employee.designation, () => (
-                      <FormSelect
-                        value={job.designation}
-                        onChange={(v) => patchJob('designation', v)}
-                        options={optionList(options?.designations, job.designation)}
-                        placeholder="Select designation"
-                      />
-                    ))}
-                    {jobField('department', 'Department', employee.department, () => (
-                      <FormSelect
-                        value={job.department}
-                        onChange={(v) => patchJob('department', v)}
-                        options={optionList(options?.departments, job.department)}
-                        placeholder="Select department"
-                      />
-                    ))}
-                    {jobField('manager', 'Line manager', employee.managerName, () => (
-                      <FormSelect
-                        value={job.managerUserId}
-                        onChange={(v) => patchJob('managerUserId', v)}
-                        options={[
-                          { value: '', label: 'No line manager' },
-                          ...(options?.managers ?? []).map((m) => ({
-                            value: m.id,
-                            label: m.name,
-                          })),
-                        ]}
-                        placeholder="Select manager"
-                      />
-                    ))}
+                    {jobField(
+                      'designation',
+                      'Designation',
+                      employee.designation,
+                      () => (
+                        <FormSelect
+                          value={job.designation}
+                          onChange={(v) => patchJob('designation', v)}
+                          options={optionList(
+                            options?.designations,
+                            job.designation,
+                          )}
+                          placeholder="Select designation"
+                        />
+                      ),
+                    )}
+                    {jobField(
+                      'department',
+                      'Department',
+                      employee.department,
+                      () => (
+                        <FormSelect
+                          value={job.department}
+                          onChange={(v) => patchJob('department', v)}
+                          options={optionList(
+                            options?.departments,
+                            job.department,
+                          )}
+                          placeholder="Select department"
+                        />
+                      ),
+                    )}
+                    {jobField(
+                      'manager',
+                      'Line manager',
+                      employee.managerName,
+                      () => (
+                        <FormSelect
+                          value={job.managerUserId}
+                          onChange={(v) => patchJob('managerUserId', v)}
+                          options={[
+                            { value: '', label: 'No line manager' },
+                            ...(options?.managers ?? []).map((m) => ({
+                              value: m.id,
+                              label: m.name,
+                            })),
+                          ]}
+                          placeholder="Select manager"
+                        />
+                      ),
+                    )}
                     {jobField(
                       'employmentType',
                       'Employment type',
-                      employee.employmentType ? EMPLOYMENT_LABEL[employee.employmentType] : null,
+                      employee.employmentType
+                        ? EMPLOYMENT_LABEL[employee.employmentType]
+                        : null,
                       () => (
                         <FormSelect
                           value={job.employmentType}
                           onChange={(v) => patchJob('employmentType', v)}
                           options={[
                             { value: '', label: 'Not set' },
-                            ...Object.entries(EMPLOYMENT_LABEL).map(([value, label]) => ({
-                              value,
-                              label,
-                            })),
+                            ...Object.entries(EMPLOYMENT_LABEL).map(
+                              ([value, label]) => ({
+                                value,
+                                label,
+                              }),
+                            ),
                           ]}
                           placeholder="Select type"
                         />
                       ),
                     )}
-                    {jobField('employeeCode', 'Employee ID', employee.employeeCode, () => (
-                      <Input
-                        maxLength={60}
-                        value={job.employeeCode}
-                        onChange={(e) => patchJob('employeeCode', e.target.value)}
-                      />
-                    ))}
-                    {jobField('devicePin', 'Device PIN', employee.devicePin, () => (
-                      <Input
-                        maxLength={40}
-                        value={job.devicePin}
-                        onChange={(e) => patchJob('devicePin', e.target.value)}
-                      />
-                    ))}
-                    {jobField('joiningDate', 'Joining date', formatDate(employee.joiningDate), () => (
-                      <Input
-                        type="date"
-                        value={job.joiningDate}
-                        onChange={(e) => patchJob('joiningDate', e.target.value)}
-                      />
-                    ))}
+                    {jobField(
+                      'employeeCode',
+                      'Employee ID',
+                      employee.employeeCode,
+                      () => (
+                        <Input
+                          maxLength={60}
+                          value={job.employeeCode}
+                          onChange={(e) =>
+                            patchJob('employeeCode', e.target.value)
+                          }
+                        />
+                      ),
+                    )}
+                    {jobField(
+                      'devicePin',
+                      'Device PIN',
+                      employee.devicePin,
+                      () => (
+                        <Input
+                          maxLength={40}
+                          value={job.devicePin}
+                          onChange={(e) =>
+                            patchJob('devicePin', e.target.value)
+                          }
+                        />
+                      ),
+                    )}
+                    {jobField(
+                      'joiningDate',
+                      'Joining date',
+                      formatDate(employee.joiningDate),
+                      () => (
+                        <Input
+                          type="date"
+                          value={job.joiningDate}
+                          onChange={(e) =>
+                            patchJob('joiningDate', e.target.value)
+                          }
+                        />
+                      ),
+                    )}
                     {jobField(
                       'lastWorkingDate',
                       'Last working date',
@@ -877,18 +1022,12 @@ export function MyProfilePage() {
                           type="date"
                           value={job.lastWorkingDate}
                           min={job.joiningDate || undefined}
-                          onChange={(e) => patchJob('lastWorkingDate', e.target.value)}
+                          onChange={(e) =>
+                            patchJob('lastWorkingDate', e.target.value)
+                          }
                         />
                       ),
                     )}
-                    <InfoRow
-                      label="Shift hours"
-                      value={
-                        employee.workStartTime && employee.workEndTime
-                          ? `${formatHmAmPm(employee.workStartTime)} – ${formatHmAmPm(employee.workEndTime)}`
-                          : 'Office hours'
-                      }
-                    />
                     {options?.salary ? (
                       <div className="min-w-0 space-y-1">
                         {editing && salaryEditable ? (
@@ -902,7 +1041,9 @@ export function MyProfilePage() {
                               min={1}
                               step={1}
                               value={job.grossSalary}
-                              onChange={(e) => patchJob('grossSalary', e.target.value)}
+                              onChange={(e) =>
+                                patchJob('grossSalary', e.target.value)
+                              }
                             />
                           </FormField>
                         ) : (
@@ -951,14 +1092,21 @@ export function MyProfilePage() {
                   <History className="size-4 text-primary" aria-hidden />
                   Change history
                 </CardTitle>
-                <Button type="button" size="sm" variant="ghost" onClick={() => void refresh()}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => void refresh()}
+                >
                   <RefreshCw className="size-3.5" />
                   Refresh
                 </Button>
               </CardHeader>
               <CardContent className={ORDER_SECTION_BODY_CLASS}>
                 {!requests.length ? (
-                  <p className="text-sm text-muted-foreground">No changes yet.</p>
+                  <p className="text-sm text-muted-foreground">
+                    No changes yet.
+                  </p>
                 ) : (
                   <ol className="relative space-y-4 border-l pl-5">
                     {requests.map((req) => (
@@ -972,11 +1120,13 @@ export function MyProfilePage() {
                           <span className="text-[11px] text-muted-foreground">
                             {formatRequestTime(req.createdAt)}
                           </span>
-                          {req.status === 'hr_updated' && req.requestedByName ? (
+                          {req.status === 'hr_updated' &&
+                          req.requestedByName ? (
                             <span className="text-[11px] text-muted-foreground">
                               by {req.requestedByName}
                             </span>
-                          ) : (req.status === 'approved' || req.status === 'rejected') &&
+                          ) : (req.status === 'approved' ||
+                              req.status === 'rejected') &&
                             req.reviewedByName ? (
                             <span className="text-[11px] text-muted-foreground">
                               by {req.reviewedByName}

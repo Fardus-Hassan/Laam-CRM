@@ -99,7 +99,8 @@ export function EmployeeProfileViewDialog({
   if (!employee) return null;
 
   const tenure = formatJobDuration(employee.joiningDate);
-  const contactEmail = employee.email?.trim() || employee.userEmail?.trim() || null;
+  const contactEmail =
+    employee.email?.trim() || employee.userEmail?.trim() || null;
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
@@ -166,7 +167,10 @@ export function EmployeeProfileViewDialog({
                     </Badge>
                   ) : null}
                   {employee.employeeCode ? (
-                    <Badge variant="outline" className="font-normal tabular-nums">
+                    <Badge
+                      variant="outline"
+                      className="font-normal tabular-nums"
+                    >
                       ID {employee.employeeCode}
                     </Badge>
                   ) : null}
@@ -193,7 +197,10 @@ export function EmployeeProfileViewDialog({
                   ) : null}
                   {employee.address?.trim() ? (
                     <p className="inline-flex items-start justify-center gap-1.5 sm:justify-start">
-                      <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                      <MapPin
+                        className="mt-0.5 size-3.5 shrink-0"
+                        aria-hidden
+                      />
                       <span>{employee.address}</span>
                     </p>
                   ) : null}
@@ -208,14 +215,6 @@ export function EmployeeProfileViewDialog({
               <Field label="Tenure" value={tenure} />
               <Field label="Device PIN" value={employee.devicePin} />
               <Field label="Line manager" value={employee.managerName} />
-              <Field
-                label="Shift"
-                value={
-                  employee.workStartTime && employee.workEndTime
-                    ? `${employee.workStartTime} – ${employee.workEndTime}`
-                    : 'Org default'
-                }
-              />
               <Field
                 label="CRM login"
                 value={
@@ -234,19 +233,33 @@ export function EmployeeProfileViewDialog({
                 label="Gender"
                 value={
                   employee.gender
-                    ? GENDER_LABEL[employee.gender] ?? employee.gender
+                    ? (GENDER_LABEL[employee.gender] ?? employee.gender)
                     : null
                 }
               />
               <Field label="NID / national ID" value={employee.nid} />
               <Field label="Phone" value={employee.phone} />
-              <Field label="Email" value={employee.email} className="sm:col-span-2" />
-              <Field label="Address" value={employee.address} className="sm:col-span-2" />
+              <Field
+                label="Email"
+                value={employee.email}
+                className="sm:col-span-2"
+              />
+              <Field
+                label="Address"
+                value={employee.address}
+                className="sm:col-span-2"
+              />
             </Section>
 
             <Section title="Emergency contact">
-              <Field label="Contact name" value={employee.emergencyContactName} />
-              <Field label="Contact phone" value={employee.emergencyContactPhone} />
+              <Field
+                label="Contact name"
+                value={employee.emergencyContactName}
+              />
+              <Field
+                label="Contact phone"
+                value={employee.emergencyContactPhone}
+              />
             </Section>
           </div>
         </div>

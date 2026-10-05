@@ -41,12 +41,6 @@ export type UpdateAttendanceDevicePayload = z.infer<
   typeof updateAttendanceDevicePayloadSchema
 >;
 
-const hmTime = z
-  .string()
-  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:mm (24h)')
-  .nullable()
-  .optional();
-
 const ymdOptional = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
@@ -100,9 +94,6 @@ export const attendanceEmployeeSchema = z.object({
   managerUserId: z.string().nullable().optional(),
   managerName: z.string().nullable().optional(),
   managerEmail: z.string().nullable().optional(),
-  /** Null = inherit org attendance policy. */
-  workStartTime: z.string().nullable().optional(),
-  workEndTime: z.string().nullable().optional(),
   /** probation | intern | trainee | permanent | contract */
   careerTrack: employeeCareerTrackSchema.nullable().optional(),
   /** When track ends (become permanent / contract end). YYYY-MM-DD */
@@ -134,11 +125,15 @@ const employeeProfileFields = {
   emergencyContactPhone: z.string().trim().max(30).optional().nullable(),
   userId: z.string().uuid().optional().nullable(),
   managerUserId: z.string().uuid().optional().nullable(),
-  workStartTime: hmTime,
-  workEndTime: hmTime,
   careerTrack: employeeCareerTrackSchema.optional().nullable(),
   careerTrackEndsOn: ymdOptional,
-  careerRemindDaysBefore: z.number().int().min(1).max(180).optional().nullable(),
+  careerRemindDaysBefore: z
+    .number()
+    .int()
+    .min(1)
+    .max(180)
+    .optional()
+    .nullable(),
   nextPromotionOn: ymdOptional,
   promotionRemindDaysBefore: z
     .number()
@@ -181,7 +176,11 @@ export const createAttendanceEmployeePayloadSchema = z
         path: ['name'],
       });
     }
-    if (value.inviteCrmLogin && !value.email?.trim() && !value.inviteCrmLogin.email) {
+    if (
+      value.inviteCrmLogin &&
+      !value.email?.trim() &&
+      !value.inviteCrmLogin.email
+    ) {
       ctx.addIssue({
         code: 'custom',
         message: 'Email is required to invite CRM login',
@@ -268,7 +267,14 @@ export const listAttendanceEmployeesQuerySchema = z.object({
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(1).max(100_000).optional(),
   sortBy: z
-    .enum(['name', 'joiningDate', 'tenure', 'status', 'department', 'designation'])
+    .enum([
+      'name',
+      'joiningDate',
+      'tenure',
+      'status',
+      'department',
+      'designation',
+    ])
     .optional(),
   sortDir: z.enum(['asc', 'desc']).optional(),
 });
@@ -335,13 +341,9 @@ export type SimulateAttendancePunchPayload = z.infer<
 export const createManualAttendancePunchPayloadSchema = z.object({
   employeeId: z.string().min(1),
   /** Bangladesh local calendar date YYYY-MM-DD */
-  date: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD'),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD'),
   /** Bangladesh local time HH:mm (24h storage) */
-  time: z
-    .string()
-    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'time must be HH:mm'),
+  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'time must be HH:mm'),
   note: z.string().trim().min(3).max(300),
 });
 export type CreateManualAttendancePunchPayload = z.infer<
@@ -377,9 +379,7 @@ export type AttendanceCorrectionRequest = z.infer<
 
 export const createAttendanceCorrectionRequestPayloadSchema = z
   .object({
-    date: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD'),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD'),
     checkInTime: hhMmOptional,
     checkOutTime: hhMmOptional,
     reason: z.string().trim().min(3).max(300),
@@ -404,9 +404,7 @@ export type ReviewAttendanceCorrectionRequestPayload = z.infer<
   typeof reviewAttendanceCorrectionRequestPayloadSchema
 >;
 
-const hhMm = z
-  .string()
-  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:mm (24h)');
+const hhMm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:mm (24h)');
 
 export const attendancePolicySchema = z.object({
   workStartTime: hhMm,

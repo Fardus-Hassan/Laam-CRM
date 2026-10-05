@@ -81,8 +81,6 @@ type Draft = {
   emergencyContactPhone: string;
   userId: string;
   managerUserId: string;
-  workStartTime: string;
-  workEndTime: string;
   isActive: boolean;
 };
 
@@ -106,8 +104,6 @@ function emptyDraft(): Draft {
     emergencyContactPhone: '',
     userId: '',
     managerUserId: '',
-    workStartTime: '',
-    workEndTime: '',
     isActive: true,
   };
 }
@@ -133,8 +129,6 @@ function toDraft(employee?: AttendanceEmployee | null): Draft {
     emergencyContactPhone: employee.emergencyContactPhone ?? '',
     userId: employee.userId ?? '',
     managerUserId: employee.managerUserId ?? '',
-    workStartTime: employee.workStartTime ?? '',
-    workEndTime: employee.workEndTime ?? '',
     isActive: employee.isActive,
   };
 }
@@ -255,7 +249,12 @@ export function EmployeeFormDialog({
   function patch<K extends keyof Draft>(key: K, value: Draft[K]) {
     setDraft((d) => {
       const next = { ...d, [key]: value };
-      if (key === 'userId' && typeof value === 'string' && value && !d.email.trim()) {
+      if (
+        key === 'userId' &&
+        typeof value === 'string' &&
+        value &&
+        !d.email.trim()
+      ) {
         const linked = users.find((u) => u.id === value);
         if (linked?.email) next.email = linked.email;
       }
@@ -348,7 +347,10 @@ export function EmployeeFormDialog({
       return;
     }
     if (loginMode === 'invite') {
-      if (!draft.email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.email)) {
+      if (
+        !draft.email.trim() ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.email)
+      ) {
         setFormError('A valid email is required to invite CRM login.');
         requestAnimationFrame(() => errorRef.current?.focus());
         return;
@@ -360,15 +362,9 @@ export function EmployeeFormDialog({
       }
     }
     if (loginMode === 'link' && !draft.userId) {
-      setFormError('Select a CRM user to link, or choose another login option.');
-      requestAnimationFrame(() => errorRef.current?.focus());
-      return;
-    }
-    if (
-      (draft.workStartTime && !draft.workEndTime) ||
-      (!draft.workStartTime && draft.workEndTime)
-    ) {
-      setFormError('Set both shift start and end, or leave both empty.');
+      setFormError(
+        'Select a CRM user to link, or choose another login option.',
+      );
       requestAnimationFrame(() => errorRef.current?.focus());
       return;
     }
@@ -399,8 +395,6 @@ export function EmployeeFormDialog({
       emergencyContactName: draft.emergencyContactName.trim() || null,
       emergencyContactPhone: draft.emergencyContactPhone.trim() || null,
       managerUserId: draft.managerUserId || null,
-      workStartTime: draft.workStartTime.trim() || null,
-      workEndTime: draft.workEndTime.trim() || null,
       isActive: draft.isActive,
     };
 
@@ -469,485 +463,530 @@ export function EmployeeFormDialog({
 
   return (
     <>
-    <Dialog open={open} onOpenChange={(next) => !next && !saving && onClose()}>
-      <DialogContent className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
-        <DialogHeader className="shrink-0 border-b px-5 py-4 sm:px-6">
-          <DialogTitle className="flex items-center gap-2 text-base">
-            <IdCard className="size-4 text-muted-foreground" aria-hidden />
-            {editing ? 'Edit employee profile' : 'Add employee profile'}
-          </DialogTitle>
-          <DialogDescription>
-            CV-style staff record used across attendance, leave, roster, and
-            payroll.
-          </DialogDescription>
-        </DialogHeader>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => !next && !saving && onClose()}
+      >
+        <DialogContent className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
+          <DialogHeader className="shrink-0 border-b px-5 py-4 sm:px-6">
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <IdCard className="size-4 text-muted-foreground" aria-hidden />
+              {editing ? 'Edit employee profile' : 'Add employee profile'}
+            </DialogTitle>
+            <DialogDescription>
+              CV-style staff record used across attendance, leave, roster, and
+              payroll.
+            </DialogDescription>
+          </DialogHeader>
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="grid lg:grid-cols-[220px_minmax(0,1fr)]">
-            {/* CV identity rail */}
-            <aside className="border-b bg-muted/25 px-5 py-5 lg:border-b-0 lg:border-r lg:px-5">
-              <div className="flex flex-col items-center text-center lg:sticky lg:top-0">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className={cn(
-                    'group relative overflow-hidden rounded-lg border bg-background',
-                    'size-[132px] shadow-sm transition-colors hover:border-primary/40',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-                  )}
-                  aria-label="Upload passport-size photo"
-                >
-                  <Avatar className="size-full rounded-lg">
-                    {photoPreview ? (
-                      <AvatarImage
-                        src={photoPreview}
-                        alt=""
-                        className="rounded-lg object-cover"
-                      />
-                    ) : null}
-                    <AvatarFallback className="rounded-lg bg-muted text-muted-foreground">
-                      {draft.name.trim() ? (
-                        <span className="text-3xl font-semibold tracking-tight">
-                          {initials(draft.name)}
-                        </span>
-                      ) : (
-                        <UserRound className="size-12 opacity-40" aria-hidden />
-                      )}
-                    </AvatarFallback>
-                  </Avatar>
-                  <span className="absolute inset-x-0 bottom-0 flex min-h-9 items-center justify-center gap-1.5 bg-foreground/70 text-xs font-medium text-background opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-visible:opacity-100">
-                    <Camera className="size-3.5" aria-hidden />
-                    {photoPreview ? 'Change' : 'Add photo'}
-                  </span>
-                </button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/jpg,image/webp,image/gif"
-                  className="sr-only"
-                  onChange={(e) => onPickPhoto(e.target.files?.[0])}
-                />
-                <p className="mt-2 text-[11px] text-muted-foreground">
-                  Passport photo · PNG/JPG · max 2MB
-                </p>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="grid lg:grid-cols-[220px_minmax(0,1fr)]">
+              {/* CV identity rail */}
+              <aside className="border-b bg-muted/25 px-5 py-5 lg:border-b-0 lg:border-r lg:px-5">
+                <div className="flex flex-col items-center text-center lg:sticky lg:top-0">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className={cn(
+                      'group relative overflow-hidden rounded-lg border bg-background',
+                      'size-[132px] shadow-sm transition-colors hover:border-primary/40',
+                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                    )}
+                    aria-label="Upload passport-size photo"
+                  >
+                    <Avatar className="size-full rounded-lg">
+                      {photoPreview ? (
+                        <AvatarImage
+                          src={photoPreview}
+                          alt=""
+                          className="rounded-lg object-cover"
+                        />
+                      ) : null}
+                      <AvatarFallback className="rounded-lg bg-muted text-muted-foreground">
+                        {draft.name.trim() ? (
+                          <span className="text-3xl font-semibold tracking-tight">
+                            {initials(draft.name)}
+                          </span>
+                        ) : (
+                          <UserRound
+                            className="size-12 opacity-40"
+                            aria-hidden
+                          />
+                        )}
+                      </AvatarFallback>
+                    </Avatar>
+                    <span className="absolute inset-x-0 bottom-0 flex min-h-9 items-center justify-center gap-1.5 bg-foreground/70 text-xs font-medium text-background opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-visible:opacity-100">
+                      <Camera className="size-3.5" aria-hidden />
+                      {photoPreview ? 'Change' : 'Add photo'}
+                    </span>
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/jpg,image/webp,image/gif"
+                    className="sr-only"
+                    onChange={(e) => onPickPhoto(e.target.files?.[0])}
+                  />
+                  <p className="mt-2 text-[11px] text-muted-foreground">
+                    Passport photo · PNG/JPG · max 2MB
+                  </p>
 
-                <div className="mt-4 w-full space-y-1.5">
-                  <p className="truncate text-lg font-semibold leading-tight tracking-tight">
-                    {displayName}
-                  </p>
-                  <p className="truncate text-sm font-medium text-primary">
-                    {displayRole}
-                  </p>
-                  {draft.department.trim() ? (
-                    <p className="truncate text-xs text-muted-foreground">
-                      {draft.department.trim()}
+                  <div className="mt-4 w-full space-y-1.5">
+                    <p className="truncate text-lg font-semibold leading-tight tracking-tight">
+                      {displayName}
                     </p>
-                  ) : null}
-                  <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
-                    <Badge
-                      variant="secondary"
-                      className={cn(
-                        'capitalize',
-                        draft.isActive
-                          ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
-                          : 'text-muted-foreground',
-                      )}
-                    >
-                      {draft.isActive ? 'Active' : 'Inactive'}
-                    </Badge>
-                    {draft.employmentType ? (
-                      <Badge variant="outline" className="font-normal">
-                        {EMPLOYMENT_LABEL[draft.employmentType] ??
-                          draft.employmentType}
+                    <p className="truncate text-sm font-medium text-primary">
+                      {displayRole}
+                    </p>
+                    {draft.department.trim() ? (
+                      <p className="truncate text-xs text-muted-foreground">
+                        {draft.department.trim()}
+                      </p>
+                    ) : null}
+                    <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
+                      <Badge
+                        variant="secondary"
+                        className={cn(
+                          'capitalize',
+                          draft.isActive
+                            ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                            : 'text-muted-foreground',
+                        )}
+                      >
+                        {draft.isActive ? 'Active' : 'Inactive'}
                       </Badge>
+                      {draft.employmentType ? (
+                        <Badge variant="outline" className="font-normal">
+                          {EMPLOYMENT_LABEL[draft.employmentType] ??
+                            draft.employmentType}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    {draft.employeeCode.trim() || tenure ? (
+                      <p className="pt-1 text-[11px] tabular-nums text-muted-foreground">
+                        {[
+                          draft.employeeCode.trim()
+                            ? `ID ${draft.employeeCode.trim()}`
+                            : null,
+                          tenure ? `Tenure ${tenure}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
                     ) : null}
                   </div>
-                  {draft.employeeCode.trim() || tenure ? (
-                    <p className="pt-1 text-[11px] tabular-nums text-muted-foreground">
-                      {[
-                        draft.employeeCode.trim()
-                          ? `ID ${draft.employeeCode.trim()}`
-                          : null,
-                        tenure ? `Tenure ${tenure}` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </p>
-                  ) : null}
                 </div>
-              </div>
-            </aside>
+              </aside>
 
-            {/* Form body */}
-            <div className="space-y-5 px-5 py-5 sm:px-6">
-              {formError ? (
-                <div
-                  ref={errorRef}
-                  role="alert"
-                  tabIndex={-1}
-                  className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive outline-none"
-                >
-                  <p className="font-medium">Couldn’t save yet</p>
-                  <p className="mt-0.5 text-destructive/90">{formError}</p>
-                </div>
-              ) : null}
+              {/* Form body */}
+              <div className="space-y-5 px-5 py-5 sm:px-6">
+                {formError ? (
+                  <div
+                    ref={errorRef}
+                    role="alert"
+                    tabIndex={-1}
+                    className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive outline-none"
+                  >
+                    <p className="font-medium">Couldn’t save yet</p>
+                    <p className="mt-0.5 text-destructive/90">{formError}</p>
+                  </div>
+                ) : null}
 
-              <section aria-labelledby="emp-identity" className="grid gap-3 sm:grid-cols-2">
-                <SectionHeading id="emp-identity">Identity</SectionHeading>
-                <FormField label="Full name" required={!draft.userId} className="sm:col-span-2">
-                  <Input
-                    value={draft.name}
-                    onChange={(e) => patch('name', e.target.value)}
-                    placeholder="As on NID / offer letter"
-                    autoComplete="name"
-                  />
-                </FormField>
-                <FormField
-                  label="Designation / job title"
-                  labelAction={
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-6 px-1.5 text-xs"
-                      onClick={() => {
-                        setOptionLabel('');
-                        setOptionKind('designation');
-                      }}
-                    >
-                      <Plus className="size-3" />
-                      Add
-                    </Button>
-                  }
+                <section
+                  aria-labelledby="emp-identity"
+                  className="grid gap-3 sm:grid-cols-2"
                 >
-                  <FormSelect
-                    value={draft.designation}
-                    onChange={(v) => patch('designation', v)}
-                    options={designationOptions}
-                    placeholder="Select designation"
-                  />
-                </FormField>
-                <FormField label="Employee ID">
-                  <Input
-                    value={draft.employeeCode}
-                    onChange={(e) => patch('employeeCode', e.target.value)}
-                    placeholder="EMP-001"
-                  />
-                </FormField>
-                <FormField
-                  label="Department"
-                  labelAction={
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-6 px-1.5 text-xs"
-                      onClick={() => {
-                        setOptionLabel('');
-                        setOptionKind('department');
-                      }}
-                    >
-                      <Plus className="size-3" />
-                      Add
-                    </Button>
-                  }
-                >
-                  <FormSelect
-                    value={draft.department}
-                    onChange={(v) => patch('department', v)}
-                    options={departmentOptions}
-                    placeholder="Select department"
-                  />
-                </FormField>
-                <FormField label="Status">
-                  <FormSelect
-                    value={draft.isActive ? 'active' : 'inactive'}
-                    onChange={(v) => patch('isActive', v === 'active')}
-                    options={[
-                      { value: 'active', label: 'Active' },
-                      { value: 'inactive', label: 'Inactive' },
-                    ]}
-                    placeholder="Status"
-                  />
-                </FormField>
-              </section>
-
-              <section aria-labelledby="emp-personal" className="grid gap-3 sm:grid-cols-2">
-                <SectionHeading id="emp-personal">Personal</SectionHeading>
-                <FormField label="Phone">
-                  <Input
-                    value={draft.phone}
-                    onChange={(e) => patch('phone', e.target.value)}
-                    placeholder="01XXXXXXXXX"
-                    inputMode="tel"
-                    autoComplete="tel"
-                  />
-                </FormField>
-                <FormField label="Email">
-                  <Input
-                    type="email"
-                    value={draft.email}
-                    onChange={(e) => patch('email', e.target.value)}
-                    placeholder="name@company.com"
-                    autoComplete="email"
-                  />
-                </FormField>
-                <FormField label="Date of birth">
-                  <Input
-                    type="date"
-                    value={draft.dateOfBirth}
-                    onChange={(e) => patch('dateOfBirth', e.target.value)}
-                  />
-                </FormField>
-                <FormField label="Gender">
-                  <FormSelect
-                    value={draft.gender}
-                    onChange={(v) => patch('gender', v as EmployeeGender | '')}
-                    options={GENDER_OPTIONS}
-                    placeholder="Select"
-                  />
-                </FormField>
-                <FormField label="NID / national ID">
-                  <Input
-                    value={draft.nid}
-                    onChange={(e) => patch('nid', e.target.value)}
-                  />
-                </FormField>
-                <FormField label="Address" className="sm:col-span-2">
-                  <FormTextarea
-                    value={draft.address}
-                    onChange={(e) => patch('address', e.target.value)}
-                    rows={2}
-                  />
-                </FormField>
-              </section>
-
-              <section aria-labelledby="emp-job" className="grid gap-3 sm:grid-cols-2">
-                <SectionHeading id="emp-job">Employment</SectionHeading>
-                <FormField label="Employment type">
-                  <FormSelect
-                    value={draft.employmentType}
-                    onChange={(v) =>
-                      patch('employmentType', v as EmploymentType | '')
-                    }
-                    options={EMPLOYMENT_OPTIONS}
-                    placeholder="Select"
-                  />
-                </FormField>
-                <FormField
-                  label="Joining date"
-                  hint={tenure ? `Tenure: ${tenure}` : undefined}
-                >
-                  <Input
-                    type="date"
-                    value={draft.joiningDate}
-                    onChange={(e) => patch('joiningDate', e.target.value)}
-                  />
-                </FormField>
-                {editing ? (
+                  <SectionHeading id="emp-identity">Identity</SectionHeading>
                   <FormField
-                    label="Last working date"
-                    hint="Set when resigning — salary stops after this day"
+                    label="Full name"
+                    required={!draft.userId}
+                    className="sm:col-span-2"
+                  >
+                    <Input
+                      value={draft.name}
+                      onChange={(e) => patch('name', e.target.value)}
+                      placeholder="As on NID / offer letter"
+                      autoComplete="name"
+                    />
+                  </FormField>
+                  <FormField
+                    label="Designation / job title"
+                    labelAction={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 px-1.5 text-xs"
+                        onClick={() => {
+                          setOptionLabel('');
+                          setOptionKind('designation');
+                        }}
+                      >
+                        <Plus className="size-3" />
+                        Add
+                      </Button>
+                    }
+                  >
+                    <FormSelect
+                      value={draft.designation}
+                      onChange={(v) => patch('designation', v)}
+                      options={designationOptions}
+                      placeholder="Select designation"
+                    />
+                  </FormField>
+                  <FormField label="Employee ID">
+                    <Input
+                      value={draft.employeeCode}
+                      onChange={(e) => patch('employeeCode', e.target.value)}
+                      placeholder="EMP-001"
+                    />
+                  </FormField>
+                  <FormField
+                    label="Department"
+                    labelAction={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 px-1.5 text-xs"
+                        onClick={() => {
+                          setOptionLabel('');
+                          setOptionKind('department');
+                        }}
+                      >
+                        <Plus className="size-3" />
+                        Add
+                      </Button>
+                    }
+                  >
+                    <FormSelect
+                      value={draft.department}
+                      onChange={(v) => patch('department', v)}
+                      options={departmentOptions}
+                      placeholder="Select department"
+                    />
+                  </FormField>
+                  <FormField label="Status">
+                    <FormSelect
+                      value={draft.isActive ? 'active' : 'inactive'}
+                      onChange={(v) => patch('isActive', v === 'active')}
+                      options={[
+                        { value: 'active', label: 'Active' },
+                        { value: 'inactive', label: 'Inactive' },
+                      ]}
+                      placeholder="Status"
+                    />
+                  </FormField>
+                </section>
+
+                <section
+                  aria-labelledby="emp-personal"
+                  className="grid gap-3 sm:grid-cols-2"
+                >
+                  <SectionHeading id="emp-personal">Personal</SectionHeading>
+                  <FormField label="Phone">
+                    <Input
+                      value={draft.phone}
+                      onChange={(e) => patch('phone', e.target.value)}
+                      placeholder="01XXXXXXXXX"
+                      inputMode="tel"
+                      autoComplete="tel"
+                    />
+                  </FormField>
+                  <FormField label="Email">
+                    <Input
+                      type="email"
+                      value={draft.email}
+                      onChange={(e) => patch('email', e.target.value)}
+                      placeholder="name@company.com"
+                      autoComplete="email"
+                    />
+                  </FormField>
+                  <FormField label="Date of birth">
+                    <Input
+                      type="date"
+                      value={draft.dateOfBirth}
+                      onChange={(e) => patch('dateOfBirth', e.target.value)}
+                    />
+                  </FormField>
+                  <FormField label="Gender">
+                    <FormSelect
+                      value={draft.gender}
+                      onChange={(v) =>
+                        patch('gender', v as EmployeeGender | '')
+                      }
+                      options={GENDER_OPTIONS}
+                      placeholder="Select"
+                    />
+                  </FormField>
+                  <FormField label="NID / national ID">
+                    <Input
+                      value={draft.nid}
+                      onChange={(e) => patch('nid', e.target.value)}
+                    />
+                  </FormField>
+                  <FormField label="Address" className="sm:col-span-2">
+                    <FormTextarea
+                      value={draft.address}
+                      onChange={(e) => patch('address', e.target.value)}
+                      rows={2}
+                    />
+                  </FormField>
+                </section>
+
+                <section
+                  aria-labelledby="emp-job"
+                  className="grid gap-3 sm:grid-cols-2"
+                >
+                  <SectionHeading id="emp-job">Employment</SectionHeading>
+                  <FormField label="Employment type">
+                    <FormSelect
+                      value={draft.employmentType}
+                      onChange={(v) =>
+                        patch('employmentType', v as EmploymentType | '')
+                      }
+                      options={EMPLOYMENT_OPTIONS}
+                      placeholder="Select"
+                    />
+                  </FormField>
+                  <FormField
+                    label="Joining date"
+                    hint={tenure ? `Tenure: ${tenure}` : undefined}
                   >
                     <Input
                       type="date"
-                      value={draft.lastWorkingDate}
-                      min={draft.joiningDate || undefined}
-                      onChange={(e) => patch('lastWorkingDate', e.target.value)}
+                      value={draft.joiningDate}
+                      onChange={(e) => patch('joiningDate', e.target.value)}
                     />
                   </FormField>
-                ) : null}
-                <FormField
-                  label="Device PIN"
-                  hint={
-                    editing
-                      ? 'Biometric / punch device PIN'
-                      : 'Leave blank to auto-assign the next free PIN'
-                  }
-                >
-                  <Input
-                    value={draft.devicePin}
-                    onChange={(e) => patch('devicePin', e.target.value)}
-                    placeholder={editing ? 'Device PIN' : 'Auto'}
-                    inputMode="numeric"
-                  />
-                </FormField>
-                <FormField label="Line manager">
-                  <FormSelect
-                    value={draft.managerUserId}
-                    onChange={(v) => patch('managerUserId', v)}
-                    options={managerOptions}
-                    placeholder="Select manager"
-                  />
-                </FormField>
-              </section>
-
-              <section aria-labelledby="emp-emergency" className="grid gap-3 sm:grid-cols-2">
-                <SectionHeading id="emp-emergency">Emergency contact</SectionHeading>
-                <FormField label="Contact name">
-                  <Input
-                    value={draft.emergencyContactName}
-                    onChange={(e) => patch('emergencyContactName', e.target.value)}
-                  />
-                </FormField>
-                <FormField label="Contact phone">
-                  <Input
-                    value={draft.emergencyContactPhone}
-                    onChange={(e) =>
-                      patch('emergencyContactPhone', e.target.value)
-                    }
-                    inputMode="tel"
-                  />
-                </FormField>
-              </section>
-
-              <section aria-labelledby="emp-system" className="grid gap-3 sm:grid-cols-2">
-                <SectionHeading id="emp-system">CRM login & shift</SectionHeading>
-                {!editing || !draft.userId ? (
-                  <FormField
-                    label="CRM access"
-                    hint={
-                      editing
-                        ? 'Grant login to this person without creating a duplicate profile'
-                        : 'Add people here once — then invite or link CRM login'
-                    }
-                    className="sm:col-span-2"
-                  >
-                    <FormSelect
-                      value={loginMode}
-                      onChange={(v) => {
-                        const mode = v as LoginMode;
-                        setLoginMode(mode);
-                        if (mode !== 'link') patch('userId', '');
-                      }}
-                      options={
-                        editing
-                          ? [
-                              { value: 'none', label: 'Keep without login' },
-                              { value: 'link', label: 'Link existing CRM user' },
-                              { value: 'invite', label: 'Invite new CRM login' },
-                            ]
-                          : [
-                              { value: 'none', label: 'No login (HR only)' },
-                              { value: 'link', label: 'Link existing CRM user' },
-                              { value: 'invite', label: 'Invite new CRM login' },
-                            ]
-                      }
-                      placeholder="CRM access"
-                    />
-                  </FormField>
-                ) : null}
-                {draft.userId && editing && loginMode !== 'invite' ? (
-                  <FormField
-                    label="CRM login"
-                    hint="Linked user sees this photo in top bar & sidebar"
-                    className="sm:col-span-2"
-                  >
-                    <FormSelect
-                      value={draft.userId}
-                      onChange={(v) => {
-                        patch('userId', v);
-                        if (v) setLoginMode('link');
-                      }}
-                      options={userOptions}
-                      placeholder="Link user"
-                    />
-                  </FormField>
-                ) : null}
-                {!editing && loginMode === 'link' ? (
-                  <FormField
-                    label="CRM login"
-                    hint="Linked user sees this photo in top bar & sidebar"
-                    className="sm:col-span-2"
-                  >
-                    <FormSelect
-                      value={draft.userId}
-                      onChange={(v) => {
-                        patch('userId', v);
-                        if (v) setLoginMode('link');
-                      }}
-                      options={userOptions}
-                      placeholder="Link user"
-                    />
-                  </FormField>
-                ) : null}
-                {loginMode === 'invite' ? (
-                  <>
+                  {editing ? (
                     <FormField
-                      label="Invite email"
-                      required
-                      hint="Invite is emailed; login links to this employee"
-                      className="sm:col-span-2"
+                      label="Last working date"
+                      hint="Set when resigning — salary stops after this day"
                     >
                       <Input
-                        type="email"
-                        value={draft.email}
-                        onChange={(e) => patch('email', e.target.value)}
-                        placeholder="name@company.com"
-                        autoComplete="email"
-                      />
-                    </FormField>
-                    <FormField label="CRM role" required className="sm:col-span-2">
-                      <FormSelect
-                        value={inviteRoleId}
-                        onChange={setInviteRoleId}
-                        options={
-                          roles.length
-                            ? roles.map((r) => ({ value: r.id, label: r.name }))
-                            : [{ value: '', label: 'Create a custom role first' }]
+                        type="date"
+                        value={draft.lastWorkingDate}
+                        min={draft.joiningDate || undefined}
+                        onChange={(e) =>
+                          patch('lastWorkingDate', e.target.value)
                         }
-                        placeholder="Select role"
                       />
                     </FormField>
-                  </>
-                ) : null}
-                <FormField label="Shift start">
-                  <Input
-                    type="time"
-                    value={draft.workStartTime}
-                    onChange={(e) => patch('workStartTime', e.target.value)}
-                  />
-                </FormField>
-                <FormField label="Shift end">
-                  <Input
-                    type="time"
-                    value={draft.workEndTime}
-                    onChange={(e) => patch('workEndTime', e.target.value)}
-                  />
-                </FormField>
-              </section>
+                  ) : null}
+                  <FormField
+                    label="Device PIN"
+                    hint={
+                      editing
+                        ? 'Biometric / punch device PIN'
+                        : 'Leave blank to auto-assign the next free PIN'
+                    }
+                  >
+                    <Input
+                      value={draft.devicePin}
+                      onChange={(e) => patch('devicePin', e.target.value)}
+                      placeholder={editing ? 'Device PIN' : 'Auto'}
+                      inputMode="numeric"
+                    />
+                  </FormField>
+                  <FormField label="Line manager">
+                    <FormSelect
+                      value={draft.managerUserId}
+                      onChange={(v) => patch('managerUserId', v)}
+                      options={managerOptions}
+                      placeholder="Select manager"
+                    />
+                  </FormField>
+                </section>
+
+                <section
+                  aria-labelledby="emp-emergency"
+                  className="grid gap-3 sm:grid-cols-2"
+                >
+                  <SectionHeading id="emp-emergency">
+                    Emergency contact
+                  </SectionHeading>
+                  <FormField label="Contact name">
+                    <Input
+                      value={draft.emergencyContactName}
+                      onChange={(e) =>
+                        patch('emergencyContactName', e.target.value)
+                      }
+                    />
+                  </FormField>
+                  <FormField label="Contact phone">
+                    <Input
+                      value={draft.emergencyContactPhone}
+                      onChange={(e) =>
+                        patch('emergencyContactPhone', e.target.value)
+                      }
+                      inputMode="tel"
+                    />
+                  </FormField>
+                </section>
+
+                <section
+                  aria-labelledby="emp-system"
+                  className="grid gap-3 sm:grid-cols-2"
+                >
+                  <SectionHeading id="emp-system">
+                    CRM login & shift
+                  </SectionHeading>
+                  {!editing || !draft.userId ? (
+                    <FormField
+                      label="CRM access"
+                      hint={
+                        editing
+                          ? 'Grant login to this person without creating a duplicate profile'
+                          : 'Add people here once — then invite or link CRM login'
+                      }
+                      className="sm:col-span-2"
+                    >
+                      <FormSelect
+                        value={loginMode}
+                        onChange={(v) => {
+                          const mode = v as LoginMode;
+                          setLoginMode(mode);
+                          if (mode !== 'link') patch('userId', '');
+                        }}
+                        options={
+                          editing
+                            ? [
+                                { value: 'none', label: 'Keep without login' },
+                                {
+                                  value: 'link',
+                                  label: 'Link existing CRM user',
+                                },
+                                {
+                                  value: 'invite',
+                                  label: 'Invite new CRM login',
+                                },
+                              ]
+                            : [
+                                { value: 'none', label: 'No login (HR only)' },
+                                {
+                                  value: 'link',
+                                  label: 'Link existing CRM user',
+                                },
+                                {
+                                  value: 'invite',
+                                  label: 'Invite new CRM login',
+                                },
+                              ]
+                        }
+                        placeholder="CRM access"
+                      />
+                    </FormField>
+                  ) : null}
+                  {draft.userId && editing && loginMode !== 'invite' ? (
+                    <FormField
+                      label="CRM login"
+                      hint="Linked user sees this photo in top bar & sidebar"
+                      className="sm:col-span-2"
+                    >
+                      <FormSelect
+                        value={draft.userId}
+                        onChange={(v) => {
+                          patch('userId', v);
+                          if (v) setLoginMode('link');
+                        }}
+                        options={userOptions}
+                        placeholder="Link user"
+                      />
+                    </FormField>
+                  ) : null}
+                  {!editing && loginMode === 'link' ? (
+                    <FormField
+                      label="CRM login"
+                      hint="Linked user sees this photo in top bar & sidebar"
+                      className="sm:col-span-2"
+                    >
+                      <FormSelect
+                        value={draft.userId}
+                        onChange={(v) => {
+                          patch('userId', v);
+                          if (v) setLoginMode('link');
+                        }}
+                        options={userOptions}
+                        placeholder="Link user"
+                      />
+                    </FormField>
+                  ) : null}
+                  {loginMode === 'invite' ? (
+                    <>
+                      <FormField
+                        label="Invite email"
+                        required
+                        hint="Invite is emailed; login links to this employee"
+                        className="sm:col-span-2"
+                      >
+                        <Input
+                          type="email"
+                          value={draft.email}
+                          onChange={(e) => patch('email', e.target.value)}
+                          placeholder="name@company.com"
+                          autoComplete="email"
+                        />
+                      </FormField>
+                      <FormField
+                        label="CRM role"
+                        required
+                        className="sm:col-span-2"
+                      >
+                        <FormSelect
+                          value={inviteRoleId}
+                          onChange={setInviteRoleId}
+                          options={
+                            roles.length
+                              ? roles.map((r) => ({
+                                  value: r.id,
+                                  label: r.name,
+                                }))
+                              : [
+                                  {
+                                    value: '',
+                                    label: 'Create a custom role first',
+                                  },
+                                ]
+                          }
+                          placeholder="Select role"
+                        />
+                      </FormField>
+                    </>
+                  ) : null}
+                </section>
+              </div>
             </div>
           </div>
-        </div>
 
-        <DialogFooter className="shrink-0 gap-2 border-t bg-background px-5 py-3 sm:gap-2 sm:px-6">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={saving}
-            onClick={onClose}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            disabled={saving}
-            aria-busy={saving}
-            onClick={() => void handleSave()}
-          >
-            {saving
-              ? 'Saving…'
-              : loginMode === 'invite'
-                ? editing
-                  ? 'Invite & save'
-                  : 'Add & invite'
-                : editing
-                  ? 'Save profile'
-                  : 'Add employee'}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          <DialogFooter className="shrink-0 gap-2 border-t bg-background px-5 py-3 sm:gap-2 sm:px-6">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving}
+              onClick={onClose}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={saving}
+              aria-busy={saving}
+              onClick={() => void handleSave()}
+            >
+              {saving
+                ? 'Saving…'
+                : loginMode === 'invite'
+                  ? editing
+                    ? 'Invite & save'
+                    : 'Add & invite'
+                  : editing
+                    ? 'Save profile'
+                    : 'Add employee'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={Boolean(optionKind)}
@@ -961,11 +1000,15 @@ export function EmployeeFormDialog({
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {optionKind === 'department' ? 'Add department' : 'Add designation'}
+              {optionKind === 'department'
+                ? 'Add department'
+                : 'Add designation'}
             </DialogTitle>
           </DialogHeader>
           <FormField
-            label={optionKind === 'department' ? 'Department name' : 'Job title'}
+            label={
+              optionKind === 'department' ? 'Department name' : 'Job title'
+            }
             required
           >
             <Input

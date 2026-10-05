@@ -791,14 +791,6 @@ export function EmployeeAccessTab({
         <DenseField label="Manager" value={employee.managerName} />
         <DenseField label="Manager email" value={employee.managerEmail} />
         <DenseField label="Device PIN" value={employee.devicePin} />
-        <DenseField
-          label="Shift override"
-          value={
-            employee.workStartTime && employee.workEndTime
-              ? `${employee.workStartTime}–${employee.workEndTime}`
-              : 'Org default'
-          }
-        />
         <DenseField label="Active" value={employee.isActive ? 'Yes' : 'No'} />
       </DenseSection>
     </DensePanel>
