@@ -35,6 +35,8 @@ import {
   type AuthUserPayload,
 } from '../common/decorators';
 import { actorFromUser } from '../common/actor.util';
+import { orderAccessWhere } from '../common/order-access-acl';
+import { PermissionResolverService } from '../common/permission-resolver.service';
 import {
   parseCustomerListQuery,
   type CustomerListQueryRaw,
@@ -204,7 +206,10 @@ class BulkCustomersDto {
 @ApiTags('CRM — Customers')
 @Controller('crm/customers')
 export class CustomersController {
-  constructor(private readonly customers: CustomersService) {}
+  constructor(
+    private readonly customers: CustomersService,
+    private readonly permissions: PermissionResolverService,
+  ) {}
 
   @Get()
   @RequirePermissions('companies.view')
@@ -284,9 +289,14 @@ export class CustomersController {
   @Get(':id')
   @RequirePermissions('companies.view')
   @ApiOperation({ summary: 'Get customer by id or number' })
-  get(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
+  async get(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
     this.customers.requireOrg(user.organizationId);
-    return this.customers.get(user.organizationId!, id);
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    return this.customers.get(
+      user.organizationId!,
+      id,
+      orderAccessWhere(acl, user.userId),
+    );
   }
 
   @Post()

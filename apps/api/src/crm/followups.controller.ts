@@ -9,6 +9,7 @@ import {
   type AuthUserPayload,
 } from '../common/decorators';
 import { actorFromUser } from '../common/actor.util';
+import { PermissionResolverService } from '../common/permission-resolver.service';
 import { FollowupsService } from './followups.service';
 
 class BulkFollowupsDto {
@@ -41,16 +42,24 @@ class BulkFollowupsDto {
 @ApiTags('CRM — Follow-ups')
 @Controller('crm/followups')
 export class FollowupsController {
-  constructor(private readonly followups: FollowupsService) {}
+  constructor(
+    private readonly followups: FollowupsService,
+    private readonly permissions: PermissionResolverService,
+  ) {}
 
   private actor(user: AuthUserPayload) {
     return actorFromUser(user);
   }
 
+  private async scope(user: AuthUserPayload) {
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    return this.followups.accessScope(user.organizationId!, acl, user);
+  }
+
   @Get()
   @RequirePermissions('activities.view')
   @ApiOperation({ summary: 'List follow-ups' })
-  list(
+  async list(
     @CurrentUser() user: AuthUserPayload,
     @Query('queue') queue = '1',
     @Query('filter') filter?: string,
@@ -60,20 +69,28 @@ export class FollowupsController {
   ) {
     this.followups.requireOrg(user.organizationId);
     const q = Number(queue) as FollowupQueue;
-    return this.followups.list(user.organizationId!, {
-      queue: ([1, 2, 3].includes(q) ? q : 1) as FollowupQueue,
-      filter: filter as FollowupFilter | undefined,
-      search,
-      page: Number(page) || 1,
-      pageSize: Number(pageSize) || 20,
-    });
+    return this.followups.list(
+      user.organizationId!,
+      {
+        queue: ([1, 2, 3].includes(q) ? q : 1) as FollowupQueue,
+        filter: filter as FollowupFilter | undefined,
+        search,
+        page: Number(page) || 1,
+        pageSize: Number(pageSize) || 20,
+      },
+      await this.scope(user),
+    );
   }
 
   @Post('bulk')
   @RequirePermissions('activities.edit', 'activities.create')
   @ApiOperation({ summary: 'Bulk update follow-ups' })
-  bulk(@CurrentUser() user: AuthUserPayload, @Body() body: BulkFollowupsDto) {
+  async bulk(@CurrentUser() user: AuthUserPayload, @Body() body: BulkFollowupsDto) {
     this.followups.requireOrg(user.organizationId);
+    const scope = await this.scope(user);
+    if (scope) {
+      await this.followups.assertAllInScope(user.organizationId!, body.followupIds, scope);
+    }
     return this.followups.bulkAction(user.organizationId!, body, this.actor(user));
   }
 
@@ -105,15 +122,15 @@ export class FollowupsController {
   @Get(':id')
   @RequirePermissions('activities.view')
   @ApiOperation({ summary: 'Get follow-up by ID' })
-  get(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
+  async get(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
     this.followups.requireOrg(user.organizationId);
-    return this.followups.getById(user.organizationId!, id);
+    return this.followups.getById(user.organizationId!, id, await this.scope(user));
   }
 
   @Patch(':id')
   @RequirePermissions('activities.edit', 'activities.create')
   @ApiOperation({ summary: 'Update follow-up' })
-  update(
+  async update(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
     @Body()
@@ -128,6 +145,8 @@ export class FollowupsController {
     },
   ) {
     this.followups.requireOrg(user.organizationId);
+    const scope = await this.scope(user);
+    if (scope) await this.followups.assertAllInScope(user.organizationId!, [id], scope);
     return this.followups.update(user.organizationId!, id, body, this.actor(user));
   }
 }

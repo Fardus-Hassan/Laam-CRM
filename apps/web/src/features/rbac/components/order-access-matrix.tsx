@@ -72,6 +72,7 @@ export function OrderAccessMatrix({
   }, []);
 
   const unrestricted = !value.restricted;
+  const assignedOnly = Boolean(value.assignedOnly);
   const selected = new Set(
     value.restricted
       ? withPendingAliases(value.allowedSlugs)
@@ -82,15 +83,15 @@ export function OrderAccessMatrix({
     const allSlugs = options.map((o) => o.slug);
     const unique = withPendingAliases(slugs);
     if (allSlugs.length > 0 && allSlugs.every((s) => unique.includes(s))) {
-      onChange({ ...UNRESTRICTED_ORDER_ACCESS });
+      onChange({ ...UNRESTRICTED_ORDER_ACCESS, assignedOnly });
       return;
     }
-    onChange({ restricted: true, allowedSlugs: unique });
+    onChange({ restricted: true, allowedSlugs: unique, assignedOnly });
   };
 
   const toggleAll = (checked: boolean) => {
-    if (checked) onChange({ ...UNRESTRICTED_ORDER_ACCESS });
-    else onChange({ restricted: true, allowedSlugs: [] });
+    if (checked) onChange({ ...UNRESTRICTED_ORDER_ACCESS, assignedOnly });
+    else onChange({ restricted: true, allowedSlugs: [], assignedOnly });
   };
 
   const toggle = (slug: string, checked: boolean) => {
@@ -109,6 +110,24 @@ export function OrderAccessMatrix({
 
   return (
     <div className={cn('rounded-lg border border-border/70 p-4 space-y-3', className)}>
+      <div className="flex items-start gap-2 rounded-md bg-muted/40 p-3">
+        <input
+          id="order-access-assigned-only"
+          type="checkbox"
+          className="mt-0.5 size-4 rounded border-border"
+          checked={assignedOnly}
+          disabled={disabled}
+          onChange={(e) => onChange({ ...value, assignedOnly: e.target.checked })}
+        />
+        <Label htmlFor="order-access-assigned-only" className="block space-y-0.5">
+          <span className="text-sm font-medium">Only orders assigned to them</span>
+          <span className="block text-xs font-normal text-muted-foreground">
+            Members see only orders where they are the order agent or courier/logistic
+            assignee. Applies on top of the statuses below.
+          </span>
+        </Label>
+      </div>
+
       <div>
         <p className="text-sm font-semibold">Order statuses & queues</p>
         <p className="text-xs text-muted-foreground mt-0.5">

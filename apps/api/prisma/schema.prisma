@@ -271,6 +271,8 @@ model CustomRole {
   /// When false, all order statuses/queues are allowed (default — backward compatible).
   restrictOrderAccess       Boolean  @default(false)
   allowedOrderAccessSlugs   String[] @default([])
+  /// When true, members only see orders assigned to them (sales or logistic assignee).
+  orderAssignedOnly         Boolean  @default(false)
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
   users             User[]
@@ -657,6 +659,8 @@ model OrgRoutingConfig {
   courierMode        String       @default("auto_split")
   courierTeamIds     String[]     @default([])
   courierAssigneeUserId String?
+  /// Per-status agent routing: [{ status, mode, teamIds, assigneeUserId? }]
+  statusRules        Json         @default("[]")
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
 

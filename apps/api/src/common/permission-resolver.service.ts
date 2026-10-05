@@ -63,6 +63,7 @@ export class PermissionResolverService {
           select: {
             restrictOrderAccess: true,
             allowedOrderAccessSlugs: true,
+            orderAssignedOnly: true,
           },
         },
       },

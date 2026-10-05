@@ -934,9 +934,16 @@ export const orgRoutingRuleSchema = z.object({
 });
 export type OrgRoutingRule = z.infer<typeof orgRoutingRuleSchema>;
 
+/** Assign the order agent when an unassigned order enters `status`. */
+export const orgStatusRoutingRuleSchema = orgRoutingRuleSchema.extend({
+  status: z.string().min(1),
+});
+export type OrgStatusRoutingRule = z.infer<typeof orgStatusRoutingRuleSchema>;
+
 export const orgRoutingConfigSchema = z.object({
   orderRouting: orgRoutingRuleSchema,
   courierRouting: orgRoutingRuleSchema,
+  statusRules: z.array(orgStatusRoutingRuleSchema).optional(),
 });
 export type OrgRoutingConfig = z.infer<typeof orgRoutingConfigSchema>;
 

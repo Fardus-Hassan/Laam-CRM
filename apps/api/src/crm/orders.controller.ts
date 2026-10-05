@@ -43,7 +43,11 @@ import {
 } from '../common/decorators';
 import { actorFromUser } from '../common/actor.util';
 import { PermissionResolverService } from '../common/permission-resolver.service';
-import { canAccessOrderSlug } from '../common/order-access-acl';
+import {
+  canAccessOrder,
+  canAccessOrderSlug,
+  orderAccessWhere,
+} from '../common/order-access-acl';
 import { CourierLiveTrackingService } from './courier-live-tracking.service';
 import { ObjectStorageService } from './object-storage.service';
 import { OrderPaymentsService } from './order-payments.service';
@@ -563,6 +567,11 @@ class RoutingRuleDto {
   assigneeUserId?: string;
 }
 
+class StatusRoutingRuleDto extends RoutingRuleDto {
+  @IsString()
+  status!: string;
+}
+
 class RoutingConfigDto {
   @IsOptional()
   @ValidateNested()
@@ -573,6 +582,12 @@ class RoutingConfigDto {
   @ValidateNested()
   @Type(() => RoutingRuleDto)
   courierRouting?: RoutingRuleDto;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => StatusRoutingRuleDto)
+  statusRules?: StatusRoutingRuleDto[];
 }
 
 class CustomerCreateSourceDto {
@@ -721,8 +736,10 @@ export class OrdersController {
   @ApiOperation({ summary: 'Order counts by status for sidebar nav badges' })
   async statusCounts(@CurrentUser() user: AuthUserPayload) {
     this.orders.requireOrg(user.organizationId);
-    const counts = await this.orders.getNavStatusCounts(user.organizationId!);
     const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    const counts = await this.orders.getNavStatusCounts(user.organizationId!, {
+      visibleToUserId: acl.assignedOnly ? user.userId : undefined,
+    });
     if (!acl.restricted) return counts;
     const byStatus: Record<string, number> = {};
     for (const [slug, count] of Object.entries(counts.byStatus)) {
@@ -770,11 +787,12 @@ export class OrdersController {
     summary:
       'Bulk set follow-up date: move orders to On Hold (promotes to Hold Followup on due date)',
   })
-  bulkFollowUp(
+  async bulkFollowUp(
     @CurrentUser() user: AuthUserPayload,
     @Body() body: { orderIds?: string[]; followUpDate?: string },
   ) {
     this.orders.requireOrg(user.organizationId);
+    await this.assertOrdersAccess(user, body.orderIds ?? []);
     return this.orders.bulkSetFollowUp(
       user.organizationId!,
       body.orderIds ?? [],
@@ -791,7 +809,7 @@ export class OrdersController {
     'orders.cancel',
   )
   @ApiOperation({ summary: 'Bulk order actions (status change, assign, …)' })
-  bulkAction(
+  async bulkAction(
     @CurrentUser() user: AuthUserPayload,
     @Body()
     body: {
@@ -811,6 +829,7 @@ export class OrdersController {
     },
   ) {
     this.orders.requireOrg(user.organizationId);
+    await this.assertOrdersAccess(user, body.orderIds ?? []);
     return this.orders.bulkAction(
       user.organizationId!,
       {
@@ -867,6 +886,12 @@ export class OrdersController {
             assigneeUserId: body.courierRouting.assigneeUserId,
           }
         : undefined,
+      statusRules: body.statusRules?.map((rule) => ({
+        status: rule.status,
+        mode: rule.mode ?? 'auto_split',
+        teamIds: rule.teamIds ?? [],
+        assigneeUserId: rule.assigneeUserId,
+      })),
     });
   }
 
@@ -1000,13 +1025,19 @@ export class OrdersController {
   @Get('by-phone')
   @RequirePermissions('orders.view')
   @ApiOperation({ summary: 'List orders for a customer phone (history)' })
-  listByPhone(
+  async listByPhone(
     @CurrentUser() user: AuthUserPayload,
     @Query('phone') phone?: string,
     @Query('exclude') exclude?: string,
   ) {
     this.orders.requireOrg(user.organizationId);
-    return this.orders.listByPhone(user.organizationId!, phone ?? '', exclude);
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    return this.orders.listByPhone(
+      user.organizationId!,
+      phone ?? '',
+      exclude,
+      orderAccessWhere(acl, user.userId),
+    );
   }
 
   @Get(':idOrNumber/courier')
@@ -1015,11 +1046,12 @@ export class OrdersController {
     summary:
       'Courier progress for an order (status-derived until booking live)',
   })
-  courierTracking(
+  async courierTracking(
     @CurrentUser() user: AuthUserPayload,
     @Param('idOrNumber') idOrNumber: string,
   ) {
     this.orders.requireOrg(user.organizationId);
+    await this.assertOrderAccess(user, idOrNumber);
     return this.orders.getCourierTracking(user.organizationId!, idOrNumber);
   }
 
@@ -1028,11 +1060,12 @@ export class OrdersController {
   @ApiOperation({
     summary: 'Live parcel tracking from Pathao / Carrybee (read-only)',
   })
-  courierLiveTracking(
+  async courierLiveTracking(
     @CurrentUser() user: AuthUserPayload,
     @Param('idOrNumber') idOrNumber: string,
   ) {
     this.orders.requireOrg(user.organizationId);
+    await this.assertOrderAccess(user, idOrNumber);
     return this.courierLive.getLiveTracking(user.organizationId!, idOrNumber);
   }
 
@@ -1066,13 +1099,43 @@ export class OrdersController {
     return {
       ...filters,
       allowedStatusSlugs: acl.restricted ? acl.allowedSlugs : undefined,
+      visibleToUserId: acl.assignedOnly ? user.userId : undefined,
     };
+  }
+
+  /** Role ACL for one order; unknown ids fall through to the service's 404. */
+  private async assertOrderAccess(user: AuthUserPayload, idOrNumber: string) {
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    if (!acl.restricted && !acl.assignedOnly) return;
+    const facts = await this.orders.findOrderAccessFacts(
+      user.organizationId!,
+      idOrNumber,
+    );
+    if (facts && !canAccessOrder(acl, user.userId, facts)) {
+      throw new ForbiddenException('You do not have access to this order');
+    }
+  }
+
+  private async assertOrdersAccess(user: AuthUserPayload, ids: string[]) {
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    if (!acl.restricted && !acl.assignedOnly) return;
+    if (!ids.length) return;
+    const rows = await this.orders.findOrdersAccessFacts(
+      user.organizationId!,
+      ids,
+    );
+    const blocked = rows.filter((row) => !canAccessOrder(acl, user.userId, row));
+    if (blocked.length) {
+      throw new ForbiddenException(
+        `You do not have access to ${blocked.length} of the selected orders`,
+      );
+    }
   }
 
   @Get('payments')
   @RequirePermissions('orders.view')
   @ApiOperation({ summary: 'List order payment ledger rows' })
-  listPayments(
+  async listPayments(
     @CurrentUser() user: AuthUserPayload,
     @Query('search') search?: string,
     @Query('status') status?: string,
@@ -1082,24 +1145,34 @@ export class OrdersController {
     @Query('pageSize') pageSize = '20',
   ) {
     this.orders.requireOrg(user.organizationId);
-    return this.payments.list(user.organizationId!, {
-      search,
-      status: status as never,
-      method: method as never,
-      dateRange: dateRange as never,
-      page: Number(page) || 1,
-      pageSize: Number(pageSize) || 20,
-    });
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    return this.payments.list(
+      user.organizationId!,
+      {
+        search,
+        status: status as never,
+        method: method as never,
+        dateRange: dateRange as never,
+        page: Number(page) || 1,
+        pageSize: Number(pageSize) || 20,
+      },
+      orderAccessWhere(acl, user.userId),
+    );
   }
 
   @Post('payments/:paymentId/reconcile')
   @RequirePermissions('orders.confirm', 'orders.create', 'orders.assign')
   @ApiOperation({ summary: 'Reconcile payment — mark order fully paid' })
-  reconcilePayment(
+  async reconcilePayment(
     @CurrentUser() user: AuthUserPayload,
     @Param('paymentId') paymentId: string,
   ) {
     this.orders.requireOrg(user.organizationId);
+    const orderId = await this.payments.findOrderIdForPayment(
+      user.organizationId!,
+      paymentId,
+    );
+    if (orderId) await this.assertOrderAccess(user, orderId);
     return this.payments.reconcile(
       user.organizationId!,
       paymentId,
@@ -1110,12 +1183,13 @@ export class OrdersController {
   @Post(':id/payments')
   @RequirePermissions('orders.confirm', 'orders.create', 'orders.assign')
   @ApiOperation({ summary: 'Record a collection against an order' })
-  recordPayment(
+  async recordPayment(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
     @Body() body: { amount?: number; method?: string; note?: string },
   ) {
     this.orders.requireOrg(user.organizationId);
+    await this.assertOrderAccess(user, id);
     return this.payments.recordCollection(
       user.organizationId!,
       id,
@@ -1194,6 +1268,7 @@ export class OrdersController {
         parsed.error.issues[0]?.message ?? 'Select 1–200 orders',
       );
     }
+    await this.assertOrdersAccess(user, parsed.data.ids);
     return this.orders.bulkDeleteIncomplete(
       user.organizationId!,
       parsed.data.ids,
@@ -1209,6 +1284,7 @@ export class OrdersController {
     @Param('idOrNumber') idOrNumber: string,
   ) {
     this.orders.requireOrg(user.organizationId);
+    await this.assertOrderAccess(user, idOrNumber);
     if (idOrNumber.startsWith('ORD-')) {
       return this.orders.getByOrderNumber(user.organizationId!, idOrNumber);
     }
@@ -1260,8 +1336,9 @@ export class OrdersController {
   @ApiOperation({
     summary: 'Book order with Pathao (org Settings credentials)',
   })
-  bookPathao(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
+  async bookPathao(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
     this.orders.requireOrg(user.organizationId);
+    await this.assertOrderAccess(user, id);
     return this.orders.bookWithPathao(
       user.organizationId!,
       id,
@@ -1272,8 +1349,9 @@ export class OrdersController {
   @Post(':id/courier/pathao/sync')
   @RequirePermissions('courier.manage', 'orders.view', 'orders.confirm')
   @ApiOperation({ summary: 'Refresh Pathao courier status (Short Info)' })
-  syncPathao(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
+  async syncPathao(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
     this.orders.requireOrg(user.organizationId);
+    await this.assertOrderAccess(user, id);
     return this.orders.syncPathaoStatus(user.organizationId!, id);
   }
 
@@ -1282,8 +1360,9 @@ export class OrdersController {
   @ApiOperation({
     summary: 'Book order with Carrybee (org Settings credentials)',
   })
-  bookCarrybee(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
+  async bookCarrybee(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
     this.orders.requireOrg(user.organizationId);
+    await this.assertOrderAccess(user, id);
     return this.orders.bookWithCarrybee(
       user.organizationId!,
       id,
@@ -1294,8 +1373,9 @@ export class OrdersController {
   @Post(':id/courier/carrybee/sync')
   @RequirePermissions('courier.manage', 'orders.view', 'orders.confirm')
   @ApiOperation({ summary: 'Refresh Carrybee courier status' })
-  syncCarrybee(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
+  async syncCarrybee(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
     this.orders.requireOrg(user.organizationId);
+    await this.assertOrderAccess(user, id);
     return this.orders.syncCarrybeeStatus(user.organizationId!, id);
   }
 
@@ -1305,12 +1385,13 @@ export class OrdersController {
     summary:
       'Cancel Pathao/Carrybee consignment for this order and clear local courier link',
   })
-  cancelCourier(
+  async cancelCourier(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
     @Body() body?: { reason?: string },
   ) {
     this.orders.requireOrg(user.organizationId);
+    await this.assertOrderAccess(user, id);
     return this.orders.cancelCourierShipment(
       user.organizationId!,
       id,
@@ -1325,12 +1406,13 @@ export class OrdersController {
     summary:
       'Unlink courier: tries remote cancel first; force-clear with confirmRemoteCancelled when already cancelled in panel',
   })
-  unlinkCourier(
+  async unlinkCourier(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
     @Body() body?: { confirmRemoteCancelled?: boolean },
   ) {
     this.orders.requireOrg(user.organizationId);
+    await this.assertOrderAccess(user, id);
     return this.orders.unlinkCourierShipment(
       user.organizationId!,
       id,
@@ -1344,12 +1426,13 @@ export class OrdersController {
   @ApiOperation({
     summary: 'Record partial/full line returns and restock returned qty',
   })
-  returnLines(
+  async returnLines(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
     @Body() body: { lines?: Array<{ lineItemId?: string; quantity?: number }> },
   ) {
     this.orders.requireOrg(user.organizationId);
+    await this.assertOrderAccess(user, id);
     return this.orders.returnLines(
       user.organizationId!,
       id,
@@ -1373,12 +1456,13 @@ export class OrdersController {
     'orders.assign',
   )
   @ApiOperation({ summary: 'Update order fields and/or status' })
-  update(
+  async update(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
     @Body() body: UpdateOrderDto,
   ) {
     this.orders.requireOrg(user.organizationId);
+    await this.assertOrderAccess(user, id);
     return this.orders.update(
       user.organizationId!,
       id,
@@ -1393,8 +1477,9 @@ export class OrdersController {
   @ApiOperation({
     summary: 'Soft-delete order (recycle bin + restock if needed)',
   })
-  remove(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
+  async remove(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
     this.orders.requireOrg(user.organizationId);
+    await this.assertOrderAccess(user, id);
     return this.orders.softDelete(user.organizationId!, id, this.actor(user));
   }
 }

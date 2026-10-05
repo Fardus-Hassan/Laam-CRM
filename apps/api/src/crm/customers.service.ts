@@ -1142,7 +1142,12 @@ export class CustomersService {
     };
   }
 
-  async get(organizationId: string, id: string): Promise<CustomerDetail> {
+  async get(
+    organizationId: string,
+    id: string,
+    /** Role order ACL — limits the order history shown on the profile. */
+    orderAccessFilters: Record<string, unknown>[] = [],
+  ): Promise<CustomerDetail> {
     const row = await this.prisma.customer.findFirst({
       where: {
         organizationId,
@@ -1154,7 +1159,7 @@ export class CustomersService {
     const fresh = await this.prisma.customer.findFirstOrThrow({
       where: { id: row.id },
     });
-    return this.toDetail(fresh);
+    return this.toDetail(fresh, orderAccessFilters);
   }
 
   async create(
@@ -1612,7 +1617,10 @@ export class CustomersService {
     };
   }
 
-  private async toDetail(row: Customer): Promise<CustomerDetail> {
+  private async toDetail(
+    row: Customer,
+    orderAccessFilters: Record<string, unknown>[] = [],
+  ): Promise<CustomerDetail> {
     let networkStats: { to: number; su: number; fa: number; percent: number } | undefined;
     try {
       const history = await this.courierPhoneHistory.check(row.organizationId, row.phone);
@@ -1627,6 +1635,7 @@ export class CustomersService {
           organizationId: row.organizationId,
           customerId: row.id,
           deletedAt: null,
+          ...(orderAccessFilters.length ? { AND: orderAccessFilters } : {}),
         },
         orderBy: { createdAt: 'desc' },
         take: 20,

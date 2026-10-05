@@ -13,12 +13,14 @@ import type {
   FollowupQueue,
   FollowupStatus,
   FollowupType,
+  OrderAccessAcl,
   OrderSource,
   UpdateFollowupPayload,
 } from '@laam/types';
 import type { Followup, Prisma } from '@prisma/client';
 
 import type { ActorLabel } from '../common/actor.util';
+import { assignedToUserWhere } from '../common/order-access-acl';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from './notifications.service';
 
@@ -328,13 +330,54 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
     return this.toDetail(row);
   }
 
+  /**
+   * Role "assigned only": follow-ups for the member's own orders, plus
+   * customer follow-ups (no order) assigned to them by name.
+   */
+  async accessScope(
+    organizationId: string,
+    acl: OrderAccessAcl,
+    user: { userId: string; name?: string | null },
+  ): Promise<Prisma.FollowupWhereInput | undefined> {
+    if (!acl.assignedOnly) return undefined;
+    const orders = await this.prisma.order.findMany({
+      where: { organizationId, ...assignedToUserWhere(user.userId) },
+      select: { id: true },
+    });
+    const name = user.name?.trim();
+    return {
+      OR: [
+        { orderId: { in: orders.map((o) => o.id) } },
+        ...(name ? [{ orderId: null, assignedAgentName: name }] : []),
+      ],
+    };
+  }
+
+  async assertAllInScope(
+    organizationId: string,
+    ids: string[],
+    scope: Prisma.FollowupWhereInput,
+  ): Promise<void> {
+    const unique = [...new Set(ids)];
+    if (!unique.length) return;
+    const visible = await this.prisma.followup.count({
+      where: { AND: [{ organizationId, id: { in: unique } }, scope] },
+    });
+    if (visible < unique.length) {
+      throw new NotFoundException('Follow-up not found');
+    }
+  }
+
   async list(
     organizationId: string,
     query: FollowupListQuery,
+    scope?: Prisma.FollowupWhereInput,
   ): Promise<FollowupListResponse> {
     const page = Math.max(1, query.page ?? 1);
     const pageSize = Math.min(1000, Math.max(1, query.pageSize ?? 20));
     const queue = (query.queue ?? 1) as FollowupQueue;
+    const scoped = (w: Prisma.FollowupWhereInput): Prisma.FollowupWhereInput =>
+      scope ? { AND: [w, scope] } : w;
 
     const where: Prisma.FollowupWhereInput = {
       organizationId,
@@ -370,27 +413,27 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
     };
 
     const [total, rows, todayCount, noStatusCount, q1, q2, q3] = await Promise.all([
-      this.prisma.followup.count({ where }),
+      this.prisma.followup.count({ where: scoped(where) }),
       this.prisma.followup.findMany({
-        where,
+        where: scoped(where),
         orderBy: [{ scheduleDate: 'asc' }, { createdAt: 'desc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
       this.prisma.followup.count({
-        where: { ...baseQueueWhere, scheduleDate: today },
+        where: scoped({ ...baseQueueWhere, scheduleDate: today }),
       }),
       this.prisma.followup.count({
-        where: { ...baseQueueWhere, followupStatus: 'no_status' },
+        where: scoped({ ...baseQueueWhere, followupStatus: 'no_status' }),
       }),
       this.prisma.followup.count({
-        where: { organizationId, queue: 1, skipped: false },
+        where: scoped({ organizationId, queue: 1, skipped: false }),
       }),
       this.prisma.followup.count({
-        where: { organizationId, queue: 2, skipped: false },
+        where: scoped({ organizationId, queue: 2, skipped: false }),
       }),
       this.prisma.followup.count({
-        where: { organizationId, queue: 3, skipped: false },
+        where: scoped({ organizationId, queue: 3, skipped: false }),
       }),
     ]);
 
@@ -418,9 +461,13 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async getById(organizationId: string, id: string): Promise<FollowupDetail> {
+  async getById(
+    organizationId: string,
+    id: string,
+    scope?: Prisma.FollowupWhereInput,
+  ): Promise<FollowupDetail> {
     const row = await this.prisma.followup.findFirst({
-      where: { organizationId, id },
+      where: scope ? { AND: [{ organizationId, id }, scope] } : { organizationId, id },
     });
     if (!row) throw new NotFoundException('Follow-up not found');
     return this.toDetail(row);

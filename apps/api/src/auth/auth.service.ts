@@ -36,6 +36,7 @@ type UserWithOrg = {
     dashboardTemplate: string | null;
     restrictOrderAccess?: boolean;
     allowedOrderAccessSlugs?: string[];
+    orderAssignedOnly?: boolean;
   } | null;
   organization: {
     id: string;

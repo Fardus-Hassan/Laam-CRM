@@ -174,6 +174,7 @@ class CreateRoleDto {
   orderAccess?: {
     restricted?: boolean;
     allowedSlugs?: string[];
+    assignedOnly?: boolean;
   };
 }
 
@@ -211,6 +212,7 @@ class UpdateRoleDto {
   orderAccess?: {
     restricted?: boolean;
     allowedSlugs?: string[];
+    assignedOnly?: boolean;
   };
 }
 
