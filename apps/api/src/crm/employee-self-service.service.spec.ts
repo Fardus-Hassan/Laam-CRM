@@ -47,7 +47,12 @@ describe('normalizeFieldModes', () => {
   });
 
   it('keeps valid modes and ignores unknown fields / bad values', () => {
-    const out = normalizeFieldModes({ phone: 'locked', nid: 'direct', gender: 'bogus', bonus: 'direct' });
+    const out = normalizeFieldModes({
+      phone: 'locked',
+      nid: 'direct',
+      gender: 'bogus',
+      bonus: 'direct',
+    });
     expect(out.phone).toBe('locked');
     expect(out.nid).toBe('direct');
     expect(out.gender).toBe(DEFAULT_SELF_SERVICE_FIELD_MODES.gender);
@@ -67,7 +72,9 @@ describe('normalizeFieldModes', () => {
   });
 
   it('treats saved legacy "approval" mode as editable', () => {
-    expect(normalizeFieldModes({ nid: 'approval', photo: 'approval' })).toMatchObject({
+    expect(
+      normalizeFieldModes({ nid: 'approval', photo: 'approval' }),
+    ).toMatchObject({
       nid: 'direct',
       photo: 'direct',
     });
@@ -91,7 +98,9 @@ describe('EmployeeSelfServiceService updateMyProfile', () => {
         findFirst: jest.fn().mockResolvedValue(employee),
         update: jest.fn().mockReturnValue('update-op'),
       },
-      employeeProfileChangeRequest: { create: jest.fn().mockReturnValue('create-op') },
+      employeeProfileChangeRequest: {
+        create: jest.fn().mockReturnValue('create-op'),
+      },
       $transaction: jest.fn().mockResolvedValue([]),
     };
     const service = new EmployeeSelfServiceService(
@@ -137,7 +146,12 @@ describe('EmployeeSelfServiceService updateMyProfile', () => {
   it('job fields start locked', async () => {
     const { service } = setup();
     await expect(
-      service.updateMyProfile('org-1', 'u-emp', { devicePin: '999' }, appliers()),
+      service.updateMyProfile(
+        'org-1',
+        'u-emp',
+        { devicePin: '999' },
+        appliers(),
+      ),
     ).rejects.toThrow(/Device PIN can't be changed here/);
   });
 
@@ -160,21 +174,29 @@ describe('EmployeeSelfServiceService updateMyProfile', () => {
     expect(prisma.employeeProfileChangeRequest.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         status: 'applied',
-        changes: expect.arrayContaining([{ field: 'devicePin', from: '101', to: '202' }]),
+        changes: expect.arrayContaining([
+          { field: 'devicePin', from: '101', to: '202' },
+        ]),
       }),
     });
   });
 
   it('employees can no longer send their own shift hours', () => {
     expect(
-      updateMyProfilePayloadSchema.safeParse({ workStartTime: '10:00', workEndTime: '19:00' })
-        .success,
+      updateMyProfilePayloadSchema.safeParse({
+        workStartTime: '10:00',
+        workEndTime: '19:00',
+      }).success,
     ).toBe(false);
   });
 
   it('salary: blocked reason stops the save before anything is written', async () => {
     const { service, prisma } = setup({ salary: 'direct' });
-    const a = appliers({ salaryBlockedReason: jest.fn().mockResolvedValue('Salary structure is off') });
+    const a = appliers({
+      salaryBlockedReason: jest
+        .fn()
+        .mockResolvedValue('Salary structure is off'),
+    });
     await expect(
       service.updateMyProfile('org-1', 'u-emp', { grossSalaryBdt: 35000 }, a),
     ).rejects.toThrow('Salary structure is off');
@@ -185,7 +207,12 @@ describe('EmployeeSelfServiceService updateMyProfile', () => {
   it('salary: saves gross and records from → to', async () => {
     const { service, prisma } = setup({ salary: 'direct' });
     const a = appliers();
-    const res = await service.updateMyProfile('org-1', 'u-emp', { grossSalaryBdt: 35000 }, a);
+    const res = await service.updateMyProfile(
+      'org-1',
+      'u-emp',
+      { grossSalaryBdt: 35000 },
+      a,
+    );
     expect(a.setGross).toHaveBeenCalledWith('e1', 35000);
     expect(res.applied).toEqual(['salary']);
     expect(prisma.employeeProfileChangeRequest.create).toHaveBeenCalledWith({
@@ -196,10 +223,20 @@ describe('EmployeeSelfServiceService updateMyProfile', () => {
   });
 
   it('department must be an HR option; employee cannot be own manager', async () => {
-    const { service, prisma } = setup({ department: 'direct', manager: 'direct' });
-    Object.assign(prisma, { hrOrgOption: { findFirst: jest.fn().mockResolvedValue(null) } });
+    const { service, prisma } = setup({
+      department: 'direct',
+      manager: 'direct',
+    });
+    Object.assign(prisma, {
+      hrOrgOption: { findFirst: jest.fn().mockResolvedValue(null) },
+    });
     await expect(
-      service.updateMyProfile('org-1', 'u-emp', { department: 'Made up' }, appliers()),
+      service.updateMyProfile(
+        'org-1',
+        'u-emp',
+        { department: 'Made up' },
+        appliers(),
+      ),
     ).rejects.toThrow(/Pick a department from the list/);
     await expect(
       service.updateMyProfile(
@@ -217,7 +254,9 @@ describe('isSelfServiceOpen', () => {
 
   it('is closed without settings or when disabled', () => {
     expect(isSelfServiceOpen(null, '2026-09-26')).toBe(true);
-    expect(isSelfServiceOpen({ ...base, enabled: false }, '2026-09-26')).toBe(false);
+    expect(isSelfServiceOpen({ ...base, enabled: false }, '2026-09-26')).toBe(
+      false,
+    );
   });
 
   it('is open when enabled with no window', () => {
@@ -225,7 +264,11 @@ describe('isSelfServiceOpen', () => {
   });
 
   it('respects the inclusive date window', () => {
-    const row = { enabled: true, openFrom: '2026-09-10', openUntil: '2026-09-20' };
+    const row = {
+      enabled: true,
+      openFrom: '2026-09-10',
+      openUntil: '2026-09-20',
+    };
     expect(isSelfServiceOpen(row, '2026-09-09')).toBe(false);
     expect(isSelfServiceOpen(row, '2026-09-10')).toBe(true);
     expect(isSelfServiceOpen(row, '2026-09-20')).toBe(true);
@@ -270,20 +313,40 @@ describe('field validation', () => {
       nid: '123-456-7890',
       address: '   ',
     });
-    expect(parsed).toEqual({ phone: '01711111111', nid: '1234567890', address: null });
+    expect(parsed).toEqual({
+      phone: '01711111111',
+      nid: '1234567890',
+      address: null,
+    });
   });
 
   it('payload schema rejects bad formats and unknown keys', () => {
-    expect(updateMyProfilePayloadSchema.safeParse({ phone: '12345' }).success).toBe(false);
-    expect(updateMyProfilePayloadSchema.safeParse({ nid: '12' }).success).toBe(false);
-    expect(updateMyProfilePayloadSchema.safeParse({ bonus: '1' }).success).toBe(false);
-    expect(updateMyProfilePayloadSchema.safeParse({ name: ' ' }).success).toBe(false);
-    expect(updateMyProfilePayloadSchema.safeParse({ devicePin: '12 3' }).success).toBe(false);
-    expect(updateMyProfilePayloadSchema.safeParse({ email: 'nope' }).success).toBe(false);
-    expect(updateMyProfilePayloadSchema.safeParse({ grossSalaryBdt: 100.5 }).success).toBe(false);
     expect(
-      updateMyProfilePayloadSchema.safeParse({ joiningDate: '2025-05-01', lastWorkingDate: '2025-04-01' })
-        .success,
+      updateMyProfilePayloadSchema.safeParse({ phone: '12345' }).success,
+    ).toBe(false);
+    expect(updateMyProfilePayloadSchema.safeParse({ nid: '12' }).success).toBe(
+      false,
+    );
+    expect(updateMyProfilePayloadSchema.safeParse({ bonus: '1' }).success).toBe(
+      false,
+    );
+    expect(updateMyProfilePayloadSchema.safeParse({ name: ' ' }).success).toBe(
+      false,
+    );
+    expect(
+      updateMyProfilePayloadSchema.safeParse({ devicePin: '12 3' }).success,
+    ).toBe(false);
+    expect(
+      updateMyProfilePayloadSchema.safeParse({ email: 'nope' }).success,
+    ).toBe(false);
+    expect(
+      updateMyProfilePayloadSchema.safeParse({ grossSalaryBdt: 100.5 }).success,
+    ).toBe(false);
+    expect(
+      updateMyProfilePayloadSchema.safeParse({
+        joiningDate: '2025-05-01',
+        lastWorkingDate: '2025-04-01',
+      }).success,
     ).toBe(false);
   });
 });
@@ -291,7 +354,11 @@ describe('field validation', () => {
 describe('diffProfileSnapshots', () => {
   it('lists changed fields only, trimming blanks', () => {
     const before = snapshot();
-    const after = snapshot({ phone: '01822222222', address: ' House 1, Road 2, Dhaka ', imageUrl: 'u' });
+    const after = snapshot({
+      phone: '01822222222',
+      address: ' House 1, Road 2, Dhaka ',
+      imageUrl: 'u',
+    });
     expect(diffProfileSnapshots(before, after)).toEqual([
       { field: 'phone', from: '01711111111', to: '01822222222' },
       { field: 'photo', from: null, to: 'u' },
@@ -303,24 +370,32 @@ describe('computeRequestWarnings', () => {
   const modes = { ...DEFAULT_SELF_SERVICE_FIELD_MODES };
 
   it('is empty when the profile still holds the old value', () => {
-    const changes = [{ field: 'nid' as const, from: '1234567890', to: '9999999999' }];
+    const changes = [
+      { field: 'nid' as const, from: '1234567890', to: '9999999999' },
+    ];
     expect(computeRequestWarnings(changes, snapshot(), modes)).toEqual([]);
   });
 
   it('flags stale values (HR edited after the request)', () => {
-    const changes = [{ field: 'nid' as const, from: '1111111111', to: '9999999999' }];
+    const changes = [
+      { field: 'nid' as const, from: '1111111111', to: '9999999999' },
+    ];
     expect(computeRequestWarnings(changes, snapshot(), modes)).toEqual([
       { field: 'nid', kind: 'stale', current: '1234567890' },
     ]);
   });
 
   it('does not flag when the profile already has the requested value', () => {
-    const changes = [{ field: 'nid' as const, from: '1111111111', to: '1234567890' }];
+    const changes = [
+      { field: 'nid' as const, from: '1111111111', to: '1234567890' },
+    ];
     expect(computeRequestWarnings(changes, snapshot(), modes)).toEqual([]);
   });
 
   it('flags fields HR has since locked', () => {
-    const changes = [{ field: 'nid' as const, from: '1234567890', to: '9999999999' }];
+    const changes = [
+      { field: 'nid' as const, from: '1234567890', to: '9999999999' },
+    ];
     expect(
       computeRequestWarnings(changes, snapshot(), { ...modes, nid: 'locked' }),
     ).toEqual([{ field: 'nid', kind: 'locked', current: '1234567890' }]);
@@ -339,11 +414,20 @@ describe('EmployeeSelfServiceService review', () => {
     status: 'pending',
   };
 
-  function setup(opts: { claimCount?: number; employee?: Partial<ProfileSnapshot> } = {}) {
-    const employee = { id: 'e1', imageKey: null, ...snapshot(), ...opts.employee };
+  function setup(
+    opts: { claimCount?: number; employee?: Partial<ProfileSnapshot> } = {},
+  ) {
+    const employee = {
+      id: 'e1',
+      imageKey: null,
+      ...snapshot(),
+      ...opts.employee,
+    };
     const tx = {
       employeeProfileChangeRequest: {
-        updateMany: jest.fn().mockResolvedValue({ count: opts.claimCount ?? 1 }),
+        updateMany: jest
+          .fn()
+          .mockResolvedValue({ count: opts.claimCount ?? 1 }),
       },
       attendanceEmployee: {
         findUniqueOrThrow: jest.fn().mockResolvedValue(employee),
@@ -364,7 +448,9 @@ describe('EmployeeSelfServiceService review', () => {
         }),
         create: jest.fn().mockResolvedValue({}),
       },
-      employeeSelfServiceSettings: { findUnique: jest.fn().mockResolvedValue(null) },
+      employeeSelfServiceSettings: {
+        findUnique: jest.fn().mockResolvedValue(null),
+      },
       user: { findMany: jest.fn().mockResolvedValue([]) },
       $transaction: jest.fn((cb: (t: typeof tx) => unknown) => cb(tx)),
     };
@@ -389,15 +475,18 @@ describe('EmployeeSelfServiceService review', () => {
       data: { nid: '9999999999' },
     });
     expect(notifications.create).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: 'u-emp', title: 'Profile change approved' }),
+      expect.objectContaining({
+        userId: 'u-emp',
+        title: 'Profile change approved',
+      }),
     );
   });
 
   it('rejects a second concurrent review (claim count 0)', async () => {
     const { service, tx } = setup({ claimCount: 0 });
-    await expect(service.review('org-1', 'r1', 'u-hr', 'approved')).rejects.toBeInstanceOf(
-      ConflictException,
-    );
+    await expect(
+      service.review('org-1', 'r1', 'u-hr', 'approved'),
+    ).rejects.toBeInstanceOf(ConflictException);
     expect(tx.attendanceEmployee.update).not.toHaveBeenCalled();
   });
 
@@ -409,7 +498,9 @@ describe('EmployeeSelfServiceService review', () => {
     expect(stale.tx.attendanceEmployee.update).not.toHaveBeenCalled();
 
     const ack = setup({ employee: { nid: '5555555555' } });
-    await ack.service.review('org-1', 'r1', 'u-hr', 'approved', { acknowledgeWarnings: true });
+    await ack.service.review('org-1', 'r1', 'u-hr', 'approved', {
+      acknowledgeWarnings: true,
+    });
     expect(ack.tx.attendanceEmployee.update).toHaveBeenCalled();
   });
 
@@ -431,10 +522,16 @@ describe('EmployeeSelfServiceService review', () => {
       changes: [{ field: 'phone', from: 'a', to: 'b' }],
     });
     expect(prisma.employeeProfileChangeRequest.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ status: 'hr_updated', requestedByUserId: 'u-hr' }),
+      data: expect.objectContaining({
+        status: 'hr_updated',
+        requestedByUserId: 'u-hr',
+      }),
     });
     expect(notifications.create).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: 'u-emp', title: 'HR updated your profile' }),
+      expect.objectContaining({
+        userId: 'u-emp',
+        title: 'HR updated your profile',
+      }),
     );
   });
 
@@ -503,27 +600,92 @@ describe('EmployeeSelfServiceService updateMyRoster', () => {
           updatedAt: new Date(),
         }),
       },
-      attendanceEmployee: { findFirst: jest.fn().mockResolvedValue({ id: 'e1' }) },
+      attendanceEmployee: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'e1' }),
+      },
       employeeRosterPreference: { findMany: preferenceFindMany },
       shiftTemplate: {
         findFirst: jest.fn().mockImplementation(({ where }) => {
           const s = opts.shift;
           if (!s || s.id !== where.id) return Promise.resolve(null);
-          if (where.isActive === true && !s.isActive) return Promise.resolve(null);
-          return Promise.resolve({ id: s.id, name: 'Morning', startTime: '09:00', endTime: '17:00' });
+          if (where.isActive === true && !s.isActive)
+            return Promise.resolve(null);
+          return Promise.resolve({
+            id: s.id,
+            name: 'Morning',
+            startTime: '09:00',
+            endTime: '17:00',
+          });
         }),
       },
-      $transaction: jest.fn().mockImplementation((fn: (t: typeof tx) => unknown) => fn(tx)),
+      $transaction: jest
+        .fn()
+        .mockImplementation((fn: (t: typeof tx) => unknown) => fn(tx)),
     };
-    const service = new EmployeeSelfServiceService(prisma as never, {} as never, {} as never);
-    jest.spyOn(service, 'getMyRoster').mockResolvedValue({} as never);
+    const service = new EmployeeSelfServiceService(
+      prisma as never,
+      {} as never,
+      {} as never,
+    );
+    jest
+      .spyOn(
+        service as unknown as { rosterSelectionFor: () => Promise<unknown> },
+        'rosterSelectionFor',
+      )
+      .mockResolvedValue({});
     return { service, prisma, tx };
   }
+
+  it('lets HR set any employee past locks and limits, audited as HR', async () => {
+    const { service, prisma, tx } = setup({
+      maxOffPerDay: 1,
+      maxOffDaysPerWeek: 1,
+      others: [[5]],
+    });
+    prisma.employeeSelfServiceSettings.findUnique.mockResolvedValue({
+      enabled: false,
+      openFrom: null,
+      openUntil: null,
+      fieldModes: { rosterShift: 'locked', offDays: 'locked' },
+      maxOffDaysPerWeek: 1,
+      maxOffPerDay: 1,
+      updatedAt: new Date(),
+    });
+    await service.updateEmployeeRoster('org-1', 'e1', 'u-hr', {
+      shiftTemplateId: null,
+      offDays: [5, 6],
+    });
+    expect(prisma.attendanceEmployee.findFirst).toHaveBeenCalledWith({
+      where: { id: 'e1', organizationId: 'org-1', isActive: true },
+    });
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
+    expect(tx.employeeRosterPreference.upsert).toHaveBeenCalled();
+    expect(tx.employeeProfileChangeRequest.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        employeeId: 'e1',
+        requestedByUserId: 'u-hr',
+      }),
+    });
+  });
+
+  it('rejects HR edits for an employee outside the org', async () => {
+    const { service, prisma } = setup({ maxOffPerDay: null });
+    prisma.attendanceEmployee.findFirst.mockResolvedValue(null);
+    await expect(
+      service.updateEmployeeRoster('org-1', 'other', 'u-hr', {
+        shiftTemplateId: null,
+        offDays: [],
+      }),
+    ).rejects.toThrow(/not found/);
+  });
 
   it('blocks a weekday that is already full, checked under a lock', async () => {
     const { service, tx } = setup({ maxOffPerDay: 2, others: [[5], [5, 6]] });
     await expect(
-      service.updateMyRoster('org-1', 'u-emp', { shiftTemplateId: null, offDays: [5] }),
+      service.updateMyRoster('org-1', 'u-emp', {
+        shiftTemplateId: null,
+        offDays: [5],
+      }),
     ).rejects.toThrow(/Fri is full/);
     expect(tx.$executeRaw).toHaveBeenCalled();
     expect(tx.employeeRosterPreference.upsert).not.toHaveBeenCalled();
@@ -531,11 +693,17 @@ describe('EmployeeSelfServiceService updateMyRoster', () => {
 
   it('allows a day below the limit and no limit at all', async () => {
     const limited = setup({ maxOffPerDay: 2, others: [[5], [5, 6]] });
-    await limited.service.updateMyRoster('org-1', 'u-emp', { shiftTemplateId: null, offDays: [6] });
+    await limited.service.updateMyRoster('org-1', 'u-emp', {
+      shiftTemplateId: null,
+      offDays: [6],
+    });
     expect(limited.tx.employeeRosterPreference.upsert).toHaveBeenCalled();
 
     const open = setup({ maxOffPerDay: null, others: [[5], [5], [5]] });
-    await open.service.updateMyRoster('org-1', 'u-emp', { shiftTemplateId: null, offDays: [5] });
+    await open.service.updateMyRoster('org-1', 'u-emp', {
+      shiftTemplateId: null,
+      offDays: [5],
+    });
     expect(open.tx.employeeRosterPreference.upsert).toHaveBeenCalled();
     expect(open.tx.$executeRaw).not.toHaveBeenCalled();
   });
@@ -547,7 +715,10 @@ describe('EmployeeSelfServiceService updateMyRoster', () => {
       mine: { offDays: [5] },
       shift: { id: 's1', isActive: true },
     });
-    await service.updateMyRoster('org-1', 'u-emp', { shiftTemplateId: 's1', offDays: [5] });
+    await service.updateMyRoster('org-1', 'u-emp', {
+      shiftTemplateId: 's1',
+      offDays: [5],
+    });
     expect(tx.employeeRosterPreference.upsert).toHaveBeenCalled();
   });
 
@@ -558,12 +729,22 @@ describe('EmployeeSelfServiceService updateMyRoster', () => {
       mine: { offDays: [4, 5] },
       shift: { id: 's1', isActive: true },
     });
-    await keep.service.updateMyRoster('org-1', 'u-emp', { shiftTemplateId: 's1', offDays: [4, 5] });
+    await keep.service.updateMyRoster('org-1', 'u-emp', {
+      shiftTemplateId: 's1',
+      offDays: [4, 5],
+    });
     expect(keep.tx.employeeRosterPreference.upsert).toHaveBeenCalled();
 
-    const change = setup({ maxOffPerDay: null, maxOffDaysPerWeek: 1, mine: { offDays: [4, 5] } });
+    const change = setup({
+      maxOffPerDay: null,
+      maxOffDaysPerWeek: 1,
+      mine: { offDays: [4, 5] },
+    });
     await expect(
-      change.service.updateMyRoster('org-1', 'u-emp', { shiftTemplateId: null, offDays: [5, 6] }),
+      change.service.updateMyRoster('org-1', 'u-emp', {
+        shiftTemplateId: null,
+        offDays: [5, 6],
+      }),
     ).rejects.toThrow(/at most 1 off day/);
   });
 
@@ -573,13 +754,21 @@ describe('EmployeeSelfServiceService updateMyRoster', () => {
       mine: { offDays: [], shiftTemplateId: 's1' },
       shift: { id: 's1', isActive: false },
     });
-    await kept.service.updateMyRoster('org-1', 'u-emp', { shiftTemplateId: 's1', offDays: [3] });
+    await kept.service.updateMyRoster('org-1', 'u-emp', {
+      shiftTemplateId: 's1',
+      offDays: [3],
+    });
     expect(kept.tx.employeeRosterPreference.upsert).toHaveBeenCalled();
 
-    const fresh = setup({ maxOffPerDay: null, shift: { id: 's1', isActive: false } });
+    const fresh = setup({
+      maxOffPerDay: null,
+      shift: { id: 's1', isActive: false },
+    });
     await expect(
-      fresh.service.updateMyRoster('org-1', 'u-emp', { shiftTemplateId: 's1', offDays: [] }),
+      fresh.service.updateMyRoster('org-1', 'u-emp', {
+        shiftTemplateId: 's1',
+        offDays: [],
+      }),
     ).rejects.toThrow(/HR may have removed it/);
   });
 });
-

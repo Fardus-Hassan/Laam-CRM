@@ -38,6 +38,7 @@ import { payrollApi } from '@/features/payroll/api/payroll-api';
 import { staffPurchasesApi } from '@/features/payroll/api/staff-purchases-api';
 import { rosterApi } from '@/features/roster/api/roster-api';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
+import { MyRosterCard } from '@/features/self-service/components/my-roster-card';
 
 function addDaysYmd(ymd: string, days: number): string {
   const [y, m, d] = ymd.split('-').map(Number);
@@ -54,7 +55,13 @@ function money(n: number) {
   return `৳${Math.round(n).toLocaleString('en-BD')}`;
 }
 
-function TabLink({ href, children }: { href: string; children: React.ReactNode }) {
+function TabLink({
+  href,
+  children,
+}: {
+  href: string;
+  children: React.ReactNode;
+}) {
   return (
     <Button asChild size="sm" variant="ghost" className="h-7 px-2 text-[11px]">
       <Link href={href}>{children}</Link>
@@ -67,7 +74,11 @@ function EmptyHint({ children }: { children: React.ReactNode }) {
 }
 
 function LoadingHint({ children }: { children: React.ReactNode }) {
-  return <p className="py-6 text-center text-[12px] text-muted-foreground">{children}</p>;
+  return (
+    <p className="py-6 text-center text-[12px] text-muted-foreground">
+      {children}
+    </p>
+  );
 }
 
 const ASSET_CATEGORY_OPTIONS: Array<{
@@ -138,7 +149,10 @@ export function EmployeeLeaveTab({ employeeId }: { employeeId: string }) {
             {balances.map((b) => {
               const entitled = Math.max(1, Number(b.entitledDays) || 1);
               const remaining = Number(b.remainingDays) || 0;
-              const pct = Math.min(100, Math.round((remaining / entitled) * 100));
+              const pct = Math.min(
+                100,
+                Math.round((remaining / entitled) * 100),
+              );
               return (
                 <div
                   key={b.id}
@@ -308,6 +322,7 @@ export function EmployeeSalaryTab({
 export function EmployeeRosterTab({ employeeId }: { employeeId: string }) {
   const [rows, setRows] = React.useState<RosterAssignment[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const [reloadKey, setReloadKey] = React.useState(0);
   const today = todayYmd();
   const to = addDaysYmd(today, 21);
 
@@ -331,10 +346,36 @@ export function EmployeeRosterTab({ employeeId }: { employeeId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [employeeId, today, to]);
+  }, [employeeId, today, to, reloadKey]);
 
-  if (loading) return <LoadingHint>Loading roster…</LoadingHint>;
+  return (
+    <div className="space-y-4">
+      <Can permission={['attendance.manage', 'settings.manage']}>
+        <MyRosterCard
+          employeeId={employeeId}
+          canEditShift
+          canEditOffDays
+          onSaved={() => setReloadKey((k) => k + 1)}
+        />
+      </Can>
+      {loading ? (
+        <LoadingHint>Loading roster…</LoadingHint>
+      ) : (
+        <RosterAssignmentsPanel rows={rows} today={today} to={to} />
+      )}
+    </div>
+  );
+}
 
+function RosterAssignmentsPanel({
+  rows,
+  today,
+  to,
+}: {
+  rows: RosterAssignment[];
+  today: string;
+  to: string;
+}) {
   return (
     <DensePanel
       title={`Roster · ${today} → ${to}`}

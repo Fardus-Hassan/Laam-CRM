@@ -31,7 +31,9 @@ function hours(start: string, end: string) {
 function InfoRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="min-w-0 space-y-0.5">
-      <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
+        {label}
+      </p>
       <p className="text-sm">{value}</p>
     </div>
   );
@@ -52,11 +54,15 @@ export function MyRosterCard({
   canEditShift,
   canEditOffDays,
   onSaved,
+  employeeId,
 }: {
   canEditShift: boolean;
   canEditOffDays: boolean;
   onSaved: () => void;
+  /** HR mode: edit this employee's pick; self-service limits don't apply. */
+  employeeId?: string;
 }) {
+  const byHr = Boolean(employeeId);
   const [data, setData] = React.useState<MyRosterSelection | null>(null);
   const [editing, setEditing] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
@@ -67,11 +73,17 @@ export function MyRosterCard({
 
   const load = React.useCallback(async () => {
     try {
-      setData(await selfServiceApi.myRoster());
+      setData(
+        employeeId
+          ? await selfServiceApi.employeeRoster(employeeId)
+          : await selfServiceApi.myRoster(),
+      );
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to load roster');
+      toast.error(
+        error instanceof Error ? error.message : 'Failed to load roster',
+      );
     }
-  }, []);
+  }, [employeeId]);
 
   React.useEffect(() => {
     void load();
@@ -84,24 +96,27 @@ export function MyRosterCard({
   }
 
   function toggleDay(day: number) {
-    setOffDays((cur) => (cur.includes(day) ? cur.filter((d) => d !== day) : [...cur, day]));
+    setOffDays((cur) =>
+      cur.includes(day) ? cur.filter((d) => d !== day) : [...cur, day],
+    );
   }
 
   async function handleSave() {
     if (!data) return;
     const before = latest?.offDays ?? [];
     const offChanged =
-      offDays.length !== before.length || offDays.some((d) => !before.includes(d));
-    if (offChanged && offDays.length > data.maxOffDaysPerWeek) {
+      offDays.length !== before.length ||
+      offDays.some((d) => !before.includes(d));
+    if (!byHr && offChanged && offDays.length > data.maxOffDaysPerWeek) {
       toast.error(`Pick at most ${data.maxOffDaysPerWeek} off days`);
       return;
     }
     setSaving(true);
     try {
-      const next = await selfServiceApi.updateMyRoster({
-        shiftTemplateId: shiftId || null,
-        offDays,
-      });
+      const payload = { shiftTemplateId: shiftId || null, offDays };
+      const next = employeeId
+        ? await selfServiceApi.updateEmployeeRoster(employeeId, payload)
+        : await selfServiceApi.updateMyRoster(payload);
       setData(next);
       setEditing(false);
       toast.success(
@@ -125,10 +140,13 @@ export function MyRosterCard({
   return (
     <Card className={ORDER_CARD_CLASS}>
       <CardHeader
-        className={cn(ORDER_SECTION_HEADER_CLASS, 'flex-row items-center justify-between gap-2')}
+        className={cn(
+          ORDER_SECTION_HEADER_CLASS,
+          'flex-row items-center justify-between gap-2',
+        )}
       >
         <CardTitle className="flex items-center gap-2 text-sm">
-          My shift & off days
+          {byHr ? 'Shift & off days' : 'My shift & off days'}
           {canEdit ? null : (
             <Badge variant="outline" className="text-[10px] font-normal">
               <Lock className="mr-1 size-3" />
@@ -137,12 +155,14 @@ export function MyRosterCard({
           )}
         </CardTitle>
         <div className="flex gap-2">
-          <Button type="button" size="sm" variant="ghost" asChild>
-            <Link href="/dashboard/hr/my-roster">
-              <CalendarDays className="size-3.5" />
-              My roster
-            </Link>
-          </Button>
+          {byHr ? null : (
+            <Button type="button" size="sm" variant="ghost" asChild>
+              <Link href="/dashboard/hr/my-roster">
+                <CalendarDays className="size-3.5" />
+                My roster
+              </Link>
+            </Button>
+          )}
           {editing ? (
             <>
               <Button
@@ -154,12 +174,22 @@ export function MyRosterCard({
               >
                 Cancel
               </Button>
-              <Button type="button" size="sm" disabled={saving} onClick={() => void handleSave()}>
+              <Button
+                type="button"
+                size="sm"
+                disabled={saving}
+                onClick={() => void handleSave()}
+              >
                 {saving ? 'Saving…' : 'Save'}
               </Button>
             </>
           ) : canEdit ? (
-            <Button type="button" size="sm" variant="outline" onClick={startEdit}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={startEdit}
+            >
               <Pencil className="size-3.5" />
               Change
             </Button>
@@ -171,7 +201,13 @@ export function MyRosterCard({
           <>
             <FormField
               label="Shift"
-              hint={canEditShift ? 'Leave as office hours if you have no preference' : 'Locked by HR'}
+              hint={
+                byHr
+                  ? 'Office hours = the employee’s normal work time'
+                  : canEditShift
+                    ? 'Leave as office hours if you have no preference'
+                    : 'Locked by HR'
+              }
             >
               <FormSelect
                 value={shiftId}
@@ -190,7 +226,11 @@ export function MyRosterCard({
               />
             </FormField>
             <FormField
-              label={`Weekly off days (up to ${data.maxOffDaysPerWeek})`}
+              label={
+                byHr
+                  ? `Weekly off days (staff limit ${data.maxOffDaysPerWeek})`
+                  : `Weekly off days (up to ${data.maxOffDaysPerWeek})`
+              }
               hint={
                 canEditOffDays
                   ? `None selected = office weekend (${formatOffDays(data.officeWeekendDays)})`
@@ -200,16 +240,28 @@ export function MyRosterCard({
               <div className="flex flex-wrap gap-1.5">
                 {WEEK_ORDER.map((day) => {
                   const selected = offDays.includes(day);
-                  const full = data.fullOffDays.includes(day) && !latest?.offDays.includes(day);
-                  const atLimit = !selected && offDays.length >= data.maxOffDaysPerWeek;
+                  const full =
+                    data.fullOffDays.includes(day) &&
+                    !latest?.offDays.includes(day);
+                  const atLimit =
+                    !selected && offDays.length >= data.maxOffDaysPerWeek;
                   return (
                     <Button
                       key={day}
                       type="button"
                       size="sm"
                       variant={selected ? 'default' : 'outline'}
-                      disabled={!canEditOffDays || (!selected && (full || atLimit))}
-                      title={full ? 'Full — too many people already off this day' : undefined}
+                      disabled={
+                        !canEditOffDays ||
+                        (!byHr && !selected && (full || atLimit))
+                      }
+                      title={
+                        full
+                          ? byHr
+                            ? 'Staff limit reached for this day — HR can still assign it'
+                            : 'Full — too many people already off this day'
+                          : undefined
+                      }
                       aria-pressed={selected}
                       onClick={() => toggleDay(day)}
                     >
@@ -221,8 +273,9 @@ export function MyRosterCard({
               </div>
             </FormField>
             <p className="text-xs text-muted-foreground">
-              Changes start tomorrow. HR can still set a different shift for a specific day on the
-              roster.
+              {byHr
+                ? 'Changes start tomorrow and show in the employee’s change history. Use the Roster page to override a specific day.'
+                : 'Changes start tomorrow. HR can still set a different shift for a specific day on the roster.'}
             </p>
           </>
         ) : (

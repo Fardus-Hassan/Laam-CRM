@@ -51,7 +51,9 @@ export class EmployeeSelfServiceController {
 
   @Put('settings')
   @RequirePermissions('attendance.manage', 'settings.manage')
-  @ApiOperation({ summary: 'Open/close self-service and choose editable fields' })
+  @ApiOperation({
+    summary: 'Open/close self-service and choose editable fields',
+  })
   updateSettings(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
     this.attendance.requireOrg(user.organizationId);
     return this.selfService.updateSettings(
@@ -63,7 +65,9 @@ export class EmployeeSelfServiceController {
 
   @Get('me')
   @RequirePermissions('attendance.self')
-  @ApiOperation({ summary: 'Editable fields, open status and my change history' })
+  @ApiOperation({
+    summary: 'Editable fields, open status and my change history',
+  })
   async me(@CurrentUser() user: AuthUserPayload) {
     this.attendance.requireOrg(user.organizationId);
     const orgId = user.organizationId!;
@@ -103,7 +107,9 @@ export class EmployeeSelfServiceController {
 
   @Get('me/roster')
   @RequirePermissions('attendance.self')
-  @ApiOperation({ summary: 'My picked shift / off days and what I can choose from' })
+  @ApiOperation({
+    summary: 'My picked shift / off days and what I can choose from',
+  })
   getMyRoster(@CurrentUser() user: AuthUserPayload) {
     this.attendance.requireOrg(user.organizationId);
     return this.selfService.getMyRoster(user.organizationId!, user.userId);
@@ -111,11 +117,43 @@ export class EmployeeSelfServiceController {
 
   @Put('me/roster')
   @RequirePermissions('attendance.self')
-  @ApiOperation({ summary: 'Pick my shift / weekly off days (starts tomorrow)' })
+  @ApiOperation({
+    summary: 'Pick my shift / weekly off days (starts tomorrow)',
+  })
   updateMyRoster(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
     this.attendance.requireOrg(user.organizationId);
     return this.selfService.updateMyRoster(
       user.organizationId!,
+      user.userId,
+      updateMyRosterPayloadSchema.parse(body),
+    );
+  }
+
+  @Get('employees/:employeeId/roster')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  @ApiOperation({ summary: "HR: an employee's picked shift / off days" })
+  getEmployeeRoster(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('employeeId') employeeId: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.selfService.getEmployeeRoster(user.organizationId!, employeeId);
+  }
+
+  @Put('employees/:employeeId/roster')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  @ApiOperation({
+    summary: "HR: set an employee's shift / weekly off days (starts tomorrow)",
+  })
+  updateEmployeeRoster(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('employeeId') employeeId: string,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.selfService.updateEmployeeRoster(
+      user.organizationId!,
+      employeeId,
       user.userId,
       updateMyRosterPayloadSchema.parse(body),
     );
@@ -136,17 +174,33 @@ export class EmployeeSelfServiceController {
         validators: [new MaxFileSizeValidator({ maxSize: PHOTO_MAX_BYTES })],
       }),
     )
-    file: { buffer: Buffer; mimetype: string; size: number; originalname: string },
+    file: {
+      buffer: Buffer;
+      mimetype: string;
+      size: number;
+      originalname: string;
+    },
   ) {
     this.attendance.requireOrg(user.organizationId);
-    return this.selfService.uploadMyPhoto(user.organizationId!, user.userId, file);
+    return this.selfService.uploadMyPhoto(
+      user.organizationId!,
+      user.userId,
+      file,
+    );
   }
 
   @Post('me/requests/:id/cancel')
   @RequirePermissions('attendance.self')
-  cancelMyRequest(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
+  cancelMyRequest(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+  ) {
     this.attendance.requireOrg(user.organizationId);
-    return this.selfService.cancelMyRequest(user.organizationId!, user.userId, id);
+    return this.selfService.cancelMyRequest(
+      user.organizationId!,
+      user.userId,
+      id,
+    );
   }
 
   @Get('requests')
@@ -172,7 +226,9 @@ export class EmployeeSelfServiceController {
 
   @Post('requests/bulk-approve')
   @RequirePermissions('attendance.manage', 'settings.manage')
-  @ApiOperation({ summary: 'Approve many requests; ones with warnings are skipped' })
+  @ApiOperation({
+    summary: 'Approve many requests; ones with warnings are skipped',
+  })
   bulkApprove(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
     this.attendance.requireOrg(user.organizationId);
     const { ids } = bulkApproveProfileRequestsPayloadSchema.parse(body);

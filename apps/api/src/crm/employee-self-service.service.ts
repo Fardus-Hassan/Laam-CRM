@@ -46,7 +46,12 @@ import { NotificationsService } from './notifications.service';
 import { ObjectStorageService } from './object-storage.service';
 
 /** Fields stored as a single text column on AttendanceEmployee. */
-type NonColumnField = 'photo' | 'manager' | 'salary' | 'rosterShift' | 'offDays';
+type NonColumnField =
+  | 'photo'
+  | 'manager'
+  | 'salary'
+  | 'rosterShift'
+  | 'offDays';
 type ColumnField = Exclude<SelfServiceProfileField, NonColumnField>;
 
 const NON_COLUMN_FIELDS: readonly string[] = [
@@ -57,9 +62,10 @@ const NON_COLUMN_FIELDS: readonly string[] = [
   'offDays',
 ] satisfies NonColumnField[];
 
-export const SELF_SERVICE_TEXT_FIELDS: ColumnField[] = SELF_SERVICE_PROFILE_FIELDS.filter(
-  (f): f is ColumnField => !NON_COLUMN_FIELDS.includes(f),
-);
+export const SELF_SERVICE_TEXT_FIELDS: ColumnField[] =
+  SELF_SERVICE_PROFILE_FIELDS.filter(
+    (f): f is ColumnField => !NON_COLUMN_FIELDS.includes(f),
+  );
 
 /** Fields recorded when HR edits the employee record (salary / roster live elsewhere). */
 const HR_DIFF_FIELDS: ProfileChangeField[] = [
@@ -73,12 +79,24 @@ const JOB_FIELDS = new Set<ProfileChangeField>(SELF_SERVICE_JOB_FIELDS);
 
 /** Save paths owned by other services (HR employee update, payroll). */
 export type SelfServiceAppliers = {
-  updateEmployee: (employeeId: string, payload: UpdateAttendanceEmployeePayload) => Promise<unknown>;
-  salaryBlockedReason: (employeeId: string, grossBdt: number) => Promise<string | null>;
-  setGross: (employeeId: string, grossBdt: number) => Promise<{ from: number | null; to: number }>;
+  updateEmployee: (
+    employeeId: string,
+    payload: UpdateAttendanceEmployeePayload,
+  ) => Promise<unknown>;
+  salaryBlockedReason: (
+    employeeId: string,
+    grossBdt: number,
+  ) => Promise<string | null>;
+  setGross: (
+    employeeId: string,
+    grossBdt: number,
+  ) => Promise<{ from: number | null; to: number }>;
 };
 
-export function formatShift(start: string | null, end: string | null): string | null {
+export function formatShift(
+  start: string | null,
+  end: string | null,
+): string | null {
   return start && end ? `${start}–${end}` : null;
 }
 
@@ -103,7 +121,10 @@ type UploadedImage = {
 };
 
 /** Profile values used for diffing / stale checks. */
-export type ProfileSnapshot = Record<Exclude<ColumnField, 'name' | 'devicePin'>, string | null> & {
+export type ProfileSnapshot = Record<
+  Exclude<ColumnField, 'name' | 'devicePin'>,
+  string | null
+> & {
   name: string;
   devicePin: string;
   imageUrl: string | null;
@@ -150,7 +171,8 @@ type RequestRow = {
 };
 
 export function normalizeFieldModes(raw: unknown): SelfServiceFieldModes {
-  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const src =
+    raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const out = { ...DEFAULT_SELF_SERVICE_FIELD_MODES };
   for (const field of SELF_SERVICE_PROFILE_FIELDS) {
     // Legacy "approval" mode: HR allowed the field, so it is editable now.
@@ -162,7 +184,11 @@ export function normalizeFieldModes(raw: unknown): SelfServiceFieldModes {
 }
 
 export function isSelfServiceOpen(
-  row: { enabled: boolean; openFrom: string | null; openUntil: string | null } | null,
+  row: {
+    enabled: boolean;
+    openFrom: string | null;
+    openUntil: string | null;
+  } | null,
   today: string,
 ): boolean {
   if (!row) return true;
@@ -260,7 +286,9 @@ export class EmployeeSelfServiceService {
 
   // ── Settings (HR) ─────────────────────────────────────────────────────────
 
-  async getSettings(organizationId: string): Promise<EmployeeSelfServiceSettings> {
+  async getSettings(
+    organizationId: string,
+  ): Promise<EmployeeSelfServiceSettings> {
     const row = await this.prisma.employeeSelfServiceSettings.findUnique({
       where: { organizationId },
     });
@@ -295,7 +323,9 @@ export class EmployeeSelfServiceService {
       fieldModes,
       maxOffDaysPerWeek: payload.maxOffDaysPerWeek ?? current.maxOffDaysPerWeek,
       maxOffPerDay:
-        payload.maxOffPerDay !== undefined ? payload.maxOffPerDay : current.maxOffPerDay,
+        payload.maxOffPerDay !== undefined
+          ? payload.maxOffPerDay
+          : current.maxOffPerDay,
       updatedByUserId: userId,
     };
     if (data.openFrom && data.openUntil && data.openUntil < data.openFrom) {
@@ -314,14 +344,23 @@ export class EmployeeSelfServiceService {
     });
 
     const windowChanged =
-      data.openFrom !== current.openFrom || data.openUntil !== current.openUntil;
+      data.openFrom !== current.openFrom ||
+      data.openUntil !== current.openUntil;
     if (data.enabled && (!current.enabled || windowChanged)) {
-      void this.announceWindow(organizationId, userId, data.openFrom, data.openUntil, today);
+      void this.announceWindow(
+        organizationId,
+        userId,
+        data.openFrom,
+        data.openUntil,
+        today,
+      );
     }
     return this.getHrSettings(organizationId);
   }
 
-  async getHrSettings(organizationId: string): Promise<EmployeeSelfServiceSettings> {
+  async getHrSettings(
+    organizationId: string,
+  ): Promise<EmployeeSelfServiceSettings> {
     const [settings, rosterUsage] = await Promise.all([
       this.getSettings(organizationId),
       this.rosterLimitUsage(organizationId),
@@ -358,7 +397,14 @@ export class EmployeeSelfServiceService {
       for (const e of employees) {
         if (!e.userId || e.userId === actorUserId) continue;
         await this.notifications
-          .create({ organizationId, userId: e.userId, type: 'system', title, body, href: PROFILE_HREF })
+          .create({
+            organizationId,
+            userId: e.userId,
+            type: 'system',
+            title,
+            body,
+            href: PROFILE_HREF,
+          })
           .catch(() => undefined);
       }
     } catch (err) {
@@ -425,13 +471,18 @@ export class EmployeeSelfServiceService {
         if (next === userId) {
           throw new BadRequestException('You cannot be your own line manager');
         }
-        changes.push({ field: 'manager', from: employee.managerUserId, to: next });
+        changes.push({
+          field: 'manager',
+          from: employee.managerUserId,
+          to: next,
+        });
       }
     }
 
     for (const kind of ['department', 'designation'] as const) {
       const change = changes.find((c) => c.field === kind);
-      if (change?.to) await this.assertHrOption(organizationId, kind, change.to);
+      if (change?.to)
+        await this.assertHrOption(organizationId, kind, change.to);
     }
 
     const wantsSalary = payload.grossSalaryBdt !== undefined;
@@ -442,7 +493,10 @@ export class EmployeeSelfServiceService {
       throw new BadRequestException('This field cannot be saved from here');
     }
     if (wantsSalary) {
-      const blocked = await appliers!.salaryBlockedReason(employee.id, payload.grossSalaryBdt!);
+      const blocked = await appliers!.salaryBlockedReason(
+        employee.id,
+        payload.grossSalaryBdt!,
+      );
       if (blocked) throw new BadRequestException(blocked);
     }
 
@@ -475,7 +529,8 @@ export class EmployeeSelfServiceService {
         else if (c.field === 'devicePin') {
           patch.devicePin = c.to ?? undefined;
         } else if (c.field === 'gender') {
-          patch.gender = (c.to ?? null) as UpdateAttendanceEmployeePayload['gender'];
+          patch.gender = (c.to ??
+            null) as UpdateAttendanceEmployeePayload['gender'];
         } else if (c.field === 'employmentType') {
           patch.employmentType = (c.to ??
             null) as UpdateAttendanceEmployeePayload['employmentType'];
@@ -486,7 +541,10 @@ export class EmployeeSelfServiceService {
       await appliers!.updateEmployee(employee.id, patch);
     }
     if (wantsSalary) {
-      const salary = await appliers!.setGross(employee.id, payload.grossSalaryBdt!);
+      const salary = await appliers!.setGross(
+        employee.id,
+        payload.grossSalaryBdt!,
+      );
       if (salary.from !== salary.to) {
         changes.push({
           field: 'salary',
@@ -514,7 +572,12 @@ export class EmployeeSelfServiceService {
     label: string,
   ) {
     const found = await this.prisma.hrOrgOption.findFirst({
-      where: { organizationId, kind, isActive: true, label: { equals: label, mode: 'insensitive' } },
+      where: {
+        organizationId,
+        kind,
+        isActive: true,
+        label: { equals: label, mode: 'insensitive' },
+      },
       select: { id: true },
     });
     if (!found) {
@@ -529,7 +592,9 @@ export class EmployeeSelfServiceService {
     organizationId: string,
     userId: string,
     fieldModes: SelfServiceFieldModes,
-    salaryOf?: (employeeId: string) => Promise<{ grossBdt: number | null; blockedReason: string | null }>,
+    salaryOf?: (
+      employeeId: string,
+    ) => Promise<{ grossBdt: number | null; blockedReason: string | null }>,
   ): Promise<SelfServiceMeOptions> {
     const open = (f: SelfServiceProfileField) => fieldModes[f] !== 'locked';
     const employee = await this.prisma.attendanceEmployee.findFirst({
@@ -552,11 +617,17 @@ export class EmployeeSelfServiceService {
             select: { id: true, name: true },
           })
         : Promise.resolve([]),
-      open('salary') && employee && salaryOf ? salaryOf(employee.id) : Promise.resolve(null),
+      open('salary') && employee && salaryOf
+        ? salaryOf(employee.id)
+        : Promise.resolve(null),
     ]);
     return {
-      departments: options.filter((o) => o.kind === 'department').map((o) => o.label),
-      designations: options.filter((o) => o.kind === 'designation').map((o) => o.label),
+      departments: options
+        .filter((o) => o.kind === 'department')
+        .map((o) => o.label),
+      designations: options
+        .filter((o) => o.kind === 'designation')
+        .map((o) => o.label),
       managers,
       salary,
     };
@@ -569,7 +640,9 @@ export class EmployeeSelfServiceService {
       where: { organizationId, employeeId },
       orderBy: { effectiveFrom: 'asc' },
       include: {
-        shiftTemplate: { select: { id: true, name: true, startTime: true, endTime: true } },
+        shiftTemplate: {
+          select: { id: true, name: true, startTime: true, endTime: true },
+        },
       },
     });
   }
@@ -582,7 +655,11 @@ export class EmployeeSelfServiceService {
     db: Pick<PrismaService, 'employeeRosterPreference'> = this.prisma,
   ): Promise<number[]> {
     if (maxOffPerDay == null) return [];
-    const counts = await this.offDayCounts(organizationId, exceptEmployeeId, db);
+    const counts = await this.offDayCounts(
+      organizationId,
+      exceptEmployeeId,
+      db,
+    );
     return [...counts].filter(([, n]) => n >= maxOffPerDay).map(([day]) => day);
   }
 
@@ -624,13 +701,46 @@ export class EmployeeSelfServiceService {
     }
     let busiestOffDay: { day: number; count: number } | null = null;
     for (const [day, count] of counts) {
-      if (!busiestOffDay || count > busiestOffDay.count) busiestOffDay = { day, count };
+      if (!busiestOffDay || count > busiestOffDay.count)
+        busiestOffDay = { day, count };
     }
     return { mostOffDaysPicked, busiestOffDay };
   }
 
-  async getMyRoster(organizationId: string, userId: string): Promise<MyRosterSelection> {
+  async getMyRoster(
+    organizationId: string,
+    userId: string,
+  ): Promise<MyRosterSelection> {
     const employee = await this.requireMyEmployee(organizationId, userId);
+    return this.rosterSelectionFor(organizationId, employee);
+  }
+
+  /** HR view of any employee's shift / off-day pick (same shape as self-service). */
+  async getEmployeeRoster(
+    organizationId: string,
+    employeeId: string,
+  ): Promise<MyRosterSelection> {
+    const employee = await this.requireOrgEmployee(organizationId, employeeId);
+    return this.rosterSelectionFor(organizationId, employee);
+  }
+
+  private async requireOrgEmployee(organizationId: string, employeeId: string) {
+    const employee = await this.prisma.attendanceEmployee.findFirst({
+      where: { id: employeeId, organizationId, isActive: true },
+    });
+    if (!employee)
+      throw new NotFoundException('Employee not found or inactive');
+    return employee;
+  }
+
+  private async rosterSelectionFor(
+    organizationId: string,
+    employee: {
+      id: string;
+      workStartTime: string | null;
+      workEndTime: string | null;
+    },
+  ): Promise<MyRosterSelection> {
     const today = this.today();
     const rows = await this.rosterPreferenceRows(organizationId, employee.id);
     const keptShiftId = rows.at(-1)?.shiftTemplateId ?? null;
@@ -640,7 +750,10 @@ export class EmployeeSelfServiceService {
       this.prisma.shiftTemplate.findMany({
         where: {
           organizationId,
-          OR: [{ isActive: true }, ...(keptShiftId ? [{ id: keptShiftId }] : [])],
+          OR: [
+            { isActive: true },
+            ...(keptShiftId ? [{ id: keptShiftId }] : []),
+          ],
         },
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
         select: {
@@ -653,7 +766,9 @@ export class EmployeeSelfServiceService {
         },
       }),
     ]);
-    const toPreference = (row: (typeof rows)[number] | null): RosterPreference | null =>
+    const toPreference = (
+      row: (typeof rows)[number] | null,
+    ): RosterPreference | null =>
       row
         ? {
             effectiveFrom: row.effectiveFrom,
@@ -667,19 +782,27 @@ export class EmployeeSelfServiceService {
     const currentRow = preferenceOn(rows, today);
     const isEmpty = (row: (typeof rows)[number] | null) =>
       !row || (!row.shiftTemplateId && row.offDays.length === 0);
-    const upcomingRow = rows.filter((r) => r.effectiveFrom > today).at(-1) ?? null;
+    const upcomingRow =
+      rows.filter((r) => r.effectiveFrom > today).at(-1) ?? null;
     return {
       current: isEmpty(currentRow) ? null : toPreference(currentRow),
       upcoming: toPreference(upcomingRow),
       shifts,
-      officeWeekendDays: policy?.weekendDays?.length ? policy.weekendDays : [5, 6],
+      officeWeekendDays: policy?.weekendDays?.length
+        ? policy.weekendDays
+        : [5, 6],
       officeHours: {
-        startTime: employee.workStartTime?.trim() || policy?.workStartTime || '10:00',
+        startTime:
+          employee.workStartTime?.trim() || policy?.workStartTime || '10:00',
         endTime: employee.workEndTime?.trim() || policy?.workEndTime || '19:00',
       },
       maxOffDaysPerWeek: settings.maxOffDaysPerWeek,
       maxOffPerDay: settings.maxOffPerDay,
-      fullOffDays: await this.fullOffDays(organizationId, employee.id, settings.maxOffPerDay),
+      fullOffDays: await this.fullOffDays(
+        organizationId,
+        employee.id,
+        settings.maxOffPerDay,
+      ),
     };
   }
 
@@ -694,6 +817,56 @@ export class EmployeeSelfServiceService {
   ): Promise<MyRosterSelection> {
     const settings = await this.requireOpen(organizationId);
     const employee = await this.requireMyEmployee(organizationId, userId);
+    await this.saveRosterPreference(
+      organizationId,
+      employee.id,
+      userId,
+      payload,
+      {
+        settings,
+        byHr: false,
+      },
+    );
+    return this.rosterSelectionFor(organizationId, employee);
+  }
+
+  /**
+   * HR sets an employee's shift / weekly off days. Ignores the self-service
+   * window, field locks and off-day limits (HR owns those rules); still starts
+   * tomorrow and is recorded in the employee's change history.
+   */
+  async updateEmployeeRoster(
+    organizationId: string,
+    employeeId: string,
+    actorUserId: string,
+    payload: UpdateMyRosterPayload,
+  ): Promise<MyRosterSelection> {
+    const employee = await this.requireOrgEmployee(organizationId, employeeId);
+    const settings = await this.getSettings(organizationId);
+    await this.saveRosterPreference(
+      organizationId,
+      employee.id,
+      actorUserId,
+      payload,
+      {
+        settings,
+        byHr: true,
+      },
+    );
+    return this.rosterSelectionFor(organizationId, employee);
+  }
+
+  private async saveRosterPreference(
+    organizationId: string,
+    employeeId: string,
+    actorUserId: string,
+    payload: UpdateMyRosterPayload,
+    {
+      settings,
+      byHr,
+    }: { settings: EmployeeSelfServiceSettings; byHr: boolean },
+  ): Promise<void> {
+    const employee = { id: employeeId };
     const rows = await this.rosterPreferenceRows(organizationId, employee.id);
     const today = this.today();
     const tomorrow = addDaysYmd(today, 1);
@@ -705,13 +878,13 @@ export class EmployeeSelfServiceService {
     const prevOffDays = latest?.offDays ?? [];
     const shiftChanged = payload.shiftTemplateId !== prevShiftId;
     const offChanged = !sameDays(payload.offDays, prevOffDays);
-    if (!shiftChanged && !offChanged) return this.getMyRoster(organizationId, userId);
+    if (!shiftChanged && !offChanged) return;
 
     for (const [field, changed] of [
       ['rosterShift', shiftChanged],
       ['offDays', offChanged],
     ] as const) {
-      if (changed && settings.fieldModes[field] === 'locked') {
+      if (!byHr && changed && settings.fieldModes[field] === 'locked') {
         throw new ForbiddenException(
           `${SELF_SERVICE_FIELD_LABELS[field]} can't be changed here — ask HR.`,
         );
@@ -730,15 +903,23 @@ export class EmployeeSelfServiceService {
         })
       : null;
     if (payload.shiftTemplateId && !shift) {
-      throw new BadRequestException('Pick a shift from the list — HR may have removed it');
+      throw new BadRequestException(
+        'Pick a shift from the list — HR may have removed it',
+      );
     }
     // Limits apply when off days change; a lowered limit doesn't undo existing picks.
-    if (offChanged && payload.offDays.length > settings.maxOffDaysPerWeek) {
+    if (
+      !byHr &&
+      offChanged &&
+      payload.offDays.length > settings.maxOffDaysPerWeek
+    ) {
       throw new BadRequestException(
         `You can pick at most ${settings.maxOffDaysPerWeek} off day${settings.maxOffDaysPerWeek === 1 ? '' : 's'} a week`,
       );
     }
-    const addedOffDays = payload.offDays.filter((d) => !prevOffDays.includes(d));
+    const addedOffDays = payload.offDays.filter(
+      (d) => !prevOffDays.includes(d),
+    );
 
     // Undoing a not-yet-started change: drop tomorrow's row instead of stacking one.
     const activeToday = preferenceOn(rows, today);
@@ -746,7 +927,7 @@ export class EmployeeSelfServiceService {
       (activeToday?.shiftTemplateId ?? null) === payload.shiftTemplateId &&
       sameDays(activeToday?.offDays ?? [], payload.offDays);
     await this.prisma.$transaction(async (tx) => {
-      if (addedOffDays.length && settings.maxOffPerDay != null) {
+      if (!byHr && addedOffDays.length && settings.maxOffPerDay != null) {
         // Serialise per-org so two people can't both take the last free slot.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`roster-offday:${organizationId}`}))`;
         const full = await this.fullOffDays(
@@ -764,7 +945,11 @@ export class EmployeeSelfServiceService {
       }
       if (revertsToToday) {
         await tx.employeeRosterPreference.deleteMany({
-          where: { organizationId, employeeId: employee.id, effectiveFrom: { gt: today } },
+          where: {
+            organizationId,
+            employeeId: employee.id,
+            effectiveFrom: { gt: today },
+          },
         });
       } else {
         await tx.employeeRosterPreference.upsert({
@@ -788,8 +973,9 @@ export class EmployeeSelfServiceService {
           },
         });
       }
-      const shiftLabel = (s: { name: string; startTime: string; endTime: string } | null) =>
-        s ? `${s.name} (${s.startTime}–${s.endTime})` : 'Office hours';
+      const shiftLabel = (
+        s: { name: string; startTime: string; endTime: string } | null,
+      ) => (s ? `${s.name} (${s.startTime}–${s.endTime})` : 'Office hours');
       const changes: ProfileChangeItem[] = [];
       if (shiftChanged) {
         changes.push({
@@ -801,21 +987,24 @@ export class EmployeeSelfServiceService {
       if (offChanged) {
         changes.push({
           field: 'offDays',
-          from: prevOffDays.length ? formatOffDays(prevOffDays) : 'Office weekend',
-          to: payload.offDays.length ? formatOffDays(payload.offDays) : 'Office weekend',
+          from: prevOffDays.length
+            ? formatOffDays(prevOffDays)
+            : 'Office weekend',
+          to: payload.offDays.length
+            ? formatOffDays(payload.offDays)
+            : 'Office weekend',
         });
       }
       await tx.employeeProfileChangeRequest.create({
         data: {
           organizationId,
           employeeId: employee.id,
-          requestedByUserId: userId,
+          requestedByUserId: actorUserId,
           changes,
           status: 'applied',
         },
       });
     });
-    return this.getMyRoster(organizationId, userId);
   }
 
   async uploadMyPhoto(
@@ -973,13 +1162,18 @@ export class EmployeeSelfServiceService {
           reviewedAt: new Date(),
         },
       });
-      if (claimed.count !== 1) throw new ConflictException(ALREADY_REVIEWED_MESSAGE);
+      if (claimed.count !== 1)
+        throw new ConflictException(ALREADY_REVIEWED_MESSAGE);
       if (decision !== 'approved') return { previousPhotoKey: null };
 
       const employee = await tx.attendanceEmployee.findUniqueOrThrow({
         where: { id: current.employeeId },
       });
-      const warnings = computeRequestWarnings(changes, employee, settings!.fieldModes);
+      const warnings = computeRequestWarnings(
+        changes,
+        employee,
+        settings!.fieldModes,
+      );
       if (warnings.length && !payload.acknowledgeWarnings) {
         throw new ConflictException(
           `Check before approving: ${describeWarnings(warnings)}. Approve again to confirm.`,
@@ -988,14 +1182,18 @@ export class EmployeeSelfServiceService {
 
       const data: Record<string, string | null> = {};
       for (const c of changes) {
-        if ((SELF_SERVICE_TEXT_FIELDS as string[]).includes(c.field)) data[c.field] = c.to;
+        if ((SELF_SERVICE_TEXT_FIELDS as string[]).includes(c.field))
+          data[c.field] = c.to;
       }
       if (current.photoUrl && current.photoKey) {
         data.imageUrl = current.photoUrl;
         data.imageKey = current.photoKey;
       }
       if (Object.keys(data).length) {
-        await tx.attendanceEmployee.update({ where: { id: employee.id }, data });
+        await tx.attendanceEmployee.update({
+          where: { id: employee.id },
+          data,
+        });
       }
       return {
         previousPhotoKey: current.photoKey ? employee.imageKey : null,
@@ -1039,7 +1237,10 @@ export class EmployeeSelfServiceService {
     reviewerUserId: string,
     ids: string[],
   ): Promise<BulkApproveProfileRequestsResult> {
-    const result: BulkApproveProfileRequestsResult = { approved: [], skipped: [] };
+    const result: BulkApproveProfileRequestsResult = {
+      approved: [],
+      skipped: [],
+    };
     for (const id of [...new Set(ids)]) {
       try {
         await this.review(organizationId, id, reviewerUserId, 'approved', {
@@ -1123,10 +1324,12 @@ export class EmployeeSelfServiceService {
     organizationId: string,
     id: string,
   ): Promise<EmployeeProfileChangeRequest> {
-    const row = await this.prisma.employeeProfileChangeRequest.findFirstOrThrow({
-      where: { id, organizationId },
-      include: { employee: { select: EMPLOYEE_SNAPSHOT_SELECT } },
-    });
+    const row = await this.prisma.employeeProfileChangeRequest.findFirstOrThrow(
+      {
+        where: { id, organizationId },
+        include: { employee: { select: EMPLOYEE_SNAPSHOT_SELECT } },
+      },
+    );
     const [mapped] = await this.mapMany(organizationId, [row], null);
     return mapped;
   }
@@ -1136,9 +1339,13 @@ export class EmployeeSelfServiceService {
     rows: RequestRow[],
     fieldModes: SelfServiceFieldModes | null,
   ): Promise<EmployeeProfileChangeRequest[]> {
-    const parsed = new Map(rows.map((r) => [r.id, this.parseChanges(r.changes)]));
+    const parsed = new Map(
+      rows.map((r) => [r.id, this.parseChanges(r.changes)]),
+    );
     const managerIds = [...parsed.values()].flatMap((changes) =>
-      changes.filter((c) => c.field === 'manager').flatMap((c) => [c.from, c.to]),
+      changes
+        .filter((c) => c.field === 'manager')
+        .flatMap((c) => [c.from, c.to]),
     );
     const userIds = [
       ...new Set(
@@ -1161,7 +1368,8 @@ export class EmployeeSelfServiceService {
         ? (row.status as ProfileChangeRequestStatus)
         : 'pending';
       const raw = parsed.get(row.id) ?? [];
-      const managerName = (id: string | null) => (id ? names.get(id) ?? 'Former user' : null);
+      const managerName = (id: string | null) =>
+        id ? (names.get(id) ?? 'Former user') : null;
       const changes = raw.map((c) =>
         c.field === 'manager'
           ? { ...c, from: managerName(c.from), to: managerName(c.to) }
@@ -1180,7 +1388,7 @@ export class EmployeeSelfServiceService {
         reviewNote: row.reviewNote,
         reviewedByUserId: row.reviewedByUserId,
         reviewedByName: row.reviewedByUserId
-          ? names.get(row.reviewedByUserId) ?? null
+          ? (names.get(row.reviewedByUserId) ?? null)
           : null,
         reviewedAt: row.reviewedAt?.toISOString() ?? null,
         createdAt: row.createdAt.toISOString(),
