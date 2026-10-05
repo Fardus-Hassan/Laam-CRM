@@ -12,9 +12,13 @@ import { FormTextarea } from '@/components/form/form-textarea';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CourierLocationDialog } from '@/features/orders/components/create-order/courier-location-dialog';
+import { CourierConsignmentInline } from '@/features/orders/components/order-list/courier-consignment-inline';
 import { EditableSectionCard } from '@/features/orders/components/shared/editable-section-card';
 import { useConnectedCouriers } from '@/features/courier/hooks/use-connected-couriers';
-import type { CarrybeeLocation, PathaoLocation } from '@/features/orders/lib/create-order-types';
+import type {
+  CarrybeeLocation,
+  PathaoLocation,
+} from '@/features/orders/lib/create-order-types';
 import { env } from '@/config/env';
 import { getStoredAccessToken } from '@/lib/auth-token';
 import { getTenantSlugFromHost } from '@/lib/tenant';
@@ -122,13 +126,23 @@ function toDraft(order: OrderDetail): Draft {
     customerNote: order.customerNote ?? '',
     courierNote: order.courierNote ?? '',
     packingNote: order.packingNote ?? '',
-    attachments: (order.attachments ?? []).map((a) => ({ name: a.name, url: a.url })),
+    attachments: (order.attachments ?? []).map((a) => ({
+      name: a.name,
+      url: a.url,
+    })),
   };
 }
 
-function MetaRow({ label, value }: { label: string; value?: string | number | boolean | null }) {
+function MetaRow({
+  label,
+  value,
+}: {
+  label: string;
+  value?: string | number | boolean | null;
+}) {
   if (value === undefined || value === null || value === '') return null;
-  const display = typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value);
+  const display =
+    typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value);
   return (
     <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-2 text-sm sm:grid-cols-[8.5rem_minmax(0,1fr)]">
       <span className="text-muted-foreground">{label}</span>
@@ -140,7 +154,9 @@ function MetaRow({ label, value }: { label: string; value?: string | number | bo
 function NoteBlock({ label, text }: { label: string; text: string }) {
   return (
     <div className="space-y-1">
-      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        {label}
+      </p>
       <p className="rounded-lg border border-border/60 bg-muted/25 px-2.5 py-2 text-sm leading-relaxed">
         {text}
       </p>
@@ -148,7 +164,9 @@ function NoteBlock({ label, text }: { label: string; text: string }) {
   );
 }
 
-async function uploadOrderFile(file: File): Promise<{ name: string; url: string }> {
+async function uploadOrderFile(
+  file: File,
+): Promise<{ name: string; url: string }> {
   const formData = new FormData();
   formData.append('file', file);
   const headers: HeadersInit = {};
@@ -163,12 +181,19 @@ async function uploadOrderFile(file: File): Promise<{ name: string; url: string 
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(typeof body.message === 'string' ? body.message : 'Upload failed');
+    throw new Error(
+      typeof body.message === 'string' ? body.message : 'Upload failed',
+    );
   }
   return (await res.json()) as { name: string; url: string };
 }
 
-export function OrderExtrasCard({ order, options, onSave, className }: OrderExtrasCardProps) {
+export function OrderExtrasCard({
+  order,
+  options,
+  onSave,
+  className,
+}: OrderExtrasCardProps) {
   const [draft, setDraft] = React.useState(() => toDraft(order));
   const [uploading, setUploading] = React.useState(false);
   const [locationOpen, setLocationOpen] = React.useState(false);
@@ -181,7 +206,10 @@ export function OrderExtrasCard({ order, options, onSave, className }: OrderExtr
     () =>
       connected
         .map((c) => c.id)
-        .filter((id): id is 'pathao' | 'carrybee' => id === 'pathao' || id === 'carrybee'),
+        .filter(
+          (id): id is 'pathao' | 'carrybee' =>
+            id === 'pathao' || id === 'carrybee',
+        ),
     [connected],
   );
 
@@ -189,10 +217,16 @@ export function OrderExtrasCard({ order, options, onSave, className }: OrderExtr
     setDraft(toDraft(order));
   }, [order]);
 
-  const pathao = draft.pathaoLocation?.label
-    ?? [order.pathaoCity, order.pathaoZone, order.pathaoArea].filter(Boolean).join(' › ');
-  const carrybee = draft.carrybeeLocation?.label
-    ?? [order.carrybeeCity, order.carrybeeZone, order.carrybeeArea].filter(Boolean).join(' › ');
+  const pathao =
+    draft.pathaoLocation?.label ??
+    [order.pathaoCity, order.pathaoZone, order.pathaoArea]
+      .filter(Boolean)
+      .join(' › ');
+  const carrybee =
+    draft.carrybeeLocation?.label ??
+    [order.carrybeeCity, order.carrybeeZone, order.carrybeeArea]
+      .filter(Boolean)
+      .join(' › ');
   const attachments = order.attachments ?? [];
 
   const paymentOptions = (options?.paymentMethods ?? []).map((m) => ({
@@ -218,7 +252,10 @@ export function OrderExtrasCard({ order, options, onSave, className }: OrderExtr
       const uploaded = await uploadOrderFile(file);
       setDraft((prev) => ({
         ...prev,
-        attachments: [...prev.attachments, { name: uploaded.name, url: uploaded.url }],
+        attachments: [
+          ...prev.attachments,
+          { name: uploaded.name, url: uploaded.url },
+        ],
       }));
       toast.success('Attachment uploaded');
     } catch (error) {
@@ -316,7 +353,12 @@ export function OrderExtrasCard({ order, options, onSave, className }: OrderExtr
             hint="Optional. Picks city/zone/area labels into a preview — prefer Address → Pick location above to fill the delivery address for booking."
           >
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" size="sm" variant="outline" onClick={() => setLocationOpen(true)}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setLocationOpen(true)}
+              >
                 {draft.pathaoLocation || draft.carrybeeLocation
                   ? 'Change location'
                   : 'Pick location'}
@@ -384,7 +426,11 @@ export function OrderExtrasCard({ order, options, onSave, className }: OrderExtr
             disabled={uploading}
             onClick={() => fileRef.current?.click()}
           >
-            {uploading ? <Upload className="size-3.5 animate-pulse" /> : <Plus className="size-3.5" />}
+            {uploading ? (
+              <Upload className="size-3.5 animate-pulse" />
+            ) : (
+              <Plus className="size-3.5" />
+            )}
             {uploading ? 'Uploading…' : 'Add file'}
           </Button>
           <input
@@ -420,14 +466,14 @@ export function OrderExtrasCard({ order, options, onSave, className }: OrderExtr
                   size="sm"
                   variant="ghost"
                   className="h-7 px-2 text-destructive"
-                                  onClick={() =>
-                                    setDraft((prev) => ({
-                                      ...prev,
-                                      attachments: prev.attachments.filter(
-                                        (a) => !(a.url === file.url && a.name === file.name),
-                                      ),
-                                    }))
-                                  }
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      attachments: prev.attachments.filter(
+                        (a) => !(a.url === file.url && a.name === file.name),
+                      ),
+                    }))
+                  }
                 >
                   <Trash2 className="size-3.5" />
                 </Button>
@@ -464,10 +510,24 @@ export function OrderExtrasCard({ order, options, onSave, className }: OrderExtr
               : undefined
           }
         />
-        <MetaRow label="Consignment" value={order.courierConsignmentId} />
+        {order.courierConsignmentId ? (
+          <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-2 text-sm sm:grid-cols-[8.5rem_minmax(0,1fr)]">
+            <span className="text-muted-foreground">Consignment</span>
+            <CourierConsignmentInline
+              orderId={order.id}
+              orderNumber={order.orderNumber}
+              provider={order.courierProvider}
+              consignmentId={order.courierConsignmentId}
+              customerPhone={order.customerPhone}
+            />
+          </div>
+        ) : null}
       </div>
 
-      {(order.customerTag || order.orderTag || order.paymentMethod || order.couponCode) && (
+      {(order.customerTag ||
+        order.orderTag ||
+        order.paymentMethod ||
+        order.couponCode) && (
         <div className="flex flex-wrap gap-1.5">
           {order.paymentMethod ? (
             <Badge variant="secondary" className="rounded-md font-normal">
@@ -492,10 +552,18 @@ export function OrderExtrasCard({ order, options, onSave, className }: OrderExtr
         </div>
       )}
 
-      {order.customerNote ? <NoteBlock label="Customer note" text={order.customerNote} /> : null}
-            {order.courierStatus ? <NoteBlock label="Pathao status" text={order.courierStatus} /> : null}
-            {order.courierNote ? <NoteBlock label="Courier note" text={order.courierNote} /> : null}
-      {order.packingNote ? <NoteBlock label="Packing note" text={order.packingNote} /> : null}
+      {order.customerNote ? (
+        <NoteBlock label="Customer note" text={order.customerNote} />
+      ) : null}
+      {order.courierStatus ? (
+        <NoteBlock label="Pathao status" text={order.courierStatus} />
+      ) : null}
+      {order.courierNote ? (
+        <NoteBlock label="Courier note" text={order.courierNote} />
+      ) : null}
+      {order.packingNote ? (
+        <NoteBlock label="Packing note" text={order.packingNote} />
+      ) : null}
 
       {attachments.length > 0 ? (
         <div className="space-y-2">
@@ -580,7 +648,11 @@ export function OrderExtrasCard({ order, options, onSave, className }: OrderExtr
           pathaoValue={draft.pathaoLocation}
           carrybeeValue={draft.carrybeeLocation}
           preferredProvider={
-            draft.carrybeeLocation ? 'carrybee' : draft.pathaoLocation ? 'pathao' : null
+            draft.carrybeeLocation
+              ? 'carrybee'
+              : draft.pathaoLocation
+                ? 'pathao'
+                : null
           }
           onConfirm={(result) => {
             // Address-only: keep labels for display; clear IDs so booking uses shipping address.
@@ -612,7 +684,9 @@ export function OrderExtrasCard({ order, options, onSave, className }: OrderExtr
                 pathaoLocation: null,
               });
             }
-            toast.success('Location selected — use Address → Pick location to fill delivery address');
+            toast.success(
+              'Location selected — use Address → Pick location to fill delivery address',
+            );
           }}
         />
       ) : null}

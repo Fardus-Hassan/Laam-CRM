@@ -48,6 +48,7 @@ import { PathaoCourierService } from './pathao-courier.service';
 import { PathaoSyncService } from './pathao-sync.service';
 import { CarrybeeCourierController } from './carrybee-courier.controller';
 import { CarrybeeCourierService } from './carrybee-courier.service';
+import { CourierLiveTrackingService } from './courier-live-tracking.service';
 import { CarrybeeSyncService } from './carrybee-sync.service';
 import { BdCourierService } from './bdcourier.service';
 import { CourierHubController } from './courier-hub.controller';
@@ -198,6 +199,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     PathaoCourierService,
     PathaoSyncService,
     CarrybeeCourierService,
+    CourierLiveTrackingService,
     CarrybeeSyncService,
     CourierIntegrationsService,
     BdCourierService,

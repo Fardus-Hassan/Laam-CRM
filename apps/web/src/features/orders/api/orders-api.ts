@@ -1,5 +1,6 @@
 import type {
   BulkActionResult,
+  CourierLiveTracking,
   CreateOrderPayload,
   DuplicateCheckQuery,
   DuplicateCheckResult,
@@ -49,15 +50,26 @@ export type OrdersApi = {
   updateOrder: (id: string, patch: UpdateOrderPayload) => Promise<OrderDetail>;
   checkDuplicate: (query: DuplicateCheckQuery) => Promise<DuplicateCheckResult>;
   bulkAction: (payload: OrderBulkActionPayload) => Promise<BulkActionResult>;
-  bulkSetFollowUp: (orderIds: string[], followUpDate: string) => Promise<BulkActionResult>;
+  bulkSetFollowUp: (
+    orderIds: string[],
+    followUpDate: string,
+  ) => Promise<BulkActionResult>;
   getCourierTracking: (orderId: string) => Promise<OrderCourierTracking>;
+  getCourierLiveTracking: (orderId: string) => Promise<CourierLiveTracking>;
   updateOrderNote: (orderId: string, note: string) => Promise<void>;
-  getOrdersByPhone: (phone: string, excludeOrderId?: string) => Promise<OrderDetail[]>;
+  getOrdersByPhone: (
+    phone: string,
+    excludeOrderId?: string,
+  ) => Promise<OrderDetail[]>;
   quickSearchOrders: (query: string, limit?: number) => Promise<OrderListRow[]>;
   getFormOptions: () => Promise<OrderFormOptionsResponse>;
-  setCustomerCreateSource: (value: string) => Promise<{ customerCreateSource: string }>;
+  setCustomerCreateSource: (
+    value: string,
+  ) => Promise<{ customerCreateSource: string }>;
   getRoutingConfig: () => Promise<OrgRoutingConfig>;
-  updateRoutingConfig: (patch: Partial<OrgRoutingConfig>) => Promise<OrgRoutingConfig>;
+  updateRoutingConfig: (
+    patch: Partial<OrgRoutingConfig>,
+  ) => Promise<OrgRoutingConfig>;
   lookupCustomer: (phone: string) => Promise<OrderCustomerLookup | null>;
   deleteOrder: (id: string) => Promise<void>;
   cancelCourier: (id: string, reason?: string) => Promise<OrderDetail>;
@@ -65,7 +77,10 @@ export type OrdersApi = {
     id: string,
     opts?: { confirmRemoteCancelled?: boolean },
   ) => Promise<OrderDetail>;
-  returnLines: (id: string, payload: ReturnOrderLinesPayload) => Promise<OrderDetail>;
+  returnLines: (
+    id: string,
+    payload: ReturnOrderLinesPayload,
+  ) => Promise<OrderDetail>;
 };
 
 export function createMockOrdersApi(): OrdersApi {
@@ -113,6 +128,9 @@ export function createMockOrdersApi(): OrdersApi {
       await delay(80);
       return buildMockCourierTracking(orderId);
     },
+    async getCourierLiveTracking() {
+      throw new Error('Live courier tracking is available in API mode only');
+    },
     async updateOrderNote(orderId, note) {
       await delay(100);
       updateMockOrderNote(orderId, note);
@@ -129,8 +147,14 @@ export function createMockOrdersApi(): OrdersApi {
     },
     async getFormOptions() {
       await delay(50);
-      const { DEFAULT_COURIER_NOTE, MOCK_DISTRICTS, MOCK_ORDER_STATUSES, MOCK_ORDER_TAGS, MOCK_PAYMENT_METHODS, MOCK_SOURCES } =
-        await import('@/features/orders/data/mock-create-order');
+      const {
+        DEFAULT_COURIER_NOTE,
+        MOCK_DISTRICTS,
+        MOCK_ORDER_STATUSES,
+        MOCK_ORDER_TAGS,
+        MOCK_PAYMENT_METHODS,
+        MOCK_SOURCES,
+      } = await import('@/features/orders/data/mock-create-order');
       return {
         statuses: MOCK_ORDER_STATUSES,
         paymentMethods: MOCK_PAYMENT_METHODS,
@@ -179,7 +203,9 @@ export function createMockOrdersApi(): OrdersApi {
     },
     async lookupCustomer(phone) {
       await delay(50);
-      const { lookupCustomerByMobile } = await import('@/features/orders/data/mock-create-order');
+      const { lookupCustomerByMobile } = await import(
+        '@/features/orders/data/mock-create-order'
+      );
       const profile = lookupCustomerByMobile(phone);
       if (!profile) return null;
       return {
@@ -206,7 +232,8 @@ export function createMockOrdersApi(): OrdersApi {
       const store = await import('@/features/orders/data/mock-orders');
       const order = store.getMockOrderById(id);
       if (!order) throw new Error('Order not found');
-      if (!order.courierConsignmentId) throw new Error('No courier booking to cancel');
+      if (!order.courierConsignmentId)
+        throw new Error('No courier booking to cancel');
       const index = store.mockOrderStore.findIndex((o) => o.id === order.id);
       if (index < 0) throw new Error('Order not found');
       store.mockOrderStore[index] = {
@@ -228,7 +255,8 @@ export function createMockOrdersApi(): OrdersApi {
       const order = getMockOrderById(id);
       if (!order) throw new Error('Order not found');
       const nextLines = order.lineItems.map((line) => {
-        const add = payload.lines.find((l) => l.lineItemId === line.id)?.quantity ?? 0;
+        const add =
+          payload.lines.find((l) => l.lineItemId === line.id)?.quantity ?? 0;
         const returnedQuantity = Math.min(
           line.quantity,
           (line.returnedQuantity ?? 0) + add,
@@ -262,12 +290,16 @@ export function createHttpOrdersApi(): OrdersApi {
     return params;
   }
 
-  async function fetchList(query: OrderListQuery): Promise<OrderListRowResponse> {
+  async function fetchList(
+    query: OrderListQuery,
+  ): Promise<OrderListRowResponse> {
     const { apiRequest } = await import('@/lib/api/client');
     const { crmEndpoints } = await import('@/lib/api/endpoints');
     const params = listParams(query);
     const suffix = params.toString() ? `?${params.toString()}` : '';
-    const response = await apiRequest<OrderListResponse>(`${crmEndpoints.orders}${suffix}`);
+    const response = await apiRequest<OrderListResponse>(
+      `${crmEndpoints.orders}${suffix}`,
+    );
     return {
       ...response,
       items: response.items.map((item) => {
@@ -307,7 +339,9 @@ export function createHttpOrdersApi(): OrdersApi {
       const { apiRequest } = await import('@/lib/api/client');
       const { crmEndpoints } = await import('@/lib/api/endpoints');
       try {
-        return await apiRequest<OrderDetail>(`${crmEndpoints.orders}/${orderNumber}`);
+        return await apiRequest<OrderDetail>(
+          `${crmEndpoints.orders}/${orderNumber}`,
+        );
       } catch {
         return null;
       }
@@ -332,9 +366,13 @@ export function createHttpOrdersApi(): OrdersApi {
       const { apiRequest } = await import('@/lib/api/client');
       const { crmEndpoints } = await import('@/lib/api/endpoints');
       const params = new URLSearchParams({ phone: query.phone });
-      if (query.windowHours) params.set('windowHours', String(query.windowHours));
-      if (query.productIds?.length) params.set('productIds', query.productIds.join(','));
-      return apiRequest<DuplicateCheckResult>(`${crmEndpoints.orders}/check-duplicate?${params}`);
+      if (query.windowHours)
+        params.set('windowHours', String(query.windowHours));
+      if (query.productIds?.length)
+        params.set('productIds', query.productIds.join(','));
+      return apiRequest<DuplicateCheckResult>(
+        `${crmEndpoints.orders}/check-duplicate?${params}`,
+      );
     },
     async bulkAction(payload) {
       const { apiRequest } = await import('@/lib/api/client');
@@ -347,15 +385,27 @@ export function createHttpOrdersApi(): OrdersApi {
     async bulkSetFollowUp(orderIds, followUpDate) {
       const { apiRequest } = await import('@/lib/api/client');
       const { crmEndpoints } = await import('@/lib/api/endpoints');
-      return apiRequest<BulkActionResult>(`${crmEndpoints.orders}/bulk/follow-up`, {
-        method: 'POST',
-        body: JSON.stringify({ orderIds, followUpDate }),
-      });
+      return apiRequest<BulkActionResult>(
+        `${crmEndpoints.orders}/bulk/follow-up`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ orderIds, followUpDate }),
+        },
+      );
     },
     async getCourierTracking(orderId) {
       const { apiRequest } = await import('@/lib/api/client');
       const { crmEndpoints } = await import('@/lib/api/endpoints');
-      return apiRequest<OrderCourierTracking>(`${crmEndpoints.orders}/${orderId}/courier`);
+      return apiRequest<OrderCourierTracking>(
+        `${crmEndpoints.orders}/${orderId}/courier`,
+      );
+    },
+    async getCourierLiveTracking(orderId) {
+      const { apiRequest } = await import('@/lib/api/client');
+      const { crmEndpoints } = await import('@/lib/api/endpoints');
+      return apiRequest<CourierLiveTracking>(
+        `${crmEndpoints.orders}/${encodeURIComponent(orderId)}/courier/live`,
+      );
     },
     async updateOrderNote(orderId, note) {
       const { apiRequest } = await import('@/lib/api/client');
@@ -370,16 +420,24 @@ export function createHttpOrdersApi(): OrdersApi {
       const { crmEndpoints } = await import('@/lib/api/endpoints');
       const params = new URLSearchParams({ phone });
       if (excludeOrderId) params.set('exclude', excludeOrderId);
-      return apiRequest<OrderDetail[]>(`${crmEndpoints.orders}/by-phone?${params}`);
+      return apiRequest<OrderDetail[]>(
+        `${crmEndpoints.orders}/by-phone?${params}`,
+      );
     },
     async quickSearchOrders(query, limit = 8) {
-      const response = await fetchList({ search: query, page: 1, pageSize: limit });
+      const response = await fetchList({
+        search: query,
+        page: 1,
+        pageSize: limit,
+      });
       return response.items;
     },
     async getFormOptions() {
       const { apiRequest } = await import('@/lib/api/client');
       const { crmEndpoints } = await import('@/lib/api/endpoints');
-      return apiRequest<OrderFormOptionsResponse>(`${crmEndpoints.orders}/meta/form-options`);
+      return apiRequest<OrderFormOptionsResponse>(
+        `${crmEndpoints.orders}/meta/form-options`,
+      );
     },
     async setCustomerCreateSource(value: string) {
       const { apiRequest } = await import('@/lib/api/client');
@@ -395,15 +453,20 @@ export function createHttpOrdersApi(): OrdersApi {
     async getRoutingConfig() {
       const { apiRequest } = await import('@/lib/api/client');
       const { crmEndpoints } = await import('@/lib/api/endpoints');
-      return apiRequest<OrgRoutingConfig>(`${crmEndpoints.orders}/meta/routing-config`);
+      return apiRequest<OrgRoutingConfig>(
+        `${crmEndpoints.orders}/meta/routing-config`,
+      );
     },
     async updateRoutingConfig(patch) {
       const { apiRequest } = await import('@/lib/api/client');
       const { crmEndpoints } = await import('@/lib/api/endpoints');
-      return apiRequest<OrgRoutingConfig>(`${crmEndpoints.orders}/meta/routing-config`, {
-        method: 'PATCH',
-        body: JSON.stringify(patch),
-      });
+      return apiRequest<OrgRoutingConfig>(
+        `${crmEndpoints.orders}/meta/routing-config`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(patch),
+        },
+      );
     },
     async lookupCustomer(phone) {
       const { apiRequest } = await import('@/lib/api/client');
@@ -445,10 +508,13 @@ export function createHttpOrdersApi(): OrdersApi {
     async returnLines(id, payload) {
       const { apiRequest } = await import('@/lib/api/client');
       const { crmEndpoints } = await import('@/lib/api/endpoints');
-      return apiRequest<OrderDetail>(`${crmEndpoints.orders}/${id}/return-lines`, {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
+      return apiRequest<OrderDetail>(
+        `${crmEndpoints.orders}/${id}/return-lines`,
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        },
+      );
     },
   };
 }
@@ -458,4 +524,6 @@ function delay(ms: number) {
 }
 
 export const ordersApi =
-  process.env.NEXT_PUBLIC_USE_API === 'true' ? createHttpOrdersApi() : createMockOrdersApi();
+  process.env.NEXT_PUBLIC_USE_API === 'true'
+    ? createHttpOrdersApi()
+    : createMockOrdersApi();

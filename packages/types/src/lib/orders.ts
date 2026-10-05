@@ -1021,6 +1021,59 @@ export const orderCourierTrackingSchema = z.object({
 
 export type OrderCourierTracking = z.infer<typeof orderCourierTrackingSchema>;
 
+/** Live parcel tracking fetched from the courier (read-only, no side effects). */
+export const courierLiveTrackingSchema = z.object({
+  provider: z.enum(['pathao', 'carrybee']),
+  consignmentId: z.string(),
+  trackingUrl: z.string(),
+  currentStatus: z.string(),
+  estimatedDate: z.string().optional(),
+  receiver: z
+    .object({
+      name: z.string().optional(),
+      phone: z.string().optional(),
+      address: z.string().optional(),
+    })
+    .optional(),
+  collectableAmount: z.number().optional(),
+  collectedAmount: z.number().optional(),
+  charges: z
+    .object({
+      delivery: z.number().optional(),
+      cod: z.number().optional(),
+      total: z.number().optional(),
+    })
+    .optional(),
+  attempt: z.number().optional(),
+  parcel: z
+    .object({
+      quantity: z.number().optional(),
+      weightGrams: z.number().optional(),
+      description: z.string().optional(),
+      bookedAt: z.string().optional(),
+    })
+    .optional(),
+  deliveryAgent: z
+    .object({ name: z.string(), phone: z.string().optional() })
+    .optional(),
+  steps: z.array(
+    z.object({
+      label: z.string(),
+      done: z.boolean(),
+      at: z.string().optional(),
+    }),
+  ),
+  events: z.array(
+    z.object({
+      at: z.string(),
+      description: z.string(),
+      note: z.string().optional(),
+    }),
+  ),
+});
+
+export type CourierLiveTracking = z.infer<typeof courierLiveTrackingSchema>;
+
 export const orderFilterPresetSchema = z.object({
   id: z.string(),
   name: z.string(),
