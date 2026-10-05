@@ -69,6 +69,13 @@ export function todayInTimeZone(
   return `${y}-${m}-${d}`;
 }
 
+/** Shift a YYYY-MM-DD calendar date by whole days. */
+export function shiftYmd(ymd: string, days: number): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d + days));
+  return date.toISOString().slice(0, 10);
+}
+
 function pad2(n: number) {
   return String(n).padStart(2, '0');
 }
@@ -183,7 +190,10 @@ function statusBadge(row: AttendanceDailyRow) {
   }
   if (isUnauthorizedAbsent || row.halfDayAbsent) {
     return (
-      <Badge variant="destructive" className="max-w-[14rem] truncate text-[10px]">
+      <Badge
+        variant="destructive"
+        className="max-w-[14rem] truncate text-[10px]"
+      >
         {label}
       </Badge>
     );
@@ -278,7 +288,8 @@ export function matchesAttendanceStatusFilter(
   if (status === 'late') return row.isLate;
   if (status === 'early') return row.isEarlyLeave;
   if (status === 'present') return row.status === 'present' && !row.isLate;
-  if (status === 'absent') return row.status === 'absent' || !!row.halfDayAbsent;
+  if (status === 'absent')
+    return row.status === 'absent' || !!row.halfDayAbsent;
   return row.status === status;
 }
 
@@ -526,10 +537,7 @@ export function AttendanceSummaryCards({
               className="bg-rose-500/70"
               style={{ width: `${absentPct}%` }}
             />
-            <span
-              className="bg-sky-500/70"
-              style={{ width: `${leavePct}%` }}
-            />
+            <span className="bg-sky-500/70" style={{ width: `${leavePct}%` }} />
           </div>
           <div className="flex flex-wrap gap-3 text-[10px] text-muted-foreground">
             <span className="inline-flex items-center gap-1.5">
@@ -635,7 +643,9 @@ export function AttendanceDailyTable(
   const tablePage = isServer ? props.page : clientPaged.page;
   const tablePageSize = isServer ? props.pageSize : clientPaged.pageSize;
   const tableTotal = isServer ? props.total : clientPaged.total;
-  const showPagination = isServer ? props.total > 0 : clientPaged.showPagination;
+  const showPagination = isServer
+    ? props.total > 0
+    : clientPaged.showPagination;
 
   const columns = React.useMemo((): CrmColumnDef<AttendanceDailyRow>[] => {
     const cols: CrmColumnDef<AttendanceDailyRow>[] = [
@@ -909,6 +919,9 @@ type AttendanceTodayBoardBaseProps = {
   /** When true, render table only (parent supplies the card/tabs). */
   embedded?: boolean;
   isLoading?: boolean;
+  /** Server mode: day being shown (YYYY-MM-DD); defaults to today. */
+  date?: string;
+  onDateChange?: (date: string) => void;
   /** Summary chips when server mode (full-day counts, not just current page). */
   summaryCounts?: {
     present: number;
@@ -943,11 +956,14 @@ export function AttendanceTodayBoard(
     embedded = false,
     isLoading = false,
     summaryCounts,
+    onDateChange,
   } = props;
   const isServer = props.mode === 'server';
 
   const [clientSearch, setClientSearch] = React.useState('');
   const today = todayInTimeZone(timezone);
+  const day = props.date ?? today;
+  const dayLabel = day === today ? 'today' : 'this day';
   const search = isServer ? props.search : clientSearch;
 
   const todayRows = isServer
@@ -972,7 +988,9 @@ export function AttendanceTodayBoard(
   const tablePage = isServer ? props.page : clientPaged.page;
   const tablePageSize = isServer ? props.pageSize : clientPaged.pageSize;
   const tableTotal = isServer ? props.total : clientPaged.total;
-  const showPagination = isServer ? props.total > 0 : clientPaged.showPagination;
+  const showPagination = isServer
+    ? props.total > 0
+    : clientPaged.showPagination;
 
   const todayColumns = React.useMemo((): CrmColumnDef<AttendanceDailyRow>[] => {
     const cols: CrmColumnDef<AttendanceDailyRow>[] = [];
@@ -1033,7 +1051,8 @@ export function AttendanceTodayBoard(
     allToday.filter((r) => r.status === 'present').length;
   const late = summaryCounts?.late ?? allToday.filter((r) => r.isLate).length;
   const absent =
-    summaryCounts?.absent ?? allToday.filter((r) => r.status === 'absent').length;
+    summaryCounts?.absent ??
+    allToday.filter((r) => r.status === 'absent').length;
   const weekend =
     summaryCounts?.weekend ??
     allToday.filter((r) => r.status === 'weekend').length;
@@ -1075,43 +1094,94 @@ export function AttendanceTodayBoard(
     </FormField>
   );
 
-  const body = !tableTotal && !isLoading ? (
-    <p className="text-sm text-muted-foreground">
-      {search.trim()
-        ? 'No employees match this search for today.'
-        : 'No employees in this filter for today.'}
-    </p>
+  const body =
+    !tableTotal && !isLoading ? (
+      <p className="text-sm text-muted-foreground">
+        {search.trim()
+          ? `No employees match this search for ${dayLabel}.`
+          : `No employees in this filter for ${dayLabel}.`}
+      </p>
+    ) : (
+      <CrmDataTable
+        columns={todayColumns}
+        data={tableRows}
+        getRowId={(row) => `${row.employeeId}-${row.date}`}
+        density="compact"
+        entityLabel="people"
+        enableRowSelection={false}
+        showToolbar={false}
+        minTableWidth={640}
+        isLoading={isLoading}
+        page={tablePage}
+        pageSize={tablePageSize}
+        total={tableTotal}
+        pageSizeOptions={[...CRM_PAGE_SIZE_OPTIONS]}
+        onPageChange={isServer ? props.onPageChange : clientPaged.setPage}
+        onPageSizeChange={
+          isServer
+            ? (size) => props.onPageSizeChange(clampCrmPageSize(size, 25))
+            : clientPaged.setPageSize
+        }
+        showPagination={showPagination}
+      />
+    );
+
+  const dayNav = onDateChange ? (
+    <div className="flex items-center gap-1">
+      <Button
+        type="button"
+        size="icon"
+        variant="outline"
+        className="size-8"
+        aria-label="Previous day"
+        onClick={() => onDateChange(shiftYmd(day, -1))}
+      >
+        <ChevronLeft className="size-4" />
+      </Button>
+      <FormInput
+        type="date"
+        aria-label="Attendance date"
+        value={day}
+        max={today}
+        onChange={(e) => {
+          const next = e.target.value;
+          if (next) onDateChange(next > today ? today : next);
+        }}
+        className="h-8 w-[150px]"
+      />
+      <Button
+        type="button"
+        size="icon"
+        variant="outline"
+        className="size-8"
+        aria-label="Next day"
+        disabled={day >= today}
+        onClick={() => onDateChange(shiftYmd(day, 1))}
+      >
+        <ChevronRight className="size-4" />
+      </Button>
+      {day !== today ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="h-8 px-2 text-xs"
+          onClick={() => onDateChange(today)}
+        >
+          Today
+        </Button>
+      ) : null}
+    </div>
   ) : (
-    <CrmDataTable
-      columns={todayColumns}
-      data={tableRows}
-      getRowId={(row) => `${row.employeeId}-${row.date}`}
-      density="compact"
-      entityLabel="people"
-      enableRowSelection={false}
-      showToolbar={false}
-      minTableWidth={640}
-      isLoading={isLoading}
-      page={tablePage}
-      pageSize={tablePageSize}
-      total={tableTotal}
-      pageSizeOptions={[...CRM_PAGE_SIZE_OPTIONS]}
-      onPageChange={isServer ? props.onPageChange : clientPaged.setPage}
-      onPageSizeChange={
-        isServer
-          ? (size) => props.onPageSizeChange(clampCrmPageSize(size, 25))
-          : clientPaged.setPageSize
-      }
-      showPagination={showPagination}
-    />
+    <p className="text-xs text-muted-foreground">{day}</p>
   );
 
   if (embedded) {
     return (
       <div className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-2">
-          <div className="space-y-1">
-            <p className="text-xs text-muted-foreground">{today}</p>
+          <div className="space-y-2">
+            {dayNav}
             {chips}
           </div>
           {searchField}
@@ -1168,7 +1238,13 @@ export function AttendanceTodayAlertsPanel({
   });
 
   return (
-    <Card className={cn(ORDER_CARD_CLASS, 'flex min-h-0 min-w-0 flex-col', className)}>
+    <Card
+      className={cn(
+        ORDER_CARD_CLASS,
+        'flex min-h-0 min-w-0 flex-col',
+        className,
+      )}
+    >
       <CardHeader
         className={cn(
           ORDER_SECTION_HEADER_CLASS,
@@ -1207,14 +1283,22 @@ export function AttendanceTodayAlertsPanel({
             {alerts.earlyLeaveCount} early
           </Badge>
           {onOpenToday ? (
-            <Button type="button" size="sm" variant="outline" onClick={onOpenToday}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onOpenToday}
+            >
               Today board
             </Button>
           ) : null}
         </div>
       </CardHeader>
       <CardContent
-        className={cn(ORDER_SECTION_BODY_CLASS, 'flex min-h-0 flex-1 flex-col gap-2')}
+        className={cn(
+          ORDER_SECTION_BODY_CLASS,
+          'flex min-h-0 flex-1 flex-col gap-2',
+        )}
       >
         {!alerts.items.length ? (
           <p className="text-sm text-muted-foreground">No alerts for today.</p>
@@ -1241,7 +1325,10 @@ export function AttendanceTodayAlertsPanel({
                     </p>
                   </div>
                   {item.kind === 'absent' ? (
-                    <Badge variant="destructive" className="shrink-0 text-[10px]">
+                    <Badge
+                      variant="destructive"
+                      className="shrink-0 text-[10px]"
+                    >
                       Absent
                     </Badge>
                   ) : item.kind === 'early_leave' ? (
@@ -1293,8 +1380,7 @@ export function AttendanceMyTodayCard({
 }) {
   const today = todayInTimeZone(timezone);
   const isProblem =
-    row &&
-    (row.status === 'absent' || row.isLate || row.isEarlyLeave);
+    row && (row.status === 'absent' || row.isLate || row.isEarlyLeave);
 
   return (
     <Card
@@ -1578,8 +1664,8 @@ export function AttendanceMonthPicker({
 }) {
   const todayYm = currentYearMonth();
   const [open, setOpen] = React.useState(false);
-  const [viewYear, setViewYear] = React.useState(() =>
-    Number(value.slice(0, 4)) || new Date().getFullYear(),
+  const [viewYear, setViewYear] = React.useState(
+    () => Number(value.slice(0, 4)) || new Date().getFullYear(),
   );
 
   React.useEffect(() => {
