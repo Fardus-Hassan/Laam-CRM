@@ -72,7 +72,7 @@ type Props = {
   consignmentId: string;
 };
 
-export function useCourierLiveTracking(orderId: string, enabled: boolean) {
+function useCourierLiveTracking(orderId: string, enabled: boolean) {
   const [data, setData] = React.useState<CourierLiveTracking | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
@@ -187,7 +187,7 @@ export function CourierTrackingDialog({
   );
 }
 
-export function TrackingError({
+function TrackingError({
   message,
   onRetry,
 }: {
@@ -206,12 +206,12 @@ export function TrackingError({
   );
 }
 
-export function TrackingSkeleton({ compact = false }: { compact?: boolean }) {
+function TrackingSkeleton() {
   return (
     <div className="space-y-4">
       <Skeleton className="h-16 w-full rounded-lg" />
       <Skeleton className="h-10 w-full rounded-lg" />
-      <div className={cn('grid gap-3', !compact && 'sm:grid-cols-2')}>
+      <div className="grid gap-3 sm:grid-cols-2">
         <Skeleton className="h-20 rounded-lg" />
         <Skeleton className="h-20 rounded-lg" />
       </div>
@@ -220,31 +220,17 @@ export function TrackingSkeleton({ compact = false }: { compact?: boolean }) {
   );
 }
 
-export function CourierLiveTrackingView({
-  data,
-  compact = false,
-  maxEvents,
-  onShowAllEvents,
-}: {
-  data: CourierLiveTracking;
-  /** Narrow sidebar layout: progress bar instead of stepper, single-column cards. */
-  compact?: boolean;
-  maxEvents?: number;
-  onShowAllEvents?: () => void;
-}) {
+function CourierLiveTrackingView({ data }: { data: CourierLiveTracking }) {
   const currentStepIdx = data.steps.reduce(
     (acc, step, i) => (step.done ? i : acc),
     -1,
   );
-  const allEvents = [...data.events].reverse();
-  const events =
-    maxEvents !== undefined ? allEvents.slice(0, maxEvents) : allEvents;
-  const hiddenEvents = allEvents.length - events.length;
+  const events = [...data.events].reverse();
   const collectable = data.collectableAmount;
   const collected = data.collectedAmount;
 
   return (
-    <div className={compact ? 'space-y-4' : 'space-y-5'}>
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-primary/5 px-4 py-3 ring-1 ring-primary/10">
         <div>
           <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -263,30 +249,7 @@ export function CourierLiveTrackingView({
         ) : null}
       </div>
 
-      {compact && data.steps.length ? (
-        <div aria-label="Delivery progress">
-          <div className="mb-1.5 flex items-center justify-between text-[11px]">
-            <span className="font-medium text-foreground">
-              {data.steps[currentStepIdx]?.label ?? 'Not started'}
-            </span>
-            <span className="tabular-nums text-muted-foreground">
-              Step {currentStepIdx + 1} of {data.steps.length}
-            </span>
-          </div>
-          <div className="flex gap-1">
-            {data.steps.map((step, i) => (
-              <span
-                key={`${step.label}-${i}`}
-                title={`${step.label}${step.at ? ` · ${displayWhen(step.at)}` : ''}`}
-                className={cn(
-                  'h-1.5 flex-1 rounded-full',
-                  step.done ? 'bg-primary' : 'bg-muted',
-                )}
-              />
-            ))}
-          </div>
-        </div>
-      ) : data.steps.length ? (
+      {data.steps.length ? (
         <ol
           className="flex items-start overflow-x-auto pb-1"
           aria-label="Delivery progress"
@@ -356,7 +319,7 @@ export function CourierLiveTrackingView({
         </ol>
       ) : null}
 
-      <div className={cn('grid gap-3', !compact && 'sm:grid-cols-2')}>
+      <div className="grid gap-3 sm:grid-cols-2">
         <InfoCard icon={User} title="Receiver">
           <p className="font-medium">{data.receiver?.name || '—'}</p>
           {data.receiver?.phone ? (
@@ -479,7 +442,7 @@ export function CourierLiveTrackingView({
           <InfoCard
             icon={Bike}
             title="Delivery man"
-            className={compact ? undefined : 'sm:col-span-2'}
+            className="sm:col-span-2"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -550,17 +513,6 @@ export function CourierLiveTrackingView({
             No tracking events yet.
           </p>
         )}
-        {hiddenEvents > 0 && onShowAllEvents ? (
-          <Button
-            type="button"
-            variant="link"
-            size="sm"
-            className="mt-1 h-auto px-0 text-xs"
-            onClick={onShowAllEvents}
-          >
-            View all {allEvents.length} updates
-          </Button>
-        ) : null}
       </section>
     </div>
   );
