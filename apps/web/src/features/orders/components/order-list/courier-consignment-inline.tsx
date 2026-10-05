@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/tooltip';
 import {
   COURIER_BRAND,
-  CourierTrackingDialog,
+  openCourierTracking,
 } from '@/features/orders/components/shared/courier-tracking-dialog';
 import { cn } from '@/lib/utils';
 
@@ -55,7 +55,6 @@ export function CourierConsignmentInline({
   customerPhone: string;
   className?: string;
 }) {
-  const [open, setOpen] = React.useState(false);
   const provider = rawProvider?.toLowerCase();
   const known = provider === 'pathao' || provider === 'carrybee';
 
@@ -115,7 +114,14 @@ export function CourierConsignmentInline({
               <TooltipTrigger asChild>
                 <button
                   type="button"
-                  onClick={() => setOpen(true)}
+                  onClick={() =>
+                    openCourierTracking({
+                      orderId,
+                      orderNumber,
+                      provider,
+                      consignmentId,
+                    })
+                  }
                   className="inline-flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   aria-label="View live tracking"
                 >
@@ -134,16 +140,6 @@ export function CourierConsignmentInline({
         >
           {courierStatus}
         </p>
-      ) : null}
-      {known && open ? (
-        <CourierTrackingDialog
-          open={open}
-          onOpenChange={setOpen}
-          orderId={orderId}
-          orderNumber={orderNumber}
-          provider={provider}
-          consignmentId={consignmentId}
-        />
       ) : null}
     </div>
   );

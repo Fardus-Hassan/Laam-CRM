@@ -98,6 +98,54 @@ function useCourierLiveTracking(orderId: string, enabled: boolean) {
   return { data, error, loading, load };
 }
 
+type CourierTrackingTarget = Omit<Props, 'open' | 'onOpenChange'>;
+
+let trackingTarget: CourierTrackingTarget | null = null;
+let trackingOpen = false;
+const trackingListeners = new Set<() => void>();
+
+function setTrackingState(target: CourierTrackingTarget | null, open: boolean) {
+  trackingTarget = target;
+  trackingOpen = open;
+  trackingListeners.forEach((listener) => listener());
+}
+
+function subscribeTracking(listener: () => void) {
+  trackingListeners.add(listener);
+  return () => trackingListeners.delete(listener);
+}
+
+/**
+ * Open live tracking in the app-level host, so the popup survives order list
+ * refreshes that remount table rows (or the row leaving the queue).
+ */
+export function openCourierTracking(target: CourierTrackingTarget): void {
+  setTrackingState(target, true);
+}
+
+/** Mount once in the dashboard shell. */
+export function CourierTrackingDialogHost() {
+  const target = React.useSyncExternalStore(
+    subscribeTracking,
+    () => trackingTarget,
+    () => null,
+  );
+  const open = React.useSyncExternalStore(
+    subscribeTracking,
+    () => trackingOpen,
+    () => false,
+  );
+  if (!target) return null;
+  return (
+    <CourierTrackingDialog
+      key={`${target.orderId}:${target.consignmentId}`}
+      {...target}
+      open={open}
+      onOpenChange={(next) => setTrackingState(target, next)}
+    />
+  );
+}
+
 export function CourierTrackingDialog({
   open,
   onOpenChange,
