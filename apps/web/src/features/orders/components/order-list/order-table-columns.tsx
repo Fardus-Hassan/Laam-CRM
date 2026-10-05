@@ -25,6 +25,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { ORDER_SOURCE_LABELS } from '@/features/orders/config/order-status';
+import { CourierConsignmentInline } from '@/features/orders/components/order-list/courier-consignment-inline';
 import { OrderDateStack } from '@/features/orders/components/order-list/order-date-stack';
 import { OrderFollowUpControl } from '@/features/orders/components/shared/order-follow-up-control';
 
@@ -314,15 +315,17 @@ export function buildOrderTableColumns(options?: {
         const provider = row.original.courierProvider;
         const status = row.original.courierStatus;
         const consignment = row.original.courierConsignmentId;
-        const providerLabel =
-          provider === 'pathao'
-            ? 'Pathao'
-            : provider === 'carrybee'
-              ? 'Carrybee'
-              : provider;
-        const meta = [providerLabel, status, consignment]
-          .filter(Boolean)
-          .join(' · ');
+        const hasCourier = Boolean(provider || status || consignment);
+        const courierInline = hasCourier ? (
+          <CourierConsignmentInline
+            orderId={row.original.id}
+            orderNumber={row.original.orderNumber}
+            provider={provider}
+            consignmentId={consignment}
+            courierStatus={status}
+            customerPhone={row.original.customerPhone}
+          />
+        ) : undefined;
 
         if (stats) {
           return (
@@ -330,28 +333,12 @@ export function buildOrderTableColumns(options?: {
               shop={row.original.courierShop}
               network={stats}
               compact
-              meta={meta || undefined}
+              footer={courierInline}
             />
           );
         }
 
-        if (provider || status || consignment) {
-          return (
-            <div className="min-w-0 space-y-0.5 text-[11px] leading-snug">
-              <p className="truncate font-semibold capitalize text-foreground">
-                {providerLabel || 'Courier'}
-              </p>
-              {status ? (
-                <p className="line-clamp-2 text-muted-foreground">{status}</p>
-              ) : null}
-              {consignment ? (
-                <p className="truncate font-mono text-[10px] text-muted-foreground">
-                  {consignment}
-                </p>
-              ) : null}
-            </div>
-          );
-        }
+        if (courierInline) return courierInline;
         return <DataTableEmptyValue />;
       },
     },

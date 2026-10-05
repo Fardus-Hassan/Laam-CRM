@@ -38,7 +38,9 @@ export class CarrybeeCourierService {
     return this.integrations.resolveCarrybeeAuth(organizationId);
   }
 
-  private async credentials(organizationId: string): Promise<CarrybeeCredentials> {
+  private async credentials(
+    organizationId: string,
+  ): Promise<CarrybeeCredentials> {
     return this.integrations.resolveCarrybeeCredentials(organizationId);
   }
 
@@ -64,7 +66,9 @@ export class CarrybeeCourierService {
       });
     } catch (err) {
       const detail = err instanceof Error ? err.message : 'network error';
-      this.logger.error(`Carrybee ${method} ${path} network failure: ${detail}`);
+      this.logger.error(
+        `Carrybee ${method} ${path} network failure: ${detail}`,
+      );
       throw new BadGatewayException(
         `Carrybee unreachable (${cfg.environment}): ${detail}`,
       );
@@ -99,9 +103,13 @@ export class CarrybeeCourierService {
     return cfg.storeId;
   }
 
-  async testConnection(organizationId: string): Promise<{ ok: true; storeCount: number }> {
+  async testConnection(
+    organizationId: string,
+  ): Promise<{ ok: true; storeCount: number }> {
     const stores = await this.listStores(organizationId);
-    await this.integrations.markCarrybeeSyncResult(organizationId, { ok: true });
+    await this.integrations.markCarrybeeSyncResult(organizationId, {
+      ok: true,
+    });
     return { ok: true, storeCount: stores.length };
   }
 
@@ -137,7 +145,10 @@ export class CarrybeeCourierService {
       .filter((c) => c.id && c.name);
   }
 
-  async listZones(organizationId: string, cityId: string): Promise<CarrybeeZoneDto[]> {
+  async listZones(
+    organizationId: string,
+    cityId: string,
+  ): Promise<CarrybeeZoneDto[]> {
     if (!cityId) return [];
     const data = await this.request<{ zones?: Record<string, unknown>[] }>(
       organizationId,
@@ -189,7 +200,9 @@ export class CarrybeeCourierService {
       process.env['CARRYBEE_STORE_ID'] ||
       ''
     ).trim();
-    const sandboxStoreAlias = (process.env['CARRYBEE_SANDBOX_STORE_ID'] || '').trim();
+    const sandboxStoreAlias = (
+      process.env['CARRYBEE_SANDBOX_STORE_ID'] || ''
+    ).trim();
 
     if (
       cfg.environment === 'sandbox' &&
@@ -297,8 +310,11 @@ export class CarrybeeCourierService {
       collectableAmount: order?.['collectable_amount']
         ? String(order['collectable_amount'])
         : undefined,
-      codFee: order?.['cod_fee'] !== undefined ? Number(order['cod_fee']) : undefined,
-      deliveryFee: order?.['delivery_fee'] ? String(order['delivery_fee']) : undefined,
+      codFee:
+        order?.['cod_fee'] !== undefined ? Number(order['cod_fee']) : undefined,
+      deliveryFee: order?.['delivery_fee']
+        ? String(order['delivery_fee'])
+        : undefined,
     };
   }
 
@@ -311,6 +327,7 @@ export class CarrybeeCourierService {
     transferStatus: string;
     collectableAmount?: string;
     collectedAmount?: string;
+    attempt?: number;
     updatedAt?: string;
   }> {
     const data = await this.request<Record<string, unknown>>(
@@ -321,7 +338,9 @@ export class CarrybeeCourierService {
 
     const transferStatus = String(data?.['transfer_status'] ?? '');
     if (!transferStatus) {
-      throw new BadGatewayException('Carrybee order details missing transfer_status');
+      throw new BadGatewayException(
+        'Carrybee order details missing transfer_status',
+      );
     }
 
     return {
@@ -336,6 +355,11 @@ export class CarrybeeCourierService {
       collectedAmount: data?.['collected_amount']
         ? String(data['collected_amount'])
         : undefined,
+      attempt:
+        data?.['attempt'] !== undefined &&
+        Number.isFinite(Number(data['attempt']))
+          ? Number(data['attempt'])
+          : undefined,
       updatedAt: data?.['updated_at'] ? String(data['updated_at']) : undefined,
     };
   }
@@ -349,7 +373,10 @@ export class CarrybeeCourierService {
       organizationId,
       'POST',
       `/api/v2/orders/${encodeURIComponent(consignmentId)}/cancel`,
-      { consignment_id: consignmentId, cancellation_reason: cancellationReason.slice(0, 200) },
+      {
+        consignment_id: consignmentId,
+        cancellation_reason: cancellationReason.slice(0, 200),
+      },
     );
     return { ok: true };
   }
@@ -364,7 +391,11 @@ function formatCarrybeeError(
     parts.push(json.message.trim());
   }
   if (json.causes) {
-    parts.push(typeof json.causes === 'string' ? json.causes : JSON.stringify(json.causes));
+    parts.push(
+      typeof json.causes === 'string'
+        ? json.causes
+        : JSON.stringify(json.causes),
+    );
   }
   if (typeof json.request_id === 'string' && json.request_id.trim()) {
     parts.push(`request_id=${json.request_id.trim()}`);
@@ -372,9 +403,15 @@ function formatCarrybeeError(
   return parts.length > 0 ? parts.join(' — ') : fallback;
 }
 
-function appendEnvHint(message: string, environment: string, status: number): string {
+function appendEnvHint(
+  message: string,
+  environment: string,
+  status: number,
+): string {
   const generic =
-    /something went wrong|unexpected error|internal server error/i.test(message);
+    /something went wrong|unexpected error|internal server error/i.test(
+      message,
+    );
   if (!generic) return message;
   return `${message} (Carrybee HTTP ${status}, env=${environment}). If booking, confirm Settings → Carrybee store matches this environment (sandbox store ≠ live store 20902).`;
 }

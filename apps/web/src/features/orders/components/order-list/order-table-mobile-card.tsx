@@ -28,6 +28,7 @@ import { FormPhoneInput } from '@/components/form/form-phone-input';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ORDER_SOURCE_LABELS } from '@/features/orders/config/order-status';
+import { CourierConsignmentInline } from '@/features/orders/components/order-list/courier-consignment-inline';
 import { IncompleteReasonBadge } from '@/features/orders/components/order-list/incomplete-reason-badge';
 import { RecoveredBadge } from '@/features/orders/components/order-list/recovered-badge';
 import { OrderDateStack } from '@/features/orders/components/order-list/order-date-stack';
@@ -50,6 +51,17 @@ export function OrderTableMobileCard({
   const displayId = row.orderNumber.replace(/^ORD-/, '');
   const phoneDigits = row.customerPhone.replace(/\D/g, '');
   const submitFailed = Boolean(row.courierSubmitFailed);
+  const courierInline =
+    row.courierProvider || row.courierStatus || row.courierConsignmentId ? (
+      <CourierConsignmentInline
+        orderId={row.id}
+        orderNumber={row.orderNumber}
+        provider={row.courierProvider}
+        consignmentId={row.courierConsignmentId}
+        courierStatus={row.courierStatus}
+        customerPhone={row.customerPhone}
+      />
+    ) : undefined;
 
   return (
     <div
@@ -214,39 +226,11 @@ export function OrderTableMobileCard({
               shop={row.courierShop}
               network={row.courier}
               compact
-              meta={[
-                row.courierProvider === 'pathao'
-                  ? 'Pathao'
-                  : row.courierProvider === 'carrybee'
-                    ? 'Carrybee'
-                    : row.courierProvider,
-                row.courierStatus,
-                row.courierConsignmentId,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
+              footer={courierInline}
             />
           </LabeledSection>
-        ) : row.courierProvider ||
-          row.courierStatus ||
-          row.courierConsignmentId ? (
-          <LabeledSection title="Courier">
-            <div className="space-y-0.5 text-sm leading-snug">
-              <p className="font-semibold capitalize">
-                {row.courierProvider === 'pathao'
-                  ? 'Pathao'
-                  : row.courierProvider || 'Courier'}
-              </p>
-              {row.courierStatus ? (
-                <p className="text-muted-foreground">{row.courierStatus}</p>
-              ) : null}
-              {row.courierConsignmentId ? (
-                <p className="font-mono text-xs text-muted-foreground">
-                  {row.courierConsignmentId}
-                </p>
-              ) : null}
-            </div>
-          </LabeledSection>
+        ) : courierInline ? (
+          <LabeledSection title="Courier">{courierInline}</LabeledSection>
         ) : null}
 
         <LabeledSection title="Dates">

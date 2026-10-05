@@ -44,6 +44,7 @@ import {
 import { actorFromUser } from '../common/actor.util';
 import { PermissionResolverService } from '../common/permission-resolver.service';
 import { canAccessOrderSlug } from '../common/order-access-acl';
+import { CourierLiveTrackingService } from './courier-live-tracking.service';
 import { ObjectStorageService } from './object-storage.service';
 import { OrderPaymentsService } from './order-payments.service';
 import { IncompleteOrdersService } from './incomplete-orders.service';
@@ -640,6 +641,7 @@ export class OrdersController {
     private readonly storage: ObjectStorageService,
     private readonly orderRealtime: OrderRealtimeService,
     private readonly permissions: PermissionResolverService,
+    private readonly courierLive: CourierLiveTrackingService,
   ) {}
 
   private actor(user: AuthUserPayload) {
@@ -1019,6 +1021,19 @@ export class OrdersController {
   ) {
     this.orders.requireOrg(user.organizationId);
     return this.orders.getCourierTracking(user.organizationId!, idOrNumber);
+  }
+
+  @Get(':idOrNumber/courier/live')
+  @RequirePermissions('orders.view')
+  @ApiOperation({
+    summary: 'Live parcel tracking from Pathao / Carrybee (read-only)',
+  })
+  courierLiveTracking(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('idOrNumber') idOrNumber: string,
+  ) {
+    this.orders.requireOrg(user.organizationId);
+    return this.courierLive.getLiveTracking(user.organizationId!, idOrNumber);
   }
 
   @Get()

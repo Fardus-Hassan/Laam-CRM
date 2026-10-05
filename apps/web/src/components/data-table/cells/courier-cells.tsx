@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import type { CourierShopStats, OrderCourierStats } from '@laam/types';
 
 import { CourierSuccessRing } from '@/features/courier/components/courier-success-visuals';
@@ -25,6 +26,7 @@ export function DataTableCourierStats({
   compact = false,
   /** Bottom line (e.g. "carrybee · status · consignment") */
   meta,
+  footer,
 }: {
   shop?: CourierShopStats | null;
   network?: OrderCourierStats | null;
@@ -32,6 +34,8 @@ export function DataTableCourierStats({
   className?: string;
   compact?: boolean;
   meta?: string | null;
+  /** Rich bottom slot (replaces `meta` when provided). */
+  footer?: ReactNode;
 }) {
   const shopStats: CourierShopStats = shop ?? { to: 0, co: 0 };
   const net = network ?? courier ?? EMPTY_NETWORK;
@@ -40,7 +44,7 @@ export function DataTableCourierStats({
   const hasShop = shopStats.to > 0 || shopStats.co > 0;
   const metaText = meta?.trim() || undefined;
 
-  if (!hasNetwork && !hasShop && !metaText) {
+  if (!hasNetwork && !hasShop && !metaText && !footer) {
     return (
       <div className={cn('flex h-full w-full items-center', className)}>
         <span className="text-sm tabular-nums text-muted-foreground">—</span>
@@ -102,11 +106,15 @@ export function DataTableCourierStats({
         </div>
       </div>
 
-      {metaText ? (
-        <p className="truncate text-[10px] leading-snug text-muted-foreground" title={metaText}>
-          {metaText}
-        </p>
-      ) : null}
+      {footer ??
+        (metaText ? (
+          <p
+            className="truncate text-[10px] leading-snug text-muted-foreground"
+            title={metaText}
+          >
+            {metaText}
+          </p>
+        ) : null)}
     </div>
   );
 }
