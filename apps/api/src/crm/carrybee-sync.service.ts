@@ -154,6 +154,8 @@ export class CarrybeeSyncService implements OnModuleInit, OnModuleDestroy {
           courierConsignmentId: true,
           courierStatusSlug: true,
           courierStatus: true,
+          amount: true,
+          paymentStatus: true,
         },
       });
       if (!rows.length) break;
@@ -179,6 +181,8 @@ export class CarrybeeSyncService implements OnModuleInit, OnModuleDestroy {
       courierConsignmentId: string | null;
       courierStatusSlug: string | null;
       courierStatus: string | null;
+      amount?: number;
+      paymentStatus?: string | null;
     },
   ): Promise<{ updated: boolean }> {
     if (!order.courierConsignmentId) return { updated: false };
@@ -234,6 +238,19 @@ export class CarrybeeSyncService implements OnModuleInit, OnModuleDestroy {
           mapped.crmStatus as Parameters<OrdersService['updateStatus']>[2],
           { name: 'Carrybee sync' },
         );
+        // Carrybee "Paid" = COD settled to us; keep the payment record in step.
+        if (
+          mapped.crmStatus === 'completed' &&
+          order.paymentStatus !== 'paid' &&
+          order.amount != null
+        ) {
+          await this.orders.update(
+            organizationId,
+            order.id,
+            { paymentStatus: 'paid', paidAmount: order.amount },
+            { name: 'Carrybee sync' },
+          );
+        }
       } catch (err) {
         this.logger.warn(
           `CRM status map skipped for ${order.orderNumber}: ${

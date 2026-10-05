@@ -246,6 +246,47 @@ const STOCK_KEEP_DEDUCTED_STATUSES = new Set(['delivered', 'completed']);
 /** Customer return completed — restock inventory (manual approve = move to this status). */
 const STOCK_RETURN_RESTOCK_STATUSES = new Set(['returned']);
 
+/**
+ * A booked parcel is physically with the courier: hold / failed / lost /
+ * return-in-transit keep stock deducted. Only these (plus cancel / returned)
+ * put it back.
+ */
+const BOOKED_RESTOCK_ON_LEAVE_STATUSES = new Set([
+  'pending',
+  'pending_2',
+  'pending_3',
+]);
+
+/**
+ * Restock when cancelling, completing a return, or moving out of a stock-cut
+ * status back to draft-like statuses (e.g. confirmed → pending). Never on
+ * delivered/completed — inventory stays sold.
+ */
+export function shouldRestockOnStatusChange(input: {
+  prev: string;
+  next: string;
+  stockDeducted: boolean;
+  courierBooked: boolean;
+}): boolean {
+  const { prev, next, stockDeducted, courierBooked } = input;
+  if (!stockDeducted) return false;
+  if (next === 'cancelled') return true;
+  if (
+    STOCK_RETURN_RESTOCK_STATUSES.has(next) &&
+    !STOCK_RETURN_RESTOCK_STATUSES.has(prev)
+  ) {
+    return true;
+  }
+  return (
+    STOCK_CUT_STATUSES.has(prev) &&
+    !STOCK_CUT_STATUSES.has(next) &&
+    !STOCK_KEEP_DEDUCTED_STATUSES.has(next) &&
+    next !== 'pending_return' &&
+    next !== 'returned' &&
+    (!courierBooked || BOOKED_RESTOCK_ON_LEAVE_STATUSES.has(next))
+  );
+}
+
 const ROUTING_MODES: AssignmentMode[] = ['auto_split', 'specific_member'];
 const OPEN_ORDER_WORKLOAD_STATUSES = new Set([
   'pending',
@@ -3108,22 +3149,12 @@ export class OrdersService {
       STOCK_CUT_STATUSES.has(status) &&
       !STOCK_CUT_STATUSES.has(prev) &&
       !existing.stockDeductedAt;
-    // Restock when cancelling, completing a return, or moving out of a
-    // stock-cut status back to draft-like statuses (e.g. confirmed → pending).
-    // Do NOT restock on delivered/completed — inventory stays sold.
-    const leavingStockCut =
-      STOCK_CUT_STATUSES.has(prev) &&
-      !STOCK_CUT_STATUSES.has(status) &&
-      !STOCK_KEEP_DEDUCTED_STATUSES.has(status) &&
-      status !== 'pending_return' &&
-      status !== 'returned' &&
-      status !== 'cancelled';
-    const shouldRestock =
-      Boolean(existing.stockDeductedAt) &&
-      (status === 'cancelled' ||
-        (STOCK_RETURN_RESTOCK_STATUSES.has(status) &&
-          !STOCK_RETURN_RESTOCK_STATUSES.has(prev)) ||
-        leavingStockCut);
+    const shouldRestock = shouldRestockOnStatusChange({
+      prev,
+      next: status,
+      stockDeducted: Boolean(existing.stockDeductedAt),
+      courierBooked: Boolean(existing.courierConsignmentId),
+    });
 
     let cutWarehouseId: string | undefined;
     if (shouldCut) {

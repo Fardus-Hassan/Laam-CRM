@@ -26,7 +26,8 @@ export function normalizeBrandColorInput(
     return undefined;
   }
   const raw = input as Record<string, unknown>;
-  const legacyBg = typeof raw.sidebarBg === 'string' ? raw.sidebarBg : undefined;
+  const legacyBg =
+    typeof raw.sidebarBg === 'string' ? raw.sidebarBg : undefined;
   const next: Partial<BrandColors> = {};
   for (const key of [
     'primary',
@@ -106,6 +107,8 @@ export const sidebarNavLayoutSchema = z.object({
   childrenByFolderId: z.record(z.string(), z.array(z.string().min(1))),
   /** Hidden registry node ids (sidebar only; deep links still work). */
   hiddenIds: z.array(z.string().min(1)).default([]),
+  /** Default placements already applied once — later moves/removals by the org stick. */
+  seededIds: z.array(z.string().min(1)).optional(),
 });
 
 export type SidebarNavSection = z.infer<typeof sidebarNavSectionSchema>;
@@ -125,7 +128,9 @@ export type OrganizationBranding = z.infer<typeof organizationBrandingSchema>;
 
 export const updateOrganizationBrandingSchema = organizationBrandingSchema;
 
-export type UpdateOrganizationBranding = z.infer<typeof updateOrganizationBrandingSchema>;
+export type UpdateOrganizationBranding = z.infer<
+  typeof updateOrganizationBrandingSchema
+>;
 
 /** Public payload for login / unauthenticated tenant pages. */
 export const publicTenantBrandSchema = z.object({

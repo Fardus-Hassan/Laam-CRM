@@ -8,7 +8,14 @@ import type {
   CourierReadyListResponse,
   CourierSubmitItem,
 } from '@laam/types';
-import { CheckCircle2, Package, RefreshCw, Send, Truck, XCircle } from 'lucide-react';
+import {
+  CheckCircle2,
+  Package,
+  RefreshCw,
+  Send,
+  Truck,
+  XCircle,
+} from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Can } from '@/components/auth/can';
@@ -53,7 +60,10 @@ const EVENT_LABELS: Record<string, string> = {
   failed: 'Failed',
 };
 
-const STATUS_VARIANT: Record<string, 'success' | 'warning' | 'destructive' | 'secondary'> = {
+const STATUS_VARIANT: Record<
+  string,
+  'success' | 'warning' | 'destructive' | 'secondary'
+> = {
   active: 'success',
   inactive: 'secondary',
   error: 'destructive',
@@ -68,17 +78,22 @@ export function CourierHubPage() {
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const [submitting, setSubmitting] = React.useState(false);
   const [settlingId, setSettlingId] = React.useState<string | null>(null);
-  const [submitProvider, setSubmitProvider] = React.useState<CourierProvider>('pathao');
+  const [submitProvider, setSubmitProvider] =
+    React.useState<CourierProvider>('pathao');
 
   const [readyPage, setReadyPage] = React.useState(1);
   const [readyPageSize, setReadyPageSize] = React.useState(25);
   const [readySearch, setReadySearch] = React.useState('');
   const [readyDebouncedSearch, setReadyDebouncedSearch] = React.useState('');
   const [readyLoading, setReadyLoading] = React.useState(false);
-  const [readyList, setReadyList] = React.useState<CourierReadyListResponse | null>(null);
+  const [readyList, setReadyList] =
+    React.useState<CourierReadyListResponse | null>(null);
 
   React.useEffect(() => {
-    const t = window.setTimeout(() => setReadyDebouncedSearch(readySearch.trim()), 300);
+    const t = window.setTimeout(
+      () => setReadyDebouncedSearch(readySearch.trim()),
+      300,
+    );
     return () => window.clearTimeout(t);
   }, [readySearch]);
 
@@ -94,13 +109,17 @@ export function CourierHubPage() {
       setData(overview);
       setSubmitProvider((prev) => {
         const connected = new Set(
-          overview.accounts.filter((a) => a.status === 'active').map((a) => a.provider),
+          overview.accounts
+            .filter((a) => a.status === 'active')
+            .map((a) => a.provider),
         );
         if (connected.has(prev)) return prev;
         if (connected.has(overview.rules.defaultProvider)) {
           return overview.rules.defaultProvider;
         }
-        const first = overview.accounts.find((a) => a.status === 'active')?.provider;
+        const first = overview.accounts.find(
+          (a) => a.status === 'active',
+        )?.provider;
         return first ?? overview.rules.defaultProvider ?? 'pathao';
       });
     } catch (e) {
@@ -122,7 +141,9 @@ export function CourierHubPage() {
       setReadyList(list);
     } catch (e) {
       setReadyList(null);
-      toast.error(e instanceof Error ? e.message : 'Failed to load ready queue');
+      toast.error(
+        e instanceof Error ? e.message : 'Failed to load ready queue',
+      );
     } finally {
       setReadyLoading(false);
     }
@@ -190,10 +211,16 @@ export function CourierHubPage() {
     if (!selected.size || !data) return;
     setSubmitting(true);
     try {
-      const result = await courierApi.submitOrders([...selected], submitProvider);
+      const result = await courierApi.submitOrders(
+        [...selected],
+        submitProvider,
+      );
       setSelected(new Set());
       if (result.failed && result.failed > 0) {
-        toast.warning(result.message ?? `Booked ${result.submitted}, ${result.failed} failed`);
+        toast.warning(
+          result.message ??
+            `Booked ${result.submitted}, ${result.failed} failed`,
+        );
       } else {
         toast.success(result.message ?? `Booked ${result.submitted} order(s)`);
       }
@@ -209,7 +236,7 @@ export function CourierHubPage() {
     setSettlingId(orderId);
     try {
       await courierApi.settleCod(orderId);
-      toast.success(`Settled ${orderNumber}`);
+      toast.success(`${orderNumber} paid — order completed`);
       await refreshOverview();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Settlement failed');
@@ -235,8 +262,18 @@ export function CourierHubPage() {
     >
       <div className={ORDER_PAGE_GAP}>
         <div className="flex justify-end">
-          <Button type="button" size="sm" variant="outline" onClick={() => void refreshAll()}>
-            <RefreshCw className={cn('size-4', (loading || readyLoading) && 'animate-spin')} />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void refreshAll()}
+          >
+            <RefreshCw
+              className={cn(
+                'size-4',
+                (loading || readyLoading) && 'animate-spin',
+              )}
+            />
             Refresh
           </Button>
         </div>
@@ -294,17 +331,23 @@ export function CourierHubPage() {
                       <p className="text-sm font-medium">
                         {acc.label}
                         {acc.isDefault ? (
-                          <Badge variant="secondary" className="ml-2 text-[10px]">
+                          <Badge
+                            variant="secondary"
+                            className="ml-2 text-[10px]"
+                          >
                             Default
                           </Badge>
                         ) : null}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {acc.consignmentsToday} today · {acc.successRate}% success
+                        {acc.consignmentsToday} today · {acc.successRate}%
+                        success
                       </p>
                     </div>
                   </div>
-                  <Badge variant={STATUS_VARIANT[acc.status] ?? 'secondary'}>{acc.status}</Badge>
+                  <Badge variant={STATUS_VARIANT[acc.status] ?? 'secondary'}>
+                    {acc.status}
+                  </Badge>
                 </div>
               ))}
               {!loading && data && data.accounts.length === 0 ? (
@@ -321,7 +364,9 @@ export function CourierHubPage() {
               {data ? (
                 <p className="text-xs text-muted-foreground">
                   Default: {data.rules.defaultProvider} · COD{' '}
-                  {data.rules.codEnabled ? `on (${data.rules.codChargePercent}%)` : 'off'}
+                  {data.rules.codEnabled
+                    ? `on (${data.rules.codChargePercent}%)`
+                    : 'off'}
                 </p>
               ) : null}
             </CardContent>
@@ -332,7 +377,10 @@ export function CourierHubPage() {
               <CardTitle className="text-sm">Tracking inbox</CardTitle>
             </CardHeader>
             <CardContent
-              className={cn(ORDER_SECTION_BODY_CLASS, 'max-h-80 space-y-2 overflow-y-auto')}
+              className={cn(
+                ORDER_SECTION_BODY_CLASS,
+                'max-h-80 space-y-2 overflow-y-auto',
+              )}
             >
               {data?.inbox.map((ev) => (
                 <button
@@ -369,7 +417,8 @@ export function CourierHubPage() {
               ))}
               {!loading && data && data.inbox.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  No courier tracking events yet. Book an order to see updates here.
+                  No courier tracking events yet. Book an order to see updates
+                  here.
                 </p>
               ) : null}
             </CardContent>
@@ -391,7 +440,9 @@ export function CourierHubPage() {
                   <select
                     className="h-8 rounded-md border bg-background px-2 text-sm text-foreground"
                     value={submitProvider}
-                    onChange={(e) => setSubmitProvider(e.target.value as CourierProvider)}
+                    onChange={(e) =>
+                      setSubmitProvider(e.target.value as CourierProvider)
+                    }
                     disabled={submitting || !data?.accounts.length}
                   >
                     {(data?.accounts.length
@@ -414,7 +465,9 @@ export function CourierHubPage() {
                   onClick={() => void handleSubmit()}
                 >
                   <Send className="size-4" />
-                  {submitting ? 'Submitting…' : `Submit ${selected.size || ''}`.trim()}
+                  {submitting
+                    ? 'Submitting…'
+                    : `Submit ${selected.size || ''}`.trim()}
                 </Button>
               </div>
             </Can>
@@ -451,7 +504,9 @@ export function CourierHubPage() {
                           className="size-4"
                           checked={allPageSelected}
                           ref={(el) => {
-                            if (el) el.indeterminate = somePageSelected && !allPageSelected;
+                            if (el)
+                              el.indeterminate =
+                                somePageSelected && !allPageSelected;
                           }}
                           onChange={() => togglePage(readyItems)}
                           disabled={readyItems.length === 0}
@@ -565,7 +620,9 @@ export function CourierHubPage() {
                     size="sm"
                     variant="outline"
                     disabled={settlingId === ev.orderId}
-                    onClick={() => void handleSettle(ev.orderId, ev.orderNumber)}
+                    onClick={() =>
+                      void handleSettle(ev.orderId, ev.orderNumber)
+                    }
                   >
                     {settlingId === ev.orderId ? 'Saving…' : 'Mark paid'}
                   </Button>
@@ -573,7 +630,9 @@ export function CourierHubPage() {
               </div>
             ))}
             {!loading && pendingSettlement.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No COD collections pending settlement.</p>
+              <p className="text-sm text-muted-foreground">
+                No COD collections pending settlement.
+              </p>
             ) : null}
           </CardContent>
         </Card>

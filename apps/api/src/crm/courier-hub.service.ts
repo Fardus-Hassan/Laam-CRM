@@ -15,9 +15,7 @@ import type {
 
 import type { ActorLabel } from '../common/actor.util';
 import { PrismaService } from '../prisma/prisma.service';
-import {
-  formatCourierBookError,
-} from './courier-book-error.util';
+import { formatCourierBookError } from './courier-book-error.util';
 import { CourierIntegrationsService } from './courier-integrations.service';
 import { OrdersService } from './orders.service';
 import { NotificationsService } from './notifications.service';
@@ -30,9 +28,18 @@ const READY_STATUSES = new Set([
   'processing',
   'processing_2',
 ]);
-const IN_TRANSIT_STATUSES = new Set(['in_courier', 'processing', 'processing_2']);
+const IN_TRANSIT_STATUSES = new Set([
+  'in_courier',
+  'processing',
+  'processing_2',
+]);
 const DELIVERED_STATUSES = new Set(['delivered', 'completed']);
-const FAILED_STATUSES = new Set(['cancelled', 'returned', 'rts_carrybee', 'failed']);
+const FAILED_STATUSES = new Set([
+  'cancelled',
+  'returned',
+  'rts_carrybee',
+  'failed',
+]);
 
 function startOfTodayUtc(): Date {
   const d = new Date();
@@ -57,7 +64,9 @@ export class CourierHubService {
     private readonly notifications: NotificationsService,
   ) {}
 
-  requireOrg(organizationId: string | null | undefined): asserts organizationId is string {
+  requireOrg(
+    organizationId: string | null | undefined,
+  ): asserts organizationId is string {
     if (!organizationId) {
       throw new BadRequestException('Organization required');
     }
@@ -80,7 +89,10 @@ export class CourierHubService {
     pageSize: number;
   }> {
     const page = Math.max(1, Math.floor(query.page ?? 1));
-    const pageSize = Math.min(1000, Math.max(1, Math.floor(query.pageSize ?? 25)));
+    const pageSize = Math.min(
+      1000,
+      Math.max(1, Math.floor(query.pageSize ?? 25)),
+    );
     const search = query.search?.trim() ?? '';
 
     const where = {
@@ -88,11 +100,28 @@ export class CourierHubService {
       ...(search
         ? {
             OR: [
-              { orderNumber: { contains: search, mode: 'insensitive' as const } },
-              { customerName: { contains: search, mode: 'insensitive' as const } },
-              { customerPhone: { contains: search, mode: 'insensitive' as const } },
+              {
+                orderNumber: { contains: search, mode: 'insensitive' as const },
+              },
+              {
+                customerName: {
+                  contains: search,
+                  mode: 'insensitive' as const,
+                },
+              },
+              {
+                customerPhone: {
+                  contains: search,
+                  mode: 'insensitive' as const,
+                },
+              },
               { district: { contains: search, mode: 'insensitive' as const } },
-              { shippingArea: { contains: search, mode: 'insensitive' as const } },
+              {
+                shippingArea: {
+                  contains: search,
+                  mode: 'insensitive' as const,
+                },
+              },
             ],
           }
         : {}),
@@ -137,72 +166,83 @@ export class CourierHubService {
     userId?: string | null,
   ): Promise<CourierOverview> {
     const today = startOfTodayUtc();
-    const [pathao, carrybee, readyCount, bookedToday, inTransit, deliveredToday, failedToday, recentBooked] =
-      await Promise.all([
-        this.integrations.getPathaoPublic(organizationId),
-        this.integrations.getCarrybeePublic(organizationId),
-        this.readyCount(organizationId),
-        this.prisma.order.count({
-          where: {
-            organizationId,
-            deletedAt: null,
-            courierBookedAt: { gte: today },
-          },
-        }),
-        this.prisma.order.count({
-          where: {
-            organizationId,
-            deletedAt: null,
-            courierConsignmentId: { not: null },
-            status: { in: [...IN_TRANSIT_STATUSES] },
-          },
-        }),
-        this.prisma.order.count({
-          where: {
-            organizationId,
-            deletedAt: null,
-            status: { in: [...DELIVERED_STATUSES] },
-            OR: [
-              { courierStatusSyncedAt: { gte: today } },
-              { updatedAt: { gte: today }, courierConsignmentId: { not: null } },
-            ],
-          },
-        }),
-        this.prisma.order.count({
-          where: {
-            organizationId,
-            deletedAt: null,
-            status: { in: [...FAILED_STATUSES] },
-            courierConsignmentId: { not: null },
-            updatedAt: { gte: today },
-          },
-        }),
-        this.prisma.order.findMany({
-          where: {
-            organizationId,
-            deletedAt: null,
-            courierConsignmentId: { not: null },
-          },
-          orderBy: [{ courierStatusSyncedAt: 'desc' }, { courierBookedAt: 'desc' }],
-          take: 40,
-          select: {
-            id: true,
-            orderNumber: true,
-            customerName: true,
-            status: true,
-            courierProvider: true,
-            courierConsignmentId: true,
-            courierStatus: true,
-            courierStatusSlug: true,
-            courierBookedAt: true,
-            courierStatusSyncedAt: true,
-            paymentStatus: true,
-            paymentMethod: true,
-            amount: true,
-            paidAmount: true,
-          },
-        }),
-      ]);
+    const [
+      pathao,
+      carrybee,
+      readyCount,
+      bookedToday,
+      inTransit,
+      deliveredToday,
+      failedToday,
+      recentBooked,
+    ] = await Promise.all([
+      this.integrations.getPathaoPublic(organizationId),
+      this.integrations.getCarrybeePublic(organizationId),
+      this.readyCount(organizationId),
+      this.prisma.order.count({
+        where: {
+          organizationId,
+          deletedAt: null,
+          courierBookedAt: { gte: today },
+        },
+      }),
+      this.prisma.order.count({
+        where: {
+          organizationId,
+          deletedAt: null,
+          courierConsignmentId: { not: null },
+          status: { in: [...IN_TRANSIT_STATUSES] },
+        },
+      }),
+      this.prisma.order.count({
+        where: {
+          organizationId,
+          deletedAt: null,
+          status: { in: [...DELIVERED_STATUSES] },
+          OR: [
+            { courierStatusSyncedAt: { gte: today } },
+            { updatedAt: { gte: today }, courierConsignmentId: { not: null } },
+          ],
+        },
+      }),
+      this.prisma.order.count({
+        where: {
+          organizationId,
+          deletedAt: null,
+          status: { in: [...FAILED_STATUSES] },
+          courierConsignmentId: { not: null },
+          updatedAt: { gte: today },
+        },
+      }),
+      this.prisma.order.findMany({
+        where: {
+          organizationId,
+          deletedAt: null,
+          courierConsignmentId: { not: null },
+        },
+        orderBy: [
+          { courierStatusSyncedAt: 'desc' },
+          { courierBookedAt: 'desc' },
+        ],
+        take: 40,
+        select: {
+          id: true,
+          orderNumber: true,
+          customerName: true,
+          status: true,
+          courierProvider: true,
+          courierConsignmentId: true,
+          courierStatus: true,
+          courierStatusSlug: true,
+          courierBookedAt: true,
+          courierStatusSyncedAt: true,
+          paymentStatus: true,
+          paymentMethod: true,
+          amount: true,
+          paidAmount: true,
+        },
+      }),
+    ]);
 
     const pathaoConnected = pathao.enabled && pathao.hasCredentials;
     const carrybeeConnected = carrybee.enabled && carrybee.hasCredentials;
@@ -224,9 +264,16 @@ export class CourierHubService {
             ? 'error'
             : 'active',
         isDefault: defaultProvider === 'pathao',
-        apiKeyMasked: maskSecret(pathao.clientIdMasked ?? (pathao.storeId != null ? String(pathao.storeId) : null)),
+        apiKeyMasked: maskSecret(
+          pathao.clientIdMasked ??
+            (pathao.storeId != null ? String(pathao.storeId) : null),
+        ),
         lastSyncAt: pathao.lastSyncAt ?? undefined,
-        consignmentsToday: await this.consignmentsToday(organizationId, 'pathao', today),
+        consignmentsToday: await this.consignmentsToday(
+          organizationId,
+          'pathao',
+          today,
+        ),
         successRate: await this.successRate(organizationId, 'pathao'),
       });
     }
@@ -234,7 +281,10 @@ export class CourierHubService {
       accounts.push({
         id: 'carrybee',
         provider: 'carrybee',
-        label: carrybee.environment === 'live' ? 'Carrybee Live' : 'Carrybee Sandbox',
+        label:
+          carrybee.environment === 'live'
+            ? 'Carrybee Live'
+            : 'Carrybee Sandbox',
         status: !carrybeeConnected
           ? 'inactive'
           : carrybee.lastError
@@ -242,10 +292,15 @@ export class CourierHubService {
             : 'active',
         isDefault: defaultProvider === 'carrybee',
         apiKeyMasked: maskSecret(
-          carrybee.clientIdMasked ?? (carrybee.storeId != null ? String(carrybee.storeId) : null),
+          carrybee.clientIdMasked ??
+            (carrybee.storeId != null ? String(carrybee.storeId) : null),
         ),
         lastSyncAt: carrybee.lastSyncAt ?? undefined,
-        consignmentsToday: await this.consignmentsToday(organizationId, 'carrybee', today),
+        consignmentsToday: await this.consignmentsToday(
+          organizationId,
+          'carrybee',
+          today,
+        ),
         successRate: await this.successRate(organizationId, 'carrybee'),
       });
     }
@@ -383,7 +438,9 @@ export class CourierHubService {
       throw new BadRequestException('Order has no courier booking');
     }
     if (!DELIVERED_STATUSES.has(order.status)) {
-      throw new BadRequestException('Settle COD only after the order is delivered');
+      throw new BadRequestException(
+        'Settle COD only after the order is delivered',
+      );
     }
 
     await this.orders.update(
@@ -395,6 +452,14 @@ export class CourierHubService {
       },
       actor,
     );
+    if (order.status === 'delivered') {
+      await this.orders.updateStatus(
+        organizationId,
+        order.id,
+        'completed',
+        actor,
+      );
+    }
 
     this.notifications.notifySafe({
       organizationId,
@@ -437,7 +502,10 @@ export class CourierHubService {
     });
   }
 
-  private async successRate(organizationId: string, provider: string): Promise<number> {
+  private async successRate(
+    organizationId: string,
+    provider: string,
+  ): Promise<number> {
     const [delivered, total] = await Promise.all([
       this.prisma.order.count({
         where: {
@@ -476,9 +544,16 @@ export class CourierHubService {
   }): CourierInboxEvent {
     const provider = (row.courierProvider ?? 'pathao') as CourierProvider;
     const consignmentId = row.courierConsignmentId ?? '—';
-    const type = this.mapEventType(row.status, row.courierStatusSlug, row.paymentStatus);
-    const createdAt =
-      (row.courierStatusSyncedAt ?? row.courierBookedAt ?? new Date()).toISOString();
+    const type = this.mapEventType(
+      row.status,
+      row.courierStatusSlug,
+      row.paymentStatus,
+    );
+    const createdAt = (
+      row.courierStatusSyncedAt ??
+      row.courierBookedAt ??
+      new Date()
+    ).toISOString();
     const message =
       row.courierStatus?.trim() ||
       (type === 'submitted'
@@ -513,11 +588,19 @@ export class CourierHubService {
       if (paymentStatus === 'paid') return 'cod_collected';
       return 'delivered';
     }
-    if (FAILED_STATUSES.has(status) || s.includes('return') || s.includes('fail')) {
+    if (
+      FAILED_STATUSES.has(status) ||
+      s.includes('return') ||
+      s.includes('fail')
+    ) {
       return 'returned';
     }
     if (s.includes('pick')) return 'picked';
-    if (status === 'in_courier' || s.includes('transit') || s.includes('in_courier')) {
+    if (
+      status === 'in_courier' ||
+      s.includes('transit') ||
+      s.includes('in_courier')
+    ) {
       return 'in_transit';
     }
     return 'submitted';
