@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import type {
   AttendanceLeaveDayMeta,
   BulkReviewLeaveRequestsPayload,
@@ -76,7 +77,9 @@ export class LeaveService {
   private async resolveLeaveEmployeeScope(
     organizationId: string,
     actorUserId?: string,
-  ): Promise<{ unrestricted: true } | { unrestricted: false; employeeIds: string[] }> {
+  ): Promise<
+    { unrestricted: true } | { unrestricted: false; employeeIds: string[] }
+  > {
     if (!actorUserId) {
       return { unrestricted: false, employeeIds: [] };
     }
@@ -97,7 +100,9 @@ export class LeaveService {
     };
   }
 
-  requireOrg(organizationId: string | null | undefined): asserts organizationId is string {
+  requireOrg(
+    organizationId: string | null | undefined,
+  ): asserts organizationId is string {
     if (!organizationId) throw new BadRequestException('Organization required');
   }
 
@@ -224,7 +229,9 @@ export class LeaveService {
   }
 
   async ensureDefaultTypes(organizationId: string): Promise<void> {
-    const count = await this.prisma.leaveType.count({ where: { organizationId } });
+    const count = await this.prisma.leaveType.count({
+      where: { organizationId },
+    });
     if (count > 0) return;
     await this.prisma.leaveType.createMany({
       data: DEFAULT_LEAVE_TYPES.map((t) => ({
@@ -305,7 +312,9 @@ export class LeaveService {
             ? { maxCarryForwardDays: payload.maxCarryForwardDays }
             : {}),
           ...(payload.isPaid !== undefined ? { isPaid: payload.isPaid } : {}),
-          ...(payload.isActive !== undefined ? { isActive: payload.isActive } : {}),
+          ...(payload.isActive !== undefined
+            ? { isActive: payload.isActive }
+            : {}),
           ...(payload.sortOrder !== undefined
             ? { sortOrder: payload.sortOrder }
             : {}),
@@ -336,20 +345,22 @@ export class LeaveService {
       entityId: row.id,
       action: 'updated',
       label: `Leave type updated — ${row.name}`,
-      description: [
-        payload.daysPerYear !== undefined &&
-        payload.daysPerYear !== existing.daysPerYear
-          ? `days/year ${existing.daysPerYear} → ${payload.daysPerYear}`
-          : null,
-        payload.isActive !== undefined && payload.isActive !== existing.isActive
-          ? `active ${existing.isActive} → ${payload.isActive}`
-          : null,
-        payload.isPaid !== undefined && payload.isPaid !== existing.isPaid
-          ? `paid ${existing.isPaid} → ${payload.isPaid}`
-          : null,
-      ]
-        .filter(Boolean)
-        .join('; ') || null,
+      description:
+        [
+          payload.daysPerYear !== undefined &&
+          payload.daysPerYear !== existing.daysPerYear
+            ? `days/year ${existing.daysPerYear} → ${payload.daysPerYear}`
+            : null,
+          payload.isActive !== undefined &&
+          payload.isActive !== existing.isActive
+            ? `active ${existing.isActive} → ${payload.isActive}`
+            : null,
+          payload.isPaid !== undefined && payload.isPaid !== existing.isPaid
+            ? `paid ${existing.isPaid} → ${payload.isPaid}`
+            : null,
+        ]
+          .filter(Boolean)
+          .join('; ') || null,
       actorUserId,
     });
 
@@ -387,7 +398,9 @@ export class LeaveService {
     });
   }
 
-  private async actorName(userId: string | null | undefined): Promise<string | null> {
+  private async actorName(
+    userId: string | null | undefined,
+  ): Promise<string | null> {
     if (!userId) return null;
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -435,9 +448,13 @@ export class LeaveService {
     fromDate: string,
     toDate: string,
   ): Promise<(date: string) => boolean> {
-    const isRest = await loadRestDayCheck(this.prisma, organizationId, fromDate, toDate, [
-      employeeId,
-    ]);
+    const isRest = await loadRestDayCheck(
+      this.prisma,
+      organizationId,
+      fromDate,
+      toDate,
+      [employeeId],
+    );
     return (date) => isRest(employeeId, date);
   }
 
@@ -579,7 +596,9 @@ export class LeaveService {
         if (!balance) continue;
         await client.leaveBalance.update({
           where: key,
-          data: { usedDays: Math.max(0, quantizeLeaveDays(balance.usedDays - amount)) },
+          data: {
+            usedDays: Math.max(0, quantizeLeaveDays(balance.usedDays - amount)),
+          },
         });
       }
     }
@@ -757,7 +776,11 @@ export class LeaveService {
         : {};
 
     if (options.employeeId) {
-      await this.ensureBalancesForEmployee(organizationId, options.employeeId, year);
+      await this.ensureBalancesForEmployee(
+        organizationId,
+        options.employeeId,
+        year,
+      );
     }
     // Do not eagerly seed balances for every active employee on list/KPI loads.
     // Rows are created on leave request, type setup, or single-employee ensure above.
@@ -854,9 +877,7 @@ export class LeaveService {
       organizationId,
       year,
       employee: { isActive: true },
-      ...(!scope.unrestricted
-        ? { employeeId: { in: scope.employeeIds } }
-        : {}),
+      ...(!scope.unrestricted ? { employeeId: { in: scope.employeeIds } } : {}),
     };
 
     const [agg, balanceRows] = await Promise.all([
@@ -883,7 +904,10 @@ export class LeaveService {
     };
   }
 
-  async listMyBalances(organizationId: string, userId: string): Promise<LeaveBalance[]> {
+  async listMyBalances(
+    organizationId: string,
+    userId: string,
+  ): Promise<LeaveBalance[]> {
     const employee = await this.prisma.attendanceEmployee.findFirst({
       where: { organizationId, userId, isActive: true },
     });
@@ -937,7 +961,9 @@ export class LeaveService {
     // Allow past dates (backfill) but block far-future spam beyond 1 year
     const maxDate = `${Number(today.slice(0, 4)) + 1}${today.slice(4)}`;
     if (payload.fromDate > maxDate) {
-      throw new BadRequestException('Leave start date is too far in the future');
+      throw new BadRequestException(
+        'Leave start date is too far in the future',
+      );
     }
 
     const dayPart = payload.dayPart ?? 'full';
@@ -1100,12 +1126,11 @@ export class LeaveService {
     if (!options.actorUserId && !options.asSelf) {
       return emptyResult();
     }
-    const canManage =
-      options.asSelf
-        ? true
-        : options.actorUserId
-          ? await this.actorCanManageLeave(options.actorUserId)
-          : false;
+    const canManage = options.asSelf
+      ? true
+      : options.actorUserId
+        ? await this.actorCanManageLeave(options.actorUserId)
+        : false;
     // Managers review reports only (not their own leave) in the HR inbox.
     if (
       !canManage &&
@@ -1164,19 +1189,53 @@ export class LeaveService {
         : {}),
     };
 
-    const [total, rows] = await Promise.all([
-      this.prisma.leaveRequest.count({ where }),
+    const include = {
+      employee: { select: { name: true, devicePin: true } },
+      leaveType: { select: { name: true, code: true } },
+    };
+    const skip = paginate ? (page - 1) * pageSize : 0;
+    const take = paginate ? pageSize : 500;
+    const findPage = (
+      pageWhere: Prisma.LeaveRequestWhereInput,
+      pageSkip: number,
+      pageTake: number,
+    ) =>
       this.prisma.leaveRequest.findMany({
-        where,
-        include: {
-          employee: { select: { name: true, devicePin: true } },
-          leaveType: { select: { name: true, code: true } },
-        },
-        orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
-        skip: paginate ? (page - 1) * pageSize : 0,
-        take: paginate ? pageSize : 500,
-      }),
-    ]);
+        where: pageWhere,
+        include,
+        orderBy: { createdAt: 'desc' },
+        skip: pageSkip,
+        take: pageTake,
+      });
+
+    let total: number;
+    let rows: Awaited<ReturnType<typeof findPage>>;
+    if (options.status && options.status !== 'all') {
+      [total, rows] = await Promise.all([
+        this.prisma.leaveRequest.count({ where }),
+        findPage(where, skip, take),
+      ]);
+    } else {
+      // Pending first (needs action), then the rest — newest first within each.
+      const pendingWhere = { ...where, status: 'pending' };
+      const [allCount, pendingCount] = await Promise.all([
+        this.prisma.leaveRequest.count({ where }),
+        this.prisma.leaveRequest.count({ where: pendingWhere }),
+      ]);
+      total = allCount;
+      const pendingRows =
+        skip < pendingCount ? await findPage(pendingWhere, skip, take) : [];
+      const remaining = take - pendingRows.length;
+      const restRows =
+        remaining > 0
+          ? await findPage(
+              { ...where, status: { not: 'pending' } },
+              Math.max(0, skip - pendingCount),
+              remaining,
+            )
+          : [];
+      rows = [...pendingRows, ...restRows];
+    }
     const items = rows.map((r) => this.mapRequest(r));
     if (!paginate) return items;
     return { items, total, page, pageSize };
@@ -1284,14 +1343,29 @@ export class LeaveService {
         );
       }
       if (decision === 'rejected') {
-        return this.finalizeReject(organizationId, current, reviewerUserId, payload);
+        return this.finalizeReject(
+          organizationId,
+          current,
+          reviewerUserId,
+          payload,
+        );
       }
       // Manager approve → HR queue. HR (leave.manage) may final-approve in one step
       // even when they are also the assigned line manager.
       if (canManageLeave) {
-        return this.finalizeApprove(organizationId, current, reviewerUserId, payload);
+        return this.finalizeApprove(
+          organizationId,
+          current,
+          reviewerUserId,
+          payload,
+        );
       }
-      return this.advanceManagerToHr(organizationId, current, reviewerUserId, payload);
+      return this.advanceManagerToHr(
+        organizationId,
+        current,
+        reviewerUserId,
+        payload,
+      );
     }
 
     if (current.status === 'pending') {
@@ -1299,9 +1373,19 @@ export class LeaveService {
         throw new BadRequestException('Only HR can approve this leave request');
       }
       if (decision === 'rejected') {
-        return this.finalizeReject(organizationId, current, reviewerUserId, payload);
+        return this.finalizeReject(
+          organizationId,
+          current,
+          reviewerUserId,
+          payload,
+        );
       }
-      return this.finalizeApprove(organizationId, current, reviewerUserId, payload);
+      return this.finalizeApprove(
+        organizationId,
+        current,
+        reviewerUserId,
+        payload,
+      );
     }
 
     throw new BadRequestException('Only pending requests can be reviewed');
@@ -1402,7 +1486,10 @@ export class LeaveService {
         },
         'Leave request was already reviewed',
       );
-      const reserved = await this.resolveRequestDaysByYear(organizationId, current);
+      const reserved = await this.resolveRequestDaysByYear(
+        organizationId,
+        current,
+      );
       await this.adjustPendingDays(
         tx,
         organizationId,
@@ -1488,8 +1575,7 @@ export class LeaveService {
         'Leave request was already reviewed',
       );
 
-      const reserved =
-        daysByYearFromJson(current.daysByYear) ?? byYear;
+      const reserved = daysByYearFromJson(current.daysByYear) ?? byYear;
       await this.adjustPendingDays(
         tx,
         organizationId,
@@ -1608,7 +1694,9 @@ export class LeaveService {
         reviewNote: 'Cancelled by employee',
       });
     }
-    throw new BadRequestException('Only pending or future approved leave can be cancelled');
+    throw new BadRequestException(
+      'Only pending or future approved leave can be cancelled',
+    );
   }
 
   async revokeApprovedRequest(
@@ -1909,7 +1997,11 @@ export class LeaveService {
         ? { employeeId: { in: scope.employeeIds } }
         : {};
 
-    if (!scope.unrestricted && scope.employeeIds.length === 0 && !options.employeeId) {
+    if (
+      !scope.unrestricted &&
+      scope.employeeIds.length === 0 &&
+      !options.employeeId
+    ) {
       return items;
     }
 
@@ -1951,7 +2043,9 @@ export class LeaveService {
     }
 
     return items.sort((a, b) =>
-      a.date === b.date ? a.kind.localeCompare(b.kind) : a.date.localeCompare(b.date),
+      a.date === b.date
+        ? a.kind.localeCompare(b.kind)
+        : a.date.localeCompare(b.date),
     );
   }
 
@@ -2073,7 +2167,8 @@ export class LeaveService {
     next: LeaveDayPart,
   ): LeaveDayPart {
     if (!existing) return next;
-    if (existing === 'full' || next === 'full' || existing !== next) return 'full';
+    if (existing === 'full' || next === 'full' || existing !== next)
+      return 'full';
     return existing;
   }
 
@@ -2083,13 +2178,19 @@ export class LeaveService {
   ): AttendanceLeaveDayMeta {
     if (!existing) return next;
     // Approved wins over pending for display + payroll-facing status.
-    if (existing.requestStatus === 'approved' && next.requestStatus === 'pending') {
+    if (
+      existing.requestStatus === 'approved' &&
+      next.requestStatus === 'pending'
+    ) {
       return {
         ...existing,
         dayPart: this.mergeLeaveDayPart(existing.dayPart, next.dayPart),
       };
     }
-    if (existing.requestStatus === 'pending' && next.requestStatus === 'approved') {
+    if (
+      existing.requestStatus === 'pending' &&
+      next.requestStatus === 'approved'
+    ) {
       return {
         ...next,
         dayPart: this.mergeLeaveDayPart(existing.dayPart, next.dayPart),
@@ -2152,7 +2253,9 @@ export class LeaveService {
     for (const leave of leaves) {
       const part = this.normalizeDayPart(leave.dayPart);
       const requestStatus =
-        leave.status === 'approved' ? ('approved' as const) : ('pending' as const);
+        leave.status === 'approved'
+          ? ('approved' as const)
+          : ('pending' as const);
       const meta: AttendanceLeaveDayMeta = {
         dayPart: part,
         leaveTypeName: leave.leaveType.name,
@@ -2166,7 +2269,10 @@ export class LeaveService {
         leave.fromDate < from ? from : leave.fromDate,
         leave.toDate > to ? to : leave.toDate,
       )) {
-        metaByDate.set(date, this.mergeLeaveDayMeta(metaByDate.get(date), meta));
+        metaByDate.set(
+          date,
+          this.mergeLeaveDayMeta(metaByDate.get(date), meta),
+        );
         // Approved-only map for status / payroll (pending never marks day as leave).
         if (requestStatus === 'approved') {
           byDate.set(date, this.mergeLeaveDayPart(byDate.get(date), part));
@@ -2265,7 +2371,10 @@ export class LeaveService {
     }
     if (employee.employeeCode?.trim()) {
       const code = payload.employeeCode?.trim() || '';
-      if (!code || code.toLowerCase() !== employee.employeeCode.trim().toLowerCase()) {
+      if (
+        !code ||
+        code.toLowerCase() !== employee.employeeCode.trim().toLowerCase()
+      ) {
         throw new BadRequestException('Employee code does not match this PIN');
       }
     }
