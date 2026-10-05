@@ -13,6 +13,7 @@ import type {
   IncompleteResolvedVia,
   OrgRoutingConfig,
   OrgRoutingMode,
+  OrgStatusRoutingRule,
   OrderCourierStats,
   OrderCourierTracking,
   OrderAgentSummary,
@@ -29,10 +30,12 @@ import type {
 import {
   INCOMPLETE_ORDER_STATUS,
   incompleteReasonSchema,
+  orgStatusRoutingRuleSchema,
   UNASSIGNED_EMPLOYEE_FILTER,
 } from '@laam/types';
 
 import type { ActorLabel } from '../common/actor.util';
+import { assignedToUserWhere } from '../common/order-access-acl';
 import { clampPageSize } from '../common/pagination';
 import { resolveZonedDateFilter } from '../common/zoned-date-range';
 import { Prisma } from '@prisma/client';
@@ -104,7 +107,10 @@ export type OrderListFilterQuery = Partial<OrderListQuery> & {
   dateTo?: string;
   /** When set, narrow results to these status slugs (role ACL). */
   allowedStatusSlugs?: string[];
+  /** Role "assigned only": rows where this user is the sales or logistic assignee. */
+  visibleToUserId?: string;
 };
+
 
 export type CreateOrderInput = CreateOrderPayload & {
   altMobile?: string;
@@ -466,6 +472,8 @@ export class OrdersService {
     scope: RoutingScope,
     pool: Array<{ id: string; name: string; teamId: string | null }>,
     loadMemo?: Map<string, number>,
+    /** Also count these statuses as workload (status rules, e.g. incomplete). */
+    extraWorkloadStatuses: string[] = [],
   ): Promise<{ userId: string; userName: string } | null> {
     if (!pool.length) return null;
     const ids = pool.map((m) => m.id);
@@ -477,7 +485,14 @@ export class OrdersService {
               organizationId,
               deletedAt: null,
               assignedUserId: { in: ids },
-              status: { in: [...OPEN_ORDER_WORKLOAD_STATUSES] },
+              status: {
+                in: [
+                  ...new Set([
+                    ...OPEN_ORDER_WORKLOAD_STATUSES,
+                    ...extraWorkloadStatuses,
+                  ]),
+                ],
+              },
             },
             _count: { _all: true },
           })
@@ -517,9 +532,15 @@ export class OrdersService {
     return { userId: pick.id, userName: pick.name };
   }
 
+  private parseStatusRules(raw: unknown): OrgStatusRoutingRule[] {
+    const parsed = orgStatusRoutingRuleSchema.array().safeParse(raw);
+    return parsed.success ? parsed.data : [];
+  }
+
   async getRoutingConfig(organizationId: string): Promise<OrgRoutingConfig> {
     const cfg = await this.getOrCreateRoutingConfig(organizationId);
     return {
+      statusRules: this.parseStatusRules(cfg.statusRules),
       orderRouting: {
         mode: this.normalizeRoutingMode(cfg.orderMode),
         teamIds: cfg.orderTeamIds ?? [],
@@ -592,9 +613,47 @@ export class OrdersService {
       'Courier routing',
     );
 
+    let statusRules: OrgStatusRoutingRule[] | undefined;
+    if (input.statusRules !== undefined) {
+      statusRules = [];
+      const seen = new Set<string>();
+      for (const rule of input.statusRules) {
+        const status = rule.status?.trim();
+        if (!status) throw new BadRequestException('Status rule needs a status');
+        if (seen.has(status)) {
+          throw new BadRequestException(`Duplicate routing rule for ${status}`);
+        }
+        if (!(await this.orgOrderStatuses.isValidStatus(organizationId, status))) {
+          throw new BadRequestException(`Invalid order status: ${status}`);
+        }
+        seen.add(status);
+        const mode = this.normalizeRoutingMode(rule.mode);
+        const teamIds = this.normalizeTeamIds(rule.teamIds);
+        if (mode === 'auto_split' && !teamIds.length) {
+          throw new BadRequestException(
+            `Select at least one team for ${status} auto split`,
+          );
+        }
+        const assigneeUserId =
+          mode === 'specific_member'
+            ? await validateMember(teamIds, rule.assigneeUserId, status)
+            : null;
+        if (mode === 'specific_member' && !assigneeUserId) {
+          throw new BadRequestException(`Select a member for ${status}`);
+        }
+        statusRules.push({
+          status,
+          mode,
+          teamIds,
+          ...(assigneeUserId ? { assigneeUserId } : {}),
+        });
+      }
+    }
+
     await this.prisma.orgRoutingConfig.update({
       where: { organizationId },
       data: {
+        ...(statusRules ? { statusRules } : {}),
         orderMode: nextOrderMode,
         orderTeamIds: nextOrderTeams,
         orderAssigneeUserId,
@@ -611,6 +670,7 @@ export class OrdersService {
     scope: RoutingScope,
     override?: RoutingOverrideInput,
     loadMemo?: Map<string, number>,
+    extraWorkloadStatuses: string[] = [],
   ): Promise<{ userId: string; userName: string } | null> {
     const cfg = await this.getOrCreateRoutingConfig(organizationId);
     const configuredMode = scope === 'order' ? cfg.orderMode : cfg.courierMode;
@@ -643,8 +703,32 @@ export class OrdersService {
       scope,
       pool,
       loadMemo,
+      extraWorkloadStatuses,
     );
     return pick;
+  }
+
+  /** Agent from the org's per-status rule, or null when no rule / no active member. */
+  private async statusRoutingPick(
+    organizationId: string,
+    status: string,
+  ): Promise<{ userId: string; userName: string } | null> {
+    const cfg = await this.getOrCreateRoutingConfig(organizationId);
+    const rule = this.parseStatusRules(cfg.statusRules).find(
+      (r) => r.status === status,
+    );
+    if (!rule) return null;
+    return this.resolveRoutingAssignee(
+      organizationId,
+      'order',
+      {
+        mode: rule.mode,
+        teamIds: rule.teamIds,
+        assigneeUserId: rule.assigneeUserId,
+      },
+      undefined,
+      [status],
+    );
   }
 
   /** First confirm/fulfillment status freezes sales KPI credit. Hold/pending/cancel never credit. */
@@ -1243,13 +1327,19 @@ export class OrdersService {
    * Sidebar badge counts — same filters as status / follow-ups list pages.
    * `byStatus.incomplete` is the Incomplete badge; it is not an order total.
    */
-  async getNavStatusCounts(organizationId: string): Promise<{
+  async getNavStatusCounts(
+    organizationId: string,
+    opts: { visibleToUserId?: string } = {},
+  ): Promise<{
     byStatus: Record<string, number>;
     followupsDue: number;
   }> {
+    const scope = opts.visibleToUserId
+      ? assignedToUserWhere(opts.visibleToUserId)
+      : {};
     const grouped = await this.prisma.order.groupBy({
       by: ['status'],
-      where: { organizationId, deletedAt: null },
+      where: { organizationId, deletedAt: null, ...scope },
       _count: { _all: true },
     });
 
@@ -1259,11 +1349,50 @@ export class OrdersService {
     }
 
     const dueOrderIds = await this.resolveFollowUpDueOrderIds(organizationId);
+    const followupsDue =
+      opts.visibleToUserId && dueOrderIds.length
+        ? await this.prisma.order.count({
+            where: { id: { in: dueOrderIds }, organizationId, ...scope },
+          })
+        : dueOrderIds.length;
 
-    return {
-      byStatus,
-      followupsDue: dueOrderIds.length,
-    };
+    return { byStatus, followupsDue };
+  }
+
+  /** Minimal row for per-order ACL checks (status + assignees). */
+  async findOrderAccessFacts(
+    organizationId: string,
+    idOrNumber: string,
+  ): Promise<{
+    id: string;
+    status: string;
+    assignedUserId: string | null;
+    logisticAssignedUserId: string | null;
+  } | null> {
+    return this.prisma.order.findFirst({
+      where: {
+        organizationId,
+        OR: [{ id: idOrNumber }, { orderNumber: idOrNumber }],
+      },
+      select: {
+        id: true,
+        status: true,
+        assignedUserId: true,
+        logisticAssignedUserId: true,
+      },
+    });
+  }
+
+  async findOrdersAccessFacts(organizationId: string, ids: string[]) {
+    return this.prisma.order.findMany({
+      where: { organizationId, id: { in: ids } },
+      select: {
+        id: true,
+        status: true,
+        assignedUserId: true,
+        logisticAssignedUserId: true,
+      },
+    });
   }
 
   /**
@@ -2055,6 +2184,10 @@ export class OrdersService {
       });
     }
 
+    if (query.visibleToUserId) {
+      andFilters.push(assignedToUserWhere(query.visibleToUserId));
+    }
+
     if (andFilters.length > 0) {
       where.AND = andFilters;
     }
@@ -2503,6 +2636,7 @@ export class OrdersService {
     organizationId: string,
     phone: string,
     excludeIdOrNumber?: string,
+    accessFilters: Record<string, unknown>[] = [],
   ): Promise<OrderDetail[]> {
     const digits = phone.replace(/\D/g, '');
     if (!digits) return [];
@@ -2510,6 +2644,7 @@ export class OrdersService {
     const rows = await this.prisma.order.findMany({
       where: {
         organizationId,
+        ...(accessFilters.length ? { AND: accessFilters } : {}),
         OR: [
           { customerPhone: { contains: digits } },
           { altMobile: { contains: digits } },
@@ -2828,7 +2963,9 @@ export class OrdersService {
       salesAssignedUserId = routed?.userId ?? null;
       salesAssignedName = routed?.userName ?? null;
     } else if (inboundWebsite) {
-      const routed = await this.resolveRoutingAssignee(organizationId, 'order');
+      const routed =
+        (await this.statusRoutingPick(organizationId, status)) ??
+        (await this.resolveRoutingAssignee(organizationId, 'order'));
       salesAssignedUserId = routed?.userId ?? null;
       salesAssignedName = routed?.userName ?? null;
     } else {
@@ -3165,6 +3302,10 @@ export class OrdersService {
       );
     }
     const restockWarehouseId = existing.fulfillmentWarehouseId ?? undefined;
+    const statusRouted =
+      !existing.assignedUserId && !existing.assignedAgentName?.trim()
+        ? await this.statusRoutingPick(organizationId, status)
+        : null;
 
     const updated = await this.prisma.$transaction(async (tx) => {
       if (shouldCut && cutWarehouseId) {
@@ -3246,11 +3387,19 @@ export class OrdersService {
           ...(status === 'cancelled' && existing.courierConsignmentId
             ? this.courierClearFields()
             : {}),
+          ...(statusRouted
+            ? {
+                assignedUserId: statusRouted.userId,
+                assignedAgentName: statusRouted.userName,
+              }
+            : {}),
           ...((await this.shouldSnapshotOrderCredit(organizationId, status)) &&
           !existing.orderCreditedAt
             ? {
-                orderCreditUserId: existing.assignedUserId ?? null,
-                orderCreditAgentName: existing.assignedAgentName ?? null,
+                orderCreditUserId:
+                  statusRouted?.userId ?? existing.assignedUserId ?? null,
+                orderCreditAgentName:
+                  statusRouted?.userName ?? existing.assignedAgentName ?? null,
                 orderCreditedAt: new Date(),
               }
             : {}),
@@ -3270,11 +3419,14 @@ export class OrdersService {
                     : 'note',
               label: `Status changed to ${status}`,
               description:
-                status === 'cancelled' && existing.courierConsignmentId
+                (status === 'cancelled' && existing.courierConsignmentId
                   ? `${prev} → ${status} · courier consignment cancelled`
                   : shouldCut && cutWarehouseId
                     ? `${prev} → ${status} · stock from warehouse`
-                    : `${prev} → ${status}`,
+                    : `${prev} → ${status}`) +
+                (statusRouted
+                  ? ` · auto-assigned to ${statusRouted.userName}`
+                  : ''),
               actorUserId: actor.userId ?? null,
               actorName: actor.name ?? null,
             },

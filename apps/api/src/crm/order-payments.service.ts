@@ -28,9 +28,22 @@ export class OrderPaymentsService {
     if (!organizationId) throw new BadRequestException('Organization required');
   }
 
+  async findOrderIdForPayment(
+    organizationId: string,
+    paymentId: string,
+  ): Promise<string | null> {
+    const row = await this.prisma.orderPayment.findFirst({
+      where: { id: paymentId, organizationId },
+      select: { orderId: true },
+    });
+    return row?.orderId ?? null;
+  }
+
   async list(
     organizationId: string,
     query: Partial<OrderPaymentListQuery> & { page?: number; pageSize?: number },
+    /** Role order ACL (status allow-list / assigned only) applied to the parent order. */
+    orderAccessFilters: Record<string, unknown>[] = [],
   ): Promise<OrderPaymentListResponse> {
     const page = query.page ?? 1;
     const pageSize = Math.min(1000, Math.max(1, query.pageSize ?? 20));
@@ -39,16 +52,18 @@ export class OrderPaymentsService {
     if (query.status) where.status = query.status;
     if (query.method) where.method = query.method;
 
+    const orderFilters = [...orderAccessFilters];
     if (query.search?.trim()) {
       const q = query.search.trim();
-      where.order = {
+      orderFilters.push({
         OR: [
           { orderNumber: { contains: q, mode: 'insensitive' } },
           { customerName: { contains: q, mode: 'insensitive' } },
           { customerPhone: { contains: q } },
         ],
-      };
+      });
     }
+    if (orderFilters.length) where.order = { AND: orderFilters };
 
     const dateFilter = resolvePaymentDateFilter(query.dateRange);
     if (dateFilter) where.createdAt = dateFilter;

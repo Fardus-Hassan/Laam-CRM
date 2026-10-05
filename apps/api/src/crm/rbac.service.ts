@@ -483,7 +483,11 @@ export class RbacService {
       description?: string;
       permissions: string[];
       dashboardTemplate?: string;
-      orderAccess?: { restricted?: boolean; allowedSlugs?: string[] };
+      orderAccess?: {
+        restricted?: boolean;
+        allowedSlugs?: string[];
+        assignedOnly?: boolean;
+      };
     },
   ): Promise<CustomRole> {
     const name = input.name.trim();
@@ -508,6 +512,7 @@ export class RbacService {
         dashboardTemplate: normalizeDashboardTemplate(input.dashboardTemplate) ?? null,
         restrictOrderAccess: orderAccess.restricted,
         allowedOrderAccessSlugs: orderAccess.allowedSlugs,
+        orderAssignedOnly: Boolean(orderAccess.assignedOnly),
       },
     });
 
@@ -522,7 +527,11 @@ export class RbacService {
       description?: string;
       permissions?: string[];
       dashboardTemplate?: string | null;
-      orderAccess?: { restricted?: boolean; allowedSlugs?: string[] };
+      orderAccess?: {
+        restricted?: boolean;
+        allowedSlugs?: string[];
+        assignedOnly?: boolean;
+      };
     },
   ): Promise<CustomRole> {
     if (roleId.startsWith('system:')) {
@@ -568,6 +577,7 @@ export class RbacService {
           ? {
               restrictOrderAccess: orderAccess.restricted,
               allowedOrderAccessSlugs: orderAccess.allowedSlugs,
+              orderAssignedOnly: Boolean(orderAccess.assignedOnly),
             }
           : {}),
       },
@@ -905,6 +915,7 @@ export class RbacService {
     dashboardTemplate?: string | null;
     restrictOrderAccess?: boolean | null;
     allowedOrderAccessSlugs?: string[] | null;
+    orderAssignedOnly?: boolean | null;
     createdAt: Date;
     updatedAt: Date;
   }): CustomRole {

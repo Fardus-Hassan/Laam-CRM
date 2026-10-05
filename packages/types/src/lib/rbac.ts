@@ -7,6 +7,8 @@ export const orderAccessAclSchema = z.object({
   restricted: z.boolean().default(false),
   /** Order status slugs and/or queue page slugs (e.g. pending, processing, pendings). */
   allowedSlugs: z.array(z.string().min(1)).default([]),
+  /** Only orders where the member is the sales or logistic assignee. */
+  assignedOnly: z.boolean().optional(),
 });
 
 export type OrderAccessAcl = z.infer<typeof orderAccessAclSchema>;

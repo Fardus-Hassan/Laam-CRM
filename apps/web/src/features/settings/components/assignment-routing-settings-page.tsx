@@ -1,8 +1,14 @@
 'use client';
 
 import * as React from 'react';
-import type { OrgRoutingConfig, OrgRoutingMode, OrgTeam, TenantUser } from '@laam/types';
-import { Save } from 'lucide-react';
+import type {
+  OrderStatusConfig,
+  OrgRoutingConfig,
+  OrgRoutingMode,
+  OrgTeam,
+  TenantUser,
+} from '@laam/types';
+import { Plus, Save, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Can } from '@/components/auth/can';
@@ -11,6 +17,7 @@ import { FormSearchSelect } from '@/components/form/form-search-select';
 import { PageShell } from '@/components/layout/page-shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { orderStatusConfigApi } from '@/features/orders/api/order-status-config-api';
 import { ordersApi } from '@/features/orders/api/orders-api';
 import {
   ORDER_CARD_CLASS,
@@ -27,6 +34,34 @@ type RuleDraft = {
   teamIds: string[];
   assigneeUserId: string;
 };
+
+type StatusRuleDraft = RuleDraft & { key: string; status: string };
+
+let statusRuleSeq = 0;
+function newStatusRuleKey() {
+  statusRuleSeq += 1;
+  return `rule-${statusRuleSeq}`;
+}
+
+function toStatusRuleDrafts(cfg: OrgRoutingConfig): StatusRuleDraft[] {
+  return (cfg.statusRules ?? []).map((rule) => ({
+    key: newStatusRuleKey(),
+    status: rule.status,
+    mode: rule.mode,
+    teamIds: rule.teamIds ?? [],
+    assigneeUserId: rule.assigneeUserId ?? '',
+  }));
+}
+
+function ruleError(rule: RuleDraft, label: string): string | null {
+  if (rule.mode === 'auto_split' && rule.teamIds.length === 0) {
+    return `Select at least one team for ${label} auto split`;
+  }
+  if (rule.mode === 'specific_member' && !rule.assigneeUserId) {
+    return `Select a member for ${label}`;
+  }
+  return null;
+}
 
 const MODE_OPTIONS = [
   { value: 'auto_split', label: 'Auto split selected teams' },
@@ -49,17 +84,23 @@ function usersInTeams(users: TenantUser[], teams: OrgTeam[], teamIds: string[]):
 function RoutingRuleCard({
   title,
   hint,
+  poolHint = 'Website ingest uses this pool. Manual CRM orders default to the creator unless overridden on Create Order.',
   value,
   teams,
   users,
   onChange,
+  leading,
+  action,
 }: {
   title: string;
   hint: string;
+  poolHint?: string;
   value: RuleDraft;
   teams: OrgTeam[];
   users: TenantUser[];
   onChange: (next: RuleDraft) => void;
+  leading?: React.ReactNode;
+  action?: React.ReactNode;
 }) {
   const memberOptions = React.useMemo(() => {
     const pool =
@@ -72,11 +113,15 @@ function RoutingRuleCard({
 
   return (
     <Card className={ORDER_CARD_CLASS}>
-      <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-        <CardTitle className="text-sm">{title}</CardTitle>
-        <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
+      <CardHeader className={cn(ORDER_SECTION_HEADER_CLASS, 'flex flex-row items-start gap-2')}>
+        <div className="min-w-0 flex-1">
+          <CardTitle className="text-sm">{title}</CardTitle>
+          <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
+        </div>
+        {action}
       </CardHeader>
       <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'grid gap-3', ORDER_SECTION_GRID_GAP)}>
+        {leading}
         <FormField label="Mode">
           <FormSearchSelect
             portal
@@ -92,10 +137,7 @@ function RoutingRuleCard({
             options={MODE_OPTIONS}
           />
         </FormField>
-        <FormField
-          label="Team pool"
-          hint="Website ingest uses this pool. Manual CRM orders default to the creator unless overridden on Create Order."
-        >
+        <FormField label="Team pool" hint={poolHint}>
           <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border p-2">
             {teams.map((team) => {
               const checked = value.teamIds.includes(team.id);
@@ -155,16 +197,25 @@ export function AssignmentRoutingSettingsPage() {
     teamIds: [],
     assigneeUserId: '',
   });
+  const [statusRules, setStatusRules] = React.useState<StatusRuleDraft[]>([]);
+  const [statuses, setStatuses] = React.useState<OrderStatusConfig[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
 
   React.useEffect(() => {
     let cancelled = false;
-    void Promise.all([rbacApi.listTeams(''), rbacApi.listUsers(''), ordersApi.getRoutingConfig()])
-      .then(([orgTeams, orgUsers, cfg]) => {
+    void Promise.all([
+      rbacApi.listTeams(''),
+      rbacApi.listUsers(''),
+      ordersApi.getRoutingConfig(),
+      orderStatusConfigApi.list(),
+    ])
+      .then(([orgTeams, orgUsers, cfg, orgStatuses]) => {
         if (cancelled) return;
         setTeams(orgTeams);
         setUsers(orgUsers.filter((user) => user.status === 'active'));
+        setStatuses((orgStatuses as OrderStatusConfig[]).filter((s) => s.slug));
+        setStatusRules(toStatusRuleDrafts(cfg));
         setOrderRouting({
           mode: cfg.orderRouting.mode,
           teamIds: cfg.orderRouting.teamIds ?? [],
@@ -187,6 +238,31 @@ export function AssignmentRoutingSettingsPage() {
     };
   }, []);
 
+  function statusLabel(slug: string): string {
+    return statuses.find((s) => s.slug === slug)?.label || slug;
+  }
+
+  function updateStatusRule(key: string, patch: Partial<StatusRuleDraft>) {
+    setStatusRules((rules) =>
+      rules.map((rule) => (rule.key === key ? { ...rule, ...patch } : rule)),
+    );
+  }
+
+  function addStatusRule() {
+    const used = new Set(statusRules.map((r) => r.status));
+    const firstFree = statuses.find((s) => !used.has(s.slug))?.slug ?? '';
+    setStatusRules((rules) => [
+      ...rules,
+      {
+        key: newStatusRuleKey(),
+        status: firstFree,
+        mode: 'auto_split',
+        teamIds: [],
+        assigneeUserId: '',
+      },
+    ]);
+  }
+
   async function handleSave() {
     if (orderRouting.mode === 'auto_split' && orderRouting.teamIds.length === 0) {
       toast.error('Select at least one sales team for auto split');
@@ -204,6 +280,23 @@ export function AssignmentRoutingSettingsPage() {
       toast.error('Select a default logistic member');
       return;
     }
+    const seenStatuses = new Set<string>();
+    for (const rule of statusRules) {
+      if (!rule.status) {
+        toast.error('Pick a status for every status rule');
+        return;
+      }
+      if (seenStatuses.has(rule.status)) {
+        toast.error(`Only one rule per status (${statusLabel(rule.status)})`);
+        return;
+      }
+      seenStatuses.add(rule.status);
+      const error = ruleError(rule, statusLabel(rule.status));
+      if (error) {
+        toast.error(error);
+        return;
+      }
+    }
     setSaving(true);
     try {
       const payload: Partial<OrgRoutingConfig> = {
@@ -219,8 +312,15 @@ export function AssignmentRoutingSettingsPage() {
           assigneeUserId:
             courierRouting.mode === 'specific_member' ? courierRouting.assigneeUserId : undefined,
         },
+        statusRules: statusRules.map((rule) => ({
+          status: rule.status,
+          mode: rule.mode,
+          teamIds: rule.teamIds,
+          assigneeUserId: rule.mode === 'specific_member' ? rule.assigneeUserId : undefined,
+        })),
       };
       const saved = await ordersApi.updateRoutingConfig(payload);
+      setStatusRules(toStatusRuleDrafts(saved));
       setOrderRouting({
         mode: saved.orderRouting.mode,
         teamIds: saved.orderRouting.teamIds ?? [],
@@ -268,6 +368,76 @@ export function AssignmentRoutingSettingsPage() {
             users={users}
             onChange={setCourierRouting}
           />
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold">Status-wise assignment</h3>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  When an order without an agent enters a status (e.g. Incomplete), assign it
+                  using that status&apos;s rule. Orders that already have an agent keep them.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={addStatusRule}
+                disabled={statusRules.length >= statuses.length}
+              >
+                <Plus className="size-4" />
+                Add status rule
+              </Button>
+            </div>
+            {statusRules.length === 0 ? (
+              <p className="rounded-md border border-dashed p-4 text-center text-xs text-muted-foreground">
+                No status rules. Every status uses the defaults above.
+              </p>
+            ) : (
+              statusRules.map((rule) => (
+                <RoutingRuleCard
+                  key={rule.key}
+                  title={rule.status ? statusLabel(rule.status) : 'New status rule'}
+                  hint="Sets the order agent when an unassigned order enters this status."
+                  poolHint="Auto split picks the least-loaded active member of these teams."
+                  value={rule}
+                  teams={teams}
+                  users={users}
+                  onChange={(next) => updateStatusRule(rule.key, next)}
+                  leading={
+                    <FormField label="Status">
+                      <FormSearchSelect
+                        portal
+                        value={rule.status}
+                        onChange={(status) => updateStatusRule(rule.key, { status })}
+                        options={statuses
+                          .filter(
+                            (s) =>
+                              s.slug === rule.status ||
+                              !statusRules.some((r) => r.status === s.slug),
+                          )
+                          .map((s) => ({ value: s.slug, label: s.label || s.slug }))}
+                        placeholder="Select status"
+                      />
+                    </FormField>
+                  }
+                  action={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 text-muted-foreground hover:text-destructive"
+                      aria-label="Remove status rule"
+                      onClick={() =>
+                        setStatusRules((rules) => rules.filter((r) => r.key !== rule.key))
+                      }
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  }
+                />
+              ))
+            )}
+          </div>
           <Can permission={['settings.manage', 'orders.assign']}>
             <Button type="button" onClick={() => void handleSave()} disabled={saving}>
               <Save className="size-4" />

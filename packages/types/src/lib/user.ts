@@ -37,6 +37,7 @@ export const sessionUserSchema = z.object({
     .object({
       restricted: z.boolean(),
       allowedSlugs: z.array(z.string()),
+      assignedOnly: z.boolean().optional(),
     })
     .optional(),
 });
