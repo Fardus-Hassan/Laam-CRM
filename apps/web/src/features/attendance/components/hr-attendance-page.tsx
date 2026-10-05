@@ -69,21 +69,31 @@ export function HrAttendancePage() {
   const [customRoleId, setCustomRoleId] = React.useState('');
   const [teams, setTeams] = React.useState<OrgTeam[]>([]);
   const [roles, setRoles] = React.useState<CustomRole[]>([]);
-  const [summary, setSummary] = React.useState<AttendancePeriodSummary | null>(null);
+  const [summary, setSummary] = React.useState<AttendancePeriodSummary | null>(
+    null,
+  );
   const [rows, setRows] = React.useState<AttendanceDailyRow[]>([]);
   const [rowsTotal, setRowsTotal] = React.useState(0);
   const [monthPage, setMonthPage] = React.useState(1);
   const [monthPageSize, setMonthPageSize] = React.useState(25);
   const [monthSearch, setMonthSearch] = React.useState('');
   const [debouncedMonthSearch, setDebouncedMonthSearch] = React.useState('');
-  const [monthStatus, setMonthStatus] = React.useState<AttendanceStatusFilter>('');
-  const [monthSortDir, setMonthSortDir] = React.useState<'asc' | 'desc'>('desc');
+  const [monthStatus, setMonthStatus] =
+    React.useState<AttendanceStatusFilter>('');
+  const [monthSortDir, setMonthSortDir] = React.useState<'asc' | 'desc'>(
+    'desc',
+  );
   const [todayRows, setTodayRows] = React.useState<AttendanceDailyRow[]>([]);
   const [todayTotal, setTodayTotal] = React.useState(0);
   const [todayPage, setTodayPage] = React.useState(1);
   const [todayPageSize, setTodayPageSize] = React.useState(25);
   const [todaySearch, setTodaySearch] = React.useState('');
   const [debouncedTodaySearch, setDebouncedTodaySearch] = React.useState('');
+  const [boardDate, setBoardDate] = React.useState(() =>
+    todayInTimeZone(ATTENDANCE_TIMEZONE),
+  );
+  const [daySummary, setDaySummary] =
+    React.useState<AttendancePeriodSummary | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [monthLoading, setMonthLoading] = React.useState(false);
   const [todayLoading, setTodayLoading] = React.useState(false);
@@ -92,8 +102,12 @@ export function HrAttendancePage() {
   const [corrections, setCorrections] = React.useState<
     AttendanceCorrectionRequest[]
   >([]);
-  const [alerts, setAlerts] = React.useState<AttendanceTodayAlerts | null>(null);
-  const [manualPunches, setManualPunches] = React.useState<AttendancePunch[]>([]);
+  const [alerts, setAlerts] = React.useState<AttendanceTodayAlerts | null>(
+    null,
+  );
+  const [manualPunches, setManualPunches] = React.useState<AttendancePunch[]>(
+    [],
+  );
   const [reviewingId, setReviewingId] = React.useState<string | null>(null);
   const [deletingPunchId, setDeletingPunchId] = React.useState<string | null>(
     null,
@@ -105,12 +119,18 @@ export function HrAttendancePage() {
   }, [searchParams]);
 
   React.useEffect(() => {
-    const t = window.setTimeout(() => setDebouncedMonthSearch(monthSearch.trim()), 300);
+    const t = window.setTimeout(
+      () => setDebouncedMonthSearch(monthSearch.trim()),
+      300,
+    );
     return () => window.clearTimeout(t);
   }, [monthSearch]);
 
   React.useEffect(() => {
-    const t = window.setTimeout(() => setDebouncedTodaySearch(todaySearch.trim()), 300);
+    const t = window.setTimeout(
+      () => setDebouncedTodaySearch(todaySearch.trim()),
+      300,
+    );
     return () => window.clearTimeout(t);
   }, [todaySearch]);
 
@@ -128,7 +148,7 @@ export function HrAttendancePage() {
 
   React.useEffect(() => {
     setTodayPage(1);
-  }, [employeeId, teamId, customRoleId, debouncedTodaySearch]);
+  }, [employeeId, teamId, customRoleId, debouncedTodaySearch, boardDate]);
 
   React.useEffect(() => {
     if (!organizationId) return;
@@ -221,27 +241,31 @@ export function HrAttendancePage() {
 
   const refreshTodayRows = React.useCallback(async () => {
     setTodayLoading(true);
-    const today = todayInTimeZone(ATTENDANCE_TIMEZONE);
     try {
-      const paged = await attendanceApi.listDailyPaged({
-        from: today,
-        to: today,
-        ...scopeFilters,
-        q: debouncedTodaySearch || undefined,
-        page: todayPage,
-        pageSize: todayPageSize,
-        sortDir: 'asc',
-      });
+      const [paged, daySum] = await Promise.all([
+        attendanceApi.listDailyPaged({
+          from: boardDate,
+          to: boardDate,
+          ...scopeFilters,
+          q: debouncedTodaySearch || undefined,
+          page: todayPage,
+          pageSize: todayPageSize,
+          sortDir: 'asc',
+        }),
+        attendanceApi.summary(boardDate, boardDate, scopeFilters),
+      ]);
       setTodayRows(paged.items);
       setTodayTotal(paged.total);
+      setDaySummary(daySum);
     } catch (error) {
+      setDaySummary(null);
       toast.error(
-        error instanceof Error ? error.message : 'Failed to load today board',
+        error instanceof Error ? error.message : 'Failed to load day board',
       );
     } finally {
       setTodayLoading(false);
     }
-  }, [scopeFilters, debouncedTodaySearch, todayPage, todayPageSize]);
+  }, [boardDate, scopeFilters, debouncedTodaySearch, todayPage, todayPageSize]);
 
   const refresh = React.useCallback(async () => {
     await Promise.all([refreshCore(), refreshMonthRows(), refreshTodayRows()]);
@@ -283,7 +307,9 @@ export function HrAttendancePage() {
   }
 
   async function handleReject(id: string) {
-    const note = window.prompt('Optional note for the employee (reject reason):') ?? undefined;
+    const note =
+      window.prompt('Optional note for the employee (reject reason):') ??
+      undefined;
     setReviewingId(id);
     try {
       await attendanceApi.rejectCorrectionRequest(id, {
@@ -298,15 +324,16 @@ export function HrAttendancePage() {
     }
   }
 
-  const todaySummaryCounts = React.useMemo(() => {
-    if (!summary) return undefined;
+  const daySummaryCounts = React.useMemo(() => {
+    if (!daySummary) return undefined;
     return {
-      present: summary.totalPresent ?? summary.presentDays ?? 0,
-      late: summary.totalLate ?? summary.lateCheckIns ?? 0,
-      absent: summary.totalAbsent ?? summary.absentDays ?? 0,
-      weekend: summary.weekendDays ?? 0,
+      present: daySummary.totalPresent ?? daySummary.presentDays ?? 0,
+      late: daySummary.totalLate ?? daySummary.lateCheckIns ?? 0,
+      absent: daySummary.totalAbsent ?? daySummary.absentDays ?? 0,
+      weekend: daySummary.weekendDays ?? 0,
     };
-  }, [summary]);
+  }, [daySummary]);
+  const isBoardToday = boardDate === todayInTimeZone(ATTENDANCE_TIMEZONE);
 
   return (
     <PageShell
@@ -326,7 +353,10 @@ export function HrAttendancePage() {
             )}
           >
             <FormField label="Month" className="w-auto">
-              <AttendanceMonthPicker value={yearMonth} onChange={setYearMonth} />
+              <AttendanceMonthPicker
+                value={yearMonth}
+                onChange={setYearMonth}
+              />
             </FormField>
             <FormField label="Team" className="w-[180px]">
               <FormSelect
@@ -336,7 +366,10 @@ export function HrAttendancePage() {
                 searchPlaceholder="Search teams…"
                 options={[
                   { value: '', label: 'All teams' },
-                  ...teams.map((team) => ({ value: team.id, label: team.name })),
+                  ...teams.map((team) => ({
+                    value: team.id,
+                    label: team.name,
+                  })),
                 ]}
                 portal
               />
@@ -349,7 +382,10 @@ export function HrAttendancePage() {
                 searchPlaceholder="Search roles…"
                 options={[
                   { value: '', label: 'All roles' },
-                  ...roles.map((role) => ({ value: role.id, label: role.name })),
+                  ...roles.map((role) => ({
+                    value: role.id,
+                    label: role.name,
+                  })),
                 ]}
                 portal
               />
@@ -418,9 +454,7 @@ export function HrAttendancePage() {
             <div
               className={cn(
                 'grid grid-cols-1 gap-4',
-                canCorrect
-                  ? 'lg:grid-cols-2 xl:grid-cols-3'
-                  : 'lg:grid-cols-2',
+                canCorrect ? 'lg:grid-cols-2 xl:grid-cols-3' : 'lg:grid-cols-2',
               )}
             >
               <AttendanceTodayAlertsPanel
@@ -436,7 +470,10 @@ export function HrAttendancePage() {
                     items: [],
                   }
                 }
-                onOpenToday={() => setLogView('today')}
+                onOpenToday={() => {
+                  setBoardDate(todayInTimeZone(ATTENDANCE_TIMEZONE));
+                  setLogView('today');
+                }}
               />
               <HrCorrectionRequestsCard
                 requests={corrections}
@@ -463,7 +500,11 @@ export function HrAttendancePage() {
                 )}
               >
                 <CardTitle className="text-sm">
-                  {logView === 'today' ? 'Today' : 'Daily log'}
+                  {logView === 'month'
+                    ? 'Daily log'
+                    : isBoardToday
+                      ? 'Today'
+                      : 'Day view'}
                 </CardTitle>
                 <div className="inline-flex rounded-md border border-input p-0.5">
                   <Button
@@ -473,7 +514,7 @@ export function HrAttendancePage() {
                     className="h-7 px-3 text-xs"
                     onClick={() => setLogView('today')}
                   >
-                    Today
+                    Day
                   </Button>
                   <Button
                     type="button"
@@ -505,7 +546,9 @@ export function HrAttendancePage() {
                     showEmployee={!employeeId}
                     embedded
                     isLoading={todayLoading}
-                    summaryCounts={todaySummaryCounts}
+                    summaryCounts={daySummaryCounts}
+                    date={boardDate}
+                    onDateChange={setBoardDate}
                   />
                 ) : (
                   <AttendanceDailyTable
