@@ -68,12 +68,9 @@ export const SELF_SERVICE_TEXT_FIELDS: ColumnField[] =
   );
 
 /** Fields recorded when HR edits the employee record (salary / roster live elsewhere). */
-const HR_DIFF_FIELDS: ProfileChangeField[] = [
-  ...SELF_SERVICE_PROFILE_FIELDS.filter(
-    (f) => f !== 'salary' && f !== 'rosterShift' && f !== 'offDays',
-  ),
-  'shift',
-];
+const HR_DIFF_FIELDS: ProfileChangeField[] = SELF_SERVICE_PROFILE_FIELDS.filter(
+  (f) => f !== 'salary' && f !== 'rosterShift' && f !== 'offDays',
+);
 
 const JOB_FIELDS = new Set<ProfileChangeField>(SELF_SERVICE_JOB_FIELDS);
 
@@ -735,11 +732,7 @@ export class EmployeeSelfServiceService {
 
   private async rosterSelectionFor(
     organizationId: string,
-    employee: {
-      id: string;
-      workStartTime: string | null;
-      workEndTime: string | null;
-    },
+    employee: { id: string },
   ): Promise<MyRosterSelection> {
     const today = this.today();
     const rows = await this.rosterPreferenceRows(organizationId, employee.id);
@@ -792,9 +785,8 @@ export class EmployeeSelfServiceService {
         ? policy.weekendDays
         : [5, 6],
       officeHours: {
-        startTime:
-          employee.workStartTime?.trim() || policy?.workStartTime || '10:00',
-        endTime: employee.workEndTime?.trim() || policy?.workEndTime || '19:00',
+        startTime: policy?.workStartTime || '10:00',
+        endTime: policy?.workEndTime || '19:00',
       },
       maxOffDaysPerWeek: settings.maxOffDaysPerWeek,
       maxOffPerDay: settings.maxOffPerDay,

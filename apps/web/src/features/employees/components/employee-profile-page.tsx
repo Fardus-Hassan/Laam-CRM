@@ -98,14 +98,15 @@ const EMPLOYMENT_LABEL: Record<string, string> = {
   trainee: 'Trainee',
 };
 
-const EMPLOYMENT_OPTIONS: Array<{ value: EmploymentType | ''; label: string }> = [
-  { value: '', label: 'Not set' },
-  { value: 'full_time', label: 'Full time' },
-  { value: 'part_time', label: 'Part time' },
-  { value: 'contract', label: 'Contract' },
-  { value: 'intern', label: 'Intern' },
-  { value: 'trainee', label: 'Trainee' },
-];
+const EMPLOYMENT_OPTIONS: Array<{ value: EmploymentType | ''; label: string }> =
+  [
+    { value: '', label: 'Not set' },
+    { value: 'full_time', label: 'Full time' },
+    { value: 'part_time', label: 'Part time' },
+    { value: 'contract', label: 'Contract' },
+    { value: 'intern', label: 'Intern' },
+    { value: 'trainee', label: 'Trainee' },
+  ];
 
 const GENDER_OPTIONS: Array<{ value: EmployeeGender | ''; label: string }> = [
   { value: '', label: 'Not set' },
@@ -134,8 +135,6 @@ type ProfileDraft = {
   emergencyContactPhone: string;
   managerUserId: string;
   userId: string;
-  workStartTime: string;
-  workEndTime: string;
   isActive: boolean;
 };
 
@@ -159,8 +158,6 @@ function toProfileDraft(employee: AttendanceEmployee): ProfileDraft {
     emergencyContactPhone: employee.emergencyContactPhone ?? '',
     managerUserId: employee.managerUserId ?? '',
     userId: employee.userId ?? '',
-    workStartTime: employee.workStartTime ?? '',
-    workEndTime: employee.workEndTime ?? '',
     isActive: employee.isActive,
   };
 }
@@ -193,7 +190,8 @@ const PROFILE_TABS: Array<{ value: ProfileTab; label: string }> = [
 ];
 
 function parseTab(raw: string | null): ProfileTab {
-  if (raw && PROFILE_TABS.some((t) => t.value === raw)) return raw as ProfileTab;
+  if (raw && PROFILE_TABS.some((t) => t.value === raw))
+    return raw as ProfileTab;
   return 'overview';
 }
 
@@ -228,7 +226,9 @@ export function EmployeeProfilePage({ employeeId }: Props) {
   const searchParams = useSearchParams();
   const tab = parseTab(searchParams.get('tab'));
 
-  const [employee, setEmployee] = React.useState<AttendanceEmployee | null>(null);
+  const [employee, setEmployee] = React.useState<AttendanceEmployee | null>(
+    null,
+  );
   const [events, setEvents] = React.useState<EmployeeCareerEvent[]>([]);
   const [users, setUsers] = React.useState<TenantUser[]>([]);
   const [departments, setDepartments] = React.useState<HrOrgOption[]>([]);
@@ -268,8 +268,12 @@ export function EmployeeProfilePage({ employeeId }: Props) {
       const [emp, u, deps, desigs] = await Promise.all([
         attendanceApi.getEmployee(employeeId),
         rbacApi.listUsers('').catch(() => [] as TenantUser[]),
-        attendanceApi.listHrOptions('department').catch(() => [] as HrOrgOption[]),
-        attendanceApi.listHrOptions('designation').catch(() => [] as HrOrgOption[]),
+        attendanceApi
+          .listHrOptions('department')
+          .catch(() => [] as HrOrgOption[]),
+        attendanceApi
+          .listHrOptions('designation')
+          .catch(() => [] as HrOrgOption[]),
       ]);
       setEmployee(emp);
       setUsers(u);
@@ -322,9 +326,7 @@ export function EmployeeProfilePage({ employeeId }: Props) {
       setAttRows(paged.items);
       setAttTotal(paged.total);
     } catch (e) {
-      toast.error(
-        e instanceof Error ? e.message : 'Failed to load attendance',
-      );
+      toast.error(e instanceof Error ? e.message : 'Failed to load attendance');
     } finally {
       setAttLoading(false);
     }
@@ -345,7 +347,10 @@ export function EmployeeProfilePage({ employeeId }: Props) {
     router.replace(`?${q.toString()}`);
   }
 
-  function patchDraft<K extends keyof ProfileDraft>(key: K, value: ProfileDraft[K]) {
+  function patchDraft<K extends keyof ProfileDraft>(
+    key: K,
+    value: ProfileDraft[K],
+  ) {
     setDraft((d) => (d ? { ...d, [key]: value } : d));
   }
 
@@ -392,13 +397,6 @@ export function EmployeeProfilePage({ employeeId }: Props) {
       return;
     }
     if (
-      (draft.workStartTime && !draft.workEndTime) ||
-      (!draft.workStartTime && draft.workEndTime)
-    ) {
-      toast.error('Set both shift start and end, or leave both empty');
-      return;
-    }
-    if (
       draft.joiningDate &&
       draft.lastWorkingDate &&
       draft.lastWorkingDate < draft.joiningDate
@@ -426,8 +424,6 @@ export function EmployeeProfilePage({ employeeId }: Props) {
       emergencyContactPhone: draft.emergencyContactPhone.trim() || null,
       managerUserId: draft.managerUserId || null,
       userId: draft.userId || null,
-      workStartTime: draft.workStartTime.trim() || null,
-      workEndTime: draft.workEndTime.trim() || null,
       isActive: draft.isActive,
     };
 
@@ -495,7 +491,8 @@ export function EmployeeProfilePage({ employeeId }: Props) {
     ];
   }, [designations, draft?.designation]);
 
-  async function handleSetTrack() {    setSaving(true);
+  async function handleSetTrack() {
+    setSaving(true);
     try {
       await attendanceApi.setCareerTrack(employeeId, {
         track,
@@ -631,9 +628,10 @@ export function EmployeeProfilePage({ employeeId }: Props) {
   return (
     <PageShell
       title={displayName}
-      description={[displayDesignation, displayDepartment]
-        .filter(Boolean)
-        .join(' · ') || 'Employee profile'}
+      description={
+        [displayDesignation, displayDepartment].filter(Boolean).join(' · ') ||
+        'Employee profile'
+      }
     >
       <div className="space-y-3">
         {/* CV-style identity card */}
@@ -717,22 +715,35 @@ export function EmployeeProfilePage({ employeeId }: Props) {
                       {displayActive ? 'Active' : 'Inactive'}
                     </Badge>
                     {displayCode ? (
-                      <Badge variant="outline" className="h-5 px-1.5 font-mono text-[10px]">
+                      <Badge
+                        variant="outline"
+                        className="h-5 px-1.5 font-mono text-[10px]"
+                      >
                         #{displayCode}
                       </Badge>
                     ) : null}
                     {employee.careerTrack ? (
-                      <Badge variant="outline" className="h-5 px-1.5 text-[10px]">
+                      <Badge
+                        variant="outline"
+                        className="h-5 px-1.5 text-[10px]"
+                      >
                         {TRACK_LABEL[employee.careerTrack]}
                       </Badge>
                     ) : null}
                     {displayEmployment ? (
-                      <Badge variant="outline" className="h-5 px-1.5 text-[10px]">
-                        {EMPLOYMENT_LABEL[displayEmployment] ?? displayEmployment}
+                      <Badge
+                        variant="outline"
+                        className="h-5 px-1.5 text-[10px]"
+                      >
+                        {EMPLOYMENT_LABEL[displayEmployment] ??
+                          displayEmployment}
                       </Badge>
                     ) : null}
                     {displayPin ? (
-                      <Badge variant="outline" className="h-5 px-1.5 font-mono text-[10px]">
+                      <Badge
+                        variant="outline"
+                        className="h-5 px-1.5 font-mono text-[10px]"
+                      >
                         PIN {displayPin}
                       </Badge>
                     ) : null}
@@ -742,14 +753,26 @@ export function EmployeeProfilePage({ employeeId }: Props) {
                 <div className="flex flex-wrap items-center gap-1.5">
                   {!editing ? (
                     <>
-                      <Button asChild variant="ghost" size="sm" className="h-8 px-2 text-xs">
+                      <Button
+                        asChild
+                        variant="ghost"
+                        size="sm"
+                        className="h-8 px-2 text-xs"
+                      >
                         <Link href="/dashboard/hr/employees">
                           <ArrowLeft className="mr-1 size-3.5" />
                           Back
                         </Link>
                       </Button>
-                      <Button asChild variant="outline" size="sm" className="h-8 px-2.5 text-xs">
-                        <Link href="/dashboard/hr/payroll?tab=salaries">Salary</Link>
+                      <Button
+                        asChild
+                        variant="outline"
+                        size="sm"
+                        className="h-8 px-2.5 text-xs"
+                      >
+                        <Link href="/dashboard/hr/payroll?tab=salaries">
+                          Salary
+                        </Link>
                       </Button>
                       <Can permission="attendance.manage">
                         <Button
@@ -826,7 +849,8 @@ export function EmployeeProfilePage({ employeeId }: Props) {
 
               {editing ? (
                 <p className="text-[11px] font-medium text-primary">
-                  Editing on this page — update passport photo & fields below, then Save
+                  Editing on this page — update passport photo & fields below,
+                  then Save
                 </p>
               ) : null}
             </div>
@@ -842,9 +866,7 @@ export function EmployeeProfilePage({ employeeId }: Props) {
                 },
                 {
                   label: 'Tenure',
-                  value: displayJoined
-                    ? formatJobDuration(displayJoined)
-                    : '—',
+                  value: displayJoined ? formatJobDuration(displayJoined) : '—',
                 },
                 {
                   label: 'Code',
@@ -869,11 +891,7 @@ export function EmployeeProfilePage({ employeeId }: Props) {
           </div>
         </section>
 
-        <ProfileTabBar
-          value={tab}
-          onChange={setTab}
-          options={PROFILE_TABS}
-        />
+        <ProfileTabBar value={tab} onChange={setTab} options={PROFILE_TABS} />
 
         {tab === 'overview' ? (
           <div className="space-y-3">
@@ -925,7 +943,8 @@ export function EmployeeProfilePage({ employeeId }: Props) {
                     label="Emergency name"
                     editing={editing}
                     value={
-                      view?.emergencyContactName ?? employee.emergencyContactName
+                      view?.emergencyContactName ??
+                      employee.emergencyContactName
                     }
                     onChange={(v) => patchDraft('emergencyContactName', v)}
                   />
@@ -1027,34 +1046,6 @@ export function EmployeeProfilePage({ employeeId }: Props) {
                     value={view?.employeeCode ?? employee.employeeCode}
                     onChange={(v) => patchDraft('employeeCode', v)}
                   />
-                  {editing ? (
-                    <>
-                      <EditableDenseField
-                        label="Shift start"
-                        editing
-                        type="time"
-                        value={draft?.workStartTime ?? ''}
-                        onChange={(v) => patchDraft('workStartTime', v)}
-                      />
-                      <EditableDenseField
-                        label="Shift end"
-                        editing
-                        type="time"
-                        value={draft?.workEndTime ?? ''}
-                        onChange={(v) => patchDraft('workEndTime', v)}
-                      />
-                    </>
-                  ) : (
-                    <DenseField
-                      label="Shift"
-                      value={
-                        employee.workStartTime && employee.workEndTime
-                          ? `${employee.workStartTime}–${employee.workEndTime}`
-                          : 'Org default'
-                      }
-                      className="sm:col-span-2"
-                    />
-                  )}
                   <EditableDenseField
                     label="Employment"
                     editing={editing}
@@ -1086,9 +1077,7 @@ export function EmployeeProfilePage({ employeeId }: Props) {
                     {editing && draft ? (
                       <FormSelect
                         value={draft.isActive ? 'active' : 'inactive'}
-                        onChange={(v) =>
-                          patchDraft('isActive', v === 'active')
-                        }
+                        onChange={(v) => patchDraft('isActive', v === 'active')}
                         options={[
                           { value: 'active', label: 'Active' },
                           { value: 'inactive', label: 'Inactive' },
@@ -1143,10 +1132,7 @@ export function EmployeeProfilePage({ employeeId }: Props) {
                     label="Status"
                     value={displayActive ? 'Active' : 'Inactive'}
                   />
-                  <DenseField
-                    label="Employee code"
-                    value={displayCode}
-                  />
+                  <DenseField label="Employee code" value={displayCode} />
                 </DenseSection>
                 {!editing ? (
                   <div className="mt-3 flex flex-wrap gap-1.5 border-t pt-3">
@@ -1242,7 +1228,10 @@ export function EmployeeProfilePage({ employeeId }: Props) {
         {tab === 'attendance' ? (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <AttendanceMonthPicker value={yearMonth} onChange={setYearMonth} />
+              <AttendanceMonthPicker
+                value={yearMonth}
+                onChange={setYearMonth}
+              />
               <Button
                 type="button"
                 size="sm"
@@ -1289,12 +1278,16 @@ export function EmployeeProfilePage({ employeeId }: Props) {
             employeeName={employee.name}
           />
         ) : null}
-        {tab === 'roster' ? <EmployeeRosterTab employeeId={employee.id} /> : null}
+        {tab === 'roster' ? (
+          <EmployeeRosterTab employeeId={employee.id} />
+        ) : null}
         {tab === 'purchases' ? (
           <EmployeePurchasesTab employeeId={employee.id} />
         ) : null}
         {tab === 'kpi' ? <EmployeeKpiTab userId={employee.userId} /> : null}
-        {tab === 'assets' ? <EmployeeAssetsTab employeeId={employee.id} /> : null}
+        {tab === 'assets' ? (
+          <EmployeeAssetsTab employeeId={employee.id} />
+        ) : null}
         {tab === 'access' ? <EmployeeAccessTab employee={employee} /> : null}
         {tab === 'timeline' ? (
           <EmployeeTimelineTab
