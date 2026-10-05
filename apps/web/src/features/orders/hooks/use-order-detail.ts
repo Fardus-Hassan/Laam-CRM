@@ -23,6 +23,7 @@ export function useOrderDetail(orderNumber: string) {
     function onRealtime(event: Event) {
       const detail = (event as CustomEvent<OrderRealtimePayload>).detail;
       if (detail?.orderId && data?.id && detail.orderId !== data.id) return;
+      if (detail?.orderIds && data?.id && !detail.orderIds.includes(data.id)) return;
       // New unrelated creates must not flash this detail page.
       if (detail?.reason === 'created' && detail.orderId && data?.id && detail.orderId !== data.id) {
         return;

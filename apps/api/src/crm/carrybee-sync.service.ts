@@ -12,6 +12,7 @@ import { CarrybeeCourierService } from './carrybee-courier.service';
 import { CourierIntegrationsService } from './courier-integrations.service';
 import type { OrdersService } from './orders.service';
 import { NotificationsService } from './notifications.service';
+import { OrderRealtimeService } from './order-realtime.service';
 
 const TICK_MS = 180_000;
 const BATCH_SIZE = 40;
@@ -41,6 +42,7 @@ export class CarrybeeSyncService implements OnModuleInit, OnModuleDestroy {
     @Inject(forwardRef(() => require('./orders.service').OrdersService))
     private readonly orders: OrdersService,
     private readonly notifications: NotificationsService,
+    private readonly orderRealtime: OrderRealtimeService,
   ) {}
 
   onModuleInit() {
@@ -108,7 +110,16 @@ export class CarrybeeSyncService implements OnModuleInit, OnModuleDestroy {
     return this.syncOne(organizationId, order);
   }
 
-  async syncOrganization(organizationId: string): Promise<{ synced: number }> {
+  /** Status changes in one pass reach open browsers as one realtime event. */
+  syncOrganization(organizationId: string): Promise<{ synced: number }> {
+    return this.orderRealtime.batch(organizationId, () =>
+      this.syncOrganizationPass(organizationId),
+    );
+  }
+
+  private async syncOrganizationPass(
+    organizationId: string,
+  ): Promise<{ synced: number }> {
     const startedAt = Date.now();
     const staleBefore = new Date(startedAt - 90_000);
     const settleWindowStart = new Date(
