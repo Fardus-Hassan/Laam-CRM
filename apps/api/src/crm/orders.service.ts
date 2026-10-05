@@ -3302,10 +3302,24 @@ export class OrdersService {
       );
     }
     const restockWarehouseId = existing.fulfillmentWarehouseId ?? undefined;
-    const statusRouted =
-      !existing.assignedUserId && !existing.assignedAgentName?.trim()
-        ? await this.statusRoutingPick(organizationId, status)
-        : null;
+    const hasAgent = Boolean(
+      existing.assignedUserId || existing.assignedAgentName?.trim(),
+    );
+    // Shopper submitted the Incomplete lead themselves: the recovery agent did
+    // not convert it, so route it like a fresh order (status rule → default sales).
+    const customerSubmitted =
+      prev === INCOMPLETE_ORDER_STATUS &&
+      status !== INCOMPLETE_ORDER_STATUS &&
+      options?.incompleteResolvedVia === 'customer';
+    let statusRouted: { userId: string; userName: string } | null = null;
+    if (customerSubmitted) {
+      statusRouted =
+        (await this.statusRoutingPick(organizationId, status)) ??
+        (await this.resolveRoutingAssignee(organizationId, 'order'));
+      if (statusRouted?.userId === existing.assignedUserId) statusRouted = null;
+    } else if (!hasAgent) {
+      statusRouted = await this.statusRoutingPick(organizationId, status);
+    }
 
     const updated = await this.prisma.$transaction(async (tx) => {
       if (shouldCut && cutWarehouseId) {
@@ -3425,7 +3439,9 @@ export class OrdersService {
                     ? `${prev} → ${status} · stock from warehouse`
                     : `${prev} → ${status}`) +
                 (statusRouted
-                  ? ` · auto-assigned to ${statusRouted.userName}`
+                  ? customerSubmitted && hasAgent
+                    ? ` · customer submitted · reassigned ${existing.assignedAgentName?.trim() || 'previous agent'} → ${statusRouted.userName}`
+                    : ` · auto-assigned to ${statusRouted.userName}`
                   : ''),
               actorUserId: actor.userId ?? null,
               actorName: actor.name ?? null,
