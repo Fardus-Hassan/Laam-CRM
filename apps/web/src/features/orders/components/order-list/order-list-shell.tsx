@@ -241,6 +241,9 @@ export function OrderListShell({ queue }: OrderListShellProps) {
   function handleRefresh() {
     setListVersion((v) => v + 1);
   }
+  const handleFollowUpSaved = React.useCallback(() => {
+    setListVersion((v) => v + 1);
+  }, []);
 
   function handlePageSizeChange(size: number) {
     setPageSize(clampCrmPageSize(size));
@@ -454,9 +457,7 @@ export function OrderListShell({ queue }: OrderListShellProps) {
                   setPage(1);
                 }}
                 onNoteClick={setNoteRow}
-                onFollowUpSaved={() => {
-                  handleRefresh();
-                }}
+                onFollowUpSaved={handleFollowUpSaved}
               />
             )}
           </CardContent>

@@ -9,11 +9,13 @@ import { TopBarMobileMore } from '@/components/layout/top-bar/top-bar-mobile-mor
 import { TopBarUser } from '@/components/layout/top-bar/top-bar-user';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
 import { OrderRealtimeBridge } from '@/features/orders/components/order-realtime-bridge';
+import { CourierTrackingDialogHost } from '@/features/orders/components/shared/courier-tracking-dialog';
 
 export function TopBarActions() {
   return (
     <div className="flex shrink-0 items-center gap-1 sm:gap-1.5 md:gap-2">
       <OrderRealtimeBridge />
+      <CourierTrackingDialogHost />
       <CreateOrderButton />
       {/* Desktop: individual utility buttons */}
       <div className="hidden items-center gap-1.5 md:flex md:gap-2">
