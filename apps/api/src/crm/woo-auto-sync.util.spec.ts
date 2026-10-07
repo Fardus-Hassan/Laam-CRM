@@ -4,8 +4,51 @@ import {
   WOO_AUTO_SYNC_MIN_LOOKBACK_MS,
   WOO_AUTO_SYNC_OVERLAP_MS,
   wooAutoSyncConfig,
+  wooAutoSyncProgress,
   wooAutoSyncWindowStart,
 } from './woo-auto-sync.util';
+import { wooModifiedGmt } from './incomplete-orders.service';
+
+describe('wooAutoSyncProgress', () => {
+  const startedAt = new Date('2026-10-07T06:00:00Z');
+  const previous = new Date('2026-10-07T05:00:00Z');
+
+  it('advances to the run start when nothing was cut off', () => {
+    expect(wooAutoSyncProgress({ startedAt, previous, truncated: false })).toBe(startedAt);
+  });
+
+  it('resumes from the cursor when the page cap was hit', () => {
+    const resumeFrom = new Date('2026-10-07T05:20:00Z');
+    expect(
+      wooAutoSyncProgress({ startedAt, previous, truncated: true, resumeFrom }),
+    ).toBe(resumeFrom);
+  });
+
+  it('never stalls on a cursor that did not move forward', () => {
+    const resumeFrom = new Date('2026-10-07T04:55:00Z');
+    expect(
+      wooAutoSyncProgress({ startedAt, previous, truncated: true, resumeFrom }),
+    ).toBe(startedAt);
+  });
+
+  it('falls back to the run start without a cursor', () => {
+    expect(wooAutoSyncProgress({ startedAt, previous, truncated: true })).toBe(startedAt);
+  });
+});
+
+describe('wooModifiedGmt', () => {
+  it('reads Woo GMT timestamps without a zone as UTC', () => {
+    expect(wooModifiedGmt({ date_modified_gmt: '2026-10-07T05:00:00' })?.toISOString()).toBe(
+      '2026-10-07T05:00:00.000Z',
+    );
+  });
+
+  it('ignores missing or invalid values', () => {
+    expect(wooModifiedGmt({})).toBeUndefined();
+    expect(wooModifiedGmt({ date_modified_gmt: 'nope' })).toBeUndefined();
+    expect(wooModifiedGmt(null)).toBeUndefined();
+  });
+});
 
 describe('wooAutoSyncWindowStart', () => {
   const now = Date.UTC(2026, 8, 29, 12, 0, 0);

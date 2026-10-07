@@ -8,6 +8,7 @@ import {
   WOO_AUTO_SYNC_MAX_PAGES,
   WOO_AUTO_SYNC_TICK_MS,
   wooAutoSyncConfig,
+  wooAutoSyncProgress,
   wooAutoSyncWindowStart,
 } from './woo-auto-sync.util';
 
@@ -96,10 +97,10 @@ export class WooAutoSyncService implements OnModuleInit, OnModuleDestroy {
     });
     if (!claimed.count) return;
 
-    const summary = await this.incomplete.syncStore(
+    const { summary, resumeFrom } = await this.incomplete.syncStore(
       target,
       wooAutoSyncWindowStart(target.lastAutoSyncAt, now),
-      { channel: 'auto_sync', maxPages: WOO_AUTO_SYNC_MAX_PAGES },
+      { channel: 'auto_sync', order: 'asc', maxPages: WOO_AUTO_SYNC_MAX_PAGES },
     );
 
     if (summary.error) {
@@ -115,9 +116,23 @@ export class WooAutoSyncService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
+    const progress = wooAutoSyncProgress({
+      startedAt,
+      previous: target.lastAutoSyncAt,
+      truncated: Boolean(summary.truncated),
+      resumeFrom,
+    });
+    if (summary.truncated) {
+      this.logger.warn(
+        progress < startedAt
+          ? `Woo auto-sync ${target.store.name}: backlog over page cap — continuing from ${progress.toISOString()}`
+          : `Woo auto-sync ${target.store.name}: page cap hit without a resume cursor — some older changes may be skipped`,
+      );
+    }
+
     await this.prisma.websiteStore.update({
       where: { id: target.store.id },
-      data: { autoSyncLeaseUntil: null, lastAutoSyncAt: startedAt, lastAutoSyncError: null },
+      data: { autoSyncLeaseUntil: null, lastAutoSyncAt: progress, lastAutoSyncError: null },
     });
     if (summary.created || summary.failed) {
       this.logger.log(

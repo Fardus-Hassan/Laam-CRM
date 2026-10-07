@@ -100,13 +100,25 @@ export function IncompleteOrdersPanel({
     };
   }, [from, to, rangeValid, refreshKey]);
 
-  React.useEffect(() => {
+  const loadSyncStatus = React.useCallback(() => {
     if (!useHttpApi) return;
     incompleteOrdersApi
       .getSyncStatus()
       .then(setSyncStatus)
       .catch(() => setSyncStatus(null));
   }, []);
+
+  React.useEffect(() => {
+    loadSyncStatus();
+  }, [loadSyncStatus, refreshKey]);
+
+  React.useEffect(() => {
+    if (!useHttpApi) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') loadSyncStatus();
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [loadSyncStatus]);
 
   async function handleSync() {
     setSyncing(true);
@@ -136,7 +148,15 @@ export function IncompleteOrdersPanel({
           `Woo sync done — ${fetched} checked, ${created} new, ${updated} updated`,
         );
       }
+      const truncatedStores = result.stores.filter((s) => s.truncated && !s.error);
+      if (truncatedStores.length) {
+        toast.warning(
+          `${truncatedStores.map((s) => s.name).join(', ')}: too many recent changes for one sync — the latest were checked, auto-sync will cover the rest.`,
+          { duration: 10_000 },
+        );
+      }
       requestOrderNavCountsRefresh();
+      loadSyncStatus();
       onSynced();
     } catch (error) {
       toast.error(errorMessage(error, 'Sync from Woo failed.'));
