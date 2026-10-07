@@ -8,11 +8,12 @@ import type {
   IncompleteSyncResult,
   IncompleteSyncStatus,
 } from '@laam/types';
-import { incompleteReportQuerySchema } from '@laam/types';
+import { INCOMPLETE_ORDER_STATUS, incompleteReportQuerySchema } from '@laam/types';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { FailedOrdersService } from './failed-orders.service';
 import { OrderRealtimeService } from './order-realtime.service';
+import { classifyWooStatus } from './website-order-mapper';
 import { WebsiteIntegrationsService, type WooSyncTarget } from './website-integrations.service';
 import { WebsiteOrdersIngestService } from './website-orders-ingest.service';
 import { wooAutoSyncConfig } from './woo-auto-sync.util';
@@ -25,6 +26,9 @@ const SYNC_PAGE_SIZE = 50;
 const SYNC_MAX_PAGES = 6;
 const SYNC_TIMEOUT_MS = 15_000;
 const SYNC_COOLDOWN_MS = 30_000;
+/** Open Incomplete leads this recent are re-checked by Woo id on every sync. */
+const LEAD_RECHECK_DAYS = 3;
+const LEAD_RECHECK_MAX = 300;
 /**
  * Woo REST `status=any` skips plugin statuses (checkout / abandoned / blocked),
  * so they are requested by name. Unknown slugs (plugin removed) are skipped.
@@ -286,29 +290,87 @@ export class IncompleteOrdersService {
       const wooOrders = fetched.orders;
       if (fetched.truncated) summary.truncated = true;
       if (opts.order === 'asc') resumeFrom = fetched.resumeFrom;
-      summary.fetched = wooOrders.length;
+      const seen = new Set<string>();
       for (const wooOrder of wooOrders) {
-        try {
-          const result = await this.ingest.ingestWooCommerce(target.store, wooOrder, {
-            channel: opts.channel,
-          });
-          if (result.action === 'created') summary.created += 1;
-          else if (result.action === 'updated' || result.action === 'linked') summary.updated += 1;
-        } catch (error) {
-          summary.failed += 1;
-          const message = error instanceof Error ? error.message : 'Ingest failed';
-          const externalOrderId = String((wooOrder as { id?: unknown })?.id ?? '?');
-          this.logger.warn(`Woo sync ${target.store.name} #${externalOrderId}: ${message}`);
-          if ((summary.failures ??= []).length < 5) {
-            summary.failures.push({ externalOrderId, message: message.slice(0, 200) });
-          }
+        seen.add(String((wooOrder as { id?: unknown })?.id ?? ''));
+        await this.ingestOne(target, wooOrder, opts.channel, summary);
+      }
+
+      // Open Incomplete leads re-read by id: a missed / failed update must not leave
+      // a lead stuck after the shop moved it on (modified_after alone never retries).
+      const leads = await this.openLeadExternalIds(target.store.id, seen);
+      const leadIds = [...leads.keys()];
+      for (let i = 0; i < leadIds.length; i += SYNC_PAGE_SIZE) {
+        const url = new URL('wp-json/wc/v3/orders', base);
+        url.searchParams.set('include', leadIds.slice(i, i + SYNC_PAGE_SIZE).join(','));
+        url.searchParams.set('per_page', String(SYNC_PAGE_SIZE));
+        for (const wooOrder of await this.fetchWooPage(url, auth)) {
+          const id = String((wooOrder as { id?: unknown })?.id ?? '');
+          if (!id || seen.has(id) || !leads.has(id)) continue;
+          seen.add(id);
+          const intake = classifyWooStatus(String((wooOrder as { status?: unknown }).status ?? ''));
+          const unchanged =
+            intake.status === INCOMPLETE_ORDER_STATUS &&
+            (intake.externalStatus ?? '') === (leads.get(id) ?? '');
+          if (unchanged) continue;
+          wooOrders.push(wooOrder);
+          await this.ingestOne(target, wooOrder, opts.channel, summary);
         }
       }
+      summary.fetched = wooOrders.length;
     } catch (error) {
       summary.error = error instanceof Error ? error.message : 'Sync failed';
       resumeFrom = undefined;
     }
     return { summary, resumeFrom };
+  }
+
+  private async ingestOne(
+    target: WooSyncTarget,
+    wooOrder: unknown,
+    channel: 'auto_sync' | 'manual_sync',
+    summary: IncompleteSyncResult['stores'][number],
+  ): Promise<void> {
+    try {
+      const result = await this.ingest.ingestWooCommerce(target.store, wooOrder, { channel });
+      if (result.action === 'created') summary.created += 1;
+      else if (result.action === 'updated' || result.action === 'linked') summary.updated += 1;
+    } catch (error) {
+      summary.failed += 1;
+      const message = error instanceof Error ? error.message : 'Ingest failed';
+      const externalOrderId = String((wooOrder as { id?: unknown })?.id ?? '?');
+      this.logger.warn(`Woo sync ${target.store.name} #${externalOrderId}: ${message}`);
+      if ((summary.failures ??= []).length < 5) {
+        summary.failures.push({ externalOrderId, message: message.slice(0, 200) });
+      }
+    }
+  }
+
+  /** Woo id → stored Woo status for this store's recent, still-open Incomplete leads. */
+  private async openLeadExternalIds(
+    storeId: string,
+    skip: Set<string>,
+  ): Promise<Map<string, string>> {
+    const rows = await this.prisma.order.findMany({
+      where: {
+        websiteStoreId: storeId,
+        status: INCOMPLETE_ORDER_STATUS,
+        deletedAt: null,
+        externalOrderId: { not: null },
+        createdAt: { gte: new Date(Date.now() - LEAD_RECHECK_DAYS * DAY_MS) },
+      },
+      select: { externalOrderId: true, externalStatus: true },
+      orderBy: { createdAt: 'desc' },
+      take: LEAD_RECHECK_MAX,
+    });
+    const out = new Map<string, string>();
+    for (const row of rows) {
+      const id = row.externalOrderId!.trim();
+      if (/^\d+$/.test(id) && !skip.has(id)) {
+        out.set(id, (row.externalStatus ?? '').trim().toLowerCase());
+      }
+    }
+    return out;
   }
 
   /**
