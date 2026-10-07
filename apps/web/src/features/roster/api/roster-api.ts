@@ -31,6 +31,11 @@ export const rosterApi = {
     apiRequest<ShiftTemplate>(`${base}/templates/${id}`, {
       method: 'DELETE',
     }),
+  deleteTemplate: (id: string) =>
+    apiRequest<{ deleted: true; id: string }>(
+      `${base}/templates/${encodeURIComponent(id)}/permanent`,
+      { method: 'DELETE' },
+    ),
   getBoard: (
     from: string,
     to: string,

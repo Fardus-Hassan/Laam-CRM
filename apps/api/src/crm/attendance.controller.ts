@@ -427,6 +427,7 @@ export class AttendanceController {
       page: page ? Number(page) : 1,
       pageSize: pageSize ? Number(pageSize) : 25,
       sortBy:
+        sortBy === 'employeeId' ||
         sortBy === 'name' ||
         sortBy === 'joiningDate' ||
         sortBy === 'tenure' ||

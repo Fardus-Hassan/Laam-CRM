@@ -23,6 +23,12 @@ export const shiftTemplateSchema = z.object({
   isOvernight: z.boolean(),
   /** Set on deactivate: employees whose own pick is this shift (they keep it). */
   pickedByEmployees: z.number().int().optional(),
+  /** Roster days (any date) that reference this shift. */
+  usedInRosterDays: z.number().int().optional(),
+  /** Employee shift preferences (current or historical) that reference this shift. */
+  usedInEmployeePrefs: z.number().int().optional(),
+  /** Used on a day before today — hours are locked so past attendance is not rewritten. */
+  usedOnPastDays: z.boolean().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

@@ -198,11 +198,116 @@ export class RosterService {
 
   async listTemplates(organizationId: string): Promise<ShiftTemplate[]> {
     await this.ensureDefaultTemplates(organizationId);
-    const rows = await this.prisma.shiftTemplate.findMany({
-      where: { organizationId },
-      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+    const [rows, rosterUsage, prefUsage, pastLocked] = await Promise.all([
+      this.prisma.shiftTemplate.findMany({
+        where: { organizationId },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      }),
+      this.prisma.rosterAssignment.groupBy({
+        by: ['shiftTemplateId'],
+        where: { organizationId, shiftTemplateId: { not: null } },
+        _count: { _all: true },
+      }),
+      this.prisma.employeeRosterPreference.groupBy({
+        by: ['shiftTemplateId'],
+        where: { organizationId, shiftTemplateId: { not: null } },
+        _count: { _all: true },
+      }),
+      this.templatesUsedOnPastDays(organizationId),
+    ]);
+    const rosterCounts = new Map(
+      rosterUsage.map((u) => [u.shiftTemplateId, u._count._all]),
+    );
+    const prefCounts = new Map(
+      prefUsage.map((u) => [u.shiftTemplateId, u._count._all]),
+    );
+    return rows.map((r) => ({
+      ...this.mapTemplate(r),
+      usedInRosterDays: rosterCounts.get(r.id) ?? 0,
+      usedInEmployeePrefs: prefCounts.get(r.id) ?? 0,
+      usedOnPastDays: pastLocked.has(r.id),
+    }));
+  }
+
+  /**
+   * Template ids whose hours drive attendance on a day before today. Attendance is
+   * computed live from template hours, so changing them would rewrite past days.
+   */
+  private async templatesUsedOnPastDays(
+    organizationId: string,
+    templateId?: string,
+  ): Promise<Set<string>> {
+    const today = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
+    const idFilter = templateId ? { equals: templateId } : { not: null };
+    const [assignments, prefs] = await Promise.all([
+      this.prisma.rosterAssignment.groupBy({
+        by: ['shiftTemplateId'],
+        where: {
+          organizationId,
+          shiftTemplateId: idFilter,
+          isOff: false,
+          date: { lt: today },
+          OR: [{ startTime: null }, { endTime: null }],
+        },
+      }),
+      this.prisma.employeeRosterPreference.groupBy({
+        by: ['shiftTemplateId'],
+        where: {
+          organizationId,
+          shiftTemplateId: idFilter,
+          effectiveFrom: { lt: today },
+        },
+      }),
+    ]);
+    const out = new Set<string>();
+    for (const row of [...assignments, ...prefs]) {
+      if (row.shiftTemplateId) out.add(row.shiftTemplateId);
+    }
+    return out;
+  }
+
+  /**
+   * Hard delete only when nothing references the shift. Locks the template row so a
+   * concurrent roster/preference insert cannot slip in between the check and delete
+   * (the FK is ON DELETE SET NULL, which would silently wipe those days' hours).
+   */
+  async deleteTemplate(
+    organizationId: string,
+    id: string,
+  ): Promise<{ deleted: true; id: string }> {
+    return this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "ShiftTemplates"
+        WHERE id = ${id} AND "organizationId" = ${organizationId}
+        FOR UPDATE`;
+      if (!locked.length) throw new NotFoundException('Shift template not found');
+      const [rosterDays, prefs] = await Promise.all([
+        tx.rosterAssignment.count({ where: { shiftTemplateId: id } }),
+        tx.employeeRosterPreference.count({ where: { shiftTemplateId: id } }),
+      ]);
+      if (rosterDays > 0 || prefs > 0) {
+        const parts: string[] = [];
+        if (rosterDays > 0) {
+          parts.push(`${rosterDays} roster day${rosterDays === 1 ? '' : 's'}`);
+        }
+        if (prefs > 0) {
+          parts.push(
+            `${prefs} employee shift preference${prefs === 1 ? '' : 's'}`,
+          );
+        }
+        throw new ConflictException(
+          `This shift is in use (${parts.join(' and ')}). Replace it with another shift everywhere first, or deactivate it instead.`,
+        );
+      }
+      const total = await tx.shiftTemplate.count({ where: { organizationId } });
+      if (total <= 1) {
+        throw new ConflictException(
+          'Keep at least one shift template. Deactivate it instead.',
+        );
+      }
+      await tx.shiftTemplate.delete({ where: { id } });
+      return { deleted: true as const, id };
     });
-    return rows.map((r) => this.mapTemplate(r));
   }
 
   async createTemplate(
@@ -242,6 +347,16 @@ export class RosterService {
     const endTime = payload.endTime ?? existing.endTime;
     if (startTime === endTime) {
       throw new BadRequestException('Start and end time must differ');
+    }
+    const hoursChanged =
+      startTime !== existing.startTime || endTime !== existing.endTime;
+    if (hoursChanged) {
+      const locked = await this.templatesUsedOnPastDays(organizationId, id);
+      if (locked.has(id)) {
+        throw new ConflictException(
+          'This shift is already used on past days, so its hours cannot change (past attendance would be recalculated). Create a new shift with the new hours and use it from now on.',
+        );
+      }
     }
     const row = await this.prisma.shiftTemplate.update({
       where: { id },
