@@ -16,7 +16,9 @@ import {
   Eraser,
   Moon,
   Paintbrush,
+  Pencil,
   RefreshCw,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -32,7 +34,16 @@ import { FormSelect } from '@/components/form/form-select';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import {
   AttendanceMonthPicker,
@@ -134,6 +145,17 @@ export function HrRosterPage() {
     color: '#0F766E',
   });
   const [savingShift, setSavingShift] = React.useState(false);
+  const [editTarget, setEditTarget] = React.useState<ShiftTemplate | null>(null);
+  const [editForm, setEditForm] = React.useState({
+    name: '',
+    startTime: '09:00',
+    endTime: '17:00',
+    color: '#0F766E',
+  });
+  const [savingEdit, setSavingEdit] = React.useState(false);
+  const [inUseTarget, setInUseTarget] = React.useState<ShiftTemplate | null>(null);
+  const [deletingId, setDeletingId] = React.useState<string | null>(null);
+  const { confirm, confirmDialog } = useConfirmDialog();
 
   const { from, to } = monthRange(yearMonth);
   const dates = React.useMemo(() => eachYmd(from, to), [from, to]);
@@ -290,6 +312,70 @@ export function HrRosterPage() {
       await refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Update failed');
+    }
+  }
+
+  function openEdit(t: ShiftTemplate) {
+    setEditTarget(t);
+    setEditForm({
+      name: t.name,
+      startTime: t.startTime,
+      endTime: t.endTime,
+      color: t.color || '#64748b',
+    });
+  }
+
+  async function saveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!canManage || !editTarget) return;
+    if (!editTarget.usedOnPastDays && editForm.startTime === editForm.endTime) {
+      toast.error('Start and end time must differ');
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      await rosterApi.updateTemplate(editTarget.id, {
+        name: editForm.name.trim(),
+        color: editForm.color,
+        ...(editTarget.usedOnPastDays
+          ? {}
+          : { startTime: editForm.startTime, endTime: editForm.endTime }),
+      });
+      toast.success('Shift updated');
+      setEditTarget(null);
+      await refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update shift');
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  async function deleteShift(t: ShiftTemplate) {
+    if (!canManage) return;
+    const uses = (t.usedInRosterDays ?? 0) + (t.usedInEmployeePrefs ?? 0);
+    if (uses > 0) {
+      setInUseTarget(t);
+      return;
+    }
+    const ok = await confirm({
+      title: `Delete ${t.name}?`,
+      description:
+        'This shift is not used anywhere. It will be removed permanently.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (!ok) return;
+    setDeletingId(t.id);
+    try {
+      await rosterApi.deleteTemplate(t.id);
+      toast.success(`${t.name} deleted`);
+      await refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not delete shift');
+      await refresh();
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -831,18 +917,44 @@ export function HrRosterPage() {
                             {formatHmAmPm(t.endTime)}
                             {t.isOvernight ? ' · overnight' : ''}
                             {!t.isActive ? ' · inactive' : ''}
+                            {(t.usedInRosterDays ?? 0) + (t.usedInEmployeePrefs ?? 0) > 0
+                              ? ` · in use`
+                              : ''}
                           </div>
                         </div>
                       </div>
                       <Can permission={['attendance.manage', 'settings.manage']}>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => void toggleTemplateActive(t)}
-                        >
-                          {t.isActive ? 'Deactivate' : 'Restore'}
-                        </Button>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="gap-1"
+                            onClick={() => openEdit(t)}
+                          >
+                            <Pencil className="size-3.5" />
+                            Edit
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void toggleTemplateActive(t)}
+                          >
+                            {t.isActive ? 'Deactivate' : 'Restore'}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="gap-1 text-destructive hover:text-destructive"
+                            disabled={deletingId === t.id}
+                            onClick={() => void deleteShift(t)}
+                          >
+                            <Trash2 className="size-3.5" />
+                            Delete
+                          </Button>
+                        </div>
                       </Can>
                     </li>
                   ))}
@@ -961,6 +1073,155 @@ export function HrRosterPage() {
           </div>
         ) : null}
       </div>
+
+      <Dialog
+        open={Boolean(editTarget)}
+        onOpenChange={(open) => {
+          if (!open && !savingEdit) setEditTarget(null);
+        }}
+      >
+        <DialogContent>
+          <form className="space-y-3" onSubmit={(e) => void saveEdit(e)}>
+            <DialogHeader>
+              <DialogTitle>Edit shift</DialogTitle>
+              <DialogDescription>
+                Code: {editTarget?.code}
+              </DialogDescription>
+            </DialogHeader>
+            <FormField label="Name">
+              <Input
+                required
+                value={editForm.name}
+                onChange={(e) =>
+                  setEditForm((s) => ({ ...s, name: e.target.value }))
+                }
+              />
+            </FormField>
+            <div className="grid grid-cols-2 gap-2">
+              <FormField label="Start">
+                <Input
+                  type="time"
+                  required
+                  disabled={editTarget?.usedOnPastDays}
+                  value={editForm.startTime}
+                  onChange={(e) =>
+                    setEditForm((s) => ({ ...s, startTime: e.target.value }))
+                  }
+                />
+              </FormField>
+              <FormField label="End">
+                <Input
+                  type="time"
+                  required
+                  disabled={editTarget?.usedOnPastDays}
+                  value={editForm.endTime}
+                  onChange={(e) =>
+                    setEditForm((s) => ({ ...s, endTime: e.target.value }))
+                  }
+                />
+              </FormField>
+            </div>
+            {editTarget?.usedOnPastDays ? (
+              <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-700 dark:text-amber-300">
+                This shift is already used on past days, so its hours are locked
+                (changing them would recalculate past attendance). To use new
+                hours, create a new shift and use it from now on.
+              </p>
+            ) : (editTarget?.usedInRosterDays ?? 0) +
+                (editTarget?.usedInEmployeePrefs ?? 0) >
+              0 ? (
+              <p className="text-xs text-muted-foreground">
+                New hours apply to every upcoming day that uses this shift.
+              </p>
+            ) : null}
+            <FormField label="Color">
+              <Input
+                type="color"
+                value={editForm.color}
+                onChange={(e) =>
+                  setEditForm((s) => ({ ...s, color: e.target.value }))
+                }
+              />
+            </FormField>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={savingEdit}
+                onClick={() => setEditTarget(null)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={savingEdit}>
+                {savingEdit ? 'Saving…' : 'Save'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(inUseTarget)}
+        onOpenChange={(open) => {
+          if (!open) setInUseTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="size-4 text-amber-500" />
+              {inUseTarget?.name} is in use
+            </DialogTitle>
+            <DialogDescription>
+              This shift can&apos;t be deleted yet. It is used in:
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="list-disc space-y-1 pl-5 text-sm">
+            {(inUseTarget?.usedInRosterDays ?? 0) > 0 ? (
+              <li>
+                {inUseTarget?.usedInRosterDays} roster day
+                {inUseTarget?.usedInRosterDays === 1 ? '' : 's'} (Board)
+              </li>
+            ) : null}
+            {(inUseTarget?.usedInEmployeePrefs ?? 0) > 0 ? (
+              <li>
+                {inUseTarget?.usedInEmployeePrefs} employee shift pick
+                {inUseTarget?.usedInEmployeePrefs === 1 ? '' : 's'} (My profile)
+              </li>
+            ) : null}
+          </ul>
+          <p className="text-sm text-muted-foreground">
+            Replace it with another shift everywhere first, then delete. If you
+            only want to stop using it, deactivate it instead.
+          </p>
+          {inUseTarget?.usedOnPastDays ? (
+            <p className="text-xs text-muted-foreground">
+              Past days use this shift for attendance history, so
+              deactivating is usually the right choice.
+            </p>
+          ) : null}
+          <DialogFooter>
+            {inUseTarget?.isActive ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  const t = inUseTarget;
+                  setInUseTarget(null);
+                  if (t) void toggleTemplateActive(t);
+                }}
+              >
+                Deactivate instead
+              </Button>
+            ) : null}
+            <Button type="button" onClick={() => setInUseTarget(null)}>
+              OK
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {confirmDialog}
     </PageShell>
   );
 }

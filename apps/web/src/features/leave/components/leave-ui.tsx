@@ -424,6 +424,54 @@ export function LeaveMonthCalendar({
   );
 }
 
+export function LeaveReasonText({
+  text,
+  className,
+}: {
+  text: string | null | undefined;
+  className?: string;
+}) {
+  const ref = React.useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = React.useState(false);
+  const [overflowing, setOverflowing] = React.useState(false);
+
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || expanded) return;
+    const measure = () => setOverflowing(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [text, expanded]);
+
+  const value = text?.trim();
+  if (!value) return null;
+
+  return (
+    <div className={cn('text-[11px] text-muted-foreground', className)}>
+      <p
+        ref={ref}
+        className={cn(
+          'whitespace-pre-wrap break-words',
+          !expanded && 'line-clamp-3',
+        )}
+      >
+        {value}
+      </p>
+      {overflowing || expanded ? (
+        <button
+          type="button"
+          className="mt-0.5 font-medium text-primary hover:underline"
+          onClick={() => setExpanded((v) => !v)}
+        >
+          {expanded ? 'Show less' : 'Show more'}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 export function LeaveEmptyState({
   title,
   description,

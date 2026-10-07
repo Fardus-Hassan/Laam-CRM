@@ -87,6 +87,16 @@ export class RosterController {
     return this.roster.softDeactivateTemplate(user.organizationId!, id);
   }
 
+  @Delete('templates/:id/permanent')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  deleteTemplate(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+  ) {
+    this.roster.requireOrg(user.organizationId);
+    return this.roster.deleteTemplate(user.organizationId!, id);
+  }
+
   @Get('board')
   @RequirePermissions(
     'attendance.view',

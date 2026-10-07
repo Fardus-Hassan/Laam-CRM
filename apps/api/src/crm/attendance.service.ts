@@ -67,6 +67,29 @@ import { parseAttLogBody } from './zkteco-adms.util';
 const ALERT_SCAN_MS = 15 * 60 * 1000;
 const ALERT_NOTIFY_COOLDOWN_MS = 12 * 60 * 60 * 1000;
 
+const employeeIdCollator = new Intl.Collator('en', {
+  numeric: true,
+  sensitivity: 'base',
+});
+
+/** Natural order by Employee ID ("EMP-2" before "EMP-10"); rows without an ID go last. */
+export function compareEmployeeIds(
+  a: { employeeCode: string | null; devicePin: string; name: string },
+  b: { employeeCode: string | null; devicePin: string; name: string },
+  dir: 'asc' | 'desc' = 'asc',
+): number {
+  const codeA = a.employeeCode?.trim() ?? '';
+  const codeB = b.employeeCode?.trim() ?? '';
+  if (!codeA !== !codeB) return codeA ? -1 : 1;
+  const sign = dir === 'desc' ? -1 : 1;
+  return (
+    sign *
+    (employeeIdCollator.compare(codeA, codeB) ||
+      employeeIdCollator.compare(a.devicePin, b.devicePin) ||
+      employeeIdCollator.compare(a.name, b.name))
+  );
+}
+
 @Injectable()
 export class AttendanceService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AttendanceService.name);
@@ -653,6 +676,33 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           }
         : {}),
     };
+
+    if (sortBy === 'employeeId') {
+      const keys = await this.prisma.attendanceEmployee.findMany({
+        where,
+        select: { id: true, employeeCode: true, devicePin: true, name: true },
+      });
+      keys.sort((a, b) => compareEmployeeIds(a, b, sortDir));
+      const pageIds = keys
+        .slice((page - 1) * pageSize, page * pageSize)
+        .map((k) => k.id);
+      const rows = pageIds.length
+        ? await this.prisma.attendanceEmployee.findMany({
+            where: { organizationId, id: { in: pageIds } },
+            include: this.employeeInclude,
+          })
+        : [];
+      const byId = new Map(rows.map((r) => [r.id, r]));
+      return {
+        items: pageIds
+          .map((id) => byId.get(id))
+          .filter((r): r is NonNullable<typeof r> => Boolean(r))
+          .map((row) => this.mapEmployee(row)),
+        total: keys.length,
+        page,
+        pageSize,
+      };
+    }
 
     const joiningSortDir =
       sortBy === 'tenure' ? (sortDir === 'asc' ? 'desc' : 'asc') : sortDir;

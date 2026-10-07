@@ -53,6 +53,7 @@ type StatusFilter = 'all' | 'active' | 'inactive';
 type CrmAccessFilter = NonNullable<ListAttendanceEmployeesQuery['crmAccess']>;
 
 const SORT_IDS = new Set([
+  'employeeId',
   'name',
   'joiningDate',
   'tenure',
@@ -65,13 +66,13 @@ const SORT_IDS = new Set([
 function toApiSortBy(
   sort: CrmSortState | null,
 ): ListAttendanceEmployeesQuery['sortBy'] {
-  if (!sort) return 'name';
+  if (!sort) return 'employeeId';
   if (sort.id === 'employee') return 'name';
   if (sort.id === 'status') return 'status';
   if (SORT_IDS.has(sort.id)) {
     return sort.id as NonNullable<ListAttendanceEmployeesQuery['sortBy']>;
   }
-  return 'name';
+  return 'employeeId';
 }
 
 export function HrEmployeesPage() {
@@ -101,7 +102,7 @@ export function HrEmployeesPage() {
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState(25);
   const [sort, setSort] = React.useState<CrmSortState | null>({
-    id: 'employee',
+    id: 'employeeId',
     desc: false,
   });
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());

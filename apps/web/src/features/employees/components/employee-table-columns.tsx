@@ -202,6 +202,20 @@ export function buildEmployeeTableColumns(
 ): CrmColumnDef<AttendanceEmployee>[] {
   return [
     {
+      id: 'employeeId',
+      accessorFn: (row) => row.employeeCode ?? '',
+      header: 'Employee ID',
+      enableSorting: true,
+      size: 120,
+      meta: { priority: 'secondary', label: 'Employee ID' },
+      cell: ({ row }) =>
+        row.original.employeeCode?.trim() ? (
+          <span className="font-mono text-sm">{row.original.employeeCode}</span>
+        ) : (
+          <DataTableEmptyValue />
+        ),
+    },
+    {
       id: 'employee',
       accessorKey: 'name',
       header: 'Employee',

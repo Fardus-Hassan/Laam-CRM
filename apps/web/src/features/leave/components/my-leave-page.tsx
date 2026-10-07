@@ -26,6 +26,7 @@ import {
   LeaveBalanceCards,
   LeaveEmptyState,
   LeaveMonthCalendar,
+  LeaveReasonText,
   LeaveSegmentedControl,
   LeaveStatusBadge,
 } from '@/features/leave/components/leave-ui';
@@ -434,7 +435,7 @@ export function MyLeavePage() {
                         key={r.id}
                         className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2.5"
                       >
-                        <div className="min-w-0 space-y-0.5">
+                        <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-2">
                             <p className="text-sm font-medium">
                               {r.leaveTypeName}
@@ -449,9 +450,7 @@ export function MyLeavePage() {
                               ? ` · ${r.dayPart.toUpperCase()}`
                               : ''}
                           </p>
-                          <p className="text-[11px] text-muted-foreground line-clamp-2">
-                            {r.reason}
-                          </p>
+                          <LeaveReasonText text={r.reason} />
                         </div>
                         {canCancel ? (
                           <Button

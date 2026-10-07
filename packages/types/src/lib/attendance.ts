@@ -268,6 +268,7 @@ export const listAttendanceEmployeesQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100_000).optional(),
   sortBy: z
     .enum([
+      'employeeId',
       'name',
       'joiningDate',
       'tenure',
