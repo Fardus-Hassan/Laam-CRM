@@ -12,6 +12,7 @@ import { incompleteReportQuerySchema } from '@laam/types';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { FailedOrdersService } from './failed-orders.service';
+import { OrderRealtimeService } from './order-realtime.service';
 import { WebsiteIntegrationsService, type WooSyncTarget } from './website-integrations.service';
 import { WebsiteOrdersIngestService } from './website-orders-ingest.service';
 import { wooAutoSyncConfig } from './woo-auto-sync.util';
@@ -45,6 +46,15 @@ type ReportRow = {
   still: number;
 };
 
+/** Woo `date_modified_gmt` ("2026-10-07T05:00:00", no zone) as a UTC Date. */
+export function wooModifiedGmt(wooOrder: unknown): Date | undefined {
+  const raw = (wooOrder as { date_modified_gmt?: unknown } | null)?.date_modified_gmt;
+  if (typeof raw !== 'string' || !raw.trim()) return undefined;
+  const value = raw.trim();
+  const date = new Date(/[zZ]|[+-]\d{2}:?\d{2}$/.test(value) ? value : `${value}Z`);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
 function isPrivateAddress(ip: string): boolean {
   if (isIP(ip) === 6) {
     const v = ip.toLowerCase();
@@ -76,6 +86,7 @@ export class IncompleteOrdersService {
     private readonly websites: WebsiteIntegrationsService,
     private readonly ingest: WebsiteOrdersIngestService,
     private readonly legacyFailed: FailedOrdersService,
+    private readonly orderRealtime: OrderRealtimeService,
   ) {}
 
   /** One-time move of the old Failed-orders queue; never blocks the page. */
@@ -208,7 +219,10 @@ export class IncompleteOrdersService {
     const modifiedAfter = new Date(Date.now() - SYNC_LOOKBACK_DAYS * DAY_MS);
     const stores: IncompleteSyncResult['stores'] = [];
     for (const target of targets.ready) {
-      const summary = await this.syncStore(target, modifiedAfter, { channel: 'manual_sync' });
+      const { summary } = await this.syncStore(target, modifiedAfter, {
+        channel: 'manual_sync',
+        order: 'desc',
+      });
       if (summary.error) {
         await this.websites.markIngestError(target.store.id, `Woo sync: ${summary.error}`);
       }
@@ -222,12 +236,34 @@ export class IncompleteOrdersService {
    * Pull one store's Woo orders modified since `modifiedAfter` through the
    * webhook ingest path. Never throws — store-level failure is `summary.error`.
    * Shared by the manual button and the background auto-sync.
+   *
+   * `order: 'asc'` (auto-sync) reads oldest-first so a run that hits the page cap
+   * returns `resumeFrom` — the next run continues there instead of skipping the gap.
+   * `order: 'desc'` (manual button) reads newest-first and only flags `truncated`.
    */
   async syncStore(
     target: WooSyncTarget,
     modifiedAfter: Date,
-    opts: { channel: 'auto_sync' | 'manual_sync'; maxPages?: number },
-  ): Promise<IncompleteSyncResult['stores'][number]> {
+    opts: {
+      channel: 'auto_sync' | 'manual_sync';
+      order: 'asc' | 'desc';
+      maxPages?: number;
+    },
+  ): Promise<{ summary: IncompleteSyncResult['stores'][number]; resumeFrom?: Date }> {
+    return this.orderRealtime.batch(target.store.organizationId, () =>
+      this.syncStoreInner(target, modifiedAfter, opts),
+    );
+  }
+
+  private async syncStoreInner(
+    target: WooSyncTarget,
+    modifiedAfter: Date,
+    opts: {
+      channel: 'auto_sync' | 'manual_sync';
+      order: 'asc' | 'desc';
+      maxPages?: number;
+    },
+  ): Promise<{ summary: IncompleteSyncResult['stores'][number]; resumeFrom?: Date }> {
     const summary: IncompleteSyncResult['stores'][number] = {
       storeId: target.store.id,
       name: target.store.name,
@@ -236,15 +272,20 @@ export class IncompleteOrdersService {
       updated: 0,
       failed: 0,
     };
+    let resumeFrom: Date | undefined;
     try {
       const base = await this.assertSafeStoreUrl(target.storeUrl);
       const auth = Buffer.from(`${target.consumerKey}:${target.consumerSecret}`).toString('base64');
-      const wooOrders = await this.fetchRecentWooOrders(
+      const fetched = await this.fetchRecentWooOrders(
         base,
         auth,
         modifiedAfter.toISOString(),
         opts.maxPages ?? SYNC_MAX_PAGES,
+        opts.order,
       );
+      const wooOrders = fetched.orders;
+      if (fetched.truncated) summary.truncated = true;
+      if (opts.order === 'asc') resumeFrom = fetched.resumeFrom;
       summary.fetched = wooOrders.length;
       for (const wooOrder of wooOrders) {
         try {
@@ -265,19 +306,29 @@ export class IncompleteOrdersService {
       }
     } catch (error) {
       summary.error = error instanceof Error ? error.message : 'Sync failed';
+      resumeFrom = undefined;
     }
-    return summary;
+    return { summary, resumeFrom };
   }
 
-  /** Recently modified Woo orders (core + plugin statuses), de-duplicated by id. */
+  /**
+   * Recently modified Woo orders (core + plugin statuses), de-duplicated by id.
+   * `truncated` when any status query hit `maxPages`; with `order: 'asc'`,
+   * `resumeFrom` is the earliest last-read `date_modified_gmt` among those queries.
+   */
   private async fetchRecentWooOrders(
     base: URL,
     auth: string,
     modifiedAfter: string,
     maxPages: number,
-  ): Promise<unknown[]> {
+    order: 'asc' | 'desc',
+  ): Promise<{ orders: unknown[]; truncated: boolean; resumeFrom?: Date }> {
     const byId = new Map<string, unknown>();
+    let truncated = false;
+    let resumeFrom: Date | undefined;
     for (const status of [undefined, ...SYNC_EXTRA_STATUSES]) {
+      let lastItem: unknown;
+      let hitCap = false;
       for (let page = 1; page <= maxPages; page += 1) {
         const url = new URL('wp-json/wc/v3/orders', base);
         url.searchParams.set('modified_after', modifiedAfter);
@@ -285,17 +336,25 @@ export class IncompleteOrdersService {
         url.searchParams.set('per_page', String(SYNC_PAGE_SIZE));
         url.searchParams.set('page', String(page));
         url.searchParams.set('orderby', 'modified');
-        url.searchParams.set('order', 'desc');
+        url.searchParams.set('order', order);
         if (status) url.searchParams.set('status', status);
         const batch = await this.fetchWooPage(url, auth, { skipBadRequest: Boolean(status) });
         for (const wooOrder of batch) {
           const id = String((wooOrder as { id?: unknown })?.id ?? '');
           if (id && !byId.has(id)) byId.set(id, wooOrder);
         }
+        if (batch.length) lastItem = batch[batch.length - 1];
         if (batch.length < SYNC_PAGE_SIZE) break;
+        if (page === maxPages) hitCap = true;
+      }
+      if (!hitCap) continue;
+      truncated = true;
+      const cursor = wooModifiedGmt(lastItem);
+      if (order === 'asc' && cursor && (!resumeFrom || cursor < resumeFrom)) {
+        resumeFrom = cursor;
       }
     }
-    return [...byId.values()];
+    return { orders: [...byId.values()], truncated, resumeFrom };
   }
 
   private async fetchWooPage(

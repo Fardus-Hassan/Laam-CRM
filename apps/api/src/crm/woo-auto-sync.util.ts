@@ -29,6 +29,25 @@ export function wooAutoSyncConfig(env: NodeJS.ProcessEnv = process.env): WooAuto
   return { enabled, intervalMinutes };
 }
 
+/**
+ * What to store as `lastAutoSyncAt` after a successful run. A run that hit the page
+ * cap resumes from its cursor (oldest-first read) so the backlog is not skipped;
+ * a cursor that does not move past the previous progress falls back to `startedAt`
+ * so a stuck store can never loop forever.
+ */
+export function wooAutoSyncProgress(input: {
+  startedAt: Date;
+  previous: Date | null;
+  truncated: boolean;
+  resumeFrom?: Date;
+}): Date {
+  const { startedAt, previous, truncated, resumeFrom } = input;
+  if (!truncated || !resumeFrom) return startedAt;
+  if (resumeFrom >= startedAt) return startedAt;
+  if (previous && resumeFrom <= previous) return startedAt;
+  return resumeFrom;
+}
+
 /** `modified_after` for the next run: since last success (with overlap), bounded. */
 export function wooAutoSyncWindowStart(lastSuccess: Date | null, now = Date.now()): Date {
   if (!lastSuccess) return new Date(now - WOO_AUTO_SYNC_FIRST_LOOKBACK_MS);

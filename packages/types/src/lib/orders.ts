@@ -431,6 +431,8 @@ export const incompleteSyncResultSchema = z.object({
       failures: z
         .array(z.object({ externalOrderId: z.string(), message: z.string() }))
         .optional(),
+      /** More orders changed in the window than one run reads; auto-sync catches up. */
+      truncated: z.boolean().optional(),
       error: z.string().optional(),
     }),
   ),
