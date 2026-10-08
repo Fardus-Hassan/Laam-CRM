@@ -69,6 +69,12 @@ function buildActiveFilterChips(
       label: 'Recovered from Incomplete',
     });
   }
+  if (filters.utmProperty && filters.utmValue?.trim()) {
+    chips.push({
+      key: 'utmProperty',
+      label: `${filters.utmProperty} = ${filters.utmValue.trim()}`,
+    });
+  }
   if (filters.websiteStoreIds) {
     const names = filters.websiteStoreIds
       .split(',')

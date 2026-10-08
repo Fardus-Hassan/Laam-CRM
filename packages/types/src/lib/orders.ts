@@ -276,6 +276,10 @@ export const orderListQuerySchema = z.object({
   excludeCourier: z.boolean().optional(),
   /** Comma-separated connected store ids (Settings → Website integrations). */
   websiteStoreIds: z.string().optional(),
+  /** Order UTM column: utm_id, utm_campaign, utm_source, utm_medium, utm_content. */
+  utmProperty: z.string().max(40).optional(),
+  /** Exact value for utmProperty. Applied together with the other list filters. */
+  utmValue: z.string().max(500).optional(),
   /** Only orders the team recovered from Incomplete (shopper self-completes excluded). */
   recoveredFromIncomplete: z.boolean().optional(),
   /** IANA zone the date filters are meant in (browser zone). Defaults to the business zone. */

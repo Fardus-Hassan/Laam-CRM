@@ -152,6 +152,8 @@ export function OrderListShell({ queue }: OrderListShellProps) {
     excludeSource: filters.excludeSource,
     excludeCourier: filters.excludeCourier,
     websiteStoreIds: filters.websiteStoreIds,
+    utmProperty: filters.utmProperty,
+    utmValue: filters.utmValue,
     recoveredFromIncomplete: isIncompleteQueue
       ? undefined
       : filters.recoveredFromIncomplete,
@@ -263,6 +265,7 @@ export function OrderListShell({ queue }: OrderListShellProps) {
       if (key === 'source') next.excludeSource = undefined;
       if (key === 'courier') next.excludeCourier = undefined;
       if (key === 'district') next.excludeDistrict = undefined;
+      if (key === 'utmProperty') next.utmValue = undefined;
       if (key === 'dateRange') {
         next.dateFrom = undefined;
         next.dateTo = undefined;

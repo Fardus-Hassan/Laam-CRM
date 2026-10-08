@@ -728,6 +728,18 @@ export function quickSearchMockOrders(query: string, limit = 8): OrderDetail[] {
     .slice(0, limit);
 }
 
+function mockUtmField(
+  property: string,
+): 'utmId' | 'utmCampaign' | 'utmSource' | 'utmMedium' | 'utmContent' | undefined {
+  const key = property.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (key === 'utm_id' || key === 'utmid') return 'utmId';
+  if (key === 'utm_campaign' || key === 'utmcampaign') return 'utmCampaign';
+  if (key === 'utm_source' || key === 'utmsource') return 'utmSource';
+  if (key === 'utm_medium' || key === 'utmmedium') return 'utmMedium';
+  if (key === 'utm_content' || key === 'utmcontent') return 'utmContent';
+  return undefined;
+}
+
 function orderMatchesFilters(order: OrderDetail, query: OrderListQuery): boolean {
   if (query.status) {
     const match = order.status === query.status;
@@ -737,6 +749,11 @@ function orderMatchesFilters(order: OrderDetail, query: OrderListQuery): boolean
   if (!incompleteQueue && order.status === 'incomplete') return false;
   if (incompleteQueue && query.incompleteReason && order.incompleteReason !== query.incompleteReason) {
     return false;
+  }
+  if (query.utmProperty?.trim() && query.utmValue?.trim()) {
+    const field = mockUtmField(query.utmProperty);
+    const actual = field ? order[field]?.trim().toLowerCase() : undefined;
+    if (actual !== query.utmValue.trim().toLowerCase()) return false;
   }
   if (query.source) {
     const match = order.source === query.source;

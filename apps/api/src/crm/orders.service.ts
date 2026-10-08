@@ -2056,6 +2056,11 @@ export class OrdersService {
     }
     const websiteStoreIds = parseIdList(query.websiteStoreIds);
     if (websiteStoreIds.length) where.websiteStoreId = { in: websiteStoreIds };
+    const utmColumn = utmFilterColumn(query.utmProperty);
+    const utmValue = query.utmValue?.trim();
+    if (utmColumn && utmValue) {
+      where[utmColumn] = { equals: utmValue, mode: 'insensitive' };
+    }
     if (query.recoveredFromIncomplete) {
       andFilters.push(RECOVERED_FROM_INCOMPLETE_WHERE);
     }
@@ -6279,6 +6284,25 @@ function mergeAgentSummaryRow(
     target.deliveryCharge += cell.deliveryCharge;
     into.byStatus[status] = target;
   }
+}
+
+const UTM_FILTER_COLUMNS: Record<string, string> = {
+  utm_id: 'utmId',
+  utmid: 'utmId',
+  utm_campaign: 'utmCampaign',
+  utmcampaign: 'utmCampaign',
+  utm_source: 'utmSource',
+  utmsource: 'utmSource',
+  utm_medium: 'utmMedium',
+  utmmedium: 'utmMedium',
+  utm_content: 'utmContent',
+  utmcontent: 'utmContent',
+};
+
+/** Whitelisted order UTM column. Unknown properties are ignored. */
+function utmFilterColumn(property?: string): string | undefined {
+  const key = property?.trim().toLowerCase().replace(/[\s-]+/g, '_') ?? '';
+  return UTM_FILTER_COLUMNS[key];
 }
 
 function parseIdList(raw: string | undefined, max = 50): string[] {
