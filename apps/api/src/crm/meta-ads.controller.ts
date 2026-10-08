@@ -1,0 +1,132 @@
+import { Body, Controller, Get, Post, Put, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import { updateMetaAdsSettingsSchema, type MetaAdsLevel } from '@laam/types';
+
+import { CurrentUser, RequirePermissions, type AuthUserPayload } from '../common/decorators';
+import { MetaAdsService } from './meta-ads.service';
+
+const LEVELS = new Set<MetaAdsLevel>(['campaign', 'adset', 'ad']);
+
+@ApiTags('CRM — Meta Ads')
+@Controller('crm/meta-ads')
+export class MetaAdsController {
+  constructor(private readonly meta: MetaAdsService) {}
+
+  @Get('settings')
+  @RequirePermissions('settings.manage', 'settings.view')
+  settings(@CurrentUser() user: AuthUserPayload) {
+    return this.meta.getSettings(user.organizationId!);
+  }
+
+  @Put('settings')
+  @RequirePermissions('settings.manage')
+  saveSettings(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+    return this.meta.saveSettings(
+      user.organizationId!,
+      updateMetaAdsSettingsSchema.parse(body),
+    );
+  }
+
+  @Post('test')
+  @RequirePermissions('settings.manage')
+  test(@CurrentUser() user: AuthUserPayload) {
+    return this.meta.testConnection(user.organizationId!);
+  }
+
+  @Post('sync')
+  @RequirePermissions('settings.manage', 'campaigns.manage_budget')
+  sync(@CurrentUser() user: AuthUserPayload) {
+    return this.meta.sync(user.organizationId!);
+  }
+
+  @Get('dashboard')
+  @RequirePermissions('campaigns.view', 'settings.manage')
+  dashboard(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from: string,
+    @Query('to') to: string,
+    @Query('compareFrom') compareFrom: string,
+    @Query('compareTo') compareTo: string,
+    @Query('adAccountIds') adAccountIds?: string,
+    @Query('status') status?: string,
+    @Query('locations') locations?: string,
+    @Query('cprOp') cprOp?: string,
+    @Query('cpr') cpr?: string,
+  ) {
+    const op = cprOp === 'gte' || cprOp === 'lte' || cprOp === 'eq' ? cprOp : undefined;
+    return this.meta.dashboard(user.organizationId!, {
+      from,
+      to,
+      compareFrom,
+      compareTo,
+      adAccountIds: adAccountIds?.split(',').map((id) => id.trim()).filter(Boolean),
+      status,
+      locations: locations?.split(',').map((id) => id.trim()).filter(Boolean),
+      cprOp: op,
+      cpr: cpr != null && cpr !== '' ? Number(cpr) : undefined,
+    });
+  }
+
+  @Get('real-sales')
+  @RequirePermissions('campaigns.view', 'settings.manage')
+  realSales(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from: string,
+    @Query('to') to: string,
+    @Query('compareFrom') compareFrom: string,
+    @Query('compareTo') compareTo: string,
+    @Query('adAccountIds') adAccountIds?: string,
+    @Query('status') status?: string,
+    @Query('districts') districts?: string,
+    @Query('cprOp') cprOp?: string,
+    @Query('cpr') cpr?: string,
+  ) {
+    const op = cprOp === 'gte' || cprOp === 'lte' || cprOp === 'eq' ? cprOp : undefined;
+    return this.meta.realSales(user.organizationId!, {
+      from,
+      to,
+      compareFrom,
+      compareTo,
+      adAccountIds: adAccountIds?.split(',').map((id) => id.trim()).filter(Boolean),
+      status,
+      districts: districts?.split(',').map((id) => id.trim()).filter(Boolean),
+      cprOp: op,
+      cpr: cpr != null && cpr !== '' ? Number(cpr) : undefined,
+    });
+  }
+
+  @Get('summary')
+  @RequirePermissions('campaigns.view', 'settings.manage')
+  summary(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from: string,
+    @Query('to') to: string,
+  ) {
+    return this.meta.summary(user.organizationId!, from, to);
+  }
+
+  @Get('rows')
+  @RequirePermissions('campaigns.view', 'settings.manage')
+  rows(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('level') level: string,
+    @Query('from') from: string,
+    @Query('to') to: string,
+    @Query('q') q?: string,
+    @Query('status') status?: string,
+    @Query('adAccountId') adAccountId?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    return this.meta.list(user.organizationId!, {
+      level: LEVELS.has(level as MetaAdsLevel) ? (level as MetaAdsLevel) : 'campaign',
+      from,
+      to,
+      q,
+      status,
+      adAccountId,
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
+  }
+}

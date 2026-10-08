@@ -75,6 +75,10 @@ import { ReportsService } from './reports.service';
 import { TasksController } from './tasks.controller';
 import { TasksService } from './tasks.service';
 import { CampaignsController } from './campaigns.controller';
+import { MetaAdsController } from './meta-ads.controller';
+import { MetaAdsService } from './meta-ads.service';
+import { MetaCapiService } from './meta-capi.service';
+import { MetaAdsSyncService } from './meta-ads-sync.service';
 import { CampaignsService } from './campaigns.service';
 import { AutomationsController } from './automations.controller';
 import { AutomationsService } from './automations.service';
@@ -154,6 +158,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     ReportsController,
     TasksController,
     CampaignsController,
+    MetaAdsController,
     AutomationsController,
     SupportController,
     BillingController,
@@ -180,6 +185,9 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     ReportsService,
     TasksService,
     CampaignsService,
+    MetaAdsService,
+    MetaCapiService,
+    MetaAdsSyncService,
     AutomationsService,
     SupportService,
     BillingService,
