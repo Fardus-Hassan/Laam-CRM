@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type {
   CreateOrderPayload,
@@ -63,6 +64,7 @@ import { isPathaoCancelledStatus } from './pathao-status.defaults';
 import { SecurityBlocksService } from './security-blocks.service';
 import { SmsService } from './sms.service';
 import { AutomationsService } from './automations.service';
+import { MetaCapiService } from './meta-capi.service';
 import type { PathaoSyncService } from './pathao-sync.service';
 
 export type OrderFormOptionDto = {
@@ -413,6 +415,7 @@ export class OrdersService {
     )
     private readonly carrybeeSync: CarrybeeSyncService,
     private readonly orderRealtime: OrderRealtimeService,
+    @Optional() private readonly metaCapi?: MetaCapiService,
   ) {}
 
   requireOrg(
@@ -3499,6 +3502,9 @@ export class OrdersService {
       .catch(() => undefined);
     void this.automations
       .tryAutoFollowupOnStatusChange(organizationId, updated.id, status)
+      .catch(() => undefined);
+    void this.metaCapi
+      ?.onStatusChange(organizationId, updated.id, status)
       .catch(() => undefined);
 
     if (status === 'hold') {

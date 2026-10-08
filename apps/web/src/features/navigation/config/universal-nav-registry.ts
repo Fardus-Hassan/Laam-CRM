@@ -102,6 +102,36 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
           permissions: ['campaigns.view', 'reports.view'],
           children: [
             {
+              id: 'meta-ads-overview',
+              title: 'Meta overview',
+              url: '/dashboard/ads',
+              permissions: pv('campaigns.view'),
+            },
+            {
+              id: 'meta-ads-real-sales',
+              title: 'Real sales',
+              url: '/dashboard/ads/real-sales',
+              permissions: pv('campaigns.view'),
+            },
+            {
+              id: 'meta-ads-campaigns',
+              title: 'Meta campaigns',
+              url: '/dashboard/ads/campaigns',
+              permissions: pv('campaigns.view'),
+            },
+            {
+              id: 'meta-ads-adsets',
+              title: 'Meta ad sets',
+              url: '/dashboard/ads/ad-sets',
+              permissions: pv('campaigns.view'),
+            },
+            {
+              id: 'meta-ads-ads',
+              title: 'Meta ads',
+              url: '/dashboard/ads/ads',
+              permissions: pv('campaigns.view'),
+            },
+            {
               id: 'campaigns-active',
               title: 'Campaigns',
               url: '/dashboard/campaigns',

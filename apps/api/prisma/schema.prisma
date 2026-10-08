@@ -71,6 +71,9 @@ model Organization {
   billingInvoices          BillingInvoice[]
   billingPaymentMethods    BillingPaymentMethod[]
   websiteStores            WebsiteStore[]
+  metaAdsSettings          MetaAdsSettings?
+  metaAdsInsights          MetaAdsInsight[]
+  metaCapiDeliveries       MetaCapiDelivery[]
   securityBlocks           SecurityBlock[]
   incentiveTeams           IncentiveTeam[]
   incentivePlans           IncentivePlan[]
@@ -2694,4 +2697,84 @@ model LoginAudit {
   @@index([organizationId, loggedInAt])
   @@index([email, loggedInAt])
   @@index([userId, loggedInAt])
+}
+
+/// Per-org Meta Ads credentials. Tokens are encrypted; never returned in full.
+model MetaAdsSettings {
+  id              String       @id @default(cuid())
+  organizationId  String       @unique
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  enabled         Boolean      @default(false)
+  /// Numeric ad account ids, without the act_ prefix.
+  adAccountIds    String[]     @default([])
+  accessTokenEnc  String?
+  pixelId         String?
+  capiTokenEnc    String?
+  /// confirm | delivered — used when CRM sales are matched later.
+  saleBasis       String       @default("delivered")
+  /// { [adAccountId]: account name } from the last successful test.
+  accountNames    Json?
+  lastTestedAt    DateTime?
+  lastSyncAt      DateTime?
+  lastError       String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@map("MetaAdsSettings")
+}
+
+/// One row per Meta object per day (campaign, ad set, or ad).
+model MetaAdsInsight {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  adAccountId    String
+  /// campaign | adset | ad
+  level          String
+  objectId       String
+  objectName     String
+  campaignId     String?
+  campaignName   String?
+  adsetId        String?
+  adsetName      String?
+  status         String?
+  /// Empty for the campaign total. A region name when this row is a location slice.
+  location       String       @default("")
+  /// Campaign daily budget in major currency units. Null when Meta has no daily budget.
+  dailyBudget    Decimal?     @db.Decimal(14, 2)
+  /// YYYY-MM-DD in Asia/Dhaka
+  date           String
+  spend          Decimal      @default(0) @db.Decimal(14, 2)
+  impressions    Int          @default(0)
+  clicks         Int          @default(0)
+  reach          Int          @default(0)
+  purchases      Int          @default(0)
+  purchaseValue  Decimal      @default(0) @db.Decimal(14, 2)
+
+  @@unique([organizationId, level, objectId, date, location])
+  @@index([organizationId, level, date])
+  @@index([organizationId, adAccountId, date])
+  @@map("MetaAdsInsights")
+}
+
+/// One Meta Purchase send per order. Retried until Meta accepts it or it is too old.
+model MetaCapiDelivery {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  orderId        String
+  /// Stable id sent to Meta so a retry is not a second purchase.
+  eventId        String
+  eventName      String
+  /// waiting | pending | sent | failed | skipped
+  status         String
+  attempts       Int          @default(0)
+  lastError      String?
+  sentAt         DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, eventId])
+  @@index([status, updatedAt])
+  @@map("MetaCapiDeliveries")
 }
