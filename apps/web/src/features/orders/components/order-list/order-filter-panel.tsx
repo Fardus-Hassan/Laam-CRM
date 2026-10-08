@@ -58,6 +58,8 @@ export type OrderFilterValues = Pick<
   | 'excludeSource'
   | 'excludeCourier'
   | 'websiteStoreIds'
+  | 'utmProperty'
+  | 'utmValue'
   | 'recoveredFromIncomplete'
   | 'paymentStatus'
   | 'courier'
@@ -86,6 +88,8 @@ const EMPTY_FILTERS: OrderFilterValues = {
   excludeSource: undefined,
   excludeCourier: undefined,
   websiteStoreIds: undefined,
+  utmProperty: undefined,
+  utmValue: undefined,
   recoveredFromIncomplete: undefined,
   paymentStatus: undefined,
   courier: undefined,
@@ -105,6 +109,15 @@ const EMPTY_FILTERS: OrderFilterValues = {
   courierDateTo: undefined,
   status: undefined,
 };
+
+const UTM_PROPERTY_OPTIONS = [
+  { value: '', label: 'Property' },
+  { value: 'utm_id', label: 'utm_id' },
+  { value: 'utm_campaign', label: 'utm_campaign' },
+  { value: 'utm_source', label: 'utm_source' },
+  { value: 'utm_medium', label: 'utm_medium' },
+  { value: 'utm_content', label: 'utm_content' },
+];
 
 const RECOVERY_OPTIONS = [
   { value: '', label: 'All orders' },
@@ -459,6 +472,29 @@ export function OrderFilterPanel({
           />
         </FormField>
       ) : null}
+      <FormField label="UTM">
+        <div className="grid grid-cols-2 gap-2">
+          <FormSelect
+            value={values.utmProperty ?? ''}
+            onChange={(utmProperty) =>
+              patch({
+                utmProperty: utmProperty || undefined,
+                ...(utmProperty ? {} : { utmValue: undefined }),
+              })
+            }
+            options={UTM_PROPERTY_OPTIONS}
+            placeholder="Property"
+          />
+          <FormInput
+            value={values.utmValue ?? ''}
+            onChange={(event) =>
+              patch({ utmValue: event.target.value || undefined })
+            }
+            placeholder="Value"
+            disabled={!values.utmProperty}
+          />
+        </div>
+      </FormField>
       <FormField label="Employee">
         <FormSearchSelect
           value={values.employee ?? ''}

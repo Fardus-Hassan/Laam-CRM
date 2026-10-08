@@ -49,6 +49,35 @@ describe('Recovered from Incomplete', () => {
     });
   });
 
+  it('matches a UTM property and value without dropping other filters', async () => {
+    const where = (await buildListWhere({
+      utmProperty: 'utm_id',
+      utmValue: '12345678',
+      district: 'Dhaka',
+    })) as { utmId?: { equals: string; mode: string }; AND?: unknown[] };
+    expect(where.utmId).toEqual({
+      equals: '12345678',
+      mode: 'insensitive',
+    });
+    expect(where.AND).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          OR: expect.arrayContaining([
+            expect.objectContaining({ district: expect.anything() }),
+          ]),
+        }),
+      ]),
+    );
+  });
+
+  it('ignores an unknown UTM property', async () => {
+    const where = await buildListWhere({
+      utmProperty: 'password',
+      utmValue: '12345678',
+    });
+    expect(JSON.stringify(where)).not.toContain('12345678');
+  });
+
   it('adds nothing when the filter is off', async () => {
     const where = await buildListWhere({});
     expect(JSON.stringify(where)).not.toContain('incompleteResolvedAt');

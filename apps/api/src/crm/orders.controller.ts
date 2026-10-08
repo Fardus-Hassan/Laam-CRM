@@ -623,6 +623,8 @@ function parseOrderListFilters(
     excludeSource: parseBoolQuery(q.excludeSource),
     excludeCourier: parseBoolQuery(q.excludeCourier),
     websiteStoreIds: q.websiteStoreIds,
+    utmProperty: q.utmProperty,
+    utmValue: q.utmValue,
     recoveredFromIncomplete: parseBoolQuery(q.recoveredFromIncomplete),
     tz: q.tz,
     paymentStatus: q.paymentStatus as never,
