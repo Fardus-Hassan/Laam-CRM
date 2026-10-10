@@ -40,6 +40,8 @@ export type DayNote = {
 };
 
 const NOTES_KEY = 'laam-quick-sticky-notes-v2';
+/** Vertical place of the right-edge quick launcher, as a fraction of the viewport height. */
+const BAR_TOP_KEY = 'laam-quick-bar-top';
 const EVENTS_KEY = 'laam-quick-events';
 const DAY_NOTES_KEY = 'laam-quick-day-notes';
 
@@ -61,6 +63,15 @@ function writeJson(key: string, value: unknown) {
 
 function nextZIndex(notes: StickyNote[]): number {
   return notes.reduce((max, n) => Math.max(max, n.zIndex), 10) + 1;
+}
+
+export function readQuickBarTopRatio(): number | null {
+  const raw = readJson<unknown>(BAR_TOP_KEY, null);
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
+}
+
+export function writeQuickBarTopRatio(ratio: number) {
+  writeJson(BAR_TOP_KEY, ratio);
 }
 
 export function listStickyNotes(): StickyNote[] {

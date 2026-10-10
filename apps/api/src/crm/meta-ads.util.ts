@@ -90,6 +90,8 @@ export type RealSalesCampaignSlice = {
   status: string | null;
   dailyBudget: number | null;
   spend: number;
+  /** Meta-reported purchases for the campaign. */
+  purchases?: number;
 };
 
 export type RealSalesBuiltRow = {
@@ -100,6 +102,7 @@ export type RealSalesBuiltRow = {
   dailyBudget: number | null;
   matched: boolean;
   orders: number;
+  metaOrders: number;
   statuses: Record<RealSalesStatusKey, number>;
   courierSubmitted: number;
   courierSubmittedAmount: number;
@@ -172,6 +175,7 @@ export function buildRealSalesRows(
       dailyBudget: campaign.dailyBudget,
       matched: true,
       orders: 0,
+      metaOrders: campaign.purchases ?? 0,
       statuses: emptyStatuses(),
       courierSubmitted: 0,
       courierSubmittedAmount: 0,
@@ -191,6 +195,7 @@ export function buildRealSalesRows(
         dailyBudget: null,
         matched: match.matched,
         orders: 0,
+        metaOrders: 0,
         statuses: emptyStatuses(),
         courierSubmitted: 0,
         courierSubmittedAmount: 0,

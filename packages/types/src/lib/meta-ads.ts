@@ -172,6 +172,8 @@ const realSalesCountsSchema = z.object({
 
 const realSalesMetricsSchema = z.object({
   orders: z.number(),
+  /** Purchases Meta reported for this campaign. Not split by CRM district. */
+  metaOrders: z.number(),
   courierSubmitted: z.number(),
   courierSubmittedAmount: z.number(),
   spend: z.number(),
@@ -194,6 +196,7 @@ export const metaAdsRealSalesRowSchema = z.object({
   compare: realSalesMetricsSchema,
   change: z.object({
     orders: z.number().nullable(),
+    metaOrders: z.number().nullable(),
     courierSubmitted: z.number().nullable(),
     courierSubmittedAmount: z.number().nullable(),
     spend: z.number().nullable(),

@@ -23,6 +23,8 @@ import {
   getTodayIsoDate,
   listEventsForDate,
   listStuckNotes,
+  readQuickBarTopRatio,
+  writeQuickBarTopRatio,
 } from '@/features/quick-bar/data/quick-bar-store';
 import { followupsApi } from '@/features/followups/api/followups-api';
 import { tasksApi } from '@/features/tasks/api/tasks-api';
@@ -36,6 +38,11 @@ const QUICK_LINKS = [
   { id: 'customers', label: 'Customers', href: '/dashboard/customers', icon: Users },
   { id: 'knowledge', label: 'Knowledge', href: '/dashboard/knowledge', icon: BookOpen },
 ] as const;
+
+function clampBarTop(top: number, height: number) {
+  const max = Math.max(8, window.innerHeight - height - 8);
+  return Math.min(max, Math.max(8, top));
+}
 
 const ITEM_CLASS =
   'relative flex h-11 w-[4.25rem] shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[10px] font-medium leading-none text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-95';
@@ -51,6 +58,13 @@ export function QuickActionBar() {
   const [tasks, setTasks] = React.useState(0);
   const [lowStock, setLowStock] = React.useState(0);
   const rootRef = React.useRef<HTMLDivElement>(null);
+  const [topPx, setTopPx] = React.useState<number | null>(null);
+  const dragRef = React.useRef({
+    active: false,
+    moved: false,
+    startY: 0,
+    startTop: 0,
+  });
 
   const stuckCount = listStuckNotes().length;
   const todayEvents = listEventsForDate(getTodayIsoDate()).length;
@@ -80,6 +94,61 @@ export function QuickActionBar() {
       cancelled = true;
     };
   }, []);
+
+  React.useEffect(() => {
+    const ratio = readQuickBarTopRatio();
+    if (ratio == null) return;
+    const height = rootRef.current?.offsetHeight ?? 48;
+    setTopPx(clampBarTop(ratio * window.innerHeight, height));
+  }, []);
+
+  React.useEffect(() => {
+    function onResize() {
+      setTopPx((current) => {
+        if (current == null) return current;
+        const height = rootRef.current?.offsetHeight ?? 48;
+        return clampBarTop(current, height);
+      });
+    }
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  function onDragStart(event: React.PointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0) return;
+    const rect = rootRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    dragRef.current = {
+      active: true,
+      moved: false,
+      startY: event.clientY,
+      startTop: rect.top,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function onDragMove(event: React.PointerEvent<HTMLButtonElement>) {
+    if (!dragRef.current.active) return;
+    const dy = event.clientY - dragRef.current.startY;
+    if (Math.abs(dy) > 4) dragRef.current.moved = true;
+    if (!dragRef.current.moved) return;
+    const height = rootRef.current?.offsetHeight ?? 48;
+    setTopPx(clampBarTop(dragRef.current.startTop + dy, height));
+  }
+
+  function onDragEnd(event: React.PointerEvent<HTMLButtonElement>) {
+    if (!dragRef.current.active) return;
+    const moved = dragRef.current.moved;
+    dragRef.current.active = false;
+    if (!moved) {
+      setOpen(true);
+      return;
+    }
+    const height = rootRef.current?.offsetHeight ?? 48;
+    const top = clampBarTop(dragRef.current.startTop + (event.clientY - dragRef.current.startY), height);
+    setTopPx(top);
+    writeQuickBarTopRatio(top / window.innerHeight);
+  }
 
   React.useEffect(() => {
     if (!open) return;
@@ -119,12 +188,12 @@ export function QuickActionBar() {
       <div
         ref={rootRef}
         className={cn(
-          'pointer-events-none fixed z-40',
-          /* Mobile: bottom-right FAB */
-          'right-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-auto flex flex-col items-end gap-2',
-          /* Desktop: vertical middle, right edge */
-          'sm:inset-x-auto sm:bottom-auto sm:left-auto sm:right-0 sm:top-1/2 sm:-translate-y-1/2 sm:gap-0',
+          'pointer-events-none fixed z-40 left-auto flex flex-col items-end',
+          topPx == null
+            ? 'right-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] gap-2 sm:inset-x-auto sm:bottom-auto sm:right-0 sm:top-1/2 sm:-translate-y-1/2 sm:gap-0'
+            : 'right-0 gap-0',
         )}
+        style={topPx == null ? undefined : { top: topPx }}
       >
         <div
           className={cn(
@@ -140,12 +209,15 @@ export function QuickActionBar() {
               type="button"
               size="icon"
               className={cn(
-                'size-14 shrink-0 rounded-full shadow-lg shadow-primary/30 ring-2 ring-primary/15',
-                'bg-primary text-primary-foreground transition-transform hover:bg-primary/90 hover:scale-[1.02] active:scale-95',
+                'size-14 shrink-0 cursor-grab touch-none rounded-full shadow-lg shadow-primary/30 ring-2 ring-primary/15',
+                'bg-primary text-primary-foreground transition-transform hover:bg-primary/90 active:cursor-grabbing active:scale-95',
                 'sm:size-12 sm:rounded-l-2xl sm:rounded-r-none sm:shadow-md sm:ring-0',
               )}
-              onClick={() => setOpen(true)}
-              aria-label="Open quick actions"
+              onPointerDown={onDragStart}
+              onPointerMove={onDragMove}
+              onPointerUp={onDragEnd}
+              onPointerCancel={onDragEnd}
+              aria-label="Open quick actions. Drag to move along the right side."
               aria-expanded={false}
             >
               <Sparkles className="size-6 shrink-0 sm:size-5" strokeWidth={2} />

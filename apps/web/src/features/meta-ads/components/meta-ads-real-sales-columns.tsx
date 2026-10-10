@@ -17,7 +17,15 @@ const STATUS_COLUMNS: Array<{ key: keyof MetaAdsRealSalesRow['statuses']; label:
 ];
 
 function metricColumn(
-  id: 'orders' | 'courierSubmitted' | 'courierSubmittedAmount' | 'spend' | 'costPerPurchase' | 'roas' | 'conversion',
+  id:
+    | 'orders'
+    | 'metaOrders'
+    | 'courierSubmitted'
+    | 'courierSubmittedAmount'
+    | 'spend'
+    | 'costPerPurchase'
+    | 'roas'
+    | 'conversion',
   label: string,
   options?: { money?: boolean; suffix?: string; size?: number },
 ): CrmColumnDef<MetaAdsRealSalesRow> {
@@ -77,6 +85,14 @@ export function buildMetaAdsRealSalesColumns(): CrmColumnDef<MetaAdsRealSalesRow
         </div>
       ),
     },
+    metricColumn('orders', 'CRM orders', { size: 120 }),
+    metricColumn('metaOrders', 'Meta orders', { size: 130 }),
+    metricColumn('courierSubmitted', 'Courier submitted', { size: 160 }),
+    metricColumn('courierSubmittedAmount', 'Submitted amount', { money: true, size: 160 }),
+    metricColumn('spend', 'Spend', { money: true }),
+    metricColumn('costPerPurchase', 'Cost / submitted', { money: true, size: 160 }),
+    metricColumn('roas', 'ROAS', { size: 110 }),
+    metricColumn('conversion', 'Conversion', { suffix: '%', size: 130 }),
     ...STATUS_COLUMNS.map(
       (column): CrmColumnDef<MetaAdsRealSalesRow> => ({
         id: column.key,
@@ -91,12 +107,5 @@ export function buildMetaAdsRealSalesColumns(): CrmColumnDef<MetaAdsRealSalesRow
         ),
       }),
     ),
-    metricColumn('orders', 'Orders', { size: 110 }),
-    metricColumn('courierSubmitted', 'Courier submitted', { size: 160 }),
-    metricColumn('courierSubmittedAmount', 'Submitted amount', { money: true, size: 160 }),
-    metricColumn('spend', 'Spend', { money: true }),
-    metricColumn('costPerPurchase', 'Cost / submitted', { money: true, size: 160 }),
-    metricColumn('roas', 'ROAS', { size: 110 }),
-    metricColumn('conversion', 'Conversion', { suffix: '%', size: 130 }),
   ];
 }

@@ -376,6 +376,7 @@ export class MetaAdsService {
           ? this.realSalesMetrics(previous)
           : {
               orders: 0,
+              metaOrders: 0,
               courierSubmitted: 0,
               courierSubmittedAmount: 0,
               spend: 0,
@@ -396,6 +397,7 @@ export class MetaAdsService {
           compare: compareMetrics,
           change: {
             orders: changePercent(metrics.orders, compareMetrics.orders),
+            metaOrders: changePercent(metrics.metaOrders, compareMetrics.metaOrders),
             courierSubmitted: changePercent(metrics.courierSubmitted, compareMetrics.courierSubmitted),
             courierSubmittedAmount: changePercent(
               metrics.courierSubmittedAmount,
@@ -408,7 +410,7 @@ export class MetaAdsService {
           },
         };
       })
-      .filter((row) => row.orders > 0 || row.spend > 0)
+      .filter((row) => row.orders > 0 || row.metaOrders > 0 || row.spend > 0)
       .filter((row) => !accountIds.length || accountIds.includes(row.adAccountId))
       .filter((row) => !status || (row.status ?? '').toUpperCase() === status)
       .filter((row) => matchesCpr(row.costPerPurchase, query.cprOp, query.cpr))
@@ -681,12 +683,14 @@ export class MetaAdsService {
 
   private realSalesMetrics(row: {
     orders: number;
+    metaOrders: number;
     courierSubmitted: number;
     courierSubmittedAmount: number;
     spend: number;
   }) {
     return {
       orders: row.orders,
+      metaOrders: row.metaOrders,
       courierSubmitted: row.courierSubmitted,
       courierSubmittedAmount: Math.round(row.courierSubmittedAmount * 100) / 100,
       spend: row.spend,
