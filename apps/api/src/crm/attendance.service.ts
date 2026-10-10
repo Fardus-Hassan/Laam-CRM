@@ -2096,12 +2096,24 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     if (!paginate) return filtered;
 
     const sortDir = options.sortDir === 'asc' ? 'asc' : 'desc';
+    const employeeById = new Map(employees.map((emp) => [emp.id, emp]));
     const sorted = filtered.slice().sort((a, b) => {
       const dateCmp = a.date.localeCompare(b.date);
       if (dateCmp !== 0) return sortDir === 'asc' ? dateCmp : -dateCmp;
-      return a.employeeName.localeCompare(b.employeeName, undefined, {
-        sensitivity: 'base',
-      });
+      const empA = employeeById.get(a.employeeId);
+      const empB = employeeById.get(b.employeeId);
+      return compareEmployeeIds(
+        {
+          employeeCode: empA?.employeeCode ?? null,
+          devicePin: a.devicePin,
+          name: a.employeeName,
+        },
+        {
+          employeeCode: empB?.employeeCode ?? null,
+          devicePin: b.devicePin,
+          name: b.employeeName,
+        },
+      );
     });
     const start = (page - 1) * pageSize;
     return {
