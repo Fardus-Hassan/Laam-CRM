@@ -24,6 +24,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorLabel } from '../common/actor.util';
 import { splitCsv } from './customer-list-query.util';
 import { CourierPhoneHistoryService } from './courier-phone-history.service';
+import { addressFieldMatches, needlesForDistrict } from './address-location';
 import { normalizeBdPhone } from './phone.util';
 
 type CustomerActivityJson = {
@@ -955,7 +956,10 @@ export class CustomersService {
     if (query.status) and.push({ status: query.status });
     if (query.district?.trim()) {
       and.push({
-        district: { contains: query.district.trim(), mode: 'insensitive' },
+        OR: addressFieldMatches(
+          ['district', 'area', 'address'],
+          needlesForDistrict(query.district.trim()),
+        ),
       });
     }
     if (employee) {
