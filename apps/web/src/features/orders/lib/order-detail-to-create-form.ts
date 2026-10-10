@@ -1,5 +1,6 @@
 import type { OrderDetail } from '@laam/types';
 
+import { districtForForm } from '@laam/types';
 import type { CreateOrderFormState } from '@/features/orders/lib/create-order-types';
 
 /** Map a saved order into create-order form state for live editing on the detail page. */
@@ -48,7 +49,7 @@ export function orderDetailToCreateFormPatch(
     email: order.customerEmail ?? '',
     address: order.shippingAddress ?? '',
     customerNote: order.customerNote ?? '',
-    district: order.district ?? '',
+    district: districtForForm(order.district, order.shippingAddress, order.shippingArea),
     pathaoLocation,
     carrybeeLocation,
     orderSource: order.source ?? '',
