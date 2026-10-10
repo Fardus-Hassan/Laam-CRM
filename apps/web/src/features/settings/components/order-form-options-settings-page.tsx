@@ -24,7 +24,6 @@ import { ordersApi } from '@/features/orders/api/orders-api';
 import { cn } from '@/lib/utils';
 
 const TABS = [
-  { kind: 'district', label: 'District' },
   { kind: 'source', label: 'Order Source' },
   { kind: 'order_tag', label: 'Order Tag' },
   { kind: 'payment_method', label: 'Payment Method' },
@@ -35,7 +34,7 @@ const TABS = [
 type TabKind = (typeof TABS)[number]['kind'];
 
 export function OrderFormOptionsSettingsPage() {
-  const [activeKind, setActiveKind] = React.useState<TabKind>('district');
+  const [activeKind, setActiveKind] = React.useState<TabKind>('source');
   const [rows, setRows] = React.useState<OrderFormOptionRow[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
@@ -177,7 +176,7 @@ export function OrderFormOptionsSettingsPage() {
   return (
     <PageShell
       title="Order form options"
-      description="Manage District, Source, Tags, Payment, Status, and default Courier Note used on Create Order. Order Source also controls the default when creating an order from a customer."
+      description="Manage Source, Tags, Payment, Status, and default Courier Note used on Create Order. Districts are the fixed Bangladesh list. Order Source also controls the default when creating an order from a customer."
     >
       <div className="space-y-4">
         <div className="flex flex-wrap gap-2">

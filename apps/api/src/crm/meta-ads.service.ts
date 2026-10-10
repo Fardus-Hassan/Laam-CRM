@@ -18,6 +18,11 @@ import type {
 import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  addressFieldMatches,
+  listDistrictOptions,
+  needlesForDistrict,
+} from './address-location';
 import { decryptSecret, encryptSecret } from './credentials-crypto.util';
 import { MetaCapiService } from './meta-capi.service';
 import {
@@ -345,23 +350,11 @@ export class MetaAdsService {
     const names = (settings?.accountNames ?? {}) as Record<string, string>;
     const accountIds = query.adAccountIds?.filter(Boolean) ?? [];
     const districts = query.districts?.map((item) => item.trim()).filter(Boolean) ?? [];
-    const [current, compare, orders, previousOrders, districtRows] = await Promise.all([
+    const [current, compare, orders, previousOrders] = await Promise.all([
       this.campaignTotals(organizationId, query.from, query.to, accountIds, []),
       this.campaignTotals(organizationId, query.compareFrom, query.compareTo, accountIds, []),
       this.loadRealSalesOrders(organizationId, query.from, query.to, districts),
       this.loadRealSalesOrders(organizationId, query.compareFrom, query.compareTo, districts),
-      this.prisma.order.findMany({
-        where: {
-          organizationId,
-          deletedAt: null,
-          district: { not: '' },
-          orderDate: this.dhakaBounds(query.from, query.to),
-        },
-        distinct: ['district'],
-        select: { district: true },
-        orderBy: { district: 'asc' },
-        take: 200,
-      }),
     ]);
     const currentRows = buildRealSalesRows(orders, [...current.values()]);
     const compareRows = new Map(
@@ -425,7 +418,7 @@ export class MetaAdsService {
       lastSyncAt: settings?.lastSyncAt?.toISOString() ?? null,
       lastError: settings?.lastError ?? null,
       accounts: (settings?.adAccountIds ?? []).map((id) => ({ id, name: names[id] || id })),
-      districts: districtRows.map((row) => row.district).filter((value): value is string => Boolean(value)),
+      districts: listDistrictOptions().map((option) => option.value),
       items,
     };
   }
@@ -669,7 +662,17 @@ export class MetaAdsService {
         organizationId,
         deletedAt: null,
         orderDate: this.dhakaBounds(from, to),
-        ...(districts.length ? { district: { in: districts } } : {}),
+        ...(districts.length
+          ? {
+              OR: [
+                { district: { in: districts } },
+                ...addressFieldMatches(
+                  ['district', 'shippingArea', 'shippingAddress'],
+                  districts.flatMap((name) => needlesForDistrict(name)),
+                ),
+              ],
+            }
+          : {}),
       },
       select: {
         status: true,

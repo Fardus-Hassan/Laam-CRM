@@ -35,6 +35,16 @@ import {
   UNASSIGNED_EMPLOYEE_FILTER,
 } from '@laam/types';
 
+import {
+  addressFieldMatches,
+  listDistrictOptions,
+  listPathaoCityOptions,
+  listPathaoZoneOptions,
+  matchAddressLocation,
+  needlesForCity,
+  needlesForDistrict,
+  needlesForZone,
+} from './address-location';
 import type { ActorLabel } from '../common/actor.util';
 import { assignedToUserWhere } from '../common/order-access-acl';
 import { clampPageSize } from '../common/pagination';
@@ -988,62 +998,15 @@ export class OrdersService {
         ? ''
         : customerCreateSourceRow.value;
 
-    const [districtRows, cityRows, zoneRows] = await Promise.all([
-      this.prisma.order.findMany({
-        where: {
-          organizationId,
-          OR: [{ district: { not: null } }, { shippingArea: { not: '' } }],
-        },
-        select: { district: true, shippingArea: true },
-        distinct: ['district'],
-        take: 200,
-      }),
-      this.prisma.order.findMany({
-        where: { organizationId, pathaoCity: { not: null } },
-        select: { pathaoCity: true },
-        distinct: ['pathaoCity'],
-        take: 200,
-      }),
-      this.prisma.order.findMany({
-        where: { organizationId, pathaoZone: { not: null } },
-        select: { pathaoZone: true },
-        distinct: ['pathaoZone'],
-        take: 200,
-      }),
-    ]);
-
-    const configuredDistricts = pick('district');
-    const liveDistrictMap = new Map(
-      configuredDistricts.map((d) => [d.value.toLowerCase(), d]),
-    );
-    for (const row of districtRows) {
-      const label = (row.district || row.shippingArea || '').trim();
-      if (!label) continue;
-      const key = label.toLowerCase();
-      if (!liveDistrictMap.has(key)) {
-        liveDistrictMap.set(key, { value: label, label });
-      }
-    }
-
     return {
       statuses: pick('status'),
       paymentMethods: pick('payment_method'),
       sources: pick('source'),
-      districts: [...liveDistrictMap.values()].sort((a, b) =>
-        a.label.localeCompare(b.label),
-      ),
+      districts: listDistrictOptions(),
       orderTags: pick('order_tag'),
       customerTags: pick('customer_tag'),
-      pathaoCities: cityRows
-        .map((r) => r.pathaoCity?.trim())
-        .filter((v): v is string => Boolean(v))
-        .map((v) => ({ value: v, label: v }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
-      pathaoZones: zoneRows
-        .map((r) => r.pathaoZone?.trim())
-        .filter((v): v is string => Boolean(v))
-        .map((v) => ({ value: v, label: v }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
+      pathaoCities: listPathaoCityOptions(),
+      pathaoZones: listPathaoZoneOptions(),
       defaultCourierNote: noteRow?.label ?? '',
       defaultShipping: Number(shippingRow?.label ?? 0) || 0,
       customerCreateSource,
@@ -1127,6 +1090,9 @@ export class OrdersService {
     const label = input.label.trim();
     if (!kind || !value || !label) {
       throw new BadRequestException('kind, value, and label are required');
+    }
+    if (kind === 'district') {
+      throw new BadRequestException('Districts are the fixed Bangladesh list');
     }
     if (
       kind === 'default_courier_note' ||
@@ -1230,6 +1196,9 @@ export class OrdersService {
       where: { id, organizationId },
     });
     if (!existing) throw new NotFoundException('Option not found');
+    if (existing.kind === 'district') {
+      throw new BadRequestException('Districts are the fixed Bangladesh list');
+    }
 
     const data: {
       label?: string;
@@ -1266,6 +1235,9 @@ export class OrdersService {
       where: { id, organizationId },
     });
     if (!existing) throw new NotFoundException('Option not found');
+    if (existing.kind === 'district') {
+      throw new BadRequestException('Districts are the fixed Bangladesh list');
+    }
     if (
       existing.kind === 'default_courier_note' ||
       existing.kind === 'default_shipping' ||
@@ -2068,10 +2040,10 @@ export class OrdersService {
     if (query.district?.trim()) {
       const d = query.district.trim();
       const districtMatch = {
-        OR: [
-          { district: { contains: d, mode: 'insensitive' } },
-          { shippingArea: { contains: d, mode: 'insensitive' } },
-        ],
+        OR: addressFieldMatches(
+          ['district', 'shippingArea', 'shippingAddress'],
+          needlesForDistrict(d),
+        ),
       };
       if (query.excludeDistrict) {
         andFilters.push({ NOT: districtMatch });
@@ -2137,16 +2109,20 @@ export class OrdersService {
     }
 
     if (query.pathaoCity?.trim()) {
-      where.pathaoCity = {
-        contains: query.pathaoCity.trim(),
-        mode: 'insensitive',
-      };
+      andFilters.push({
+        OR: addressFieldMatches(
+          ['pathaoCity', 'district', 'shippingAddress', 'shippingArea'],
+          needlesForCity(query.pathaoCity.trim()),
+        ),
+      });
     }
     if (query.pathaoZone?.trim()) {
-      where.pathaoZone = {
-        contains: query.pathaoZone.trim(),
-        mode: 'insensitive',
-      };
+      andFilters.push({
+        OR: addressFieldMatches(
+          ['pathaoZone', 'pathaoArea', 'shippingAddress', 'shippingArea'],
+          needlesForZone(query.pathaoZone.trim()),
+        ),
+      });
     }
 
     if (query.noteStatus === 'has_note') {
@@ -2929,11 +2905,34 @@ export class OrdersService {
     );
 
     const orderNumber = await this.nextOrderNumber(organizationId);
+    const guessed = matchAddressLocation(
+      [input.shippingAddress, input.shippingArea, input.district]
+        .map((part) => part?.trim())
+        .filter(Boolean)
+        .join(' '),
+    );
+    const explicitDistrict = input.district?.trim() || '';
+    const fromExplicit =
+      explicitDistrict && explicitDistrict.toLowerCase() !== 'unknown'
+        ? matchAddressLocation(explicitDistrict)
+        : null;
+    const typedArea = input.shippingArea?.trim();
     const shippingArea =
-      input.district?.trim() ||
-      input.shippingArea?.trim() ||
+      (typedArea && typedArea.toLowerCase() !== 'unknown' ? typedArea : '') ||
+      guessed?.zone ||
+      guessed?.district ||
+      fromExplicit?.district ||
+      explicitDistrict ||
       input.pathaoCity?.trim() ||
       'Unknown';
+    const district =
+      fromExplicit?.district ||
+      guessed?.district ||
+      (explicitDistrict && explicitDistrict.toLowerCase() !== 'unknown' ? explicitDistrict : '') ||
+      shippingArea;
+    const pathaoCity = input.pathaoCity?.trim() || guessed?.city || null;
+    const pathaoZone = input.pathaoZone?.trim() || guessed?.zone || null;
+    const pathaoArea = input.pathaoArea?.trim() || guessed?.area || null;
     const explicitAssignedUserId = input.assignedUserId?.trim() || null;
     let explicitAssignedAgentName = input.assignedAgentName?.trim() || null;
     if (explicitAssignedUserId && !explicitAssignedAgentName) {
@@ -2994,7 +2993,7 @@ export class OrdersService {
           phone: input.customerPhone.trim(),
           email: input.customerEmail,
           altMobile: input.altMobile,
-          district: input.district?.trim() || shippingArea,
+          district,
           area: shippingArea,
           address: input.shippingAddress.trim(),
           source,
@@ -3037,10 +3036,10 @@ export class OrdersService {
             : {}),
           shippingArea,
           shippingAddress: input.shippingAddress.trim(),
-          district: input.district?.trim() || shippingArea,
-          pathaoCity: input.pathaoCity?.trim() || null,
-          pathaoZone: input.pathaoZone?.trim() || null,
-          pathaoArea: input.pathaoArea?.trim() || null,
+          district,
+          pathaoCity,
+          pathaoZone,
+          pathaoArea,
           pathaoCityId:
             input.pathaoCityId !== undefined && input.pathaoCityId !== null
               ? Math.floor(Number(input.pathaoCityId))
