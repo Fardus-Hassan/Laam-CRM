@@ -55,7 +55,12 @@ export function buildMetaAdsDashboardColumns(): CrmColumnDef<MetaAdsDashboardRow
       size: 220,
       minSize: 160,
       meta: { label: 'Campaign', priority: 'primary' },
-      cell: ({ row }) => <span className="font-medium">{row.original.campaignName}</span>,
+      cell: ({ row }) => (
+        <div>
+          <div className="font-medium">{row.original.campaignName}</div>
+          <div className="text-[11px] text-muted-foreground">{row.original.campaignId}</div>
+        </div>
+      ),
     },
     metricColumn('purchases', 'Purchase', { size: 120 }),
     metricColumn('costPerPurchase', 'Cost / purchase', { money: true, size: 150 }),
@@ -64,17 +69,6 @@ export function buildMetaAdsDashboardColumns(): CrmColumnDef<MetaAdsDashboardRow
     metricColumn('roas', 'ROAS', { size: 110 }),
     metricColumn('ctr', 'CTR', { suffix: '%', size: 110 }),
     metricColumn('cpm', 'CPM', { money: true, size: 120 }),
-    {
-      id: 'campaignId',
-      accessorKey: 'campaignId',
-      header: 'Campaign ID',
-      size: 180,
-      minSize: 140,
-      meta: { label: 'Campaign ID' },
-      cell: ({ row }) => (
-        <span className="text-[11px] text-muted-foreground">{row.original.campaignId}</span>
-      ),
-    },
     {
       id: 'status',
       accessorKey: 'status',
