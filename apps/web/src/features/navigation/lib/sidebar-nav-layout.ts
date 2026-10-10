@@ -347,17 +347,18 @@ export function buildDefaultSidebarNavLayout(
       : takeMany(index, used, [['tasks'], ['activities']]),
     'folder:inventory': takeMany(index, used, [['inventory']]),
     'folder:people': takeMany(index, used, [['leads'], ['contacts']]),
-    'folder:marketing': (() => {
-      const moduleId = takeMany(index, used, [['marketing']]);
-      if (moduleId.length) return moduleId;
-      return takeMany(index, used, [
-        ['campaigns-active'],
-        ['campaigns-budget'],
-        ['campaigns-landing'],
-        ['campaign-roi'],
-        ['lead-sources'],
-      ]);
-    })(),
+    'folder:marketing': takeMany(index, used, [
+      ['meta-ads-overview'],
+      ['meta-ads-real-sales'],
+      ['meta-ads-campaigns'],
+      ['meta-ads-adsets'],
+      ['meta-ads-ads'],
+      ['campaigns-active'],
+      ['campaigns-budget'],
+      ['campaigns-landing'],
+      ['campaign-roi'],
+      ['lead-sources'],
+    ]),
     'folder:customers': customersChildren.length
       ? customersChildren
       : takeMany(index, used, [['customers']]),
@@ -758,6 +759,69 @@ function ensureIncompleteUnderPending(
   childrenByFolderId['folder:pending-orders'] = pending;
 }
 
+/**
+ * Older Brand layouts store one `marketing` module. The live sidebar expands
+ * that into pages, but the editor could not hide a single page. Split it into
+ * the same page rows the sidebar shows. Later registry pages are inserted once.
+ */
+function expandMarketingPages(
+  childrenByFolderId: Record<string, string[]>,
+  hiddenIds: string[],
+  pageIds: string[],
+  seeded: Set<string>,
+): string[] {
+  const pages = pageIds.filter((id) => id !== 'marketing');
+  if (!pages.length) return hiddenIds;
+
+  const hidden = new Set(hiddenIds);
+  const hidePages = hidden.has('marketing');
+  const alreadyPlaced = new Set<string>();
+  for (const ids of Object.values(childrenByFolderId)) {
+    for (const id of ids) {
+      if (id !== 'marketing') alreadyPlaced.add(id);
+    }
+  }
+
+  for (const [folderId, ids] of Object.entries(childrenByFolderId)) {
+    if (!ids.includes('marketing')) continue;
+    const next: string[] = [];
+    for (const id of ids) {
+      if (id !== 'marketing') {
+        if (!next.includes(id)) next.push(id);
+        continue;
+      }
+      for (const pageId of pages) {
+        if (alreadyPlaced.has(pageId) || next.includes(pageId)) continue;
+        next.push(pageId);
+        alreadyPlaced.add(pageId);
+      }
+    }
+    childrenByFolderId[folderId] = next;
+  }
+
+  if (hidePages) {
+    for (const pageId of pages) hidden.add(pageId);
+    hidden.delete('marketing');
+  }
+
+  const menuInUse = pages.some((id) => alreadyPlaced.has(id));
+  if (!menuInUse) return [...hidden];
+
+  const folderPages = [...(childrenByFolderId['folder:marketing'] ?? [])];
+  let appended = false;
+  for (const pageId of pages) {
+    if (seeded.has(pageId)) continue;
+    seeded.add(pageId);
+    if (alreadyPlaced.has(pageId) || hidden.has(pageId)) continue;
+    folderPages.push(pageId);
+    alreadyPlaced.add(pageId);
+    appended = true;
+  }
+  if (appended) childrenByFolderId['folder:marketing'] = folderPages;
+
+  return [...hidden];
+}
+
 /** Merge saved layout onto defaults. Unplaced items stay available for Brand drag. */
 export function normalizeSidebarNavLayout(
   saved: SidebarNavLayout | null | undefined,
@@ -917,8 +981,13 @@ export function normalizeSidebarNavLayout(
       ].filter((id) => id !== 'hrm');
   childrenByFolderId['folder:hrm'] = [...new Set(orderedHrm)];
 
-  const hiddenIds = [...new Set(saved.hiddenIds ?? [])];
   const seeded = new Set(saved.seededIds ?? []);
+  const hiddenIds = expandMarketingPages(
+    childrenByFolderId,
+    [...new Set(saved.hiddenIds ?? [])],
+    defaults.childrenByFolderId['folder:marketing'] ?? [],
+    seeded,
+  );
   applySeededPlacements(
     childrenByFolderId,
     new Set(hiddenIds),
@@ -967,6 +1036,7 @@ export function listUnplacedRegistryIds(
   const out: string[] = [];
   for (const [id, node] of index) {
     if (covered.has(id)) continue;
+    if (id === 'marketing') continue;
     if (!node.url && !node.children?.length) continue;
     // Skip empty section-only noise
     out.push(id);
