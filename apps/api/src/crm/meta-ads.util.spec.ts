@@ -91,10 +91,12 @@ describe('meta ads helpers', () => {
           status: 'ACTIVE',
           dailyBudget: 1000,
           spend: 300,
+          purchases: 4,
         },
       ],
     );
     expect(row?.orders).toBe(3);
+    expect(row?.metaOrders).toBe(4);
     expect(row?.statuses.incomplete).toBe(1);
     expect(row?.statuses.delivered).toBe(1);
     expect(row?.statuses.returned).toBe(1);
@@ -113,6 +115,7 @@ describe('meta ads helpers', () => {
       ],
       [],
     );
+    expect(unmatched[0]?.metaOrders).toBe(0);
     expect(unmatched[0]?.matched).toBe(false);
     expect(unmatched[0]?.campaignName).toBe('eid-name');
   });

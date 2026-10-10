@@ -155,8 +155,9 @@ export function MetaAdsRealSalesPage() {
           </Button>
         </div>
         <p className="text-xs text-muted-foreground">
-          An order matches when its UTM campaign or UTM id is the Meta campaign id. Spend is the
-          full campaign spend. A district filter changes the order counts only.
+          CRM orders match when the UTM campaign or UTM id is the Meta campaign id. Meta orders
+          are the purchases Meta reported for that campaign. Spend and Meta orders stay the full
+          campaign totals. A district filter changes the CRM counts only.
         </p>
         <Card className={ORDER_CARD_CLASS}>
           <CardContent className="grid gap-3 p-3 md:grid-cols-2 xl:grid-cols-4">
