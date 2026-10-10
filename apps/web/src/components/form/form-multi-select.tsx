@@ -19,6 +19,8 @@ type FormMultiSelectProps = {
   placeholder?: string;
   searchPlaceholder?: string;
   emptyMessage?: string;
+  /** Show the search box even when the list is short. */
+  searchable?: boolean;
   disabled?: boolean;
   className?: string;
   portal?: boolean;
@@ -32,6 +34,7 @@ export function FormMultiSelect({
   placeholder = 'All',
   searchPlaceholder = 'Search…',
   emptyMessage = 'No results found',
+  searchable = false,
   disabled,
   className,
   portal = false,
@@ -101,7 +104,7 @@ export function FormMultiSelect({
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => event.preventDefault()}
       >
-        {options.length > 6 ? (
+        {searchable || options.length > 6 ? (
           <div className="border-b border-border/70 p-2">
             <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />

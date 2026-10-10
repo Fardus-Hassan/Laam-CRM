@@ -7,6 +7,8 @@ import type { MetaAdsRealSales } from '@laam/types';
 import { CrmDataTable, useClientPagedRows, type CrmSortState } from '@/components/data-table';
 import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import { PageShell } from '@/components/layout/page-shell';
+import { FormField } from '@/components/form/form-field';
+import { FormMultiSelect } from '@/components/form/form-multi-select';
 import { FormSelect } from '@/components/form/form-select';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -180,18 +182,35 @@ export function MetaAdsRealSalesPage() {
               to={compare.to}
               onCustom={(nextFrom, nextTo) => setCompare({ from: nextFrom, to: nextTo })}
             />
-            <CheckFilter
-              label="Ad account"
-              options={(data?.accounts ?? []).map((account) => ({ id: account.id, label: account.name }))}
-              selected={accounts}
-              onChange={setAccounts}
-            />
-            <CheckFilter
-              label="District"
-              options={(data?.districts ?? []).map((district) => ({ id: district, label: district }))}
-              selected={districts}
-              onChange={setDistricts}
-            />
+            <FormField label="Ad account">
+              <FormMultiSelect
+                value={accounts}
+                onChange={setAccounts}
+                options={(data?.accounts ?? []).map((account) => ({
+                  value: account.id,
+                  label: account.name,
+                  description: account.id,
+                }))}
+                placeholder="All accounts"
+                searchPlaceholder="Search accounts…"
+                searchable
+                portal
+              />
+            </FormField>
+            <FormField label="District">
+              <FormMultiSelect
+                value={districts}
+                onChange={setDistricts}
+                options={(data?.districts ?? []).map((district) => ({
+                  value: district,
+                  label: district,
+                }))}
+                placeholder="All districts"
+                searchPlaceholder="Search districts…"
+                searchable
+                portal
+              />
+            </FormField>
             <FormSelect
               value={status}
               onChange={setStatus}
@@ -297,49 +316,6 @@ function PresetField({
           {from} → {to}
         </p>
       )}
-    </div>
-  );
-}
-
-function CheckFilter({
-  label,
-  options,
-  selected,
-  onChange,
-}: {
-  label: string;
-  options: Array<{ id: string; label: string }>;
-  selected: string[];
-  onChange: (ids: string[]) => void;
-}) {
-  return (
-    <div className="space-y-1">
-      <p className="text-[11px] text-muted-foreground">
-        {label}
-        {selected.length ? ` · ${selected.length}` : ' · all'}
-      </p>
-      <div className="max-h-24 space-y-1 overflow-auto rounded-md border px-2 py-1">
-        {options.length === 0 ? (
-          <p className="text-[11px] text-muted-foreground">None yet</p>
-        ) : (
-          options.map((option) => (
-            <label key={option.id} className="flex items-center gap-2 text-xs">
-              <input
-                type="checkbox"
-                checked={selected.includes(option.id)}
-                onChange={(event) =>
-                  onChange(
-                    event.target.checked
-                      ? [...selected, option.id]
-                      : selected.filter((id) => id !== option.id),
-                  )
-                }
-              />
-              {option.label}
-            </label>
-          ))
-        )}
-      </div>
     </div>
   );
 }
