@@ -21,6 +21,7 @@ import {
   ORDER_SECTION_GRID_GAP,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
+import { districtForForm, isUnknownPlace } from '@laam/types';
 import { CourierLocationDialog } from './courier-location-dialog';
 
 type CreateOrderCustomerSectionProps = {
@@ -187,7 +188,11 @@ export function CreateOrderCustomerSection({ form }: CreateOrderCustomerSectionP
                 value={state.address}
                 placeholder="Full delivery address"
                 onChange={(event) => {
-                  patch({ address: event.target.value });
+                  const address = event.target.value;
+                  const district = isUnknownPlace(state.district)
+                    ? districtForForm('', address, state.pathaoLocation?.city)
+                    : '';
+                  patch(district ? { address, district } : { address });
                   clearFieldError('address');
                 }}
                 className={cn(

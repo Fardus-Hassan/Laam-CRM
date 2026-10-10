@@ -29,6 +29,14 @@ describe('address location', () => {
     expect(matchAddressLocation('internal office testing')).toBeNull();
   });
 
+  it('reads Patuakhali from a Bangla address that was saved as Unknown', () => {
+    expect(
+      matchAddressLocation('বাসা পুরানবাগ দশমিনা থানা পটুয়াখালী জেলা।'),
+    ).toMatchObject({ district: 'Patuakhali', zone: null });
+    const yya = `বাসা পুরানবাগ দশমিনা থানা পটু\u09DFাখালী জেলা।`;
+    expect(matchAddressLocation(yya)?.district).toBe('Patuakhali');
+  });
+
   it('keeps a district when no locality is named', () => {
     expect(matchAddressLocation('house 2, dhaka')).toMatchObject({
       district: 'Dhaka',

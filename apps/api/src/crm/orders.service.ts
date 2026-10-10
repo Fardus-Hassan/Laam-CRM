@@ -37,6 +37,8 @@ import {
 
 import {
   addressFieldMatches,
+  districtForForm,
+  isUnknownPlace,
   listDistrictOptions,
   listPathaoCityOptions,
   listPathaoZoneOptions,
@@ -4164,7 +4166,25 @@ export class OrdersService {
       amount,
     );
 
+    const addressForDistrict =
+      input.shippingAddress !== undefined
+        ? input.shippingAddress
+        : existing.shippingAddress;
+    const districtInput =
+      input.district !== undefined ? input.district : existing.district;
+    const resolvedDistrict =
+      input.district !== undefined || input.shippingAddress !== undefined
+        ? districtForForm(
+            districtInput,
+            addressForDistrict,
+            input.shippingArea ?? existing.shippingArea,
+          ) || null
+        : undefined;
     const shippingArea =
+      (resolvedDistrict &&
+      isUnknownPlace(input.district?.trim() || input.shippingArea?.trim() || '')
+        ? resolvedDistrict
+        : '') ||
       input.district?.trim() ||
       input.shippingArea?.trim() ||
       existing.shippingArea;
@@ -4326,9 +4346,7 @@ export class OrdersService {
           shippingArea:
             input.district || input.shippingArea ? shippingArea : undefined,
           district:
-            input.district !== undefined
-              ? input.district.trim() || null
-              : undefined,
+            resolvedDistrict !== undefined ? resolvedDistrict : undefined,
           source: input.source ?? undefined,
           paymentStatus,
           paymentMethod:
@@ -4529,8 +4547,7 @@ export class OrdersService {
               input.altMobile !== undefined
                 ? input.altMobile
                 : updated.altMobile,
-            district:
-              input.district !== undefined ? input.district : updated.district,
+            district: updated.district,
             area: updated.shippingArea,
             address:
               input.shippingAddress !== undefined
