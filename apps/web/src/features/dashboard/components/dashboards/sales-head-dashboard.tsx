@@ -36,6 +36,7 @@ import {
 } from '@/features/dashboard/components/tables/dashboard-tables';
 import { LowStockBanner } from '@/features/dashboard/components/low-stock-banner';
 import { DashboardLayoutBody } from '@/features/dashboard/components/dashboard-layout-body';
+import { DistrictSalesMap } from '@/features/dashboard/components/district-sales-map';
 import { DASHBOARD_GRID_LG_12 } from '@/features/dashboard/lib/dashboard-grid';
 import { DashboardWidget } from '@/features/dashboard/hooks/use-dashboard-widget';
 
@@ -383,6 +384,8 @@ export function SalesHeadDashboardView({ data }: SalesHeadDashboardViewProps) {
           className="w-full sm:w-auto"
         />
       </div>
+
+      <DistrictSalesMap />
 
       <DashboardLayoutBody
         template="sales_head"

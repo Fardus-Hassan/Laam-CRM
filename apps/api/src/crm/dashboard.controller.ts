@@ -1,4 +1,4 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import {
@@ -7,6 +7,7 @@ import {
   type AuthUserPayload,
 } from '../common/decorators';
 import { getMockDashboardForRole } from './data/dashboard-mocks';
+import { DistrictSalesService } from './district-sales.service';
 import { IncentiveService } from './incentive.service';
 
 const LIVE_INCENTIVE_ROLES = new Set([
@@ -37,7 +38,24 @@ function emptyIncentiveOverlay() {
 @ApiTags('CRM — Dashboard')
 @Controller('crm/dashboard')
 export class DashboardController {
-  constructor(private readonly incentive: IncentiveService) {}
+  constructor(
+    private readonly incentive: IncentiveService,
+    private readonly districtSales: DistrictSalesService,
+  ) {}
+
+  @Get('district-sales')
+  @RequirePermissions('dashboard.view')
+  @ApiOperation({ summary: 'Order count and amount by Bangladesh district' })
+  getDistrictSales(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    if (!user.organizationId) {
+      throw new BadRequestException('Organization context required');
+    }
+    return this.districtSales.get(user.organizationId, from ?? '', to ?? '');
+  }
 
   @Get()
   @RequirePermissions('dashboard.view')

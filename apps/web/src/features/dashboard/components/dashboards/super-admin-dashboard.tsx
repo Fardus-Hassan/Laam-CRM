@@ -23,6 +23,7 @@ import {
 import type { DashboardPeriod } from '@/features/dashboard/types/period';
 import { formatCurrency } from '@/lib/format';
 import { DashboardLayoutBody } from '@/features/dashboard/components/dashboard-layout-body';
+import { DistrictSalesMap } from '@/features/dashboard/components/district-sales-map';
 import { DashboardWidget } from '@/features/dashboard/hooks/use-dashboard-widget';
 import { DASHBOARD_GRID_LG_12 } from '@/features/dashboard/lib/dashboard-grid';
 import {
@@ -286,6 +287,8 @@ export function SuperAdminDashboardView({ data }: SuperAdminDashboardViewProps) 
           className="w-full sm:w-auto"
         />
       </div>
+
+      <DistrictSalesMap />
 
       <DashboardLayoutBody
         template="platform"

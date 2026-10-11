@@ -28,6 +28,7 @@
   "include": [
     "src/**/*.ts",
     "src/**/*.tsx",
+    "src/**/*.json",
     "src/**/*.js",
     "src/**/*.jsx",
     "../../apps/web/.next/types/**/*.ts",
