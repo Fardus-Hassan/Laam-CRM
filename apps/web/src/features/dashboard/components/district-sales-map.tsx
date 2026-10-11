@@ -144,43 +144,47 @@ export function DistrictSalesMap() {
             <style>
               {`
                 .bd-district-shape.is-empty {
-                  fill: #e7e9e7;
-                  stroke: #b7bcb7;
+                  fill: color-mix(in oklab, var(--brand-primary) 10%, var(--brand-surface-light));
+                  stroke: color-mix(in oklab, var(--brand-primary-dark) 42%, var(--brand-surface-light));
                   stroke-width: 0.6;
                 }
                 .dark .bd-district-shape.is-empty {
-                  fill: #3a3e3a;
-                  stroke: #8b918b;
+                  fill: color-mix(in oklab, var(--brand-sidebar-fg) 14%, var(--brand-surface-dark));
+                  stroke: color-mix(in oklab, var(--brand-sidebar-fg) 38%, var(--brand-surface-dark));
                   stroke-width: 0.7;
                 }
                 .bd-district-shape.has-sales {
                   --mix: calc(42% + var(--sale) * 58%);
-                  fill: color-mix(in oklab, var(--brand-sidebar-active-bg, #8CC63F) var(--mix), var(--brand-primary, #127A3B));
-                  stroke: color-mix(in oklab, var(--brand-primary-dark, #0B4D2A) 55%, #e7e9e7);
-                  stroke-width: 0.55;
+                  fill: color-mix(in oklab, var(--brand-sidebar-active-bg) var(--mix), var(--brand-primary));
+                  stroke: color-mix(in oklab, var(--brand-primary-dark) 72%, var(--brand-surface-light));
+                  stroke-width: 0.75;
                 }
                 .dark .bd-district-shape.has-sales {
-                  fill: color-mix(in oklab, var(--brand-sidebar-active-bg, #8CC63F) var(--mix), var(--brand-primary-dark, #0B4D2A));
-                  stroke: color-mix(in oklab, var(--brand-sidebar-active-bg, #8CC63F) 55%, #1a1a1a);
-                  stroke-width: 0.65;
+                  fill: color-mix(in oklab, var(--brand-sidebar-active-bg) var(--mix), var(--brand-primary-dark));
+                  stroke: color-mix(in oklab, var(--brand-primary-dark) 82%, var(--brand-surface-dark));
+                  stroke-width: 0.75;
                 }
                 .bd-district-shape.is-loading {
-                  fill: color-mix(in oklab, var(--brand-primary, #127A3B) 14%, var(--card));
-                  stroke: color-mix(in oklab, var(--brand-primary, #127A3B) 30%, var(--card));
+                  fill: color-mix(in oklab, var(--brand-primary) 14%, var(--brand-surface-light));
+                  stroke: color-mix(in oklab, var(--brand-primary) 30%, var(--brand-surface-light));
                   animation: bd-district-pulse 1.3s ease-in-out infinite;
+                }
+                .dark .bd-district-shape.is-loading {
+                  fill: color-mix(in oklab, var(--brand-primary) 14%, var(--brand-surface-dark));
+                  stroke: color-mix(in oklab, var(--brand-primary) 30%, var(--brand-surface-dark));
                 }
                 .bd-district-shape.is-selected,
                 .bd-district-shape:hover {
-                  stroke: var(--brand-primary, #127A3B);
+                  stroke: var(--brand-primary);
                   stroke-width: 1.7;
                 }
                 .dark .bd-district-shape.is-selected,
                 .dark .bd-district-shape:hover {
-                  stroke: #e4e7e4;
+                  stroke: var(--brand-sidebar-fg);
                   stroke-width: 1.7;
                 }
                 @keyframes bd-district-pulse {
-                  50% { fill: color-mix(in oklab, var(--brand-primary, #127A3B) 36%, var(--card)); }
+                  50% { fill: color-mix(in oklab, var(--brand-primary) 36%, var(--brand-surface-light)); }
                 }
               `}
             </style>
@@ -218,15 +222,15 @@ export function DistrictSalesMap() {
           {status === 'loading' ? <MapLoader /> : null}
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-[10px] text-muted-foreground">
             <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-sm border border-[#d0d4d0] bg-[#e7e9e7] dark:border-[#8b918b] dark:bg-[#3a3e3a]" />
+              <span className="size-2.5 rounded-sm border border-[color:color-mix(in_oklab,var(--brand-primary-dark)_42%,var(--brand-surface-light))] bg-[color:color-mix(in_oklab,var(--brand-primary)_10%,var(--brand-surface-light))] dark:border-[color:color-mix(in_oklab,var(--brand-sidebar-fg)_38%,var(--brand-surface-dark))] dark:bg-[color:color-mix(in_oklab,var(--brand-sidebar-fg)_14%,var(--brand-surface-dark))]" />
               No orders
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-sm bg-[color:var(--brand-primary,#127A3B)]" />
+              <span className="size-2.5 rounded-sm bg-[color:var(--brand-primary)]" />
               Has orders
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-1.5 w-10 rounded-full bg-[color:var(--brand-sidebar-active-bg,#8CC63F)]" />
+              <span className="h-1.5 w-10 rounded-full bg-[color:var(--brand-sidebar-active-bg)]" />
               More sales
             </span>
           </div>
@@ -338,11 +342,11 @@ export function DistrictSalesMap() {
                     className={cn(
                       'relative mb-1 w-full overflow-hidden rounded-md text-left text-xs hover:bg-muted/50',
                       active === row.name &&
-                        'ring-1 ring-[color:var(--brand-accent,#FFD700)]',
+                        'ring-1 ring-[color:var(--brand-accent)]',
                     )}
                   >
                     <span
-                      className="absolute inset-y-0 left-0 bg-[color:color-mix(in_oklab,var(--brand-primary,#127A3B)_22%,transparent)] dark:bg-[color:color-mix(in_oklab,var(--brand-sidebar-active-bg,#8CC63F)_28%,transparent)]"
+                      className="absolute inset-y-0 left-0 bg-[color:color-mix(in_oklab,var(--brand-primary)_22%,transparent)] dark:bg-[color:color-mix(in_oklab,var(--brand-sidebar-active-bg)_28%,transparent)]"
                       style={{ width: `${width}%` }}
                     />
                     <span className="relative grid grid-cols-[1.25rem_minmax(0,1fr)_auto_3.25rem] items-center gap-2 px-2 py-1.5">
@@ -405,7 +409,7 @@ function StatTile({
       className={cn(
         'flex flex-col justify-between gap-2 rounded-lg border px-2.5 py-2',
         tone === 'accent'
-          ? 'border-[color:color-mix(in_oklab,var(--brand-accent,#FFD700)_55%,transparent)] bg-[color:color-mix(in_oklab,var(--brand-accent,#FFD700)_14%,transparent)]'
+          ? 'border-[color:color-mix(in_oklab,var(--brand-accent)_55%,transparent)] bg-[color:color-mix(in_oklab,var(--brand-accent)_14%,transparent)]'
           : 'border-border/70 bg-background/40',
       )}
     >
@@ -439,7 +443,7 @@ function Ring({ value, max }: { value: number; max: number }) {
         strokeLinecap="round"
         strokeDasharray={`${filled} ${circumference - filled}`}
         transform="rotate(-90 20 20)"
-        className="text-[color:var(--brand-primary,#127A3B)] dark:text-[color:var(--brand-sidebar-active-bg,#8CC63F)]"
+        className="text-[color:var(--brand-primary)] dark:text-[color:var(--brand-sidebar-active-bg)]"
       />
     </svg>
   );
@@ -460,13 +464,13 @@ function ShareBar({
   const accent = tone === 'accent' && !(invertEmpty && percent <= 0);
   return (
     <div className="mt-1.5">
-      <div className="h-1.5 overflow-hidden rounded-full bg-[color:color-mix(in_oklab,var(--brand-primary,#127A3B)_12%,var(--muted))]">
+      <div className="h-1.5 overflow-hidden rounded-full bg-[color:color-mix(in_oklab,var(--brand-primary)_12%,var(--muted))]">
         <div
           className={cn(
             'h-full rounded-full',
             accent
-              ? 'bg-[color:var(--brand-accent,#FFD700)]'
-              : 'bg-[color:var(--brand-primary,#127A3B)] dark:bg-[color:var(--brand-sidebar-active-bg,#8CC63F)]',
+              ? 'bg-[color:var(--brand-accent)]'
+              : 'bg-[color:var(--brand-primary)] dark:bg-[color:var(--brand-sidebar-active-bg)]',
           )}
           style={{ width: `${shown}%` }}
         />
@@ -485,8 +489,8 @@ function MapLoader() {
     <div className="absolute inset-3 z-20 flex items-center justify-center rounded-xl bg-card/70 backdrop-blur-[2px] sm:inset-5">
       <div className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-md">
         <span className="relative flex size-10 items-center justify-center">
-          <span className="absolute inset-0 animate-spin rounded-full border-2 border-[color:color-mix(in_oklab,var(--brand-primary,#127A3B)_22%,transparent)] border-t-[color:var(--brand-primary,#127A3B)]" />
-          <MapPinned className="size-4 text-[color:var(--brand-primary,#127A3B)] dark:text-[color:var(--brand-sidebar-active-bg,#8CC63F)]" />
+          <span className="absolute inset-0 animate-spin rounded-full border-2 border-[color:color-mix(in_oklab,var(--brand-primary)_22%,transparent)] border-t-[color:var(--brand-primary)]" />
+          <MapPinned className="size-4 text-[color:var(--brand-primary)] dark:text-[color:var(--brand-sidebar-active-bg)]" />
         </span>
         <div>
           <p className="text-sm font-semibold">Loading district sales</p>
