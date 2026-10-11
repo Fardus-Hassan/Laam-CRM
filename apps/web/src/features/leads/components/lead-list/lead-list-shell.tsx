@@ -54,7 +54,9 @@ export function LeadListShell({ context }: LeadListShellProps) {
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [sort, setSort] = React.useState<{ id: string; desc: boolean } | null>(null);
   const [filters, setFilters] = React.useState<LeadFilterValues>({
-    source: context.sourceFilter,
+    source:
+      context.sourceFilter ??
+      ((searchParams.get('source') as OrderSource | null) || undefined),
     agent: searchParams.get('agent') ?? undefined,
   });
   const [filtersOpen, setFiltersOpen] = React.useState(Boolean(searchParams.get('agent')));
@@ -66,10 +68,12 @@ export function LeadListShell({ context }: LeadListShellProps) {
   const searchParamsKey = searchParams.toString();
 
   React.useEffect(() => {
-    setFilters((current) => ({
-      ...current,
-      source: context.sourceFilter,
-    }));
+    if (!context.sourceFilter) return;
+    setFilters((current) =>
+      current.source === context.sourceFilter
+        ? current
+        : { ...current, source: context.sourceFilter },
+    );
   }, [context.sourceFilter]);
 
   React.useEffect(() => {

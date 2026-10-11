@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import type { MetaAdsRealSales } from '@laam/types';
 
 import { CrmDataTable, useClientPagedRows, type CrmSortState } from '@/components/data-table';
@@ -16,6 +17,7 @@ import { Input } from '@/components/ui/input';
 import { metaAdsApi } from '@/features/meta-ads/api/meta-ads-api';
 import { buildMetaAdsRealSalesColumns } from '@/features/meta-ads/components/meta-ads-real-sales-columns';
 import { ORDER_CARD_CLASS } from '@/features/orders/components/create-order/section-layout';
+import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 
 type Preset = 'today' | 'yesterday' | '3' | '7' | 'custom';
 
@@ -61,17 +63,38 @@ function previousRange(from: string, to: string): { from: string; to: string } {
 }
 
 export function MetaAdsRealSalesPage() {
-  const initial = presetRange('7');
-  const [preset, setPreset] = React.useState<Preset>('7');
-  const [comparePreset, setComparePreset] = React.useState<Preset>('custom');
-  const [from, setFrom] = React.useState(initial.from);
-  const [to, setTo] = React.useState(initial.to);
-  const [compare, setCompare] = React.useState(previousRange(initial.from, initial.to));
-  const [accounts, setAccounts] = React.useState<string[]>([]);
-  const [districts, setDistricts] = React.useState<string[]>([]);
-  const [status, setStatus] = React.useState('all');
-  const [cprOp, setCprOp] = React.useState<'gte' | 'eq' | 'lte'>('gte');
-  const [cpr, setCpr] = React.useState('');
+  const searchParams = useSearchParams();
+  const namedPreset = (['today', 'yesterday', '3', '7'].includes(searchParams.get('preset') ?? '')
+    ? searchParams.get('preset')
+    : '7') as Exclude<Preset, 'custom'>;
+  const initial = presetRange(namedPreset);
+  const [preset, setPreset] = React.useState<Preset>(
+    (queryParam(searchParams, 'preset', '7') as Preset) || '7',
+  );
+  const [comparePreset, setComparePreset] = React.useState<Preset>(
+    (queryParam(searchParams, 'comparePreset', 'custom') as Preset) || 'custom',
+  );
+  const [from, setFrom] = React.useState(queryParam(searchParams, 'from', initial.from));
+  const [to, setTo] = React.useState(queryParam(searchParams, 'to', initial.to));
+  const defaultCompare = previousRange(
+    queryParam(searchParams, 'from', initial.from),
+    queryParam(searchParams, 'to', initial.to),
+  );
+  const [compare, setCompare] = React.useState({
+    from: queryParam(searchParams, 'compareFrom', defaultCompare.from),
+    to: queryParam(searchParams, 'compareTo', defaultCompare.to),
+  });
+  const [accounts, setAccounts] = React.useState<string[]>(
+    queryParam(searchParams, 'accounts').split(',').map((part) => part.trim()).filter(Boolean),
+  );
+  const [districts, setDistricts] = React.useState<string[]>(
+    queryParam(searchParams, 'districts').split(',').map((part) => part.trim()).filter(Boolean),
+  );
+  const [status, setStatus] = React.useState(queryParam(searchParams, 'status', 'all'));
+  const [cprOp, setCprOp] = React.useState<'gte' | 'eq' | 'lte'>(
+    (queryParam(searchParams, 'cprOp', 'gte') as 'gte' | 'eq' | 'lte') || 'gte',
+  );
+  const [cpr, setCpr] = React.useState(queryParam(searchParams, 'cpr'));
   const [sort, setSort] = React.useState<CrmSortState>({ id: 'spend', desc: true });
   const [data, setData] = React.useState<MetaAdsRealSales | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -104,6 +127,39 @@ export function MetaAdsRealSalesPage() {
   React.useEffect(() => {
     void load();
   }, [load]);
+
+  const defaultWindow = presetRange('7');
+  const autoCompare = previousRange(from, to);
+  usePersistQuery(
+    [
+      { key: 'preset', value: preset, omit: '7' },
+      { key: 'from', value: from, omit: defaultWindow.from },
+      { key: 'to', value: to, omit: defaultWindow.to },
+      { key: 'comparePreset', value: comparePreset, omit: 'custom' },
+      { key: 'compareFrom', value: compare.from, omit: autoCompare.from },
+      { key: 'compareTo', value: compare.to, omit: autoCompare.to },
+      { key: 'accounts', value: accounts.join(',') },
+      { key: 'districts', value: districts.join(',') },
+      { key: 'status', value: status, omit: 'all' },
+      { key: 'cprOp', value: cprOp, omit: 'gte' },
+      { key: 'cpr', value: cpr },
+    ],
+    (next) => {
+      setPreset((next.preset || '7') as Preset);
+      setComparePreset((next.comparePreset || 'custom') as Preset);
+      if (next.from) setFrom(next.from);
+      if (next.to) setTo(next.to);
+      setCompare({
+        from: next.compareFrom || previousRange(next.from || from, next.to || to).from,
+        to: next.compareTo || previousRange(next.from || from, next.to || to).to,
+      });
+      setAccounts(next.accounts ? next.accounts.split(',').filter(Boolean) : []);
+      setDistricts(next.districts ? next.districts.split(',').filter(Boolean) : []);
+      setStatus(next.status || 'all');
+      setCprOp((next.cprOp || 'gte') as 'gte' | 'eq' | 'lte');
+      setCpr(next.cpr || '');
+    },
+  );
 
   function applyPreset(next: Preset, target: 'current' | 'compare') {
     if (target === 'current') {

@@ -49,6 +49,13 @@ import { formatCurrency } from '@/lib/format';
 import { usePageDataRefresh } from '@/lib/page-data-refresh';
 import { cn } from '@/lib/utils';
 import { buildOrderSalesSummaryFromListSummary } from '@laam/types';
+import {
+  ORDER_URL_DEFAULTS,
+  ORDER_URL_FIELDS,
+  orderFiltersFromParams,
+  orderFiltersToUrlValues,
+} from '@/features/orders/lib/order-list-url';
+import { syncFilterUrl } from '@/lib/url-filters';
 
 type OrderListShellProps = {
   queue: OrderQueueContext;
@@ -82,13 +89,17 @@ export function OrderListShell({ queue }: OrderListShellProps) {
   const [sort, setSort] = React.useState<{ id: string; desc: boolean } | null>(
     null,
   );
-  const [filters, setFilters] =
-    React.useState<OrderFilterValues>(EMPTY_FILTERS);
+  const initialQuery = orderFiltersFromParams(searchParams);
+  const [filters, setFilters] = React.useState<OrderFilterValues>(
+    initialQuery.filters,
+  );
   const [noteRow, setNoteRow] = React.useState<OrderListRow | null>(null);
   const [listVersion, setListVersion] = React.useState(0);
   const [incompleteReason, setIncompleteReason] = React.useState<
     string | undefined
-  >();
+  >(initialQuery.reason);
+  const urlHydrated = React.useRef(false);
+  const urlSigRef = React.useRef('');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [agentSummaryOpen, setAgentSummaryOpen] = React.useState(false);
@@ -101,42 +112,47 @@ export function OrderListShell({ queue }: OrderListShellProps) {
   const searchParamsKey = searchParams.toString();
 
   React.useEffect(() => {
-    const params = new URLSearchParams(searchParamsKey);
-    if (debouncedSearch) {
-      params.set('search', debouncedSearch);
-    } else {
-      params.delete('search');
-    }
-    params.set('page', String(page));
-    params.set('pageSize', String(pageSize));
-    // All Orders: status is an in-page filter only — never keep it in the URL.
-    // Status/parent queues: keep URL in sync with the active queue status.
-    // (Deep-link safety lives in the queue resolver + session status cache so kind
-    // is not "all" while a valid ?status= is present.)
-    if (queue.kind === 'all') {
-      params.delete('status');
-    } else {
-      const statusFilter = queue.statusFilter ?? filters.status;
-      if (statusFilter) {
-        params.set('status', statusFilter);
-      } else {
-        params.delete('status');
-      }
-    }
-    const next = params.toString();
-    if (next !== searchParamsKey) {
-      router.replace(next ? `${pathname}?${next}` : pathname, {
-        scroll: false,
-      });
-    }
+    syncFilterUrl({
+      hydrated: urlHydrated,
+      localSigRef: urlSigRef,
+      searchParamsKey,
+      pathname,
+      router,
+      fields: ORDER_URL_FIELDS,
+      values: orderFiltersToUrlValues(filters, incompleteReason),
+      defaults: ORDER_URL_DEFAULTS,
+      applyParsed: (parsed) => {
+        const next = orderFiltersFromParams(
+          new URLSearchParams(searchParamsKey),
+        );
+        setFilters(next.filters);
+        setIncompleteReason(next.reason);
+        void parsed;
+      },
+      writeExtra: (params) => {
+        if (debouncedSearch) params.set('search', debouncedSearch);
+        else params.delete('search');
+        params.set('page', String(page));
+        params.set('pageSize', String(pageSize));
+        // `status` belongs to the queue. All Orders keeps its own filter in `orderStatus`.
+        if (queue.kind === 'all') {
+          params.delete('status');
+        } else if (queue.statusFilter) {
+          params.set('status', queue.statusFilter);
+        } else {
+          params.delete('status');
+        }
+      },
+    });
   }, [
     debouncedSearch,
+    filters,
+    incompleteReason,
     page,
     pageSize,
     pathname,
     queue.kind,
     queue.statusFilter,
-    filters.status,
     router,
     searchParamsKey,
   ]);
@@ -255,6 +271,7 @@ export function OrderListShell({ queue }: OrderListShellProps) {
   function handleClearFilters() {
     setSearch('');
     setFilters(EMPTY_FILTERS);
+    setIncompleteReason(undefined);
     setPage(1);
   }
 

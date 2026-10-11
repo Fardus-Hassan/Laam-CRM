@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { useSearchParams } from 'next/navigation';
 import type { StockMovement, StockMovementListQuery, Warehouse } from '@laam/types';
 import { RefreshCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
@@ -25,6 +26,7 @@ import {
 } from '@/features/orders/components/create-order/section-layout';
 import { ExportMenu } from '@/components/export-menu';
 import { rangeFromISO, toISODateRange } from '@/lib/date-range';
+import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { DateRange } from 'react-day-picker';
@@ -63,17 +65,38 @@ function reasonLabel(reason: string): string {
 }
 
 export function StockMovementsPage() {
+  const searchParams = useSearchParams();
   const [items, setItems] = React.useState<StockMovement[]>([]);
   const [total, setTotal] = React.useState(0);
-  const [page, setPage] = React.useState(1);
+  const [page, setPage] = React.useState(Number(queryParam(searchParams, 'page', '1')) || 1);
   const [loading, setLoading] = React.useState(true);
   const [warehouses, setWarehouses] = React.useState<Warehouse[]>([]);
-  const [search, setSearch] = React.useState('');
-  const [reason, setReason] = React.useState('');
-  const [direction, setDirection] = React.useState('');
-  const [warehouseId, setWarehouseId] = React.useState('');
-  const [dateFrom, setDateFrom] = React.useState('');
-  const [dateTo, setDateTo] = React.useState('');
+  const [search, setSearch] = React.useState(queryParam(searchParams, 'q'));
+  const [reason, setReason] = React.useState(queryParam(searchParams, 'reason'));
+  const [direction, setDirection] = React.useState(queryParam(searchParams, 'direction'));
+  const [warehouseId, setWarehouseId] = React.useState(queryParam(searchParams, 'warehouse'));
+  const [dateFrom, setDateFrom] = React.useState(queryParam(searchParams, 'from'));
+  const [dateTo, setDateTo] = React.useState(queryParam(searchParams, 'to'));
+  usePersistQuery(
+    [
+      { key: 'q', value: search },
+      { key: 'reason', value: reason },
+      { key: 'direction', value: direction },
+      { key: 'warehouse', value: warehouseId },
+      { key: 'from', value: dateFrom },
+      { key: 'to', value: dateTo },
+      { key: 'page', value: String(page), omit: '1' },
+    ],
+    (next) => {
+      setSearch(next.q || '');
+      setReason(next.reason || '');
+      setDirection(next.direction || '');
+      setWarehouseId(next.warehouse || '');
+      setDateFrom(next.from || '');
+      setDateTo(next.to || '');
+      setPage(Number(next.page) || 1);
+    },
+  );
   const dateRangeValue = React.useMemo(
     () => rangeFromISO(dateFrom || undefined, dateTo || undefined),
     [dateFrom, dateTo],

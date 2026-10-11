@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import type {
   CourierOverview,
   CourierProvider,
@@ -48,6 +49,7 @@ import {
 } from '@/features/orders/components/create-order/section-layout';
 import { formatCurrency, formatTime } from '@/lib/format';
 import { usePageDataRefresh } from '@/lib/page-data-refresh';
+import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 
 const EVENT_LABELS: Record<string, string> = {
@@ -72,6 +74,7 @@ const STATUS_VARIANT: Record<
 const PAGE_SIZE_OPTIONS = [...CRM_PAGE_SIZE_OPTIONS];
 
 export function CourierHubPage() {
+  const searchParams = useSearchParams();
   const [data, setData] = React.useState<CourierOverview | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -83,8 +86,17 @@ export function CourierHubPage() {
 
   const [readyPage, setReadyPage] = React.useState(1);
   const [readyPageSize, setReadyPageSize] = React.useState(25);
-  const [readySearch, setReadySearch] = React.useState('');
-  const [readyDebouncedSearch, setReadyDebouncedSearch] = React.useState('');
+  const [readySearch, setReadySearch] = React.useState(queryParam(searchParams, 'q'));
+  const [readyDebouncedSearch, setReadyDebouncedSearch] = React.useState(
+    queryParam(searchParams, 'q'),
+  );
+  usePersistQuery(
+    [{ key: 'q', value: readyDebouncedSearch }],
+    (next) => {
+      setReadySearch(next.q || '');
+      setReadyDebouncedSearch(next.q || '');
+    },
+  );
   const [readyLoading, setReadyLoading] = React.useState(false);
   const [readyList, setReadyList] =
     React.useState<CourierReadyListResponse | null>(null);

@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { useSearchParams } from 'next/navigation';
 import type { CreateKnowledgeArticlePayload, KnowledgeArticle, KnowledgeChannel } from '@laam/types';
 import { BookOpen, Plus, Search } from 'lucide-react';
 import { toast } from 'sonner';
@@ -31,16 +32,34 @@ import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
+import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 
 const CHANNELS: KnowledgeChannel[] = ['all', 'whatsapp', 'messenger'];
 
 export function KnowledgeBasePage() {
+  const searchParams = useSearchParams();
   const knowledgeCategoryOptions = useOrgCategoryOptions('knowledge');
   const [articles, setArticles] = React.useState<KnowledgeArticle[]>([]);
-  const [channel, setChannel] = React.useState<KnowledgeChannel | 'any'>('any');
-  const [categoryFilter, setCategoryFilter] = React.useState('any');
-  const [search, setSearch] = React.useState('');
+  const [channel, setChannel] = React.useState<KnowledgeChannel | 'any'>(
+    (queryParam(searchParams, 'channel', 'any') as KnowledgeChannel | 'any') || 'any',
+  );
+  const [categoryFilter, setCategoryFilter] = React.useState(
+    queryParam(searchParams, 'category', 'any'),
+  );
+  const [search, setSearch] = React.useState(queryParam(searchParams, 'q'));
+  usePersistQuery(
+    [
+      { key: 'channel', value: channel, omit: 'any' },
+      { key: 'category', value: categoryFilter, omit: 'any' },
+      { key: 'q', value: search },
+    ],
+    (next) => {
+      setChannel((next.channel || 'any') as KnowledgeChannel | 'any');
+      setCategoryFilter(next.category || 'any');
+      setSearch(next.q || '');
+    },
+  );
   const [open, setOpen] = React.useState(false);
   const [draft, setDraft] = React.useState<CreateKnowledgeArticlePayload>({
     title: '',

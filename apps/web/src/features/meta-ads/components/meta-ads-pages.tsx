@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import type { MetaAdsLevel, MetaAdsRow, MetaAdsSummary } from '@laam/types';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import type { DateRange } from 'react-day-picker';
@@ -21,7 +22,8 @@ import {
   ORDER_PAGE_GAP,
 } from '@/features/orders/components/create-order/section-layout';
 import { formatCurrency } from '@/lib/format';
-import { resolvePresetToRange, toISODateRange } from '@/lib/date-range';
+import { rangeFromISO, resolvePresetToRange, toISODateRange } from '@/lib/date-range';
+import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 
 const TABS: Array<{ level: MetaAdsLevel | 'overview'; label: string; href: string }> = [
@@ -47,24 +49,29 @@ function pct(value: number): string {
 }
 
 export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
+  const searchParams = useSearchParams();
   const { can } = usePermissions();
   const canSync = can('settings.manage') || can('campaigns.manage_budget');
   const canSetup = can('settings.manage');
-  const [range, setRange] = React.useState<DateRange | undefined>(() =>
-    resolvePresetToRange('last_7'),
-  );
+  const defaultRange = toISODateRange(resolvePresetToRange('last_7'));
+  const [range, setRange] = React.useState<DateRange | undefined>(() => {
+    const from = searchParams.get('from');
+    const to = searchParams.get('to');
+    if (from && to) return rangeFromISO(from, to);
+    return resolvePresetToRange('last_7');
+  });
   const iso = toISODateRange(range);
   const from = iso?.from ?? '';
   const to = iso?.to ?? '';
   const [summary, setSummary] = React.useState<MetaAdsSummary | null>(null);
   const [rows, setRows] = React.useState<MetaAdsRow[]>([]);
   const [total, setTotal] = React.useState(0);
-  const [page, setPage] = React.useState(1);
-  const [pageSize, setPageSize] = React.useState(25);
-  const [query, setQuery] = React.useState('');
-  const [debounced, setDebounced] = React.useState('');
-  const [status, setStatus] = React.useState('all');
-  const [accountId, setAccountId] = React.useState('all');
+  const [page, setPage] = React.useState(Number(queryParam(searchParams, 'page', '1')) || 1);
+  const [pageSize, setPageSize] = React.useState(Number(queryParam(searchParams, 'pageSize', '25')) || 25);
+  const [query, setQuery] = React.useState(queryParam(searchParams, 'q'));
+  const [debounced, setDebounced] = React.useState(queryParam(searchParams, 'q'));
+  const [status, setStatus] = React.useState(queryParam(searchParams, 'status', 'all'));
+  const [accountId, setAccountId] = React.useState(queryParam(searchParams, 'account', 'all'));
   const [loading, setLoading] = React.useState(true);
   const [syncing, setSyncing] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -74,7 +81,34 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
     return () => window.clearTimeout(timer);
   }, [query]);
 
+  usePersistQuery(
+    [
+      { key: 'from', value: from, omit: defaultRange?.from ?? '' },
+      { key: 'to', value: to, omit: defaultRange?.to ?? '' },
+      { key: 'q', value: debounced },
+      { key: 'status', value: status, omit: 'all' },
+      { key: 'account', value: accountId, omit: 'all' },
+      { key: 'page', value: String(page), omit: '1' },
+      { key: 'pageSize', value: String(pageSize), omit: '25' },
+    ],
+    (next) => {
+      if (next.from && next.to) setRange(rangeFromISO(next.from, next.to));
+      else setRange(resolvePresetToRange('last_7'));
+      setQuery(next.q || '');
+      setDebounced(next.q || '');
+      setStatus(next.status || 'all');
+      setAccountId(next.account || 'all');
+      setPage(Number(next.page) || 1);
+      setPageSize(Number(next.pageSize) || 25);
+    },
+  );
+
+  const pageResetReady = React.useRef(false);
   React.useEffect(() => {
+    if (!pageResetReady.current) {
+      pageResetReady.current = true;
+      return;
+    }
     setPage(1);
   }, [from, to, debounced, status, accountId, level]);
 

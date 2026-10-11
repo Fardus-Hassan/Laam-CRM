@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import type {
   LeaveActivity,
   LeaveBalance,
@@ -45,17 +46,23 @@ import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
+import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 
 type HrTab = 'inbox' | 'calendar' | 'balances' | 'audit';
 
 export function HrLeavePage() {
+  const searchParams = useSearchParams();
   const { can } = usePermissions();
   const leaveBrand = useReportBrand('Leave requests');
   const canManageLeave = can('leave.manage');
   const canReviewAsManager = can('leave.view') || canManageLeave;
-  const [yearMonth, setYearMonth] = React.useState(currentYearMonth);
-  const [tab, setTab] = React.useState<HrTab>('inbox');
+  const [yearMonth, setYearMonth] = React.useState(
+    queryParam(searchParams, 'month', currentYearMonth()),
+  );
+  const [tab, setTab] = React.useState<HrTab>(
+    (queryParam(searchParams, 'tab', 'inbox') as HrTab) || 'inbox',
+  );
   const [pendingRequests, setPendingRequests] = React.useState<LeaveRequest[]>([]);
   const [approvedRequests, setApprovedRequests] = React.useState<LeaveRequest[]>([]);
   const [pendingTotal, setPendingTotal] = React.useState(0);
@@ -64,8 +71,23 @@ export function HrLeavePage() {
   const [pendingHrTotal, setPendingHrTotal] = React.useState(0);
   const [inboxPage, setInboxPage] = React.useState(1);
   const inboxPageSize = 25;
-  const [inboxQuery, setInboxQuery] = React.useState('');
-  const [debouncedInboxQuery, setDebouncedInboxQuery] = React.useState('');
+  const [inboxQuery, setInboxQuery] = React.useState(queryParam(searchParams, 'q'));
+  const [debouncedInboxQuery, setDebouncedInboxQuery] = React.useState(
+    queryParam(searchParams, 'q'),
+  );
+  usePersistQuery(
+    [
+      { key: 'month', value: yearMonth, omit: currentYearMonth() },
+      { key: 'tab', value: tab, omit: 'inbox' },
+      { key: 'q', value: debouncedInboxQuery },
+    ],
+    (next) => {
+      setYearMonth(next.month || currentYearMonth());
+      setTab((next.tab || 'inbox') as HrTab);
+      setInboxQuery(next.q || '');
+      setDebouncedInboxQuery(next.q || '');
+    },
+  );
   const [balances, setBalances] = React.useState<LeaveBalance[]>([]);
   const [balancesTotal, setBalancesTotal] = React.useState(0);
   const [balancePage, setBalancePage] = React.useState(1);

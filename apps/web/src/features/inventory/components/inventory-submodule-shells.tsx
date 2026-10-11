@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import type {
   InventoryProductDetail,
   InventoryProductListItem,
@@ -55,6 +56,7 @@ import { ExportMenu } from '@/components/export-menu';
 import type { TableCell } from '@/lib/export-csv';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
+import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 
 const INV_LIST_PAGE_SIZES = [10, 25, 50, 100];
@@ -126,8 +128,10 @@ function SearchField({
 }
 
 export function SuppliersListShell() {
+  const searchParams = useSearchParams();
   const { confirm, confirmDialog } = useConfirmDialog();
-  const [search, setSearch] = React.useState('');
+  const [search, setSearch] = React.useState(queryParam(searchParams, 'q'));
+  usePersistQuery([{ key: 'q', value: search }], (next) => setSearch(next.q || ''));
   const [items, setItems] = React.useState<SupplierListItem[]>([]);
   const [total, setTotal] = React.useState(0);
   const [page, setPage] = React.useState(1);
@@ -407,8 +411,10 @@ export function SuppliersListShell() {
 }
 
 export function PurchaseListShell() {
+  const searchParams = useSearchParams();
   const { confirm, confirmDialog } = useConfirmDialog();
-  const [search, setSearch] = React.useState('');
+  const [search, setSearch] = React.useState(queryParam(searchParams, 'q'));
+  usePersistQuery([{ key: 'q', value: search }], (next) => setSearch(next.q || ''));
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState(INV_LIST_DEFAULT_PAGE_SIZE);
   const [data, setData] = React.useState<{

@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { useSearchParams } from 'next/navigation';
 import type {
   LeaveBalance,
   LeaveCalendarItem,
@@ -36,6 +37,7 @@ import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
+import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 
 type RequestFilter = 'all' | 'pending' | 'approved' | 'history';
@@ -80,6 +82,7 @@ async function fetchMyRequestsByFilter(
 }
 
 export function MyLeavePage() {
+  const searchParams = useSearchParams();
   const [yearMonth, setYearMonth] = React.useState(currentYearMonth);
   const [types, setTypes] = React.useState<LeaveType[]>([]);
   const [balances, setBalances] = React.useState<LeaveBalance[]>([]);
@@ -101,7 +104,13 @@ export function MyLeavePage() {
   const [toDate, setToDate] = React.useState('');
   const [reason, setReason] = React.useState('');
   const [dayPart, setDayPart] = React.useState<'full' | 'am' | 'pm'>('full');
-  const [filter, setFilter] = React.useState<RequestFilter>('all');
+  const [filter, setFilter] = React.useState<RequestFilter>(
+    (queryParam(searchParams, 'status', 'all') as RequestFilter) || 'all',
+  );
+  usePersistQuery(
+    [{ key: 'status', value: filter, omit: 'all' }],
+    (next) => setFilter((next.status || 'all') as RequestFilter),
+  );
   const [calendarTypeId, setCalendarTypeId] = React.useState('');
   const [attachments, setAttachments] = React.useState<
     Array<{ name: string; url: string }>

@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import type { InventoryReportsResponse } from '@laam/types';
 import {
@@ -38,15 +39,32 @@ import { ExportMenu } from '@/components/export-menu';
 import { downloadTable, type ReportBrand, type TableExportFormat } from '@/lib/export-csv';
 import { formatCurrency, formatDateTime } from '@/lib/format';
 import { rangeFromISO, toISODateRange } from '@/lib/date-range';
+import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 import type { DateRange } from 'react-day-picker';
 
 export function InventoryReportsDashboard() {
+  const searchParams = useSearchParams();
   const [data, setData] = React.useState<InventoryReportsResponse | null>(null);
   const [loading, setLoading] = React.useState(true);
-  const [draftRange, setDraftRange] = React.useState<DateRange | undefined>(undefined);
-  const [appliedFrom, setAppliedFrom] = React.useState('');
-  const [appliedTo, setAppliedTo] = React.useState('');
+  const [draftRange, setDraftRange] = React.useState<DateRange | undefined>(() => {
+    const from = searchParams.get('from');
+    const to = searchParams.get('to');
+    return from ? rangeFromISO(from, to || from) : undefined;
+  });
+  const [appliedFrom, setAppliedFrom] = React.useState(queryParam(searchParams, 'from'));
+  const [appliedTo, setAppliedTo] = React.useState(queryParam(searchParams, 'to'));
+  usePersistQuery(
+    [
+      { key: 'from', value: appliedFrom },
+      { key: 'to', value: appliedTo },
+    ],
+    (next) => {
+      setAppliedFrom(next.from || '');
+      setAppliedTo(next.to || '');
+      setDraftRange(next.from ? rangeFromISO(next.from, next.to || next.from) : undefined);
+    },
+  );
 
   const load = React.useCallback((from = appliedFrom, to = appliedTo) => {
     setLoading(true);

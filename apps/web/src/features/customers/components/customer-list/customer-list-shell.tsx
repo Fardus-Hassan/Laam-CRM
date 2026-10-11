@@ -17,6 +17,11 @@ import {
   ORDER_SECTION_BODY_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { customersApi } from '@/features/customers/api/customers-api';
+import {
+  CUSTOMER_URL_FIELDS,
+  customerFiltersFromParams,
+} from '@/features/customers/lib/customer-list-url';
+import { syncFilterUrl } from '@/lib/url-filters';
 import { CustomerDataTable } from '@/features/customers/components/customer-list/customer-data-table';
 import {
   emptyCustomerFilters,
@@ -53,7 +58,11 @@ export function CustomerListShell() {
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [listVersion, setListVersion] = React.useState(0);
   const [noteTarget, setNoteTarget] = React.useState<CustomerListItem | null>(null);
-  const [filters, setFilters] = React.useState<CustomerFilterValues>(() => emptyCustomerFilters());
+  const [filters, setFilters] = React.useState<CustomerFilterValues>(() =>
+    customerFiltersFromParams(searchParams),
+  );
+  const urlHydrated = React.useRef(false);
+  const urlSigRef = React.useRef('');
 
   const segment = searchParams.get('segment') ?? 'all';
   const statusFilter = searchParams.get('status') ?? '';
@@ -62,18 +71,37 @@ export function CustomerListShell() {
   const filterQuery = filtersToQuery(filters);
 
   React.useEffect(() => {
-    const params = new URLSearchParams(searchParamsKey);
-    if (debouncedSearch) params.set('search', debouncedSearch);
-    else params.delete('search');
-    params.set('page', String(page));
-    params.set('pageSize', String(pageSize));
-    if (segment && segment !== 'all') params.set('segment', segment);
-    else params.delete('segment');
-    const next = params.toString();
-    if (next !== searchParamsKey) {
-      router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
-    }
-  }, [debouncedSearch, page, pageSize, pathname, router, searchParamsKey, segment]);
+    syncFilterUrl({
+      hydrated: urlHydrated,
+      localSigRef: urlSigRef,
+      searchParamsKey,
+      pathname,
+      router,
+      fields: CUSTOMER_URL_FIELDS,
+      values: filters,
+      defaults: emptyCustomerFilters() as Record<string, unknown>,
+      applyParsed: () => {
+        setFilters(customerFiltersFromParams(new URLSearchParams(searchParamsKey)));
+      },
+      writeExtra: (params) => {
+        if (debouncedSearch) params.set('search', debouncedSearch);
+        else params.delete('search');
+        params.set('page', String(page));
+        params.set('pageSize', String(pageSize));
+        if (segment && segment !== 'all') params.set('segment', segment);
+        else params.delete('segment');
+      },
+    });
+  }, [
+    debouncedSearch,
+    filters,
+    page,
+    pageSize,
+    pathname,
+    router,
+    searchParamsKey,
+    segment,
+  ]);
 
   const { data, isLoading, error } = useCustomersList(
     {

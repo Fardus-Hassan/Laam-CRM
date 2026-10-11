@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { useSearchParams } from 'next/navigation';
 import type { InventoryLot, InventoryLotStatus } from '@laam/types';
 import { toast } from 'sonner';
 
@@ -16,6 +17,7 @@ import { InventoryResponsiveList } from '@/features/inventory/components/invento
 import { InventorySubNav } from '@/features/inventory/components/inventory-sub-nav';
 import { ORDER_PAGE_GAP } from '@/features/orders/components/create-order/section-layout';
 import { formatCurrency } from '@/lib/format';
+import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
@@ -34,13 +36,28 @@ const LOT_STATUS_ACTIONS: InventoryLotStatus[] = [
 ];
 
 export function LotsPage() {
+  const searchParams = useSearchParams();
   const [lots, setLots] = React.useState<InventoryLot[]>([]);
   const [total, setTotal] = React.useState(0);
   const [loading, setLoading] = React.useState(true);
-  const [search, setSearch] = React.useState('');
-  const [status, setStatus] = React.useState('');
-  const [fefo, setFefo] = React.useState(true);
-  const [page, setPage] = React.useState(1);
+  const [search, setSearch] = React.useState(queryParam(searchParams, 'q'));
+  const [status, setStatus] = React.useState(queryParam(searchParams, 'status'));
+  const [fefo, setFefo] = React.useState(searchParams.get('fefo') !== '0');
+  const [page, setPage] = React.useState(Number(queryParam(searchParams, 'page', '1')) || 1);
+  usePersistQuery(
+    [
+      { key: 'q', value: search },
+      { key: 'status', value: status },
+      { key: 'fefo', value: fefo ? '1' : '0', omit: '1' },
+      { key: 'page', value: String(page), omit: '1' },
+    ],
+    (next) => {
+      setSearch(next.q || '');
+      setStatus(next.status || '');
+      setFefo(next.fefo !== '0');
+      setPage(Number(next.page) || 1);
+    },
+  );
   const pageSize = 50;
   const [busyId, setBusyId] = React.useState<string | null>(null);
 
