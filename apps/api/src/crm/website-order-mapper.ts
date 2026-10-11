@@ -364,12 +364,10 @@ export function mapWooCommercePayload(body: unknown): WebsiteOrderIngestPayload 
     discount: discountTotal,
     notes: String(order['customer_note'] ?? '').trim() || undefined,
     orderDate: wooGmtDate(order['date_created_gmt']),
-    // Woo stamps date_paid when the order reaches processing/completed (COD included) —
-    // that is the submit moment; date_created can be the earlier checkout-draft time.
+    // Only date_paid is the shopper submit. date_created is the checkout start and
+    // must not be reused when an Incomplete lead is submitted days later.
     submittedAt:
-      intake.status === 'incomplete'
-        ? undefined
-        : (wooGmtDate(order['date_paid_gmt']) ?? wooGmtDate(order['date_created_gmt'])),
+      intake.status === 'incomplete' ? undefined : wooGmtDate(order['date_paid_gmt']),
     clientIp: clientIp || undefined,
     ...wooAttribution(meta),
     status: intake.status,
