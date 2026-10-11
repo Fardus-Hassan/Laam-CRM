@@ -41,7 +41,7 @@ import {
 } from './meta-ads.util';
 
 const LEVELS: MetaAdsLevel[] = ['campaign', 'adset', 'ad'];
-const FETCH_TIMEOUT_MS = 20_000;
+const FETCH_TIMEOUT_MS = 180_000;
 const MAX_PAGES = 25;
 
 type StoredSettings = {
@@ -913,16 +913,21 @@ export class MetaAdsService {
   }
 
   private async getJson(url: URL): Promise<unknown> {
-    let response: Response;
-    try {
-      response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-    } catch (error) {
-      const timeout = error instanceof Error && error.name === 'TimeoutError';
-      throw new BadRequestException(
-        timeout ? 'Meta did not respond in time. Try again.' : 'Could not reach Meta.',
-      );
+    let lastTimeout = false;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+        return response.json().catch(() => null);
+      } catch (error) {
+        lastTimeout = error instanceof Error && error.name === 'TimeoutError';
+        if (!lastTimeout || attempt === 1) {
+          throw new BadRequestException(
+            lastTimeout ? 'Meta did not respond in time. Try again.' : 'Could not reach Meta.',
+          );
+        }
+      }
     }
-    return response.json().catch(() => null);
+    throw new BadRequestException('Meta did not respond in time. Try again.');
   }
 }
 
