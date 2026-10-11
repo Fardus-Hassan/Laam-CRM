@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import type {
   EmployeeSalaryProfile,
   PayrollAllowanceType,
@@ -73,6 +74,7 @@ import {
 import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
 import { downloadCsvText, type TableExportFormat } from '@/lib/export-csv';
 import { downloadBrandedPdfSections } from '@/lib/export-pdf';
+import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 
 type Tab = 'run' | 'salaries' | 'settings' | 'history';
@@ -98,12 +100,17 @@ function StatusBadge({ status }: { status: PayrollPeriodStatus }) {
 }
 
 export function HrPayrollPage() {
+  const searchParams = useSearchParams();
   const { can } = usePermissions();
   const canManage =
     can('payroll.manage') || can('attendance.manage');
   const payrollBrand = useReportBrand('Payroll');
-  const [tab, setTab] = React.useState<Tab>('run');
-  const [yearMonth, setYearMonth] = React.useState(currentYearMonth);
+  const [tab, setTab] = React.useState<Tab>(
+    (queryParam(searchParams, 'tab', 'run') as Tab) || 'run',
+  );
+  const [yearMonth, setYearMonth] = React.useState(
+    queryParam(searchParams, 'month', currentYearMonth()),
+  );
   const [periods, setPeriods] = React.useState<PayrollPeriod[]>([]);
   const [period, setPeriod] = React.useState<PayrollPeriod | null>(null);
   const [lines, setLines] = React.useState<PayrollLine[]>([]);
@@ -114,14 +121,32 @@ export function HrPayrollPage() {
   const [profilesTotal, setProfilesTotal] = React.useState(0);
   const [profilesPage, setProfilesPage] = React.useState(1);
   const [profilesPageSize, setProfilesPageSize] = React.useState(25);
-  const [profilesQuery, setProfilesQuery] = React.useState('');
-  const [debouncedProfilesQuery, setDebouncedProfilesQuery] = React.useState('');
+  const [profilesQuery, setProfilesQuery] = React.useState(queryParam(searchParams, 'pq'));
+  const [debouncedProfilesQuery, setDebouncedProfilesQuery] = React.useState(
+    queryParam(searchParams, 'pq'),
+  );
   const [loading, setLoading] = React.useState(true);
   const [linesLoading, setLinesLoading] = React.useState(false);
   const [profilesLoading, setProfilesLoading] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
-  const [query, setQuery] = React.useState('');
-  const [debouncedQuery, setDebouncedQuery] = React.useState('');
+  const [query, setQuery] = React.useState(queryParam(searchParams, 'q'));
+  const [debouncedQuery, setDebouncedQuery] = React.useState(queryParam(searchParams, 'q'));
+  usePersistQuery(
+    [
+      { key: 'tab', value: tab, omit: 'run' },
+      { key: 'month', value: yearMonth, omit: currentYearMonth() },
+      { key: 'q', value: debouncedQuery },
+      { key: 'pq', value: debouncedProfilesQuery },
+    ],
+    (next) => {
+      setTab((next.tab || 'run') as Tab);
+      setYearMonth(next.month || currentYearMonth());
+      setQuery(next.q || '');
+      setDebouncedQuery(next.q || '');
+      setProfilesQuery(next.pq || '');
+      setDebouncedProfilesQuery(next.pq || '');
+    },
+  );
   const [editEmployeeId, setEditEmployeeId] = React.useState('');
   const [basicBdt, setBasicBdt] = React.useState('5600');
   const [grossBdt, setGrossBdt] = React.useState('0');

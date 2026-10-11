@@ -52,6 +52,7 @@ import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
+import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 
 export function HrAttendancePage() {
@@ -61,12 +62,14 @@ export function HrAttendancePage() {
   const canCorrect = can('attendance.manage') || can('settings.manage');
   const organizationId = user?.organizationId ?? '';
 
-  const [yearMonth, setYearMonth] = React.useState(currentYearMonth);
+  const [yearMonth, setYearMonth] = React.useState(
+    queryParam(searchParams, 'month', currentYearMonth()),
+  );
   const [employeeId, setEmployeeId] = React.useState(
     () => searchParams.get('employeeId')?.trim() || '',
   );
-  const [teamId, setTeamId] = React.useState('');
-  const [customRoleId, setCustomRoleId] = React.useState('');
+  const [teamId, setTeamId] = React.useState(queryParam(searchParams, 'team'));
+  const [customRoleId, setCustomRoleId] = React.useState(queryParam(searchParams, 'role'));
   const [teams, setTeams] = React.useState<OrgTeam[]>([]);
   const [roles, setRoles] = React.useState<CustomRole[]>([]);
   const [summary, setSummary] = React.useState<AttendancePeriodSummary | null>(
@@ -74,30 +77,41 @@ export function HrAttendancePage() {
   );
   const [rows, setRows] = React.useState<AttendanceDailyRow[]>([]);
   const [rowsTotal, setRowsTotal] = React.useState(0);
-  const [monthPage, setMonthPage] = React.useState(1);
-  const [monthPageSize, setMonthPageSize] = React.useState(25);
-  const [monthSearch, setMonthSearch] = React.useState('');
-  const [debouncedMonthSearch, setDebouncedMonthSearch] = React.useState('');
-  const [monthStatus, setMonthStatus] =
-    React.useState<AttendanceStatusFilter>('');
+  const [monthPage, setMonthPage] = React.useState(
+    Number(queryParam(searchParams, 'page', '1')) || 1,
+  );
+  const [monthPageSize, setMonthPageSize] = React.useState(
+    clampCrmPageSize(Number(queryParam(searchParams, 'pageSize', '25')) || 25),
+  );
+  const [monthSearch, setMonthSearch] = React.useState(queryParam(searchParams, 'q'));
+  const [debouncedMonthSearch, setDebouncedMonthSearch] = React.useState(
+    queryParam(searchParams, 'q'),
+  );
+  const [monthStatus, setMonthStatus] = React.useState<AttendanceStatusFilter>(
+    queryParam(searchParams, 'status') as AttendanceStatusFilter,
+  );
   const [monthSortDir, setMonthSortDir] = React.useState<'asc' | 'desc'>(
-    'desc',
+    searchParams.get('sort') === 'asc' ? 'asc' : 'desc',
   );
   const [todayRows, setTodayRows] = React.useState<AttendanceDailyRow[]>([]);
   const [todayTotal, setTodayTotal] = React.useState(0);
   const [todayPage, setTodayPage] = React.useState(1);
   const [todayPageSize, setTodayPageSize] = React.useState(25);
-  const [todaySearch, setTodaySearch] = React.useState('');
-  const [debouncedTodaySearch, setDebouncedTodaySearch] = React.useState('');
-  const [boardDate, setBoardDate] = React.useState(() =>
-    todayInTimeZone(ATTENDANCE_TIMEZONE),
+  const [todaySearch, setTodaySearch] = React.useState(queryParam(searchParams, 'tq'));
+  const [debouncedTodaySearch, setDebouncedTodaySearch] = React.useState(
+    queryParam(searchParams, 'tq'),
+  );
+  const [boardDate, setBoardDate] = React.useState(
+    () => queryParam(searchParams, 'date', todayInTimeZone(ATTENDANCE_TIMEZONE)),
   );
   const [daySummary, setDaySummary] =
     React.useState<AttendancePeriodSummary | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [monthLoading, setMonthLoading] = React.useState(false);
   const [todayLoading, setTodayLoading] = React.useState(false);
-  const [logView, setLogView] = React.useState<'today' | 'month'>('today');
+  const [logView, setLogView] = React.useState<'today' | 'month'>(
+    searchParams.get('log') === 'month' ? 'month' : 'today',
+  );
   const [manualOpen, setManualOpen] = React.useState(false);
   const [corrections, setCorrections] = React.useState<
     AttendanceCorrectionRequest[]
@@ -134,7 +148,12 @@ export function HrAttendancePage() {
     return () => window.clearTimeout(t);
   }, [todaySearch]);
 
+  const monthPageReady = React.useRef(false);
   React.useEffect(() => {
+    if (!monthPageReady.current) {
+      monthPageReady.current = true;
+      return;
+    }
     setMonthPage(1);
   }, [
     yearMonth,
@@ -145,6 +164,39 @@ export function HrAttendancePage() {
     monthStatus,
     monthSortDir,
   ]);
+
+  usePersistQuery(
+    [
+      { key: 'month', value: yearMonth, omit: currentYearMonth() },
+      { key: 'employeeId', value: employeeId },
+      { key: 'team', value: teamId },
+      { key: 'role', value: customRoleId },
+      { key: 'page', value: String(monthPage), omit: '1' },
+      { key: 'pageSize', value: String(monthPageSize), omit: '25' },
+      { key: 'q', value: debouncedMonthSearch },
+      { key: 'status', value: monthStatus },
+      { key: 'sort', value: monthSortDir, omit: 'desc' },
+      { key: 'tq', value: debouncedTodaySearch },
+      { key: 'date', value: boardDate, omit: todayInTimeZone(ATTENDANCE_TIMEZONE) },
+      { key: 'log', value: logView, omit: 'today' },
+    ],
+    (next) => {
+      setYearMonth(next.month || currentYearMonth());
+      setEmployeeId(next.employeeId || '');
+      setTeamId(next.team || '');
+      setCustomRoleId(next.role || '');
+      setMonthPage(Number(next.page) || 1);
+      setMonthPageSize(clampCrmPageSize(Number(next.pageSize) || 25));
+      setMonthSearch(next.q || '');
+      setDebouncedMonthSearch(next.q || '');
+      setMonthStatus((next.status || '') as AttendanceStatusFilter);
+      setMonthSortDir(next.sort === 'asc' ? 'asc' : 'desc');
+      setTodaySearch(next.tq || '');
+      setDebouncedTodaySearch(next.tq || '');
+      setBoardDate(next.date || todayInTimeZone(ATTENDANCE_TIMEZONE));
+      setLogView(next.log === 'month' ? 'month' : 'today');
+    },
+  );
 
   React.useEffect(() => {
     setTodayPage(1);

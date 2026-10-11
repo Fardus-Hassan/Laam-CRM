@@ -2,12 +2,14 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import type { AccountingFilterCount, CreateIncomePayload } from '@laam/types';
 import { Plus, RefreshCw, Search } from 'lucide-react';
 import type { DateRange } from 'react-day-picker';
 
 import { DateRangePicker } from '@/components/date-range/date-range-picker';
-import { formatDateRangeLabel, toISODateRange } from '@/lib/date-range';
+import { formatDateRangeLabel, rangeFromISO, toISODateRange } from '@/lib/date-range';
+import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { FormField } from '@/components/form/form-field';
 import { FormInput } from '@/components/form/form-input';
 import { FormSearchSelect } from '@/components/form/form-search-select';
@@ -70,6 +72,7 @@ export function TransactionListShell({
   listFn,
   createLabel,
 }: TransactionListShellProps) {
+  const searchParams = useSearchParams();
   const {
     createIncome,
     createExpense,
@@ -79,10 +82,12 @@ export function TransactionListShell({
   const expenseCategoryOptions = useOrgCategoryOptions('expense');
   const categoryOptions =
     mode === 'income' ? incomeCategoryOptions : expenseCategoryOptions;
-  const [search, setSearch] = React.useState('');
-  const [filter, setFilter] = React.useState('all');
-  const [page, setPage] = React.useState(1);
-  const [pageSize, setPageSize] = React.useState(10);
+  const [search, setSearch] = React.useState(queryParam(searchParams, 'q'));
+  const [filter, setFilter] = React.useState(queryParam(searchParams, 'filter', 'all'));
+  const [page, setPage] = React.useState(Number(queryParam(searchParams, 'page', '1')) || 1);
+  const [pageSize, setPageSize] = React.useState(
+    Number(queryParam(searchParams, 'pageSize', '10')) || 10,
+  );
   const [listVersion, setListVersion] = React.useState(0);
   const [createOpen, setCreateOpen] = React.useState(false);
   const [draft, setDraft] = React.useState({
@@ -95,10 +100,30 @@ export function TransactionListShell({
     reference: '',
   });
 
-  const [range, setRange] = React.useState<DateRange | undefined>(undefined);
+  const [range, setRange] = React.useState<DateRange | undefined>(() => {
+    const from = searchParams.get('from');
+    const to = searchParams.get('to');
+    return from ? rangeFromISO(from, to || from) : undefined;
+  });
   const isoRange = toISODateRange(range);
-
   const debouncedSearch = useDebouncedValue(search, 300);
+  usePersistQuery(
+    [
+      { key: 'q', value: debouncedSearch },
+      { key: 'filter', value: filter, omit: 'all' },
+      { key: 'from', value: isoRange?.from ?? '' },
+      { key: 'to', value: isoRange?.to ?? '' },
+      { key: 'page', value: String(page), omit: '1' },
+      { key: 'pageSize', value: String(pageSize), omit: '10' },
+    ],
+    (next) => {
+      setSearch(next.q || '');
+      setFilter(next.filter || 'all');
+      setRange(next.from ? rangeFromISO(next.from, next.to || next.from) : undefined);
+      setPage(Number(next.page) || 1);
+      setPageSize(Number(next.pageSize) || 10);
+    },
+  );
   const { data, isLoading, error, refresh } = useTransactionList(
     listFn,
     {

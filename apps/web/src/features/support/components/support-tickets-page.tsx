@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import type { CreateTicketPayload, SupportTicket, TicketListResponse } from '@laam/types';
 import { MessageSquare, Plus, RefreshCw, Search } from 'lucide-react';
 
@@ -30,6 +31,7 @@ import {
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { formatDateTime } from '@/lib/format';
+import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 
 const STATUS_VARIANT: Record<string, 'success' | 'warning' | 'destructive' | 'secondary'> = {
@@ -47,9 +49,20 @@ const PRIORITY_VARIANT: Record<string, 'success' | 'warning' | 'destructive' | '
 };
 
 export function SupportTicketsPage() {
+  const searchParams = useSearchParams();
   const [data, setData] = React.useState<TicketListResponse | null>(null);
-  const [search, setSearch] = React.useState('');
-  const [status, setStatus] = React.useState<string>('all');
+  const [search, setSearch] = React.useState(queryParam(searchParams, 'q'));
+  const [status, setStatus] = React.useState<string>(queryParam(searchParams, 'status', 'all'));
+  usePersistQuery(
+    [
+      { key: 'q', value: search },
+      { key: 'status', value: status, omit: 'all' },
+    ],
+    (next) => {
+      setSearch(next.q || '');
+      setStatus(next.status || 'all');
+    },
+  );
   const [selected, setSelected] = React.useState<SupportTicket | null>(null);
   const [createOpen, setCreateOpen] = React.useState(false);
   const [reply, setReply] = React.useState('');

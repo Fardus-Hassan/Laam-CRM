@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import type {
   StaffProductPurchase,
   StaffProductPurchaseStatus,
@@ -51,6 +52,7 @@ import {
 import { useCreateOrderForm } from '@/features/orders/hooks/use-create-order-form';
 import { staffPurchasesApi } from '@/features/payroll/api/staff-purchases-api';
 import { formatCurrency } from '@/lib/format';
+import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 
 type StatusFilter = 'all' | StaffProductPurchaseStatus;
@@ -78,14 +80,32 @@ function StatusBadge({ status }: { status: StaffProductPurchaseStatus }) {
 }
 
 export function HrStaffPurchasesPage() {
+  const searchParams = useSearchParams();
   const { can } = usePermissions();
   const canManage =
     can('payroll.manage') || can('attendance.manage');
   const { confirm, confirmDialog } = useConfirmDialog();
-  const [yearMonth, setYearMonth] = React.useState(currentYearMonth);
-  const [statusFilter, setStatusFilter] = React.useState<StatusFilter>('all');
-  const [query, setQuery] = React.useState('');
-  const [debouncedQuery, setDebouncedQuery] = React.useState('');
+  const [yearMonth, setYearMonth] = React.useState(
+    queryParam(searchParams, 'month', currentYearMonth()),
+  );
+  const [statusFilter, setStatusFilter] = React.useState<StatusFilter>(
+    (queryParam(searchParams, 'status', 'all') as StatusFilter) || 'all',
+  );
+  const [query, setQuery] = React.useState(queryParam(searchParams, 'q'));
+  const [debouncedQuery, setDebouncedQuery] = React.useState(queryParam(searchParams, 'q'));
+  usePersistQuery(
+    [
+      { key: 'month', value: yearMonth, omit: currentYearMonth() },
+      { key: 'status', value: statusFilter, omit: 'all' },
+      { key: 'q', value: debouncedQuery },
+    ],
+    (next) => {
+      setYearMonth(next.month || currentYearMonth());
+      setStatusFilter((next.status || 'all') as StatusFilter);
+      setQuery(next.q || '');
+      setDebouncedQuery(next.q || '');
+    },
+  );
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState(25);
   const [listTotal, setListTotal] = React.useState(0);

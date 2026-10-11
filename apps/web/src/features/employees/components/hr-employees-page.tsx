@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import type {
   AttendanceEmployee,
   AttendanceEmployeeCounts,
@@ -47,6 +47,7 @@ import {
 import { rbacApi } from '@/features/rbac/api/rbac-api';
 import { HrProfileRequestsCard } from '@/features/self-service/components/hr-profile-requests-card';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
+import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 
 type StatusFilter = 'all' | 'active' | 'inactive';
@@ -77,6 +78,7 @@ function toApiSortBy(
 
 export function HrEmployeesPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { can } = usePermissions();
   const canManage = can('attendance.manage') || can('settings.manage');
   const { confirm, confirmDialog } = useConfirmDialog();
@@ -93,17 +95,25 @@ export function HrEmployeesPage() {
   const [users, setUsers] = React.useState<TenantUser[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
-  const [query, setQuery] = React.useState('');
-  const [debouncedQuery, setDebouncedQuery] = React.useState('');
-  const [status, setStatus] = React.useState<StatusFilter>('active');
-  const [crmAccess, setCrmAccess] = React.useState<CrmAccessFilter>('all');
-  const [department, setDepartment] = React.useState('all');
-  const [designation, setDesignation] = React.useState('all');
-  const [page, setPage] = React.useState(1);
-  const [pageSize, setPageSize] = React.useState(25);
+  const [query, setQuery] = React.useState(queryParam(searchParams, 'q'));
+  const [debouncedQuery, setDebouncedQuery] = React.useState(queryParam(searchParams, 'q'));
+  const [status, setStatus] = React.useState<StatusFilter>(
+    (queryParam(searchParams, 'status', 'active') as StatusFilter) || 'active',
+  );
+  const [crmAccess, setCrmAccess] = React.useState<CrmAccessFilter>(
+    (queryParam(searchParams, 'crm', 'all') as CrmAccessFilter) || 'all',
+  );
+  const [department, setDepartment] = React.useState(queryParam(searchParams, 'department', 'all'));
+  const [designation, setDesignation] = React.useState(
+    queryParam(searchParams, 'designation', 'all'),
+  );
+  const [page, setPage] = React.useState(Number(queryParam(searchParams, 'page', '1')) || 1);
+  const [pageSize, setPageSize] = React.useState(
+    clampCrmPageSize(Number(queryParam(searchParams, 'pageSize', '25')) || 25),
+  );
   const [sort, setSort] = React.useState<CrmSortState | null>({
-    id: 'employeeId',
-    desc: false,
+    id: queryParam(searchParams, 'sort', 'employeeId') || 'employeeId',
+    desc: searchParams.get('dir') === 'desc',
   });
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [formOpen, setFormOpen] = React.useState(false);
@@ -118,10 +128,43 @@ export function HrEmployeesPage() {
     return () => window.clearTimeout(t);
   }, [query]);
 
+  const pageReady = React.useRef(false);
   React.useEffect(() => {
+    if (!pageReady.current) {
+      pageReady.current = true;
+      return;
+    }
     setPage(1);
     setSelectedIds(new Set());
   }, [debouncedQuery, status, crmAccess, department, designation]);
+
+  usePersistQuery(
+    [
+      { key: 'q', value: debouncedQuery },
+      { key: 'status', value: status, omit: 'active' },
+      { key: 'crm', value: crmAccess, omit: 'all' },
+      { key: 'department', value: department, omit: 'all' },
+      { key: 'designation', value: designation, omit: 'all' },
+      { key: 'page', value: String(page), omit: '1' },
+      { key: 'pageSize', value: String(pageSize), omit: '25' },
+      { key: 'sort', value: sort?.id ?? 'employeeId', omit: 'employeeId' },
+      { key: 'dir', value: sort?.desc ? 'desc' : 'asc', omit: 'asc' },
+    ],
+    (next) => {
+      setQuery(next.q || '');
+      setDebouncedQuery(next.q || '');
+      setStatus((next.status || 'active') as StatusFilter);
+      setCrmAccess((next.crm || 'all') as CrmAccessFilter);
+      setDepartment(next.department || 'all');
+      setDesignation(next.designation || 'all');
+      setPage(Number(next.page) || 1);
+      setPageSize(clampCrmPageSize(Number(next.pageSize) || 25));
+      setSort({
+        id: next.sort || 'employeeId',
+        desc: next.dir === 'desc',
+      });
+    },
+  );
 
   const refreshOptions = React.useCallback(async () => {
     const [deptList, desigList] = await Promise.all([

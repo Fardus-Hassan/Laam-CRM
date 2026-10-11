@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import type {
   IncentiveDailyPoint,
   IncentiveMetricType,
@@ -55,6 +56,7 @@ import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
 import { downloadCsvText } from '@/lib/export-csv';
 import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import { rangeFromISO, toISODateRange } from '@/lib/date-range';
+import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 
 const METRIC_LABELS: Record<IncentiveMetricType, string> = {
@@ -108,21 +110,54 @@ export function IncentiveHubPage() {
   const { can } = usePermissions();
   const { user } = useAuth();
   const canManage = can('incentive.manage');
+  const searchParams = useSearchParams();
+  const defaultTab: HubTab =
+    canManage || user?.role === 'team_leader' ? 'teams' : 'performance';
   const incentiveBrand = useReportBrand('Incentive & KPI');
   const [data, setData] = React.useState<IncentiveOverview | null>(null);
   const [performance, setPerformance] = React.useState<IncentivePerformanceReport | null>(null);
-  const [yearMonth, setYearMonth] = React.useState(currentYearMonth);
-  const [periodMode, setPeriodMode] = React.useState<PeriodMode>('month');
-  const [dateFrom, setDateFrom] = React.useState('');
-  const [dateTo, setDateTo] = React.useState('');
+  const [yearMonth, setYearMonth] = React.useState(
+    queryParam(searchParams, 'month', currentYearMonth()),
+  );
+  const [periodMode, setPeriodMode] = React.useState<PeriodMode>(
+    searchParams.get('mode') === 'range' ? 'range' : 'month',
+  );
+  const [dateFrom, setDateFrom] = React.useState(queryParam(searchParams, 'from'));
+  const [dateTo, setDateTo] = React.useState(queryParam(searchParams, 'to'));
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
   const [tab, setTab] = React.useState<HubTab>(
-    canManage || user?.role === 'team_leader' ? 'teams' : 'performance',
+    (queryParam(searchParams, 'tab', defaultTab) as HubTab) || defaultTab,
   );
-  const [selectedTeamId, setSelectedTeamId] = React.useState('');
-  const [selectedMemberId, setSelectedMemberId] = React.useState('');
-  const [selectedMetric, setSelectedMetric] = React.useState<IncentiveMetricType | ''>('');
+  const [selectedTeamId, setSelectedTeamId] = React.useState(queryParam(searchParams, 'team'));
+  const [selectedMemberId, setSelectedMemberId] = React.useState(
+    queryParam(searchParams, 'member'),
+  );
+  const [selectedMetric, setSelectedMetric] = React.useState<IncentiveMetricType | ''>(
+    queryParam(searchParams, 'metric') as IncentiveMetricType | '',
+  );
+  usePersistQuery(
+    [
+      { key: 'month', value: yearMonth, omit: currentYearMonth() },
+      { key: 'mode', value: periodMode, omit: 'month' },
+      { key: 'from', value: dateFrom },
+      { key: 'to', value: dateTo },
+      { key: 'tab', value: tab, omit: defaultTab },
+      { key: 'team', value: selectedTeamId },
+      { key: 'member', value: selectedMemberId },
+      { key: 'metric', value: selectedMetric },
+    ],
+    (next) => {
+      setYearMonth(next.month || currentYearMonth());
+      setPeriodMode(next.mode === 'range' ? 'range' : 'month');
+      setDateFrom(next.from || '');
+      setDateTo(next.to || '');
+      setTab((next.tab || defaultTab) as HubTab);
+      setSelectedTeamId(next.team || '');
+      setSelectedMemberId(next.member || '');
+      setSelectedMetric((next.metric || '') as IncentiveMetricType | '');
+    },
+  );
   const [lockedTeamId, setLockedTeamId] = React.useState<string | undefined>();
   const [planOpen, setPlanOpen] = React.useState(false);
   const [editingPlan, setEditingPlan] = React.useState<IncentivePlan | null>(null);

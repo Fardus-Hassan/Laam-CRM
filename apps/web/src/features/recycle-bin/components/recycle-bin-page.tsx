@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { useSearchParams } from 'next/navigation';
 import type { RecycleBinItem, RecycleEntityType } from '@laam/types';
 import { RotateCcw, Search, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -28,6 +29,7 @@ import {
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { formatDateTime } from '@/lib/format';
+import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 
 const ENTITY_LABELS: Record<RecycleEntityType, string> = {
   order: 'Order',
@@ -42,9 +44,28 @@ const ENTITY_LABELS: Record<RecycleEntityType, string> = {
 const FILTERS = ['all', 'product', 'brand', 'category', 'order', 'customer', 'lead', 'contact'] as const;
 
 export function RecycleBinPage() {
+  const searchParams = useSearchParams();
   const [items, setItems] = React.useState<RecycleBinItem[]>([]);
-  const [search, setSearch] = React.useState('');
-  const [type, setType] = React.useState<(typeof FILTERS)[number]>('all');
+  const [search, setSearch] = React.useState(queryParam(searchParams, 'q'));
+  const [type, setType] = React.useState<(typeof FILTERS)[number]>(
+    (FILTERS as readonly string[]).includes(queryParam(searchParams, 'type', 'all'))
+      ? (queryParam(searchParams, 'type', 'all') as (typeof FILTERS)[number])
+      : 'all',
+  );
+  usePersistQuery(
+    [
+      { key: 'q', value: search },
+      { key: 'type', value: type, omit: 'all' },
+    ],
+    (next) => {
+      setSearch(next.q || '');
+      setType(
+        (FILTERS as readonly string[]).includes(next.type || 'all')
+          ? (next.type as (typeof FILTERS)[number])
+          : 'all',
+      );
+    },
+  );
   const [loading, setLoading] = React.useState(true);
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);

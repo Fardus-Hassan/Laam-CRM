@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { format } from 'date-fns';
 import type { AppNotification } from '@laam/types';
 import { Trash2 } from 'lucide-react';
@@ -18,7 +19,8 @@ import {
   notificationsApi,
   type NotificationListQuery,
 } from '@/features/notifications/api/notifications-api';
-import { toISODateRange } from '@/lib/date-range';
+import { rangeFromISO, toISODateRange } from '@/lib/date-range';
+import { usePersistQuery } from '@/lib/use-persist-query';
 import { formatNotificationTime } from '@/lib/format-relative-time';
 import { cn } from '@/lib/utils';
 
@@ -45,15 +47,41 @@ function toListQuery(filters: Filters): NotificationListQuery {
   return query;
 }
 
+function filtersFromParams(params: { get(key: string): string | null }): Filters {
+  const from = params.get('from');
+  const to = params.get('to');
+  return {
+    search: params.get('q') ?? '',
+    range: from ? rangeFromISO(from, to || from) : undefined,
+  };
+}
+
 export function NotificationsInboxPage() {
+  const searchParams = useSearchParams();
+  const initialFilters = filtersFromParams(searchParams);
   const [items, setItems] = React.useState<AppNotification[]>([]);
   const [nextCursor, setNextCursor] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [loadingMore, setLoadingMore] = React.useState(false);
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const [busy, setBusy] = React.useState(false);
-  const [draft, setDraft] = React.useState<Filters>(EMPTY_FILTERS);
-  const [applied, setApplied] = React.useState<Filters>(EMPTY_FILTERS);
+  const [draft, setDraft] = React.useState<Filters>(initialFilters);
+  const [applied, setApplied] = React.useState<Filters>(initialFilters);
+  const appliedIso = toISODateRange(applied.range);
+  usePersistQuery(
+    [
+      { key: 'q', value: applied.search },
+      { key: 'from', value: appliedIso?.from ?? '' },
+      { key: 'to', value: appliedIso?.to ?? '' },
+    ],
+    (next) => {
+      const restored = filtersFromParams({
+        get: (key) => next[key] || null,
+      });
+      setDraft(restored);
+      setApplied(restored);
+    },
+  );
   const sentinelRef = React.useRef<HTMLDivElement | null>(null);
   const appliedRef = React.useRef(applied);
   appliedRef.current = applied;
