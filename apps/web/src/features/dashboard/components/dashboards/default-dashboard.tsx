@@ -7,6 +7,7 @@ import { KpiStatGrid } from '@/components/dashboard/kpi-stat-card';
 import { ContentPanel } from '@/components/layout/content-panel';
 import { LowStockBanner } from '@/features/dashboard/components/low-stock-banner';
 import { DashboardLayoutBody } from '@/features/dashboard/components/dashboard-layout-body';
+import { DistrictSalesMap } from '@/features/dashboard/components/district-sales-map';
 import { DashboardWidget } from '@/features/dashboard/hooks/use-dashboard-widget';
 import { DASHBOARD_GRID_LG_12 } from '@/features/dashboard/lib/dashboard-grid';
 
@@ -43,6 +44,7 @@ export function DefaultDashboardView({ data }: DefaultDashboardViewProps) {
           <p className="text-sm text-muted-foreground">{data.subtitle}</p>
         ) : null}
       </div>
+      <DistrictSalesMap />
       <DashboardLayoutBody
         template="default"
         slots={slots}

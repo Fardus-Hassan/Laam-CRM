@@ -29,6 +29,7 @@ import {
 } from '@/features/dashboard/components/tables/agent-tables';
 import { LowStockBanner } from '@/features/dashboard/components/low-stock-banner';
 import { DashboardLayoutBody } from '@/features/dashboard/components/dashboard-layout-body';
+import { DistrictSalesMap } from '@/features/dashboard/components/district-sales-map';
 import { DashboardWidget } from '@/features/dashboard/hooks/use-dashboard-widget';
 import { DASHBOARD_GRID_LG_12 } from '@/features/dashboard/lib/dashboard-grid';
 
@@ -255,6 +256,8 @@ export function AgentDashboardView({ data }: AgentDashboardViewProps) {
           className="w-full sm:w-auto"
         />
       </div>
+
+      <DistrictSalesMap />
 
       <DashboardLayoutBody
         template="agent"

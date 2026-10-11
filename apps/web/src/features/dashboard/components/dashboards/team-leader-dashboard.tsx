@@ -18,6 +18,7 @@ import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
 import { useViewMore } from '@/features/dashboard/hooks/use-view-more';
 import { DashboardLayoutBody } from '@/features/dashboard/components/dashboard-layout-body';
+import { DistrictSalesMap } from '@/features/dashboard/components/district-sales-map';
 import { DashboardWidget } from '@/features/dashboard/hooks/use-dashboard-widget';
 import {
   transformChartSeries,
@@ -253,6 +254,8 @@ export function TeamLeaderDashboardView({ data }: TeamLeaderDashboardViewProps) 
           className="w-full sm:w-auto"
         />
       </div>
+
+      <DistrictSalesMap />
 
       <DashboardLayoutBody
         template="team_leader"

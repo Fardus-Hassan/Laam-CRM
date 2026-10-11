@@ -32,6 +32,7 @@ import { useAuth } from '@/features/auth/hooks/use-auth';
 import { getDashboardChromeForUser } from '@/features/dashboard/config/dashboard-templates';
 import { useViewMore } from '@/features/dashboard/hooks/use-view-more';
 import { DashboardLayoutBody } from '@/features/dashboard/components/dashboard-layout-body';
+import { DistrictSalesMap } from '@/features/dashboard/components/district-sales-map';
 import { DashboardWidget } from '@/features/dashboard/hooks/use-dashboard-widget';
 import { formatCurrency } from '@/lib/format';
 import {
@@ -325,6 +326,8 @@ export function CeoDashboardView({ data }: CeoDashboardViewProps) {
           className="w-full sm:w-auto"
         />
       </div>
+
+      <DistrictSalesMap />
 
       <DashboardLayoutBody
         template="executive"
