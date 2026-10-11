@@ -207,9 +207,7 @@ export function DistrictSalesMap() {
                   onMouseMove={(event) => showTip(district.name, event)}
                   onMouseLeave={() => setTip(null)}
                   onClick={() => setActive(district.name)}
-                >
-                  <title>{district.name}</title>
-                </path>
+                />
               );
             })}
           </svg>
