@@ -3,7 +3,6 @@
 import * as React from 'react';
 import { MapPinned, Search } from 'lucide-react';
 
-import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { env } from '@/config/env';
@@ -38,7 +37,7 @@ function saleStrength(amount: number, max: number) {
 }
 
 export function DistrictSalesMap() {
-  const { range, setRange, isoRange } = useDashboardDate();
+  const { isoRange } = useDashboardDate();
   const [sales, setSales] = React.useState<DistrictSales>(EMPTY);
   const [status, setStatus] = React.useState<'idle' | 'loading' | 'error'>(
     env.useApi ? 'loading' : 'idle',
@@ -125,105 +124,63 @@ export function DistrictSalesMap() {
 
   return (
     <Card className="gap-0 overflow-hidden border-border/70 bg-card/80 py-0 shadow-sm">
-      <div className="flex flex-col gap-3 border-b border-border/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-2.5">
-          <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-[color:color-mix(in_oklab,var(--brand-primary,#127A3B)_16%,transparent)] text-[color:var(--brand-primary,#127A3B)] dark:text-[color:var(--brand-sidebar-active-bg,#8CC63F)]">
-            <MapPinned className="size-4" />
-          </span>
-          <div>
-            <h2 className="text-sm font-semibold tracking-tight">Sales by district</h2>
-            <p className="text-xs text-muted-foreground">
-              All 64 districts. Soft green is no sales. Stronger brand green is more.
-            </p>
-          </div>
-        </div>
-        <DateRangePicker value={range} onChange={setRange} align="end" />
-      </div>
-
-      <div className="grid gap-2 px-4 py-3 sm:grid-cols-2 xl:grid-cols-4">
-        <StatTile label="Orders" value={formatNumber(sales.totals.orders)} hint="In this date range">
-          <ShareBar
-            label="Matched to a district"
-            percent={matchedShare}
-            tone={sales.unassigned.orders > 0 ? 'accent' : 'primary'}
-          />
-        </StatTile>
-        <StatTile label="Sales" value={formatCurrency(sales.totals.amount)} hint="Order amount">
-          <ShareBar label="Top district share" percent={topShare(ranked, sales.totals.amount)} />
-        </StatTile>
-        <StatTile
-          label="Districts with orders"
-          value={`${selling} / 64`}
-          hint={`${Math.round((selling / 64) * 100)}% of Bangladesh`}
-          side={<Ring value={selling} max={64} />}
-        />
-        <StatTile
-          label="No district found"
-          value={formatNumber(sales.unassigned.orders)}
-          hint={
-            sales.unassigned.orders > 0
-              ? formatCurrency(sales.unassigned.amount)
-              : 'Every order matched a district'
-          }
-          tone={sales.unassigned.orders > 0 ? 'accent' : 'default'}
-        >
-          <ShareBar
-            label={sales.unassigned.orders > 0 ? 'Share of orders' : 'Matched'}
-            percent={sales.totals.orders ? Math.round((sales.unassigned.orders / sales.totals.orders) * 100) : 0}
-            tone="accent"
-            invertEmpty
-          />
-        </StatTile>
-      </div>
-
       {status === 'error' ? (
-        <p className="px-4 pb-2 text-xs text-destructive">{error}</p>
+        <p className="px-4 py-2 text-xs text-destructive">{error}</p>
       ) : null}
       {!env.useApi ? (
-        <p className="px-4 pb-2 text-xs text-muted-foreground">
+        <p className="px-4 py-2 text-xs text-muted-foreground">
           Live sales show when the API is connected. The map is the real 64 districts.
         </p>
       ) : null}
 
-      <div className="grid gap-0 lg:grid-cols-[minmax(0,1.2fr)_minmax(280px,380px)]">
-        <div ref={frameRef} className="relative px-2 pb-3 sm:px-4">
+      <div className="grid items-stretch lg:grid-cols-[minmax(0,1.4fr)_minmax(320px,420px)]">
+        <div ref={frameRef} className="relative flex flex-col justify-center px-3 py-3 sm:px-5">
           <svg
             viewBox={mapGeometry.viewBox}
-            className="mx-auto h-auto w-full max-w-[520px]"
+            className="mx-auto h-[min(78vh,820px)] w-auto max-w-full"
             role="img"
             aria-label="Bangladesh sales by district"
           >
             <style>
               {`
-                .bd-district-shape {
-                  --mix: calc(40% + var(--sale) * 60%);
-                  fill: color-mix(in oklab, var(--brand-primary, #127A3B) var(--mix), var(--card));
-                  stroke: color-mix(in oklab, var(--brand-primary, #127A3B) 72%, var(--card));
-                  stroke-width: 0.9;
+                .bd-district-shape.is-empty {
+                  fill: #e7e9e7;
+                  stroke: #b7bcb7;
+                  stroke-width: 0.6;
                 }
-                .dark .bd-district-shape {
-                  --mix: calc(62% + var(--sale) * 38%);
-                  fill: color-mix(in oklab, var(--brand-sidebar-active-bg, #8CC63F) var(--mix), var(--card));
-                  stroke: color-mix(in oklab, var(--brand-sidebar-active-bg, #8CC63F) 78%, var(--brand-primary, #127A3B));
+                .dark .bd-district-shape.is-empty {
+                  fill: #3a3e3a;
+                  stroke: #8b918b;
+                  stroke-width: 0.7;
+                }
+                .bd-district-shape.has-sales {
+                  --mix: calc(42% + var(--sale) * 58%);
+                  fill: color-mix(in oklab, var(--brand-sidebar-active-bg, #8CC63F) var(--mix), var(--brand-primary, #127A3B));
+                  stroke: color-mix(in oklab, var(--brand-primary-dark, #0B4D2A) 55%, #e7e9e7);
+                  stroke-width: 0.55;
+                }
+                .dark .bd-district-shape.has-sales {
+                  fill: color-mix(in oklab, var(--brand-sidebar-active-bg, #8CC63F) var(--mix), var(--brand-primary-dark, #0B4D2A));
+                  stroke: color-mix(in oklab, var(--brand-sidebar-active-bg, #8CC63F) 55%, #1a1a1a);
+                  stroke-width: 0.65;
+                }
+                .bd-district-shape.is-loading {
+                  fill: color-mix(in oklab, var(--brand-primary, #127A3B) 14%, var(--card));
+                  stroke: color-mix(in oklab, var(--brand-primary, #127A3B) 30%, var(--card));
+                  animation: bd-district-pulse 1.3s ease-in-out infinite;
                 }
                 .bd-district-shape.is-selected,
                 .bd-district-shape:hover {
-                  stroke: var(--brand-accent, #FFD700);
-                  stroke-width: 1.8;
+                  stroke: var(--brand-primary, #127A3B);
+                  stroke-width: 1.7;
                 }
-                .bd-sales-legend {
-                  background: linear-gradient(
-                    90deg,
-                    color-mix(in oklab, var(--brand-primary, #127A3B) 40%, var(--card)),
-                    var(--brand-primary, #127A3B)
-                  );
+                .dark .bd-district-shape.is-selected,
+                .dark .bd-district-shape:hover {
+                  stroke: #e4e7e4;
+                  stroke-width: 1.7;
                 }
-                .dark .bd-sales-legend {
-                  background: linear-gradient(
-                    90deg,
-                    color-mix(in oklab, var(--brand-sidebar-active-bg, #8CC63F) 62%, var(--card)),
-                    var(--brand-sidebar-active-bg, #8CC63F)
-                  );
+                @keyframes bd-district-pulse {
+                  50% { fill: color-mix(in oklab, var(--brand-primary, #127A3B) 36%, var(--card)); }
                 }
               `}
             </style>
@@ -234,7 +191,13 @@ export function DistrictSalesMap() {
                 <path
                   key={district.name}
                   d={district.d}
-                  className={cn('bd-district-shape cursor-pointer', selected && 'is-selected')}
+                  className={cn(
+                    'bd-district-shape cursor-pointer',
+                    status === 'loading' && 'is-loading',
+                    status !== 'loading' && (row?.orders ?? 0) > 0 && 'has-sales',
+                    status !== 'loading' && (row?.orders ?? 0) <= 0 && 'is-empty',
+                    selected && 'is-selected',
+                  )}
                   style={{ ['--sale' as string]: saleStrength(row?.amount ?? 0, maxAmount) }}
                   onMouseEnter={(event) => showTip(district.name, event)}
                   onMouseMove={(event) => showTip(district.name, event)}
@@ -252,17 +215,62 @@ export function DistrictSalesMap() {
               row={byName.get(tip.name)}
             />
           ) : null}
-          <div className="mt-2 flex items-center justify-between gap-3 px-1 text-[10px] text-muted-foreground">
-            <span>No sales</span>
-            <span className="bd-sales-legend h-1.5 flex-1 rounded-full" />
-            <span>Most sales</span>
+          {status === 'loading' ? <MapLoader /> : null}
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-[10px] text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2.5 rounded-sm border border-[#d0d4d0] bg-[#e7e9e7] dark:border-[#8b918b] dark:bg-[#3a3e3a]" />
+              No orders
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2.5 rounded-sm bg-[color:var(--brand-primary,#127A3B)]" />
+              Has orders
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-1.5 w-10 rounded-full bg-[color:var(--brand-sidebar-active-bg,#8CC63F)]" />
+              More sales
+            </span>
           </div>
           <p className="px-1 pt-1 text-[10px] text-muted-foreground/80">
             Boundaries: geoBoundaries, simplified. District is read from the order address.
           </p>
         </div>
 
-        <div className="flex max-h-[640px] flex-col border-t border-border/60 lg:border-t-0 lg:border-l">
+        <div className="flex max-h-[70vh] flex-col border-t border-border/60 lg:max-h-[min(860px,calc(100vh-7rem))] lg:overflow-y-auto lg:border-t-0 lg:border-l">
+          <div className="grid grid-cols-2 gap-2 p-3">
+            <StatTile label="Orders" value={formatNumber(sales.totals.orders)} hint="In this date range">
+              <ShareBar
+                label="Matched to a district"
+                percent={matchedShare}
+                tone={sales.unassigned.orders > 0 ? 'accent' : 'primary'}
+              />
+            </StatTile>
+            <StatTile label="Sales" value={formatCurrency(sales.totals.amount)} hint="Order amount">
+              <ShareBar label="Top district share" percent={topShare(ranked, sales.totals.amount)} />
+            </StatTile>
+            <StatTile
+              label="Districts with orders"
+              value={`${selling} / 64`}
+              hint={`${Math.round((selling / 64) * 100)}% of Bangladesh`}
+              side={<Ring value={selling} max={64} />}
+            />
+            <StatTile
+              label="No district found"
+              value={formatNumber(sales.unassigned.orders)}
+              hint={
+                sales.unassigned.orders > 0
+                  ? formatCurrency(sales.unassigned.amount)
+                  : 'Every order matched a district'
+              }
+              tone={sales.unassigned.orders > 0 ? 'accent' : 'default'}
+            >
+              <ShareBar
+                label={sales.unassigned.orders > 0 ? 'Share of orders' : 'Matched'}
+                percent={sales.totals.orders ? Math.round((sales.unassigned.orders / sales.totals.orders) * 100) : 0}
+                tone="accent"
+                invertEmpty
+              />
+            </StatTile>
+          </div>
           <div className="border-b border-border/60 px-3 py-2.5">
             <div className="flex items-baseline justify-between gap-2">
               <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -366,9 +374,6 @@ export function DistrictSalesMap() {
                 : `Show ${hiddenEmpty} districts with no orders`}
             </button>
           ) : null}
-          {status === 'loading' ? (
-            <p className="px-3 pb-3 text-[11px] text-muted-foreground">Updating sales…</p>
-          ) : null}
         </div>
       </div>
     </Card>
@@ -398,7 +403,7 @@ function StatTile({
   return (
     <div
       className={cn(
-        'flex min-h-[104px] flex-col justify-between gap-2 rounded-lg border px-3 py-2.5',
+        'flex flex-col justify-between gap-2 rounded-lg border px-2.5 py-2',
         tone === 'accent'
           ? 'border-[color:color-mix(in_oklab,var(--brand-accent,#FFD700)_55%,transparent)] bg-[color:color-mix(in_oklab,var(--brand-accent,#FFD700)_14%,transparent)]'
           : 'border-border/70 bg-background/40',
@@ -407,7 +412,7 @@ function StatTile({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-[11px] text-muted-foreground">{label}</p>
-          <p className="text-lg font-semibold tabular-nums tracking-tight">{value}</p>
+          <p className="text-base font-semibold tabular-nums tracking-tight">{value}</p>
           {hint ? <p className="text-[11px] text-muted-foreground">{hint}</p> : null}
         </div>
         {side}
@@ -475,6 +480,23 @@ function ShareBar({
   );
 }
 
+function MapLoader() {
+  return (
+    <div className="absolute inset-3 z-20 flex items-center justify-center rounded-xl bg-card/70 backdrop-blur-[2px] sm:inset-5">
+      <div className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-md">
+        <span className="relative flex size-10 items-center justify-center">
+          <span className="absolute inset-0 animate-spin rounded-full border-2 border-[color:color-mix(in_oklab,var(--brand-primary,#127A3B)_22%,transparent)] border-t-[color:var(--brand-primary,#127A3B)]" />
+          <MapPinned className="size-4 text-[color:var(--brand-primary,#127A3B)] dark:text-[color:var(--brand-sidebar-active-bg,#8CC63F)]" />
+        </span>
+        <div>
+          <p className="text-sm font-semibold">Loading district sales</p>
+          <p className="text-[11px] text-muted-foreground">Reading orders for this date</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function MapTip({
   tip,
   row,
@@ -489,7 +511,9 @@ function MapTip({
     >
       <p className="font-semibold">{tip.name}</p>
       <p className="text-muted-foreground">
-        {formatNumber(row?.orders ?? 0)} orders
+        {(row?.orders ?? 0) > 0
+          ? `${formatNumber(row?.orders ?? 0)} orders`
+          : 'No orders in this range'}
       </p>
       <p>{formatCurrency(row?.amount ?? 0)}</p>
     </div>
