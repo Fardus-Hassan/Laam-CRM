@@ -308,7 +308,7 @@ export function DistrictSalesMap() {
                 <p className="text-sm font-semibold">{activeRow.name}</p>
                 <p className="text-xs tabular-nums text-muted-foreground">
                   {sales.totals.amount
-                    ? `${Math.round((activeRow.amount / sales.totals.amount) * 100)}% of sales`
+                    ? `${shareOf(activeRow.amount, sales.totals.amount)} of sales`
                     : '0% of sales'}
                 </p>
               </div>
@@ -331,9 +331,7 @@ export function DistrictSalesMap() {
             {listRows.map((row) => {
               const rank = ranked.findIndex((item) => item.name === row.name) + 1;
               const width = maxAmount > 0 ? Math.max(row.amount > 0 ? 6 : 0, (row.amount / maxAmount) * 100) : 0;
-              const share = sales.totals.amount
-                ? Math.round((row.amount / sales.totals.amount) * 100)
-                : 0;
+              const share = shareOf(row.amount, sales.totals.amount);
               return (
                 <li key={row.name}>
                   <button
@@ -349,13 +347,13 @@ export function DistrictSalesMap() {
                       className="absolute inset-y-0 left-0 bg-[color:color-mix(in_oklab,var(--brand-primary)_22%,transparent)] dark:bg-[color:color-mix(in_oklab,var(--brand-sidebar-active-bg)_28%,transparent)]"
                       style={{ width: `${width}%` }}
                     />
-                    <span className="relative grid grid-cols-[1.25rem_minmax(0,1fr)_auto_3.25rem] items-center gap-2 px-2 py-1.5">
+                    <span className="relative grid grid-cols-[1.25rem_minmax(0,1fr)_auto_4.75rem] items-center gap-2 px-2 py-1.5">
                       <span className="tabular-nums text-muted-foreground">{rank}</span>
                       <span className="truncate font-medium">{row.name}</span>
                       <span className="tabular-nums text-muted-foreground">
                         {formatNumber(row.orders)} · {formatCurrency(row.amount, { compact: true })}
                       </span>
-                      <span className="text-right tabular-nums">{row.amount > 0 ? `${share}%` : '—'}</span>
+                      <span className="text-right tabular-nums">{row.amount > 0 ? share : '—'}</span>
                     </span>
                   </button>
                 </li>
@@ -382,6 +380,11 @@ export function DistrictSalesMap() {
       </div>
     </Card>
   );
+}
+
+function shareOf(amount: number, total: number) {
+  if (!total || amount <= 0) return '0.000%';
+  return `${((amount / total) * 100).toFixed(3)}%`;
 }
 
 function topShare(rows: DistrictRow[], total: number) {
