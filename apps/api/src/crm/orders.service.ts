@@ -398,6 +398,29 @@ const DEFAULT_DISTRICTS = [
 const DEFAULT_ORDER_TAGS: string[] = [];
 const DEFAULT_CUSTOMER_TAGS: string[] = [];
 
+/** Shop clock can sit slightly after the lead. Longer than this is a real submit. */
+const INCOMPLETE_SUBMIT_MATCHES_LEAD_MS = 2 * 60 * 1000;
+
+/**
+ * Date used for lists and the Today filter when an Incomplete lead becomes a real order.
+ * A shop time at or before the lead is the checkout start, not the submit — use when the
+ * submit reached the CRM. A later shop time is kept, and never set in the future.
+ */
+export function incompleteSubmitOrderTime(
+  incompleteAt: Date,
+  resolvedAt: Date | undefined,
+  now: Date,
+): Date {
+  const lead = incompleteAt.getTime();
+  const received = Math.max(now.getTime(), lead);
+  const submit = resolvedAt?.getTime();
+  if (submit == null || Number.isNaN(submit) || submit <= lead + INCOMPLETE_SUBMIT_MATCHES_LEAD_MS) {
+    return new Date(received);
+  }
+  if (submit > received) return new Date(received);
+  return new Date(submit);
+}
+
 @Injectable()
 export class OrdersService {
   private readonly logger = new Logger(OrdersService.name);
@@ -3544,7 +3567,8 @@ export class OrdersService {
    * (any status except incomplete / cancelled), `incompleteResolvedVia` who did it.
    * On conversion `createdAt` / `orderDate` move to the submit time so the order
    * lists, date-filters and reports as a new order that day; the lead time stays
-   * in `incompleteAt`.
+   * in `incompleteAt`. A shop time that is missing or still the checkout-start
+   * time is ignored — the order is dated when this submit reached the CRM.
    */
   private incompleteTrackingPatch(
     existing: {
@@ -3581,14 +3605,11 @@ export class OrdersService {
       !existing.incompleteResolvedAt &&
       status !== 'cancelled'
     ) {
-      const now = new Date();
-      // Never before the lead itself, never in the future.
-      const at =
-        resolvedAt && resolvedAt <= now
-          ? new Date(
-              Math.max(resolvedAt.getTime(), existing.incompleteAt.getTime()),
-            )
-          : now;
+      const at = incompleteSubmitOrderTime(
+        existing.incompleteAt,
+        resolvedAt,
+        new Date(),
+      );
       return {
         incompleteResolvedAt: at,
         incompleteResolvedVia: resolvedVia,

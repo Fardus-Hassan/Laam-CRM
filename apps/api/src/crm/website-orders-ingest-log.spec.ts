@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 
 import type { WebsiteIngestLogService } from './website-ingest-log.service';
-import { OrdersService } from './orders.service';
+import { OrdersService, incompleteSubmitOrderTime } from './orders.service';
 import { shopperTimestamp, WebsiteOrdersIngestService } from './website-orders-ingest.service';
 
 const store = {
@@ -146,8 +146,15 @@ describe('shopper submit time', () => {
     expect(submitted.createdAt?.toISOString()).toBe('2026-09-30T15:00:00.000Z');
     expect(submitted.orderDate?.toISOString()).toBe('2026-09-30T15:00:00.000Z');
 
+    const sameAsLead = incompleteSubmitOrderTime(
+      lead.incompleteAt,
+      new Date('2026-09-30T10:00:00Z'),
+      new Date('2026-10-01T04:57:00Z'),
+    );
+    expect(sameAsLead.toISOString()).toBe('2026-10-01T04:57:00.000Z');
+
     const beforeLead = patch(lead, 'pending', undefined, 'customer', new Date('2026-09-30T09:00:00Z'));
-    expect(beforeLead.createdAt?.toISOString()).toBe('2026-09-30T10:00:00.000Z');
+    expect(Date.now() - (beforeLead.createdAt?.getTime() ?? 0)).toBeLessThan(5_000);
 
     const team = patch(lead, 'confirmed');
     expect(Date.now() - (team.createdAt?.getTime() ?? 0)).toBeLessThan(5_000);

@@ -201,7 +201,7 @@ describe('mapWooCommercePayload', () => {
     expect(processing.submittedAt).toBe('2026-09-30T18:30:00.000Z');
 
     const unpaid = mapWooCommercePayload({ ...base, status: 'completed' });
-    expect(unpaid.submittedAt).toBe('2026-09-30T02:00:00.000Z');
+    expect(unpaid.submittedAt).toBeUndefined();
 
     const lead = mapWooCommercePayload({ ...base, status: 'checkout-in-progress' });
     expect(lead.submittedAt).toBeUndefined();
