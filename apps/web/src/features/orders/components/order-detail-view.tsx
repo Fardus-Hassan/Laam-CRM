@@ -360,6 +360,30 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
                 referrerUrl={order.referrerUrl}
               />
             </div>
+
+            <div className="grid gap-3 lg:grid-cols-2">
+              <OrderTimeline
+                events={order.timeline}
+                className="w-full"
+                bodyClassName="custom-scrollbar max-h-64 overflow-y-auto pr-1"
+              />
+              <OrderRelatedLinks
+                order={order}
+                className="w-full"
+                bodyClassName="custom-scrollbar max-h-64 overflow-y-auto pr-1"
+              />
+              <CustomerOrderHistoryCard
+                phone={order.customerPhone}
+                currentOrderId={order.id}
+                className="w-full lg:col-span-2"
+              />
+              {courierTracking && !order.courierConsignmentId ? (
+                <CourierTrackingCard tracking={courierTracking} className="w-full lg:col-span-2" />
+              ) : null}
+              {order.leadId ? (
+                <LinkedLeadCard leadId={order.leadId} className="w-full lg:col-span-2" />
+              ) : null}
+            </div>
           </div>
 
           <aside className="min-w-0 w-full self-start">
@@ -394,28 +418,6 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
                 onCollected={() => void refreshOrder()}
               />
 
-              <div className="grid w-full gap-3 sm:grid-cols-2 xl:grid-cols-1">
-                <OrderTimeline
-                  events={order.timeline}
-                  className="w-full"
-                  bodyClassName="custom-scrollbar max-h-48 overflow-y-auto pr-1"
-                />
-                <OrderRelatedLinks
-                  order={order}
-                  className="w-full"
-                  bodyClassName="custom-scrollbar max-h-48 overflow-y-auto pr-1"
-                />
-              </div>
-
-              <CustomerOrderHistoryCard
-                phone={order.customerPhone}
-                currentOrderId={order.id}
-                className="w-full"
-              />
-              {courierTracking && !order.courierConsignmentId ? (
-                <CourierTrackingCard tracking={courierTracking} className="w-full" />
-              ) : null}
-              {order.leadId ? <LinkedLeadCard leadId={order.leadId} className="w-full" /> : null}
             </div>
           </aside>
         </div>
