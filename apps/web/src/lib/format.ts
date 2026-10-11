@@ -62,6 +62,13 @@ export function formatCurrency(
   return `${BDT} ${formatNumber(value, locale)}`;
 }
 
+export function formatUsd(value: number): string {
+  return `$${new Intl.NumberFormat('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value)}`;
+}
+
 export function formatPercent(value: number, digits = 1): string {
   const prefix = value > 0 ? '+' : '';
   return `${prefix}${value.toFixed(digits)}%`;

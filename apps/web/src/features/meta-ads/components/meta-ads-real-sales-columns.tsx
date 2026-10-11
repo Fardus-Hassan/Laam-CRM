@@ -27,7 +27,7 @@ function metricColumn(
     | 'roas'
     | 'conversion',
   label: string,
-  options?: { money?: boolean; suffix?: string; size?: number },
+  options?: { money?: boolean; currency?: 'usd' | 'bdt'; suffix?: string; size?: number },
 ): CrmColumnDef<MetaAdsRealSalesRow> {
   return {
     id,
@@ -40,6 +40,7 @@ function metricColumn(
     cell: ({ row }) => (
       <MetaAdsMetricCell
         money={options?.money}
+        currency={options?.currency}
         suffix={options?.suffix}
         value={row.original[id]}
         compare={row.original.compare[id]}
@@ -88,7 +89,7 @@ export function buildMetaAdsRealSalesColumns(): CrmColumnDef<MetaAdsRealSalesRow
     metricColumn('orders', 'CRM orders', { size: 120 }),
     metricColumn('metaOrders', 'Meta orders', { size: 130 }),
     metricColumn('courierSubmitted', 'Courier submitted', { size: 160 }),
-    metricColumn('courierSubmittedAmount', 'Submitted amount', { money: true, size: 160 }),
+    metricColumn('courierSubmittedAmount', 'Submitted amount', { money: true, currency: 'bdt', size: 160 }),
     metricColumn('spend', 'Spend', { money: true }),
     metricColumn('costPerPurchase', 'Cost / submitted', { money: true, size: 160 }),
     metricColumn('roas', 'ROAS', { size: 110 }),

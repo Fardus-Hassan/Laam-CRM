@@ -21,7 +21,7 @@ import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
 } from '@/features/orders/components/create-order/section-layout';
-import { formatCurrency } from '@/lib/format';
+import { formatUsd } from '@/lib/format';
 import { rangeFromISO, resolvePresetToRange, toISODateRange } from '@/lib/date-range';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
@@ -41,7 +41,7 @@ const STATUS_OPTIONS = [
 ];
 
 function money(value: number): string {
-  return formatCurrency(value);
+  return formatUsd(value);
 }
 
 function pct(value: number): string {

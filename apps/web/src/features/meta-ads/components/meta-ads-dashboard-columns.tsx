@@ -3,7 +3,7 @@ import type { MetaAdsDashboardRow } from '@laam/types';
 import type { CrmColumnDef } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
 import { MetaAdsMetricCell } from '@/features/meta-ads/components/meta-ads-metric-cell';
-import { formatCurrency } from '@/lib/format';
+import { formatUsd } from '@/lib/format';
 
 function metricColumn(
   id: 'purchases' | 'costPerPurchase' | 'spend' | 'purchaseValue' | 'roas' | 'ctr' | 'cpm',
@@ -94,7 +94,7 @@ export function buildMetaAdsDashboardColumns(): CrmColumnDef<MetaAdsDashboardRow
       meta: { label: 'Daily budget', cellClassName: 'text-right', headerClassName: 'text-right' },
       cell: ({ row }) => (
         <div className="text-right tabular-nums">
-          {row.original.dailyBudget == null ? '—' : `${formatCurrency(row.original.dailyBudget)}/day`}
+          {row.original.dailyBudget == null ? '—' : `${formatUsd(row.original.dailyBudget)}/day`}
         </div>
       ),
     },
