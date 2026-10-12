@@ -14,8 +14,10 @@ import { FormSelect } from '@/components/form/form-select';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { metaAdsApi } from '@/features/meta-ads/api/meta-ads-api';
 import { buildMetaAdsRealSalesColumns } from '@/features/meta-ads/components/meta-ads-real-sales-columns';
+import { MetaAdsSyncButton } from '@/features/meta-ads/components/meta-ads-sync-button';
 import { ORDER_CARD_CLASS } from '@/features/orders/components/create-order/section-layout';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 
@@ -63,6 +65,8 @@ function previousRange(from: string, to: string): { from: string; to: string } {
 }
 
 export function MetaAdsRealSalesPage() {
+  const { can } = usePermissions();
+  const canSync = can('settings.manage') || can('campaigns.manage_budget');
   const searchParams = useSearchParams();
   const namedPreset = (['today', 'yesterday', '3', '7'].includes(searchParams.get('preset') ?? '')
     ? searchParams.get('preset')
@@ -211,6 +215,15 @@ export function MetaAdsRealSalesPage() {
           <Button type="button" size="sm" variant="outline" asChild>
             <Link href="/dashboard/ads">Meta Ads</Link>
           </Button>
+          {canSync ? (
+            <div className="ml-auto">
+              <MetaAdsSyncButton
+                disabled={!data?.connected}
+                accounts={data?.accounts ?? []}
+                onSynced={load}
+              />
+            </div>
+          ) : null}
         </div>
         <p className="text-xs text-muted-foreground">
           CRM orders match when the UTM campaign or UTM id is the Meta campaign id. Meta orders

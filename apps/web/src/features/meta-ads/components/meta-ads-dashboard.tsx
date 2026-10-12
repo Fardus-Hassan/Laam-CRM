@@ -4,8 +4,6 @@ import * as React from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import type { MetaAdsDashboard } from '@laam/types';
-import { RefreshCw } from 'lucide-react';
-import { toast } from 'sonner';
 
 import { CrmDataTable, useClientPagedRows, type CrmSortState } from '@/components/data-table';
 import { DateRangePicker } from '@/components/date-range/date-range-picker';
@@ -19,9 +17,9 @@ import { Input } from '@/components/ui/input';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { metaAdsApi } from '@/features/meta-ads/api/meta-ads-api';
 import { buildMetaAdsDashboardColumns } from '@/features/meta-ads/components/meta-ads-dashboard-columns';
+import { MetaAdsSyncButton } from '@/features/meta-ads/components/meta-ads-sync-button';
 import { ORDER_CARD_CLASS } from '@/features/orders/components/create-order/section-layout';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
-import { cn } from '@/lib/utils';
 
 type Preset = 'today' | 'yesterday' | '3' | '7' | 'custom';
 
@@ -112,7 +110,6 @@ export function MetaAdsDashboard() {
   const [sort, setSort] = React.useState<CrmSortState>({ id: 'spend', desc: true });
   const [data, setData] = React.useState<MetaAdsDashboard | null>(null);
   const [loading, setLoading] = React.useState(true);
-  const [syncing, setSyncing] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
   const load = React.useCallback(async () => {
@@ -228,29 +225,13 @@ export function MetaAdsDashboard() {
             <Link href="/dashboard/ads/ads">Ads</Link>
           </Button>
           {canSync ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="ml-auto"
-              disabled={syncing || !data?.connected}
-              onClick={() => {
-                setSyncing(true);
-                void metaAdsApi
-                  .sync()
-                  .then((result) => {
-                    toast.success(`Synced ${result.rows} rows`);
-                    return load();
-                  })
-                  .catch((err) =>
-                    toast.error(err instanceof Error ? err.message : 'Sync failed'),
-                  )
-                  .finally(() => setSyncing(false));
-              }}
-            >
-              <RefreshCw className={cn('size-3.5', syncing && 'animate-spin')} />
-              {syncing ? 'Syncing…' : 'Sync now'}
-            </Button>
+            <div className="ml-auto">
+              <MetaAdsSyncButton
+                disabled={!data?.connected}
+                accounts={data?.accounts ?? []}
+                onSynced={load}
+              />
+            </div>
           ) : null}
         </div>
 

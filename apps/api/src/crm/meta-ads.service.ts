@@ -11,6 +11,7 @@ import type {
   MetaAdsList,
   MetaAdsSettings,
   MetaAdsSummary,
+  MetaAdsSyncRequest,
   MetaAdsSyncResult,
   MetaAdsTestResult,
   UpdateMetaAdsSettings,
@@ -27,6 +28,7 @@ import { decryptSecret, encryptSecret } from './credentials-crypto.util';
 import { MetaCapiService } from './meta-capi.service';
 import {
   META_SYNC_DAYS,
+  META_SYNC_MAX_DAYS,
   addDaysYmd,
   assertNotMaskedSecret,
   buildRealSalesRows,
@@ -200,7 +202,7 @@ export class MetaAdsService {
     return { ok: problems.length === 0, accounts, pixel };
   }
 
-  async sync(organizationId: string): Promise<MetaAdsSyncResult> {
+  async sync(organizationId: string, request: MetaAdsSyncRequest = {}): Promise<MetaAdsSyncResult> {
     if (this.syncing.has(organizationId)) {
       throw new BadRequestException('A Meta sync is already running. Try again in a minute.');
     }
@@ -208,47 +210,51 @@ export class MetaAdsService {
     try {
       const row = await this.requireReady(organizationId, true);
       const token = this.token(row);
-      const to = ymdInDhaka();
-      const from = addDaysYmd(to, -(META_SYNC_DAYS - 1));
+      const range = this.syncRange(request.from, request.to);
+      const accountIds = this.syncAccountIds(row.adAccountIds, request.adAccountIds);
+      const depth = request.depth ?? 'full';
+      const statuses = request.statuses?.length ? [...new Set(request.statuses)] : [];
       let rows = 0;
-      const names: Record<string, string> = {};
-      for (const adAccountId of row.adAccountIds) {
-        const account = await this.fetchAccountName(adAccountId, token);
-        if (account.error) {
-          await this.markError(organizationId, `${adAccountId}: ${account.error}`);
-          throw new BadRequestException(`${adAccountId}: ${account.error}`);
-        }
-        names[adAccountId] = account.name;
-        const meta = await this.fetchObjectMeta(adAccountId, token);
-        for (const level of LEVELS) {
-          const insights = await this.fetchInsights(adAccountId, level, from, to, token);
-          rows += await this.upsertInsights(
+      const names = { ...((row.accountNames ?? {}) as Record<string, string>) };
+      const failed: string[] = [];
+      for (const adAccountId of accountIds) {
+        try {
+          const saved = await this.syncAdAccount(
             organizationId,
             adAccountId,
-            level,
-            insights,
-            meta.status,
-            '',
-            meta.dailyBudget,
+            token,
+            range.from,
+            range.to,
+            depth,
+            statuses,
           );
+          names[adAccountId] = saved.name;
+          rows += saved.rows;
+        } catch (error) {
+          const message = error instanceof BadRequestException ? error.message : 'Meta request failed';
+          failed.push(`${adAccountId}: ${message}`);
         }
-        const byRegion = await this.fetchInsights(adAccountId, 'campaign', from, to, token, 'region');
-        rows += await this.upsertInsights(
-          organizationId,
-          adAccountId,
-          'campaign',
-          byRegion,
-          meta.status,
-          'region',
-          meta.dailyBudget,
-        );
+      }
+      if (failed.length === accountIds.length) {
+        await this.markError(organizationId, failed.join(' | '));
+        throw new BadRequestException(failed[0] ?? 'Meta request failed');
       }
       const syncedAt = new Date();
       await this.prisma.metaAdsSettings.update({
         where: { organizationId },
-        data: { lastSyncAt: syncedAt, lastError: null, accountNames: names, lastTestedAt: syncedAt },
+        data: {
+          lastSyncAt: syncedAt,
+          lastError: failed.length ? failed.join(' | ').slice(0, 500) : null,
+          accountNames: names,
+          lastTestedAt: syncedAt,
+        },
       });
-      return { syncedAt: syncedAt.toISOString(), accounts: row.adAccountIds.length, rows };
+      return {
+        syncedAt: syncedAt.toISOString(),
+        accounts: accountIds.length - failed.length,
+        rows,
+        failed,
+      };
     } finally {
       this.syncing.delete(organizationId);
     }
@@ -757,6 +763,88 @@ export class MetaAdsService {
     return out;
   }
 
+  private syncRange(from: string | undefined, to: string | undefined): { from: string; to: string } {
+    const end = to ?? ymdInDhaka();
+    const start = from ?? addDaysYmd(end, -(META_SYNC_DAYS - 1));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || start > end) {
+      throw new BadRequestException('Pick a valid date range.');
+    }
+    if (end > ymdInDhaka()) {
+      throw new BadRequestException('The end date cannot be in the future.');
+    }
+    const span = Math.round(
+      (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000,
+    ) + 1;
+    if (span > META_SYNC_MAX_DAYS) {
+      throw new BadRequestException(`Sync up to ${META_SYNC_MAX_DAYS} days at a time.`);
+    }
+    return { from: start, to: end };
+  }
+
+  private syncAccountIds(saved: string[], requested: string[] | undefined): string[] {
+    if (!requested?.length) return saved;
+    const ids = uniqueAdAccountIds(requested);
+    const allowed = new Set(saved);
+    const unknown = ids.filter((id) => !allowed.has(id));
+    if (unknown.length) {
+      throw new BadRequestException('That ad account is not connected to this organization.');
+    }
+    return ids;
+  }
+
+  private async syncAdAccount(
+    organizationId: string,
+    adAccountId: string,
+    token: string,
+    from: string,
+    to: string,
+    depth: 'campaign' | 'full',
+    statuses: string[],
+  ): Promise<{ name: string; rows: number }> {
+    const account = await this.fetchAccountName(adAccountId, token);
+    if (account.error) {
+      throw new BadRequestException(account.error);
+    }
+    const meta = await this.fetchObjectMeta(adAccountId, token, depth, statuses);
+    const levels: MetaAdsLevel[] = depth === 'campaign' ? ['campaign'] : LEVELS;
+    let rows = 0;
+    for (const level of levels) {
+      const insights = await this.fetchInsights(adAccountId, level, from, to, token, statuses);
+      rows += await this.upsertInsights(
+        organizationId,
+        adAccountId,
+        level,
+        insights,
+        meta.status,
+        '',
+        meta.dailyBudget,
+        statuses,
+      );
+    }
+    if (depth === 'full') {
+      const byRegion = await this.fetchInsights(
+        adAccountId,
+        'campaign',
+        from,
+        to,
+        token,
+        statuses,
+        'region',
+      );
+      rows += await this.upsertInsights(
+        organizationId,
+        adAccountId,
+        'campaign',
+        byRegion,
+        meta.status,
+        'region',
+        meta.dailyBudget,
+        statuses,
+      );
+    }
+    return { name: account.name, rows };
+  }
+
   private async markError(organizationId: string, message: string): Promise<void> {
     await this.prisma.metaAdsSettings.update({
       where: { organizationId },
@@ -781,6 +869,8 @@ export class MetaAdsService {
   private async fetchObjectMeta(
     adAccountId: string,
     token: string,
+    depth: 'campaign' | 'full',
+    statuses: string[],
   ): Promise<{ status: Record<MetaAdsLevel, Map<string, string>>; dailyBudget: Map<string, number> }> {
     const status = {
       campaign: new Map<string, string>(),
@@ -794,10 +884,18 @@ export class MetaAdsService {
       ['ad', 'ads', 'id,effective_status'],
     ];
     for (const [level, edge, fields] of edges) {
+      if (depth === 'campaign' && level !== 'campaign') continue;
       const url = graphUrl(`act_${adAccountId}/${edge}`);
       url.searchParams.set('fields', fields);
       url.searchParams.set('limit', '200');
       url.searchParams.set('access_token', token);
+      const levelStatuses = graphStatuses(statuses, level);
+      if (levelStatuses.length) {
+        url.searchParams.set(
+          'filtering',
+          JSON.stringify([{ field: 'effective_status', operator: 'IN', value: levelStatuses }]),
+        );
+      }
       const rows = await this.collectPages(url);
       for (const row of rows) {
         const id = String((row as { id?: unknown }).id ?? '');
@@ -816,6 +914,7 @@ export class MetaAdsService {
     from: string,
     to: string,
     token: string,
+    statuses: string[] = [],
     breakdown?: 'region',
   ): Promise<Array<Record<string, unknown>>> {
     const fields =
@@ -832,6 +931,15 @@ export class MetaAdsService {
     url.searchParams.set('limit', '500');
     url.searchParams.set('access_token', token);
     if (breakdown) url.searchParams.set('breakdowns', breakdown);
+    const levelStatuses = graphStatuses(statuses, level);
+    if (levelStatuses.length) {
+      const field =
+        level === 'adset' ? 'adset.effective_status' : level === 'ad' ? 'ad.effective_status' : 'campaign.effective_status';
+      url.searchParams.set(
+        'filtering',
+        JSON.stringify([{ field, operator: 'IN', value: levelStatuses }]),
+      );
+    }
     return this.collectPages(url);
   }
 
@@ -860,6 +968,7 @@ export class MetaAdsService {
     status: Record<MetaAdsLevel, Map<string, string>>,
     locationField: '' | 'region' = '',
     dailyBudget: Map<string, number> = new Map(),
+    statuses: string[] = [],
   ): Promise<number> {
     let saved = 0;
     for (const row of rows) {
@@ -871,6 +980,9 @@ export class MetaAdsService {
         locationField === 'region' ? String(row['region'] ?? '').trim().slice(0, 120) : '';
       if (!objectId || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
       if (locationField === 'region' && !location) continue;
+      const objectStatus = status[level].get(objectId) ?? null;
+      const allowed = graphStatuses(statuses, level);
+      if (allowed.length && objectStatus && !allowed.includes(objectStatus)) continue;
       const objectName = String(
         row[level === 'campaign' ? 'campaign_name' : level === 'adset' ? 'adset_name' : 'ad_name'] ??
           objectId,
@@ -881,7 +993,7 @@ export class MetaAdsService {
         campaignName: text(row['campaign_name']),
         adsetId: text(row['adset_id']),
         adsetName: text(row['adset_name']),
-        status: status[level].get(objectId) ?? null,
+        status: objectStatus,
         location,
         dailyBudget:
           level === 'campaign' && dailyBudget.has(objectId)
@@ -913,22 +1025,49 @@ export class MetaAdsService {
   }
 
   private async getJson(url: URL): Promise<unknown> {
-    let lastTimeout = false;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    let lastMessage = 'Meta did not respond in time. Try again.';
+    for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-        return response.json().catch(() => null);
-      } catch (error) {
-        lastTimeout = error instanceof Error && error.name === 'TimeoutError';
-        if (!lastTimeout || attempt === 1) {
-          throw new BadRequestException(
-            lastTimeout ? 'Meta did not respond in time. Try again.' : 'Could not reach Meta.',
-          );
+        const body = await response.json().catch(() => null);
+        if (isTransientMetaError(body) && attempt < 2) {
+          await wait(3_000 * (attempt + 1));
+          continue;
         }
+        return body;
+      } catch (error) {
+        const timeout = error instanceof Error && error.name === 'TimeoutError';
+        lastMessage = timeout ? 'Meta did not respond in time. Try again.' : 'Could not reach Meta.';
+        if (attempt === 2) {
+          throw new BadRequestException(lastMessage);
+        }
+        await wait(3_000 * (attempt + 1));
       }
     }
-    throw new BadRequestException('Meta did not respond in time. Try again.');
+    throw new BadRequestException(lastMessage);
   }
+}
+
+function graphStatuses(selected: string[], level: MetaAdsLevel): string[] {
+  if (!selected.length) return [];
+  const values = new Set(selected);
+  if (selected.includes('PAUSED') && level !== 'campaign') {
+    values.add('CAMPAIGN_PAUSED');
+    if (level === 'ad') values.add('ADSET_PAUSED');
+  }
+  return [...values];
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isTransientMetaError(body: unknown): boolean {
+  if (!body || typeof body !== 'object' || !('error' in body)) return false;
+  const error = (body as { error?: { code?: number; message?: string } }).error;
+  const code = error?.code;
+  if (code === 1 || code === 2 || code === 4 || code === 17) return true;
+  return /temporarily unavailable|unknown error|please retry/i.test(error?.message ?? '');
 }
 
 type CampaignTotal = {

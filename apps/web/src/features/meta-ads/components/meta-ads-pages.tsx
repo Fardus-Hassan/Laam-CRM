@@ -4,9 +4,8 @@ import * as React from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import type { MetaAdsLevel, MetaAdsRow, MetaAdsSummary } from '@laam/types';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import type { DateRange } from 'react-day-picker';
-import { toast } from 'sonner';
 
 import { CrmDataTable } from '@/components/data-table';
 import { DateRangePicker } from '@/components/date-range/date-range-picker';
@@ -17,6 +16,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { metaAdsApi } from '@/features/meta-ads/api/meta-ads-api';
 import { buildMetaAdsListColumns } from '@/features/meta-ads/components/meta-ads-list-columns';
+import { MetaAdsSyncButton } from '@/features/meta-ads/components/meta-ads-sync-button';
 import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
@@ -24,7 +24,6 @@ import {
 import { formatUsd } from '@/lib/format';
 import { rangeFromISO, resolvePresetToRange, toISODateRange } from '@/lib/date-range';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
-import { cn } from '@/lib/utils';
 
 const TABS: Array<{ level: MetaAdsLevel | 'overview'; label: string; href: string }> = [
   { level: 'overview', label: 'Overview', href: '/dashboard/ads' },
@@ -73,7 +72,6 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
   const [status, setStatus] = React.useState(queryParam(searchParams, 'status', 'all'));
   const [accountId, setAccountId] = React.useState(queryParam(searchParams, 'account', 'all'));
   const [loading, setLoading] = React.useState(true);
-  const [syncing, setSyncing] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -147,21 +145,6 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
     void load();
   }, [load]);
 
-  async function handleSync() {
-    setSyncing(true);
-    try {
-      const result = await metaAdsApi.sync();
-      toast.success(
-        `Meta sync done — ${result.accounts} account${result.accounts === 1 ? '' : 's'}, ${result.rows} rows`,
-      );
-      await load();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Meta sync failed');
-    } finally {
-      setSyncing(false);
-    }
-  }
-
   const kpis = summary
     ? [
         { label: 'Spend', value: money(summary.spend) },
@@ -206,16 +189,11 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
           />
           <div className="flex items-center gap-2">
             {canSync ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={syncing || !summary?.connected}
-                onClick={() => void handleSync()}
-              >
-                <RefreshCw className={cn('size-3.5', syncing && 'animate-spin')} />
-                {syncing ? 'Syncing…' : 'Sync now'}
-              </Button>
+              <MetaAdsSyncButton
+                disabled={!summary?.connected}
+                accounts={summary?.accounts ?? []}
+                onSynced={load}
+              />
             ) : null}
           </div>
         </div>
