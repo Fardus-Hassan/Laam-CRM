@@ -83,6 +83,7 @@ export const metaAdsSummarySchema = z.object({
   lastError: z.string().nullable(),
   syncDays: z.number().int(),
   accounts: z.array(z.object({ id: z.string(), name: z.string() })),
+  objectives: z.array(z.string()),
 });
 export type MetaAdsSummary = z.infer<typeof metaAdsSummarySchema>;
 
@@ -174,6 +175,9 @@ export const metaAdsDashboardSchema = z.object({
   syncDays: z.number().int(),
   accounts: z.array(z.object({ id: z.string(), name: z.string() })),
   locations: z.array(z.string()),
+  objectives: z.array(z.string()),
+  /** False until a sync has stored gender and age rows. */
+  audienceReady: z.boolean(),
   items: z.array(metaAdsDashboardRowSchema),
 });
 export type MetaAdsDashboard = z.infer<typeof metaAdsDashboardSchema>;
@@ -237,6 +241,7 @@ export const metaAdsRealSalesSchema = z.object({
   lastError: z.string().nullable(),
   accounts: z.array(z.object({ id: z.string(), name: z.string() })),
   districts: z.array(z.string()),
+  objectives: z.array(z.string()),
   items: z.array(metaAdsRealSalesRowSchema),
 });
 export type MetaAdsRealSales = z.infer<typeof metaAdsRealSalesSchema>;

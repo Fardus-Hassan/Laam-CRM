@@ -10,6 +10,7 @@ import type { DateRange } from 'react-day-picker';
 import { CrmDataTable } from '@/components/data-table';
 import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import { PageShell } from '@/components/layout/page-shell';
+import { FormMultiSelect } from '@/components/form/form-multi-select';
 import { FormSelect } from '@/components/form/form-select';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -23,6 +24,7 @@ import {
 } from '@/features/orders/components/create-order/section-layout';
 import { metaMoney, MetaUsdRateField, useMetaFx } from '@/features/meta-ads/components/meta-fx';
 import { listSummary, MetaAdsSummaryStrip } from '@/features/meta-ads/components/meta-ads-table-summary';
+import { metaObjectiveOptions } from '@/features/meta-ads/lib/meta-ads-labels';
 import { formatCurrency, formatUsd } from '@/lib/format';
 import { rangeFromISO, resolvePresetToRange, toISODateRange } from '@/lib/date-range';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
@@ -75,6 +77,9 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
   const [debounced, setDebounced] = React.useState(queryParam(searchParams, 'q'));
   const [status, setStatus] = React.useState(queryParam(searchParams, 'status', 'all'));
   const [accountId, setAccountId] = React.useState(queryParam(searchParams, 'account', 'all'));
+  const [objectives, setObjectives] = React.useState<string[]>(
+    queryParam(searchParams, 'objectives').split(',').map((part) => part.trim()).filter(Boolean),
+  );
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -90,6 +95,7 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
       { key: 'q', value: debounced },
       { key: 'status', value: status, omit: 'all' },
       { key: 'account', value: accountId, omit: 'all' },
+      { key: 'objectives', value: objectives.join(',') },
       { key: 'page', value: String(page), omit: '1' },
       { key: 'pageSize', value: String(pageSize), omit: '25' },
     ],
@@ -100,6 +106,7 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
       setDebounced(next.q || '');
       setStatus(next.status || 'all');
       setAccountId(next.account || 'all');
+      setObjectives(next.objectives ? next.objectives.split(',').filter(Boolean) : []);
       setPage(Number(next.page) || 1);
       setPageSize(Number(next.pageSize) || 25);
     },
@@ -112,14 +119,14 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
       return;
     }
     setPage(1);
-  }, [from, to, debounced, status, accountId, level]);
+  }, [from, to, debounced, status, accountId, objectives, level]);
 
   const load = React.useCallback(async () => {
     if (!from || !to) return;
     setLoading(true);
     setError(null);
     try {
-      const nextSummary = await metaAdsApi.summary(from, to);
+      const nextSummary = await metaAdsApi.summary(from, to, objectives);
       setSummary(nextSummary);
       if (level !== 'overview') {
         const list = await metaAdsApi.rows({
@@ -129,6 +136,7 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
           q: debounced || undefined,
           status: status === 'all' ? undefined : status,
           adAccountId: accountId === 'all' ? undefined : accountId,
+          objectives,
           page,
           pageSize,
         });
@@ -145,7 +153,7 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
     } finally {
       setLoading(false);
     }
-  }, [from, to, level, debounced, status, accountId, page, pageSize]);
+  }, [from, to, level, debounced, status, accountId, objectives, page, pageSize]);
 
   React.useEffect(() => {
     void load();
@@ -277,7 +285,23 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
                   />
                 </div>
               ) : null}
+              <div className="w-52">
+                <FormMultiSelect
+                  value={objectives}
+                  onChange={setObjectives}
+                  options={metaObjectiveOptions(summary?.objectives ?? [])}
+                  placeholder="All objectives"
+                  searchPlaceholder="Search objectives…"
+                  searchable
+                  portal
+                />
+              </div>
             </div>
+            {(summary?.objectives.length ?? 0) === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                Sync once to fill campaign objective. Dates outside that sync stay out of this filter.
+              </p>
+            ) : null}
             <CrmDataTable
               columns={buildMetaAdsListColumns(level)}
               data={rows}

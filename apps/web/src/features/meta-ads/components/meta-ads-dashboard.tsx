@@ -18,6 +18,7 @@ import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { metaAdsApi } from '@/features/meta-ads/api/meta-ads-api';
 import { buildMetaAdsDashboardColumns } from '@/features/meta-ads/components/meta-ads-dashboard-columns';
 import { MetaUsdRateField, useMetaFx } from '@/features/meta-ads/components/meta-fx';
+import { META_AGE_OPTIONS, META_GENDER_OPTIONS, metaObjectiveOptions } from '@/features/meta-ads/lib/meta-ads-labels';
 import { dashboardSummary, MetaAdsSummaryStrip } from '@/features/meta-ads/components/meta-ads-table-summary';
 import { MetaAdsSyncButton } from '@/features/meta-ads/components/meta-ads-sync-button';
 import { ORDER_CARD_CLASS } from '@/features/orders/components/create-order/section-layout';
@@ -102,6 +103,15 @@ export function MetaAdsDashboard() {
       .map((part) => part.trim())
       .filter(Boolean),
   );
+  const [genders, setGenders] = React.useState<string[]>(
+    queryParam(searchParams, 'genders').split(',').map((part) => part.trim()).filter(Boolean),
+  );
+  const [ages, setAges] = React.useState<string[]>(
+    queryParam(searchParams, 'ages').split(',').map((part) => part.trim()).filter(Boolean),
+  );
+  const [objectives, setObjectives] = React.useState<string[]>(
+    queryParam(searchParams, 'objectives').split(',').map((part) => part.trim()).filter(Boolean),
+  );
   const [status, setStatus] = React.useState(queryParam(searchParams, 'status', 'all'));
   const [cprOp, setCprOp] = React.useState<'gte' | 'eq' | 'lte'>(
     (queryParam(searchParams, 'cprOp', 'gte') as 'gte' | 'eq' | 'lte') || 'gte',
@@ -123,7 +133,10 @@ export function MetaAdsDashboard() {
           compareFrom: compare.from,
           compareTo: compare.to,
           adAccountIds: accounts,
-          locations,
+          locations: genders.length || ages.length ? [] : locations,
+          genders,
+          ages,
+          objectives,
           status: status === 'all' ? undefined : status,
           cprOp: cpr.trim() ? cprOp : undefined,
           cpr: cpr.trim()
@@ -136,7 +149,7 @@ export function MetaAdsDashboard() {
     } finally {
       setLoading(false);
     }
-  }, [from, to, compare.from, compare.to, accounts, locations, status, cprOp, cpr, rate, currency]);
+  }, [from, to, compare.from, compare.to, accounts, locations, genders, ages, objectives, status, cprOp, cpr, rate, currency]);
 
   React.useEffect(() => {
     void load();
@@ -153,7 +166,10 @@ export function MetaAdsDashboard() {
       { key: 'compareFrom', value: compare.from, omit: defaultCompareWindow.from },
       { key: 'compareTo', value: compare.to, omit: defaultCompareWindow.to },
       { key: 'accounts', value: accounts.join(',') },
-      { key: 'locations', value: locations.join(',') },
+      { key: 'locations', value: genders.length || ages.length ? '' : locations.join(',') },
+      { key: 'genders', value: genders.join(',') },
+      { key: 'ages', value: ages.join(',') },
+      { key: 'objectives', value: objectives.join(',') },
       { key: 'status', value: status, omit: 'all' },
       { key: 'cprOp', value: cprOp, omit: 'gte' },
       { key: 'cpr', value: cpr },
@@ -171,6 +187,9 @@ export function MetaAdsDashboard() {
       });
       setAccounts(next.accounts ? next.accounts.split(',').filter(Boolean) : []);
       setLocations(next.locations ? next.locations.split(',').filter(Boolean) : []);
+      setGenders(next.genders ? next.genders.split(',').filter(Boolean) : []);
+      setAges(next.ages ? next.ages.split(',').filter(Boolean) : []);
+      setObjectives(next.objectives ? next.objectives.split(',').filter(Boolean) : []);
       setStatus(next.status || 'all');
       setCprOp((next.cprOp || 'gte') as 'gte' | 'eq' | 'lte');
       setCpr(next.cpr || '');
@@ -208,7 +227,7 @@ export function MetaAdsDashboard() {
 
   const paged = useClientPagedRows(rows, {
     initialPageSize: 25,
-    resetKey: `${from}|${to}|${compare.from}|${compare.to}|${accounts.join()}|${locations.join()}|${status}|${cpr}`,
+    resetKey: `${from}|${to}|${compare.from}|${compare.to}|${accounts.join()}|${locations.join()}|${genders.join()}|${ages.join()}|${objectives.join()}|${status}|${cpr}`,
   });
 
   return (
@@ -279,14 +298,50 @@ export function MetaAdsDashboard() {
             </FormField>
             <FormField label="Location">
               <FormMultiSelect
-                value={locations}
+                value={genders.length || ages.length ? [] : locations}
                 onChange={setLocations}
                 options={(data?.locations ?? []).map((location) => ({
                   value: location,
                   label: location,
                 }))}
-                placeholder="All locations"
+                placeholder={genders.length || ages.length ? 'Off with gender or age' : 'All locations'}
                 searchPlaceholder="Search locations…"
+                searchable
+                portal
+                disabled={genders.length > 0 || ages.length > 0}
+              />
+            </FormField>
+            <FormField label="Gender">
+              <FormMultiSelect
+                value={genders}
+                onChange={(next) => {
+                  setGenders(next);
+                  if (next.length) setLocations([]);
+                }}
+                options={META_GENDER_OPTIONS}
+                placeholder="All genders"
+                portal
+              />
+            </FormField>
+            <FormField label="Age">
+              <FormMultiSelect
+                value={ages}
+                onChange={(next) => {
+                  setAges(next);
+                  if (next.length) setLocations([]);
+                }}
+                options={META_AGE_OPTIONS}
+                placeholder="All ages"
+                portal
+              />
+            </FormField>
+            <FormField label="Objective">
+              <FormMultiSelect
+                value={objectives}
+                onChange={setObjectives}
+                options={metaObjectiveOptions(data?.objectives ?? [])}
+                placeholder="All objectives"
+                searchPlaceholder="Search objectives…"
                 searchable
                 portal
               />
@@ -322,6 +377,17 @@ export function MetaAdsDashboard() {
             </div>
           </CardContent>
         </Card>
+
+        {genders.length || ages.length ? (
+          <p className="text-xs text-muted-foreground">
+            Gender and age come from Meta. Location is off so spend is not counted twice.
+          </p>
+        ) : null}
+        {data && (!data.audienceReady || data.objectives.length === 0) ? (
+          <p className="text-xs text-muted-foreground">
+            Sync once to fill gender, age, and objective. Dates outside that sync stay out of these filters.
+          </p>
+        ) : null}
 
         {data && !data.connected ? (
           <Card className={ORDER_CARD_CLASS}>

@@ -2742,6 +2742,12 @@ model MetaAdsInsight {
   status         String?
   /// Empty for the campaign total. A region name when this row is a location slice.
   location       String       @default("")
+  /// Empty on totals and location rows. male | female | unknown on an age-gender slice.
+  gender         String       @default("")
+  /// Empty on totals and location rows. Meta age bucket, such as 18-24, on an age-gender slice.
+  age            String       @default("")
+  /// Meta campaign objective, such as OUTCOME_SALES. Empty until a sync copies it.
+  objective      String       @default("")
   /// Campaign daily budget in major currency units. Null when Meta has no daily budget.
   dailyBudget    Decimal?     @db.Decimal(14, 2)
   /// YYYY-MM-DD in Asia/Dhaka
@@ -2753,9 +2759,10 @@ model MetaAdsInsight {
   purchases      Int          @default(0)
   purchaseValue  Decimal      @default(0) @db.Decimal(14, 2)
 
-  @@unique([organizationId, level, objectId, date, location])
+  @@unique([organizationId, level, objectId, date, location, gender, age], map: "MetaAdsInsights_slice_key")
   @@index([organizationId, level, date])
   @@index([organizationId, adAccountId, date])
+  @@index([organizationId, objective])
   @@map("MetaAdsInsights")
 }
 

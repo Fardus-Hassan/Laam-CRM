@@ -44,6 +44,9 @@ export const metaAdsApi = {
     adAccountIds?: string[];
     status?: string;
     locations?: string[];
+    genders?: string[];
+    ages?: string[];
+    objectives?: string[];
     cprOp?: 'gte' | 'eq' | 'lte';
     cpr?: number;
   }) => {
@@ -56,6 +59,9 @@ export const metaAdsApi = {
     if (query.adAccountIds?.length) params.set('adAccountIds', query.adAccountIds.join(','));
     if (query.status) params.set('status', query.status);
     if (query.locations?.length) params.set('locations', query.locations.join(','));
+    if (query.genders?.length) params.set('genders', query.genders.join(','));
+    if (query.ages?.length) params.set('ages', query.ages.join(','));
+    if (query.objectives?.length) params.set('objectives', query.objectives.join(','));
     if (query.cprOp && query.cpr != null) {
       params.set('cprOp', query.cprOp);
       params.set('cpr', String(query.cpr));
@@ -70,6 +76,7 @@ export const metaAdsApi = {
     adAccountIds?: string[];
     status?: string;
     districts?: string[];
+    objectives?: string[];
     cprOp?: 'gte' | 'eq' | 'lte';
     cpr?: number;
   }) => {
@@ -82,16 +89,18 @@ export const metaAdsApi = {
     if (query.adAccountIds?.length) params.set('adAccountIds', query.adAccountIds.join(','));
     if (query.status) params.set('status', query.status);
     if (query.districts?.length) params.set('districts', query.districts.join(','));
+    if (query.objectives?.length) params.set('objectives', query.objectives.join(','));
     if (query.cprOp && query.cpr != null) {
       params.set('cprOp', query.cprOp);
       params.set('cpr', String(query.cpr));
     }
     return apiRequest<MetaAdsRealSales>(`${base}/real-sales?${params}`);
   },
-  summary: (from: string, to: string) =>
-    apiRequest<MetaAdsSummary>(
-      `${base}/summary?${new URLSearchParams({ from, to })}`,
-    ),
+  summary: (from: string, to: string, objectives?: string[]) => {
+    const params = new URLSearchParams({ from, to });
+    if (objectives?.length) params.set('objectives', objectives.join(','));
+    return apiRequest<MetaAdsSummary>(`${base}/summary?${params}`);
+  },
   rows: (query: {
     level: MetaAdsLevel;
     from: string;
@@ -99,6 +108,7 @@ export const metaAdsApi = {
     q?: string;
     status?: string;
     adAccountId?: string;
+    objectives?: string[];
     page?: number;
     pageSize?: number;
   }) => {
@@ -110,6 +120,7 @@ export const metaAdsApi = {
     if (query.q) params.set('q', query.q);
     if (query.status) params.set('status', query.status);
     if (query.adAccountId) params.set('adAccountId', query.adAccountId);
+    if (query.objectives?.length) params.set('objectives', query.objectives.join(','));
     if (query.page) params.set('page', String(query.page));
     if (query.pageSize) params.set('pageSize', String(query.pageSize));
     return apiRequest<MetaAdsList>(`${base}/rows?${params}`);
