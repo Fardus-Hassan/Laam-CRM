@@ -119,6 +119,8 @@ export const metaAdsApi = {
     cpr?: number;
     page?: number;
     pageSize?: number;
+    sort?: string;
+    order?: 'asc' | 'desc';
   }) => {
     const params = new URLSearchParams({
       level: query.level,
@@ -143,6 +145,8 @@ export const metaAdsApi = {
     }
     if (query.page) params.set('page', String(query.page));
     if (query.pageSize) params.set('pageSize', String(query.pageSize));
+    if (query.sort) params.set('sort', query.sort);
+    if (query.order) params.set('order', query.order);
     return apiRequest<MetaAdsList>(`${base}/rows?${params}`);
   },
 };
