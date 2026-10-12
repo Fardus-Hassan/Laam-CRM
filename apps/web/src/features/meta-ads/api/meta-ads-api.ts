@@ -5,6 +5,7 @@ import type {
   MetaAdsList,
   MetaAdsSettings,
   MetaAdsSummary,
+  MetaAdsSyncRequest,
   MetaAdsSyncResult,
   MetaAdsTestResult,
   UpdateMetaAdsSettings,
@@ -23,8 +24,11 @@ export const metaAdsApi = {
     }),
   test: () =>
     apiRequest<MetaAdsTestResult>(`${base}/test`, { method: 'POST' }),
-  sync: () =>
-    apiRequest<MetaAdsSyncResult>(`${base}/sync`, { method: 'POST' }),
+  sync: (payload: MetaAdsSyncRequest = {}) =>
+    apiRequest<MetaAdsSyncResult>(`${base}/sync`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   dashboard: (query: {
     from: string;
     to: string;

@@ -1,6 +1,10 @@
 import { Body, Controller, Get, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { updateMetaAdsSettingsSchema, type MetaAdsLevel } from '@laam/types';
+import {
+  metaAdsSyncRequestSchema,
+  updateMetaAdsSettingsSchema,
+  type MetaAdsLevel,
+} from '@laam/types';
 
 import { CurrentUser, RequirePermissions, type AuthUserPayload } from '../common/decorators';
 import { MetaAdsService } from './meta-ads.service';
@@ -35,8 +39,11 @@ export class MetaAdsController {
 
   @Post('sync')
   @RequirePermissions('settings.manage', 'campaigns.manage_budget')
-  sync(@CurrentUser() user: AuthUserPayload) {
-    return this.meta.sync(user.organizationId!);
+  sync(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+    return this.meta.sync(
+      user.organizationId!,
+      metaAdsSyncRequestSchema.parse(body ?? {}),
+    );
   }
 
   @Get('dashboard')

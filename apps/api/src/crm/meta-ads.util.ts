@@ -6,6 +6,8 @@ import { normalizeBdPhone } from './phone.util';
 
 export const META_GRAPH_VERSION = process.env['META_GRAPH_VERSION']?.trim() || 'v23.0';
 export const META_SYNC_DAYS = 30;
+/** One manual sync can cover at most this many days. */
+export const META_SYNC_MAX_DAYS = 90;
 export const META_SYNC_INTERVAL_MS = 3 * 60 * 60 * 1000;
 
 const GRAPH_HOSTS = new Set(['graph.facebook.com', 'graph.facebook.net']);

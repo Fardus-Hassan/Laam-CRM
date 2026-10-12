@@ -221,9 +221,26 @@ export const metaAdsRealSalesSchema = z.object({
 });
 export type MetaAdsRealSales = z.infer<typeof metaAdsRealSalesSchema>;
 
+export const META_ADS_SYNC_STATUSES = ['ACTIVE', 'PAUSED', 'ARCHIVED'] as const;
+export type MetaAdsSyncStatus = (typeof META_ADS_SYNC_STATUSES)[number];
+
+export const META_ADS_SYNC_DEPTHS = ['campaign', 'full'] as const;
+export type MetaAdsSyncDepth = (typeof META_ADS_SYNC_DEPTHS)[number];
+
+/** Optional. Omitted fields mean every account, the last 30 days, full depth, and every status. */
+export const metaAdsSyncRequestSchema = z.object({
+  adAccountIds: z.array(z.string().trim().min(1)).max(10).optional(),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  depth: z.enum(META_ADS_SYNC_DEPTHS).optional(),
+  statuses: z.array(z.enum(META_ADS_SYNC_STATUSES)).max(3).optional(),
+});
+export type MetaAdsSyncRequest = z.infer<typeof metaAdsSyncRequestSchema>;
+
 export const metaAdsSyncResultSchema = z.object({
   syncedAt: z.string(),
   accounts: z.number().int(),
   rows: z.number().int(),
+  failed: z.array(z.string()).optional(),
 });
 export type MetaAdsSyncResult = z.infer<typeof metaAdsSyncResultSchema>;
