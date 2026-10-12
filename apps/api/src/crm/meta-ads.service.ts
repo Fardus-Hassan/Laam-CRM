@@ -654,6 +654,7 @@ export class MetaAdsService {
             adsetId: true,
             adsetName: true,
             status: true,
+            dailyBudget: true,
           },
         })
       : [];
@@ -692,6 +693,10 @@ export class MetaAdsService {
           adsetId: meta?.adsetId ?? null,
           adsetName: meta?.adsetName ?? null,
           status: meta?.status ?? null,
+          dailyBudget:
+            query.level === 'ad' || meta?.dailyBudget == null || Number(meta.dailyBudget) <= 0
+              ? null
+              : Number(meta.dailyBudget),
           impressions,
           clicks,
           reach: row._sum.reach ?? 0,
@@ -718,6 +723,13 @@ export class MetaAdsService {
           .some((value) => value!.toLowerCase().includes(needle));
       })
       .sort((a, b) => b.spend - a.spend);
+    if (query.level === 'campaign') {
+      const missing = rows.filter((row) => row.dailyBudget == null).map((row) => row.objectId);
+      const sums = await this.adsetDailyBudgetSums(organizationId, missing);
+      for (const row of rows) {
+        if (row.dailyBudget == null) row.dailyBudget = sums.get(row.objectId) ?? null;
+      }
+    }
     const totals = rows.reduce(
       (sum, row) => ({
         count: sum.count + 1,
@@ -956,7 +968,8 @@ export class MetaAdsService {
         campaignName: meta?.objectName ?? row.objectId,
         adAccountId: meta?.adAccountId ?? '',
         status: meta?.status ?? null,
-        dailyBudget: meta?.dailyBudget == null ? null : Number(meta.dailyBudget),
+        dailyBudget:
+          meta?.dailyBudget == null || Number(meta.dailyBudget) <= 0 ? null : Number(meta.dailyBudget),
         spend: num(row._sum.spend),
         impressions: row._sum.impressions ?? 0,
         clicks: row._sum.clicks ?? 0,
@@ -964,7 +977,48 @@ export class MetaAdsService {
         purchaseValue: num(row._sum.purchaseValue),
       });
     }
+    await this.fillCampaignBudgetsFromAdsets(organizationId, out);
     return out;
+  }
+
+  /** Campaign budget when Meta set one. Otherwise the sum of that campaign's ad set daily budgets. */
+  private async fillCampaignBudgetsFromAdsets(
+    organizationId: string,
+    totals: Map<string, CampaignTotal>,
+  ): Promise<void> {
+    const ids = [...totals.values()].filter((row) => row.dailyBudget == null).map((row) => row.campaignId);
+    const sums = await this.adsetDailyBudgetSums(organizationId, ids);
+    for (const [campaignId, sum] of sums) {
+      const row = totals.get(campaignId);
+      if (row && row.dailyBudget == null) row.dailyBudget = sum;
+    }
+  }
+
+  private async adsetDailyBudgetSums(organizationId: string, campaignIds: string[]): Promise<Map<string, number>> {
+    const sums = new Map<string, number>();
+    for (let index = 0; index < campaignIds.length; index += 200) {
+      const rows = await this.prisma.metaAdsInsight.findMany({
+        where: {
+          organizationId,
+          level: 'adset',
+          campaignId: { in: campaignIds.slice(index, index + 200) },
+          location: '',
+          gender: '',
+          age: '',
+          dailyBudget: { not: null },
+        },
+        orderBy: { date: 'desc' },
+        distinct: ['objectId'],
+        select: { campaignId: true, dailyBudget: true },
+      });
+      for (const row of rows) {
+        if (!row.campaignId || row.dailyBudget == null) continue;
+        const amount = Number(row.dailyBudget);
+        if (!(amount > 0)) continue;
+        sums.set(row.campaignId, Math.round(((sums.get(row.campaignId) ?? 0) + amount) * 100) / 100);
+      }
+    }
+    return sums;
   }
 
   private syncRange(from: string | undefined, to: string | undefined): { from: string; to: string } {
@@ -1112,7 +1166,7 @@ export class MetaAdsService {
     const objectives = new Map<string, string>();
     const edges: Array<[MetaAdsLevel, string, string]> = [
       ['campaign', 'campaigns', 'id,effective_status,daily_budget,objective'],
-      ['adset', 'adsets', 'id,effective_status'],
+      ['adset', 'adsets', 'id,effective_status,daily_budget'],
       ['ad', 'ads', 'id,effective_status'],
     ];
     for (const [level, edge, fields] of edges) {
@@ -1234,7 +1288,7 @@ export class MetaAdsService {
         age: '',
         objective: objectives.get(String(row['campaign_id'] ?? objectId)) ?? '',
         dailyBudget:
-          level === 'campaign' && dailyBudget.has(objectId)
+          level !== 'ad' && dailyBudget.has(objectId)
             ? new Prisma.Decimal(dailyBudget.get(objectId)!)
             : null,
         spend: new Prisma.Decimal(Number(row['spend']) || 0),

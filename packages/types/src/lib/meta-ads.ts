@@ -99,6 +99,8 @@ export const metaAdsRowSchema = z.object({
   adsetId: z.string().nullable(),
   adsetName: z.string().nullable(),
   status: z.string().nullable(),
+  /** Campaign budget, or the sum of ad set budgets when the campaign has none. Null on ads. */
+  dailyBudget: z.number().nullable(),
   spend: z.number(),
   impressions: z.number(),
   clicks: z.number(),

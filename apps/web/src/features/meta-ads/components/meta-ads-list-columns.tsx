@@ -3,7 +3,7 @@ import type { MetaAdsLevel, MetaAdsRow } from '@laam/types';
 import type { CrmColumnDef } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
 import { MetaAdsMetricCell } from '@/features/meta-ads/components/meta-ads-metric-cell';
-import { MetaUsdAmount } from '@/features/meta-ads/components/meta-fx';
+import { MetaUsdAmount, MetaUsdText } from '@/features/meta-ads/components/meta-fx';
 
 export function buildMetaAdsListColumns(level: MetaAdsLevel): CrmColumnDef<MetaAdsRow>[] {
   const columns: CrmColumnDef<MetaAdsRow>[] = [
@@ -66,6 +66,27 @@ export function buildMetaAdsListColumns(level: MetaAdsLevel): CrmColumnDef<MetaA
     comparedColumn('ctr', 'CTR', { suffix: '%' }),
     comparedColumn('cpm', 'CPM', { money: true, lowerIsBetter: true }),
   );
+  if (level !== 'ad') {
+    columns.push({
+      id: 'dailyBudget',
+      accessorFn: (row) => row.dailyBudget ?? -1,
+      header: 'Daily budget',
+      size: 140,
+      meta: { label: 'Daily budget', cellClassName: 'text-right', headerClassName: 'text-right' },
+      cell: ({ row }) => (
+        <div className="text-right tabular-nums">
+          {row.original.dailyBudget == null ? (
+            '—'
+          ) : (
+            <>
+              <MetaUsdText value={row.original.dailyBudget} />
+              /day
+            </>
+          )}
+        </div>
+      ),
+    });
+  }
   return columns;
 }
 
