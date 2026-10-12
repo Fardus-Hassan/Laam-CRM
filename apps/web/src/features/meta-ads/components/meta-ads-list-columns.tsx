@@ -57,26 +57,22 @@ export function buildMetaAdsListColumns(level: MetaAdsLevel): CrmColumnDef<MetaA
     });
   }
   columns.push(
+    moneyColumn('purchases', 'Purchase', (row) => row.purchases, false),
+    moneyColumn('costPerPurchase', 'Cost / purchase', (row) =>
+      row.purchases ? row.spend / row.purchases : null,
+    ),
+    moneyColumn('spend', 'Spend', (row) => row.spend),
+    moneyColumn('purchaseValue', 'Purchase value', (row) => row.purchaseValue),
     {
-      id: 'spend',
-      accessorKey: 'spend',
-      header: 'Spend',
-      size: 120,
-      meta: { label: 'Spend', cellClassName: 'text-right', headerClassName: 'text-right' },
+      id: 'roas',
+      accessorFn: (row) => (row.spend ? row.purchaseValue / row.spend : 0),
+      header: 'ROAS',
+      size: 110,
+      meta: { label: 'ROAS', cellClassName: 'text-right', headerClassName: 'text-right' },
       cell: ({ row }) => (
         <div className="text-right tabular-nums">
-          <MetaUsdText value={row.original.spend} />
+          {row.original.spend ? (row.original.purchaseValue / row.original.spend).toFixed(2) : '—'}
         </div>
-      ),
-    },
-    {
-      id: 'clicks',
-      accessorKey: 'clicks',
-      header: 'Clicks',
-      size: 100,
-      meta: { label: 'Clicks', cellClassName: 'text-right', headerClassName: 'text-right' },
-      cell: ({ row }) => (
-        <div className="text-right tabular-nums">{row.original.clicks.toLocaleString()}</div>
       ),
     },
     {
@@ -87,28 +83,30 @@ export function buildMetaAdsListColumns(level: MetaAdsLevel): CrmColumnDef<MetaA
       meta: { label: 'CTR', cellClassName: 'text-right', headerClassName: 'text-right' },
       cell: ({ row }) => <div className="text-right tabular-nums">{row.original.ctr.toFixed(2)}%</div>,
     },
-    {
-      id: 'cpc',
-      accessorKey: 'cpc',
-      header: 'CPC',
-      size: 110,
-      meta: { label: 'CPC', cellClassName: 'text-right', headerClassName: 'text-right' },
-      cell: ({ row }) => (
-        <div className="text-right tabular-nums">
-          <MetaUsdText value={row.original.cpc} />
-        </div>
-      ),
-    },
-    {
-      id: 'purchases',
-      accessorKey: 'purchases',
-      header: 'Purchases',
-      size: 110,
-      meta: { label: 'Purchases', cellClassName: 'text-right', headerClassName: 'text-right' },
-      cell: ({ row }) => (
-        <div className="text-right tabular-nums">{row.original.purchases.toLocaleString()}</div>
-      ),
-    },
+    moneyColumn('cpm', 'CPM', (row) => row.cpm),
   );
   return columns;
+}
+
+function moneyColumn(
+  id: string,
+  label: string,
+  value: (row: MetaAdsRow) => number | null,
+  money = true,
+): CrmColumnDef<MetaAdsRow> {
+  return {
+    id,
+    accessorFn: (row) => value(row) ?? 0,
+    header: label,
+    size: label === 'Cost / purchase' || label === 'Purchase value' ? 150 : 120,
+    meta: { label, cellClassName: 'text-right', headerClassName: 'text-right' },
+    cell: ({ row }) => {
+      const amount = value(row.original);
+      return (
+        <div className="text-right tabular-nums">
+          {amount == null ? '—' : money ? <MetaUsdText value={amount} /> : amount.toLocaleString()}
+        </div>
+      );
+    },
+  };
 }

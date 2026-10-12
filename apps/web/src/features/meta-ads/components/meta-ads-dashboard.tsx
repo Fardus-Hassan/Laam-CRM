@@ -237,6 +237,7 @@ export function MetaAdsDashboard() {
       breadcrumbs={[{ label: 'Growth' }, { label: 'Meta Ads' }]}
     >
       <div className="space-y-3">
+        <MetaAdsSummaryStrip items={dashboardSummary(rows, displayRate)} />
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" variant="outline" asChild>
             <Link href="/dashboard/ads/real-sales">Real sales</Link>
@@ -425,7 +426,6 @@ export function MetaAdsDashboard() {
           onPageChange={paged.setPage}
           onPageSizeChange={paged.setPageSize}
         />
-        <MetaAdsSummaryStrip items={dashboardSummary(rows, displayRate)} />
       </div>
     </PageShell>
   );

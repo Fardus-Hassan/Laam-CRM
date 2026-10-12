@@ -2,7 +2,7 @@
 
 import type { MetaAdsDashboardRow, MetaAdsListTotals, MetaAdsRealSalesRow } from '@laam/types';
 
-import { CrmSummaryStrip, type CrmSummaryItem } from '@/features/crm/components/crm-summary-strip';
+import type { CrmSummaryItem } from '@/features/crm/components/crm-summary-strip';
 import { metaMoney } from '@/features/meta-ads/components/meta-fx';
 import { formatCurrency, formatUsd } from '@/lib/format';
 
@@ -113,6 +113,18 @@ export function listSummary(totals: MetaAdsListTotals | null, rate: number | nul
       hint: 'Total',
     },
     {
+      id: 'cpr',
+      label: 'Cost / purchase',
+      value: totals.purchases ? money(totals.spend / totals.purchases, rate) : '—',
+      hint: 'Total spend ÷ purchases',
+    },
+    {
+      id: 'roas',
+      label: 'ROAS',
+      value: ratio(totals.purchaseValue, totals.spend),
+      hint: 'Total value ÷ spend',
+    },
+    {
       id: 'ctr',
       label: 'CTR',
       value: totals.impressions ? `${ratio(totals.clicks, totals.impressions, 100)}%` : '—',
@@ -135,5 +147,14 @@ export function listSummary(totals: MetaAdsListTotals | null, rate: number | nul
 
 export function MetaAdsSummaryStrip({ items }: { items: CrmSummaryItem[] }) {
   if (!items.length) return null;
-  return <CrmSummaryStrip className="mt-3" items={items} />;
+  return (
+    <div className="flex gap-2 overflow-x-auto">
+      {items.map((item) => (
+        <div key={item.id} className="min-w-[8.5rem] flex-1 rounded-md border bg-card px-3 py-2">
+          <p className="truncate text-[11px] text-muted-foreground">{item.label}</p>
+          <p className="truncate text-sm font-semibold tabular-nums">{item.value}</p>
+        </div>
+      ))}
+    </div>
+  );
 }
