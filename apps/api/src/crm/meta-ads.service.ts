@@ -529,6 +529,8 @@ export class MetaAdsService {
       level: MetaAdsLevel;
       from: string;
       to: string;
+      compareFrom?: string;
+      compareTo?: string;
       q?: string;
       status?: string;
       adAccountId?: string;
@@ -544,6 +546,7 @@ export class MetaAdsService {
     },
   ): Promise<MetaAdsList> {
     this.assertRange(query.from, query.to);
+    if (query.compareFrom && query.compareTo) this.assertRange(query.compareFrom, query.compareTo);
     const page = Math.max(1, query.page ?? 1);
     const pageSize = Math.min(1000, Math.max(1, query.pageSize ?? 25));
     const objectiveList = query.objectives?.map((item) => item.trim()).filter(Boolean) ?? [];
@@ -621,6 +624,21 @@ export class MetaAdsService {
         purchaseValue: true,
       },
     });
+    const compareGrouped =
+      query.compareFrom && query.compareTo
+        ? await this.prisma.metaAdsInsight.groupBy({
+            by: ['objectId'],
+            where: { ...where, date: { gte: query.compareFrom, lte: query.compareTo } },
+            _sum: {
+              spend: true,
+              impressions: true,
+              clicks: true,
+              purchases: true,
+              purchaseValue: true,
+            },
+          })
+        : [];
+    const compareById = new Map(compareGrouped.map((row) => [row.objectId, row]));
     const ids = grouped.map((row) => row.objectId);
     const latest = ids.length
       ? await this.prisma.metaAdsInsight.findMany({
@@ -653,6 +671,17 @@ export class MetaAdsService {
         const spend = num(row._sum.spend);
         const impressions = row._sum.impressions ?? 0;
         const clicks = row._sum.clicks ?? 0;
+        const purchases = row._sum.purchases ?? 0;
+        const purchaseValue = num(row._sum.purchaseValue);
+        const metrics = listMetrics(spend, impressions, clicks, purchases, purchaseValue);
+        const previous = compareById.get(row.objectId);
+        const compare = listMetrics(
+          num(previous?._sum.spend),
+          previous?._sum.impressions ?? 0,
+          previous?._sum.clicks ?? 0,
+          previous?._sum.purchases ?? 0,
+          num(previous?._sum.purchaseValue),
+        );
         return {
           objectId: row.objectId,
           objectName: meta?.objectName ?? row.objectId,
@@ -663,15 +692,21 @@ export class MetaAdsService {
           adsetId: meta?.adsetId ?? null,
           adsetName: meta?.adsetName ?? null,
           status: meta?.status ?? null,
-          spend,
           impressions,
           clicks,
           reach: row._sum.reach ?? 0,
-          purchases: row._sum.purchases ?? 0,
-          purchaseValue: num(row._sum.purchaseValue),
-          ctr: rate(clicks, impressions, 100),
           cpc: rate(spend, clicks),
-          cpm: rate(spend, impressions, 1000),
+          ...metrics,
+          compare,
+          change: {
+            purchases: changePercent(metrics.purchases, compare.purchases),
+            costPerPurchase: changePercent(metrics.costPerPurchase, compare.costPerPurchase),
+            spend: changePercent(metrics.spend, compare.spend),
+            purchaseValue: changePercent(metrics.purchaseValue, compare.purchaseValue),
+            roas: changePercent(metrics.roas, compare.roas),
+            ctr: changePercent(metrics.ctr, compare.ctr),
+            cpm: changePercent(metrics.cpm, compare.cpm),
+          },
         };
       })
       .filter((row) => {
@@ -1398,6 +1433,24 @@ function emptyMetrics(): CampaignTotal {
     clicks: 0,
     purchases: 0,
     purchaseValue: 0,
+  };
+}
+
+function listMetrics(
+  spend: number,
+  impressions: number,
+  clicks: number,
+  purchases: number,
+  purchaseValue: number,
+) {
+  return {
+    purchases,
+    costPerPurchase: rate(spend, purchases),
+    spend,
+    purchaseValue,
+    roas: rate(purchaseValue, spend),
+    ctr: rate(clicks, impressions, 100),
+    cpm: rate(spend, impressions, 1000),
   };
 }
 

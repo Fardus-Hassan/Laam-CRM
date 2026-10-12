@@ -2,7 +2,8 @@ import type { MetaAdsLevel, MetaAdsRow } from '@laam/types';
 
 import type { CrmColumnDef } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
-import { MetaUsdText } from '@/features/meta-ads/components/meta-fx';
+import { MetaAdsMetricCell } from '@/features/meta-ads/components/meta-ads-metric-cell';
+import { MetaUsdAmount } from '@/features/meta-ads/components/meta-fx';
 
 export function buildMetaAdsListColumns(level: MetaAdsLevel): CrmColumnDef<MetaAdsRow>[] {
   const columns: CrmColumnDef<MetaAdsRow>[] = [
@@ -57,56 +58,44 @@ export function buildMetaAdsListColumns(level: MetaAdsLevel): CrmColumnDef<MetaA
     });
   }
   columns.push(
-    moneyColumn('purchases', 'Purchase', (row) => row.purchases, false),
-    moneyColumn('costPerPurchase', 'Cost / purchase', (row) =>
-      row.purchases ? row.spend / row.purchases : null,
-    ),
-    moneyColumn('spend', 'Spend', (row) => row.spend),
-    moneyColumn('purchaseValue', 'Purchase value', (row) => row.purchaseValue),
-    {
-      id: 'roas',
-      accessorFn: (row) => (row.spend ? row.purchaseValue / row.spend : 0),
-      header: 'ROAS',
-      size: 110,
-      meta: { label: 'ROAS', cellClassName: 'text-right', headerClassName: 'text-right' },
-      cell: ({ row }) => (
-        <div className="text-right tabular-nums">
-          {row.original.spend ? (row.original.purchaseValue / row.original.spend).toFixed(2) : '—'}
-        </div>
-      ),
-    },
-    {
-      id: 'ctr',
-      accessorKey: 'ctr',
-      header: 'CTR',
-      size: 90,
-      meta: { label: 'CTR', cellClassName: 'text-right', headerClassName: 'text-right' },
-      cell: ({ row }) => <div className="text-right tabular-nums">{row.original.ctr.toFixed(2)}%</div>,
-    },
-    moneyColumn('cpm', 'CPM', (row) => row.cpm),
+    comparedColumn('purchases', 'Purchase'),
+    comparedColumn('costPerPurchase', 'Cost / purchase', { money: true, lowerIsBetter: true }),
+    comparedColumn('spend', 'Spend', { money: true }),
+    comparedColumn('purchaseValue', 'Purchase value', { money: true }),
+    comparedColumn('roas', 'ROAS'),
+    comparedColumn('ctr', 'CTR', { suffix: '%' }),
+    comparedColumn('cpm', 'CPM', { money: true, lowerIsBetter: true }),
   );
   return columns;
 }
 
-function moneyColumn(
-  id: string,
+function comparedColumn(
+  id: 'purchases' | 'costPerPurchase' | 'spend' | 'purchaseValue' | 'roas' | 'ctr' | 'cpm',
   label: string,
-  value: (row: MetaAdsRow) => number | null,
-  money = true,
+  options?: { money?: boolean; suffix?: string; lowerIsBetter?: boolean },
 ): CrmColumnDef<MetaAdsRow> {
   return {
     id,
-    accessorFn: (row) => value(row) ?? 0,
+    accessorFn: (row) => row[id],
     header: label,
-    size: label === 'Cost / purchase' || label === 'Purchase value' ? 150 : 120,
+    size: id === 'costPerPurchase' || id === 'purchaseValue' ? 150 : 120,
     meta: { label, cellClassName: 'text-right', headerClassName: 'text-right' },
-    cell: ({ row }) => {
-      const amount = value(row.original);
-      return (
-        <div className="text-right tabular-nums">
-          {amount == null ? '—' : money ? <MetaUsdText value={amount} /> : amount.toLocaleString()}
-        </div>
-      );
-    },
+    cell: ({ row }) =>
+      options?.money ? (
+        <MetaUsdAmount
+          lowerIsBetter={options.lowerIsBetter}
+          value={row.original[id]}
+          compare={row.original.compare?.[id] ?? 0}
+          change={row.original.change?.[id] ?? null}
+        />
+      ) : (
+        <MetaAdsMetricCell
+          suffix={options?.suffix}
+          lowerIsBetter={options?.lowerIsBetter}
+          value={row.original[id]}
+          compare={row.original.compare?.[id] ?? 0}
+          change={row.original.change?.[id] ?? null}
+        />
+      ),
   };
 }
