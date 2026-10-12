@@ -450,7 +450,7 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
               emptyMessage="No rows in this range. Sync after connecting, or widen the dates."
               entityLabel={level === 'ad' ? 'ads' : level === 'adset' ? 'ad sets' : 'campaigns'}
               density="compact"
-              minTableWidth={1600}
+              minTableWidth={level === 'ad' ? 1600 : 1740}
               search={query}
               onSearchChange={setQuery}
               searchPlaceholder="Search name or id"
