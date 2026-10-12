@@ -6,14 +6,12 @@ import { useSearchParams } from 'next/navigation';
 import type { MetaAdsDashboard } from '@laam/types';
 
 import { CrmDataTable, useClientPagedRows, type CrmSortState } from '@/components/data-table';
-import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import { PageShell } from '@/components/layout/page-shell';
 import { FormField } from '@/components/form/form-field';
 import { FormMultiSelect } from '@/components/form/form-multi-select';
 import { FormSelect } from '@/components/form/form-select';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { metaAdsApi } from '@/features/meta-ads/api/meta-ads-api';
 import { buildMetaAdsDashboardColumns } from '@/features/meta-ads/components/meta-ads-dashboard-columns';
@@ -21,49 +19,18 @@ import { MetaUsdRateField, useMetaFx } from '@/features/meta-ads/components/meta
 import { META_AGE_OPTIONS, META_GENDER_OPTIONS, metaObjectiveOptions } from '@/features/meta-ads/lib/meta-ads-labels';
 import { dashboardSummary, MetaAdsSummaryStrip } from '@/features/meta-ads/components/meta-ads-table-summary';
 import { MetaAdsSyncButton } from '@/features/meta-ads/components/meta-ads-sync-button';
+import {
+  MetaAmountFilter,
+  MetaPeriodBar,
+  presetRange,
+  previousRange,
+  readMetaPeriod,
+  restoreMetaPeriod,
+  type MetaCompareMode,
+  type MetaPeriodPreset,
+} from '@/features/meta-ads/components/meta-ads-period';
 import { ORDER_CARD_CLASS } from '@/features/orders/components/create-order/section-layout';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
-
-type Preset = 'today' | 'yesterday' | '3' | '7' | 'custom';
-
-const PRESETS: Array<{ id: Preset; label: string }> = [
-  { id: 'today', label: 'Today' },
-  { id: 'yesterday', label: 'Yesterday' },
-  { id: '3', label: '3 days' },
-  { id: '7', label: '7 days' },
-  { id: 'custom', label: 'Custom' },
-];
-
-function ymd(date: Date): string {
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${date.getFullYear()}-${month}-${day}`;
-}
-
-function shift(day: string, days: number): string {
-  const date = new Date(`${day}T00:00:00`);
-  date.setDate(date.getDate() + days);
-  return ymd(date);
-}
-
-function presetRange(preset: Exclude<Preset, 'custom'>): { from: string; to: string } {
-  const today = ymd(new Date());
-  if (preset === 'today') return { from: today, to: today };
-  if (preset === 'yesterday') {
-    const day = shift(today, -1);
-    return { from: day, to: day };
-  }
-  const length = preset === '3' ? 3 : 7;
-  return { from: shift(today, -(length - 1)), to: today };
-}
-
-function previousRange(from: string, to: string): { from: string; to: string } {
-  const start = new Date(`${from}T00:00:00`).getTime();
-  const end = new Date(`${to}T00:00:00`).getTime();
-  const days = Math.round((end - start) / 86_400_000) + 1;
-  const compareTo = shift(from, -1);
-  return { from: shift(compareTo, -(days - 1)), to: compareTo };
-}
 
 const DASHBOARD_COLUMNS = buildMetaAdsDashboardColumns();
 
@@ -73,24 +40,12 @@ export function MetaAdsDashboard() {
   const canSync = can('settings.manage') || can('campaigns.manage_budget');
   const { rate, displayRate, currency } = useMetaFx();
   const canSetup = can('settings.manage');
-  const initial = presetRange(
-    (['today', 'yesterday', '3', '7'].includes(searchParams.get('preset') ?? '')
-      ? searchParams.get('preset')
-      : 'today') as Exclude<Preset, 'custom'>,
-  );
-  const initialCompare = presetRange('yesterday');
-  const [preset, setPreset] = React.useState<Preset>(
-    (queryParam(searchParams, 'preset', 'today') as Preset) || 'today',
-  );
-  const [comparePreset, setComparePreset] = React.useState<Preset>(
-    (queryParam(searchParams, 'comparePreset', 'yesterday') as Preset) || 'yesterday',
-  );
-  const [from, setFrom] = React.useState(queryParam(searchParams, 'from', initial.from));
-  const [to, setTo] = React.useState(queryParam(searchParams, 'to', initial.to));
-  const [compare, setCompare] = React.useState({
-    from: queryParam(searchParams, 'compareFrom', initialCompare.from),
-    to: queryParam(searchParams, 'compareTo', initialCompare.to),
-  });
+  const initialPeriod = readMetaPeriod(searchParams);
+  const [preset, setPreset] = React.useState<MetaPeriodPreset>(initialPeriod.preset);
+  const [compareMode, setCompareMode] = React.useState<MetaCompareMode>(initialPeriod.compareMode);
+  const [from, setFrom] = React.useState(initialPeriod.from);
+  const [to, setTo] = React.useState(initialPeriod.to);
+  const [compare, setCompare] = React.useState(initialPeriod.compare);
   const [accounts, setAccounts] = React.useState<string[]>(
     queryParam(searchParams, 'accounts')
       .split(',')
@@ -156,15 +111,14 @@ export function MetaAdsDashboard() {
   }, [load]);
 
   const defaultWindow = presetRange('today');
-  const defaultCompareWindow = presetRange('yesterday');
   usePersistQuery(
     [
       { key: 'preset', value: preset, omit: 'today' },
       { key: 'from', value: from, omit: defaultWindow.from },
       { key: 'to', value: to, omit: defaultWindow.to },
-      { key: 'comparePreset', value: comparePreset, omit: 'yesterday' },
-      { key: 'compareFrom', value: compare.from, omit: defaultCompareWindow.from },
-      { key: 'compareTo', value: compare.to, omit: defaultCompareWindow.to },
+      { key: 'comparePreset', value: compareMode, omit: 'previous' },
+      { key: 'compareFrom', value: compareMode === 'custom' ? compare.from : '' },
+      { key: 'compareTo', value: compareMode === 'custom' ? compare.to : '' },
       { key: 'accounts', value: accounts.join(',') },
       { key: 'locations', value: genders.length || ages.length ? '' : locations.join(',') },
       { key: 'genders', value: genders.join(',') },
@@ -175,16 +129,12 @@ export function MetaAdsDashboard() {
       { key: 'cpr', value: cpr },
     ],
     (next) => {
-      setPreset((next.preset || 'today') as Preset);
-      setComparePreset((next.comparePreset || 'yesterday') as Preset);
-      const today = presetRange('today');
-      const yesterday = presetRange('yesterday');
-      setFrom(next.from || today.from);
-      setTo(next.to || today.to);
-      setCompare({
-        from: next.compareFrom || yesterday.from,
-        to: next.compareTo || yesterday.to,
-      });
+      const restored = restoreMetaPeriod(next);
+      setPreset(restored.preset);
+      setCompareMode(restored.compareMode);
+      setFrom(restored.from);
+      setTo(restored.to);
+      setCompare(restored.compare);
       setAccounts(next.accounts ? next.accounts.split(',').filter(Boolean) : []);
       setLocations(next.locations ? next.locations.split(',').filter(Boolean) : []);
       setGenders(next.genders ? next.genders.split(',').filter(Boolean) : []);
@@ -196,19 +146,24 @@ export function MetaAdsDashboard() {
     },
   );
 
-  function applyPreset(next: Preset, target: 'current' | 'compare') {
-    if (target === 'current') {
-      setPreset(next);
-      if (next === 'custom') return;
-      const range = presetRange(next);
-      setFrom(range.from);
-      setTo(range.to);
-      if (comparePreset === 'custom') setCompare(previousRange(range.from, range.to));
-      return;
-    }
-    setComparePreset(next);
+  function applyDate(next: MetaPeriodPreset) {
+    setPreset(next);
     if (next === 'custom') return;
-    setCompare(presetRange(next));
+    const range = presetRange(next);
+    setFrom(range.from);
+    setTo(range.to);
+    if (compareMode === 'previous') setCompare(previousRange(range.from, range.to));
+  }
+
+  function applyDateCustom(nextFrom: string, nextTo: string) {
+    setFrom(nextFrom);
+    setTo(nextTo);
+    if (compareMode === 'previous') setCompare(previousRange(nextFrom, nextTo));
+  }
+
+  function applyCompareMode(next: MetaCompareMode) {
+    setCompareMode(next);
+    if (next === 'previous') setCompare(previousRange(from, to));
   }
 
   const rows = React.useMemo(() => {
@@ -262,26 +217,20 @@ export function MetaAdsDashboard() {
         </div>
 
         <Card className={ORDER_CARD_CLASS}>
-          <CardContent className="grid gap-3 p-3 md:grid-cols-2 xl:grid-cols-4">
-            <PresetField
-              label="Date"
+          <CardContent className="space-y-3 p-3">
+            <MetaPeriodBar
               preset={preset}
-              onPreset={(value) => applyPreset(value, 'current')}
               from={from}
               to={to}
-              onCustom={(nextFrom, nextTo) => {
-                setFrom(nextFrom);
-                setTo(nextTo);
-              }}
+              compareMode={compareMode}
+              compareFrom={compare.from}
+              compareTo={compare.to}
+              onDatePreset={applyDate}
+              onDateCustom={applyDateCustom}
+              onCompareMode={applyCompareMode}
+              onCompareCustom={(nextFrom, nextTo) => setCompare({ from: nextFrom, to: nextTo })}
             />
-            <PresetField
-              label="Compare"
-              preset={comparePreset}
-              onPreset={(value) => applyPreset(value, 'compare')}
-              from={compare.from}
-              to={compare.to}
-              onCustom={(nextFrom, nextTo) => setCompare({ from: nextFrom, to: nextTo })}
-            />
+            <div className="grid gap-3 border-t pt-3 md:grid-cols-2 xl:grid-cols-4">
             <FormField label="Ad account">
               <FormMultiSelect
                 value={accounts}
@@ -347,34 +296,26 @@ export function MetaAdsDashboard() {
                 portal
               />
             </FormField>
-            <FormSelect
-              value={status}
-              onChange={setStatus}
-              options={[
-                { value: 'all', label: 'All statuses' },
-                { value: 'ACTIVE', label: 'Active' },
-                { value: 'PAUSED', label: 'Paused' },
-                { value: 'ARCHIVED', label: 'Archived' },
-              ]}
-            />
-            <div className="flex gap-2">
-              <div className="w-24">
-                <FormSelect
-                  value={cprOp}
-                  onChange={(value) => setCprOp(value as 'gte' | 'eq' | 'lte')}
-                  options={[
-                    { value: 'gte', label: '≥' },
-                    { value: 'eq', label: '=' },
-                    { value: 'lte', label: '≤' },
-                  ]}
-                />
-              </div>
-              <Input
-                inputMode="decimal"
-                placeholder="Cost / purchase"
-                value={cpr}
-                onChange={(event) => setCpr(event.target.value)}
+            <FormField label="Status">
+              <FormSelect
+                value={status}
+                onChange={setStatus}
+                options={[
+                  { value: 'all', label: 'All statuses' },
+                  { value: 'ACTIVE', label: 'Active' },
+                  { value: 'PAUSED', label: 'Paused' },
+                  { value: 'ARCHIVED', label: 'Archived' },
+                ]}
               />
+            </FormField>
+            <MetaAmountFilter
+              label="Cost / purchase"
+              op={cprOp}
+              onOp={setCprOp}
+              value={cpr}
+              onValue={setCpr}
+              placeholder="Any"
+            />
             </div>
           </CardContent>
         </Card>
@@ -428,55 +369,5 @@ export function MetaAdsDashboard() {
         />
       </div>
     </PageShell>
-  );
-}
-
-function PresetField({
-  label,
-  preset,
-  onPreset,
-  from,
-  to,
-  onCustom,
-}: {
-  label: string;
-  preset: Preset;
-  onPreset: (preset: Preset) => void;
-  from: string;
-  to: string;
-  onCustom: (from: string, to: string) => void;
-}) {
-  return (
-    <div className="space-y-1">
-      <p className="text-[11px] text-muted-foreground">{label}</p>
-      <div className="flex flex-wrap gap-1">
-        {PRESETS.map((item) => (
-          <Button
-            key={item.id}
-            type="button"
-            size="sm"
-            variant={preset === item.id ? 'default' : 'outline'}
-            onClick={() => onPreset(item.id)}
-          >
-            {item.label}
-          </Button>
-        ))}
-      </div>
-      {preset === 'custom' ? (
-        <DateRangePicker
-          align="start"
-          allowAllTime={false}
-          value={{ from: new Date(`${from}T00:00:00`), to: new Date(`${to}T00:00:00`) }}
-          onChange={(range) => {
-            if (!range?.from || !range.to) return;
-            onCustom(ymd(range.from), ymd(range.to));
-          }}
-        />
-      ) : (
-        <p className="text-[11px] text-muted-foreground">
-          {from} → {to}
-        </p>
-      )}
-    </div>
   );
 }

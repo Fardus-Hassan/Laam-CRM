@@ -159,6 +159,8 @@ export class MetaAdsController {
     @Query('cpr') cpr?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
+    @Query('sort') sort?: string,
+    @Query('order') order?: string,
   ) {
     return this.meta.list(user.organizationId!, {
       level: LEVELS.has(level as MetaAdsLevel) ? (level as MetaAdsLevel) : 'campaign',
@@ -178,6 +180,8 @@ export class MetaAdsController {
       cpr: cpr != null && cpr !== '' ? Number(cpr) : undefined,
       page: page ? Number(page) : undefined,
       pageSize: pageSize ? Number(pageSize) : undefined,
+      sort,
+      order: order === 'asc' ? 'asc' : 'desc',
     });
   }
 }

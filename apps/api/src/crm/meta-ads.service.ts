@@ -543,6 +543,8 @@ export class MetaAdsService {
       cpr?: number;
       page?: number;
       pageSize?: number;
+      sort?: string;
+      order?: 'asc' | 'desc';
     },
   ): Promise<MetaAdsList> {
     this.assertRange(query.from, query.to);
@@ -721,8 +723,7 @@ export class MetaAdsService {
         return [row.objectName, row.campaignName, row.adsetName, row.objectId]
           .filter(Boolean)
           .some((value) => value!.toLowerCase().includes(needle));
-      })
-      .sort((a, b) => b.spend - a.spend);
+      });
     if (query.level === 'campaign') {
       const missing = rows.filter((row) => row.dailyBudget == null).map((row) => row.objectId);
       const sums = await this.adsetDailyBudgetSums(organizationId, missing);
@@ -730,6 +731,11 @@ export class MetaAdsService {
         if (row.dailyBudget == null) row.dailyBudget = sums.get(row.objectId) ?? null;
       }
     }
+    const sortBy = LIST_SORT_KEYS.has(query.sort ?? '') ? query.sort! : 'spend';
+    const sortDesc = query.order !== 'asc';
+    rows.sort(
+      (a, b) => compareListRows(a, b, sortBy, sortDesc) || a.objectId.localeCompare(b.objectId),
+    );
     const totals = rows.reduce(
       (sum, row) => ({
         count: sum.count + 1,
@@ -1488,6 +1494,31 @@ function emptyMetrics(): CampaignTotal {
     purchases: 0,
     purchaseValue: 0,
   };
+}
+
+const LIST_SORT_KEYS = new Set([
+  'objectName',
+  'status',
+  'campaignName',
+  'adsetName',
+  'purchases',
+  'costPerPurchase',
+  'spend',
+  'purchaseValue',
+  'roas',
+  'ctr',
+  'cpm',
+  'dailyBudget',
+]);
+
+function compareListRows(a: object, b: object, sort: string, desc: boolean): number {
+  const left = (a as Record<string, unknown>)[sort];
+  const right = (b as Record<string, unknown>)[sort];
+  const result =
+    typeof left === 'string' || typeof right === 'string'
+      ? String(left ?? '').localeCompare(String(right ?? ''))
+      : Number(left ?? 0) - Number(right ?? 0);
+  return desc ? -result : result;
 }
 
 function listMetrics(
