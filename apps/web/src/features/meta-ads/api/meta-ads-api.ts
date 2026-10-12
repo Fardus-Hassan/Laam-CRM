@@ -105,6 +105,8 @@ export const metaAdsApi = {
     level: MetaAdsLevel;
     from: string;
     to: string;
+    compareFrom?: string;
+    compareTo?: string;
     q?: string;
     status?: string;
     adAccountId?: string;
@@ -123,6 +125,10 @@ export const metaAdsApi = {
       from: query.from,
       to: query.to,
     });
+    if (query.compareFrom && query.compareTo) {
+      params.set('compareFrom', query.compareFrom);
+      params.set('compareTo', query.compareTo);
+    }
     if (query.q) params.set('q', query.q);
     if (query.status) params.set('status', query.status);
     if (query.adAccountId) params.set('adAccountId', query.adAccountId);

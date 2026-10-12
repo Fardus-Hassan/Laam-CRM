@@ -108,6 +108,26 @@ export const metaAdsRowSchema = z.object({
   ctr: z.number(),
   cpc: z.number(),
   cpm: z.number(),
+  costPerPurchase: z.number(),
+  roas: z.number(),
+  compare: z.object({
+    purchases: z.number(),
+    costPerPurchase: z.number(),
+    spend: z.number(),
+    purchaseValue: z.number(),
+    roas: z.number(),
+    ctr: z.number(),
+    cpm: z.number(),
+  }),
+  change: z.object({
+    purchases: z.number().nullable(),
+    costPerPurchase: z.number().nullable(),
+    spend: z.number().nullable(),
+    purchaseValue: z.number().nullable(),
+    roas: z.number().nullable(),
+    ctr: z.number().nullable(),
+    cpm: z.number().nullable(),
+  }),
 });
 export type MetaAdsRow = z.infer<typeof metaAdsRowSchema>;
 

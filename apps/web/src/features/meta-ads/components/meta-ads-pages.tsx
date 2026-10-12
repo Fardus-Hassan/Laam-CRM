@@ -188,7 +188,7 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
       return;
     }
     setPage(1);
-  }, [from, to, debounced, status, accounts, locations, genders, ages, objectives, cprOp, cpr, level]);
+  }, [from, to, compare.from, compare.to, debounced, status, accounts, locations, genders, ages, objectives, cprOp, cpr, level]);
 
   const load = React.useCallback(async () => {
     if (!from || !to) return;
@@ -202,6 +202,8 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
           level,
           from,
           to,
+          compareFrom: compare.from,
+          compareTo: compare.to,
           q: debounced || undefined,
           status: status === 'all' ? undefined : status,
           adAccountIds: accounts,
@@ -227,7 +229,7 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
     } finally {
       setLoading(false);
     }
-  }, [from, to, level, debounced, status, accounts, locations, genders, ages, objectives, cprOp, cpr, rate, currency, page, pageSize]);
+  }, [from, to, compare.from, compare.to, level, debounced, status, accounts, locations, genders, ages, objectives, cprOp, cpr, rate, currency, page, pageSize]);
 
   React.useEffect(() => {
     void load();
