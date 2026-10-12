@@ -21,7 +21,7 @@ import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
 } from '@/features/orders/components/create-order/section-layout';
-import { MetaUsdRateField, useMetaFx } from '@/features/meta-ads/components/meta-fx';
+import { metaMoney, MetaUsdRateField, useMetaFx } from '@/features/meta-ads/components/meta-fx';
 import { listSummary, MetaAdsSummaryStrip } from '@/features/meta-ads/components/meta-ads-table-summary';
 import { formatCurrency, formatUsd } from '@/lib/format';
 import { rangeFromISO, resolvePresetToRange, toISODateRange } from '@/lib/date-range';
@@ -49,8 +49,11 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
   const searchParams = useSearchParams();
   const { can } = usePermissions();
   const canSync = can('settings.manage') || can('campaigns.manage_budget');
-  const { rate } = useMetaFx();
-  const money = (value: number) => (rate ? formatCurrency(value * rate) : formatUsd(value));
+  const { displayRate } = useMetaFx();
+  const money = (value: number) => {
+    const shown = metaMoney(value, displayRate);
+    return shown.currency === 'bdt' ? formatCurrency(shown.value) : formatUsd(shown.value);
+  };
   const canSetup = can('settings.manage');
   const defaultRange = toISODateRange(resolvePresetToRange('today'));
   const [range, setRange] = React.useState<DateRange | undefined>(() => {
@@ -299,7 +302,7 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
                 setPage(1);
               }}
             />
-            <MetaAdsSummaryStrip items={listSummary(totals, rate)} />
+            <MetaAdsSummaryStrip items={listSummary(totals, displayRate)} />
           </div>
         ) : (
           <p className="text-xs text-muted-foreground">

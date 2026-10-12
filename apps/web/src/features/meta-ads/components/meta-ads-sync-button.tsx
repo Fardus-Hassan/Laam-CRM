@@ -93,19 +93,19 @@ export function MetaAdsSyncButton({
   const syncedLabel = lastSyncLabel(lastSyncAt);
   const [syncing, setSyncing] = React.useState(false);
   const [selectedAccounts, setSelectedAccounts] = React.useState<string[]>([]);
-  const [statuses, setStatuses] = React.useState<string[]>(STATUSES.map((status) => status.value));
+  const [statuses, setStatuses] = React.useState<string[]>(['ACTIVE']);
   const [depth, setDepth] = React.useState<MetaAdsSyncDepth>('full');
-  const [preset, setPreset] = React.useState<Preset>('7');
+  const [preset, setPreset] = React.useState<Preset>('today');
   const [from, setFrom] = React.useState('');
   const [to, setTo] = React.useState('');
 
   function openDialog() {
-    const dates = presetRange('7');
-    setPreset('7');
+    const dates = presetRange('today');
+    setPreset('today');
     setFrom(dates.from);
     setTo(dates.to);
     setSelectedAccounts([]);
-    setStatuses(STATUSES.map((status) => status.value));
+    setStatuses(['ACTIVE']);
     setDepth('full');
     setOpen(true);
   }
