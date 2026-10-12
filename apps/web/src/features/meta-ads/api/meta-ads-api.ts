@@ -108,7 +108,13 @@ export const metaAdsApi = {
     q?: string;
     status?: string;
     adAccountId?: string;
+    adAccountIds?: string[];
+    locations?: string[];
+    genders?: string[];
+    ages?: string[];
     objectives?: string[];
+    cprOp?: 'gte' | 'eq' | 'lte';
+    cpr?: number;
     page?: number;
     pageSize?: number;
   }) => {
@@ -120,7 +126,15 @@ export const metaAdsApi = {
     if (query.q) params.set('q', query.q);
     if (query.status) params.set('status', query.status);
     if (query.adAccountId) params.set('adAccountId', query.adAccountId);
+    if (query.adAccountIds?.length) params.set('adAccountIds', query.adAccountIds.join(','));
+    if (query.locations?.length) params.set('locations', query.locations.join(','));
+    if (query.genders?.length) params.set('genders', query.genders.join(','));
+    if (query.ages?.length) params.set('ages', query.ages.join(','));
     if (query.objectives?.length) params.set('objectives', query.objectives.join(','));
+    if (query.cprOp && query.cpr != null) {
+      params.set('cprOp', query.cprOp);
+      params.set('cpr', String(query.cpr));
+    }
     if (query.page) params.set('page', String(query.page));
     if (query.pageSize) params.set('pageSize', String(query.pageSize));
     return apiRequest<MetaAdsList>(`${base}/rows?${params}`);

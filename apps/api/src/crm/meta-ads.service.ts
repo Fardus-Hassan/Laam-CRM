@@ -461,7 +461,7 @@ export class MetaAdsService {
       where: { organizationId },
     });
     const objectiveList = objectives.map((item) => item.trim()).filter(Boolean);
-    const [totals, objectiveOptions] = await Promise.all([
+    const [totals, objectiveOptions, locationRows, audienceReady] = await Promise.all([
       this.prisma.metaAdsInsight.aggregate({
       where: {
         organizationId,
@@ -482,6 +482,17 @@ export class MetaAdsService {
       },
     }),
       this.listObjectives(organizationId),
+      this.prisma.metaAdsInsight.findMany({
+        where: { organizationId, level: 'campaign', gender: '', age: '', NOT: { location: '' } },
+        distinct: ['location'],
+        select: { location: true },
+        orderBy: { location: 'asc' },
+        take: 200,
+      }),
+      this.prisma.metaAdsInsight.findFirst({
+        where: { organizationId, gender: { not: '' } },
+        select: { id: true },
+      }),
     ]);
     const spend = num(totals._sum.spend);
     const impressions = totals._sum.impressions ?? 0;
@@ -507,6 +518,8 @@ export class MetaAdsService {
         name: ((settings?.accountNames ?? {}) as Record<string, string>)[id] || id,
       })),
       objectives: objectiveOptions,
+      locations: locationRows.map((row) => row.location),
+      audienceReady: Boolean(audienceReady),
     };
   }
 
@@ -519,7 +532,13 @@ export class MetaAdsService {
       q?: string;
       status?: string;
       adAccountId?: string;
+      adAccountIds?: string[];
+      locations?: string[];
+      genders?: string[];
+      ages?: string[];
       objectives?: string[];
+      cprOp?: 'gte' | 'eq' | 'lte';
+      cpr?: number;
       page?: number;
       pageSize?: number;
     },
@@ -528,15 +547,67 @@ export class MetaAdsService {
     const page = Math.max(1, query.page ?? 1);
     const pageSize = Math.min(1000, Math.max(1, query.pageSize ?? 25));
     const objectiveList = query.objectives?.map((item) => item.trim()).filter(Boolean) ?? [];
+    const genders = query.genders?.map((item) => item.trim().toLowerCase()).filter(Boolean) ?? [];
+    const ages = query.ages?.map((item) => item.trim()).filter(Boolean) ?? [];
+    const locations = query.locations?.map((item) => item.trim()).filter(Boolean) ?? [];
+    const accountIds = [
+      ...(query.adAccountIds ?? []),
+      ...(query.adAccountId ? [query.adAccountId] : []),
+    ].filter(Boolean);
+    const demographic = genders.length > 0 || ages.length > 0;
+    const slice = demographic
+      ? {
+          location: '',
+          gender: genders.length ? { in: genders } : { not: '' },
+          age: ages.length ? { in: ages } : { not: '' },
+        }
+      : {
+          gender: '',
+          age: '',
+          ...(locations.length ? { location: { in: locations } } : { location: '' }),
+        };
+    const emptyTotals = { count: 0, spend: 0, impressions: 0, clicks: 0, purchases: 0, purchaseValue: 0 };
+    let campaignIds: string[] | undefined;
+    if (query.level !== 'campaign' && (demographic || locations.length > 0)) {
+      const matched = await this.prisma.metaAdsInsight.groupBy({
+        by: ['objectId'],
+        where: {
+          organizationId,
+          level: 'campaign',
+          date: { gte: query.from, lte: query.to },
+          ...(accountIds.length ? { adAccountId: { in: accountIds } } : {}),
+          ...(objectiveList.length ? { objective: { in: objectiveList } } : {}),
+          ...slice,
+        },
+      });
+      campaignIds = matched.map((row) => row.objectId);
+      if (!campaignIds.length) {
+        return {
+          from: query.from,
+          to: query.to,
+          level: query.level,
+          total: 0,
+          page,
+          pageSize,
+          totals: emptyTotals,
+          items: [],
+        };
+      }
+    }
     const where = {
       organizationId,
       level: query.level,
-      location: '',
-      gender: '',
-      age: '',
       date: { gte: query.from, lte: query.to },
-      ...(query.adAccountId ? { adAccountId: query.adAccountId } : {}),
+      ...(accountIds.length ? { adAccountId: { in: accountIds } } : {}),
       ...(objectiveList.length ? { objective: { in: objectiveList } } : {}),
+      ...(query.level === 'campaign'
+        ? slice
+        : {
+            gender: '',
+            age: '',
+            location: '',
+            ...(campaignIds ? { campaignId: { in: campaignIds } } : {}),
+          }),
     };
     const grouped = await this.prisma.metaAdsInsight.groupBy({
       by: ['objectId'],
@@ -605,6 +676,7 @@ export class MetaAdsService {
       })
       .filter((row) => {
         if (status && (row.status ?? '').toUpperCase() !== status) return false;
+        if (!matchesCpr(rate(row.spend, row.purchases), query.cprOp, query.cpr)) return false;
         if (!needle) return true;
         return [row.objectName, row.campaignName, row.adsetName, row.objectId]
           .filter(Boolean)
