@@ -5,15 +5,15 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import type { MetaAdsLevel, MetaAdsListTotals, MetaAdsRow, MetaAdsSummary } from '@laam/types';
 import { AlertTriangle } from 'lucide-react';
-import type { DateRange } from 'react-day-picker';
-
 import { CrmDataTable } from '@/components/data-table';
 import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import { PageShell } from '@/components/layout/page-shell';
+import { FormField } from '@/components/form/form-field';
 import { FormMultiSelect } from '@/components/form/form-multi-select';
 import { FormSelect } from '@/components/form/form-select';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { metaAdsApi } from '@/features/meta-ads/api/meta-ads-api';
 import { buildMetaAdsListColumns } from '@/features/meta-ads/components/meta-ads-list-columns';
@@ -24,10 +24,42 @@ import {
 } from '@/features/orders/components/create-order/section-layout';
 import { metaMoney, MetaUsdRateField, useMetaFx } from '@/features/meta-ads/components/meta-fx';
 import { listSummary, MetaAdsSummaryStrip } from '@/features/meta-ads/components/meta-ads-table-summary';
-import { metaObjectiveOptions } from '@/features/meta-ads/lib/meta-ads-labels';
+import { META_AGE_OPTIONS, META_GENDER_OPTIONS, metaObjectiveOptions } from '@/features/meta-ads/lib/meta-ads-labels';
 import { formatCurrency, formatUsd } from '@/lib/format';
-import { rangeFromISO, resolvePresetToRange, toISODateRange } from '@/lib/date-range';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
+
+type Preset = 'today' | 'yesterday' | '3' | '7' | 'custom';
+
+const PRESETS: Array<{ id: Preset; label: string }> = [
+  { id: 'today', label: 'Today' },
+  { id: 'yesterday', label: 'Yesterday' },
+  { id: '3', label: '3 days' },
+  { id: '7', label: '7 days' },
+  { id: 'custom', label: 'Custom' },
+];
+
+function ymd(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function shift(day: string, days: number): string {
+  const date = new Date(`${day}T00:00:00`);
+  date.setDate(date.getDate() + days);
+  return ymd(date);
+}
+
+function presetRange(preset: Exclude<Preset, 'custom'>): { from: string; to: string } {
+  const today = ymd(new Date());
+  if (preset === 'today') return { from: today, to: today };
+  if (preset === 'yesterday') {
+    const day = shift(today, -1);
+    return { from: day, to: day };
+  }
+  const length = preset === '3' ? 3 : 7;
+  return { from: shift(today, -(length - 1)), to: today };
+}
 
 const TABS: Array<{ level: MetaAdsLevel | 'overview'; label: string; href: string }> = [
   { level: 'overview', label: 'Overview', href: '/dashboard/ads' },
@@ -51,22 +83,29 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
   const searchParams = useSearchParams();
   const { can } = usePermissions();
   const canSync = can('settings.manage') || can('campaigns.manage_budget');
-  const { displayRate } = useMetaFx();
+  const { rate, displayRate, currency } = useMetaFx();
   const money = (value: number) => {
     const shown = metaMoney(value, displayRate);
     return shown.currency === 'bdt' ? formatCurrency(shown.value) : formatUsd(shown.value);
   };
   const canSetup = can('settings.manage');
-  const defaultRange = toISODateRange(resolvePresetToRange('today'));
-  const [range, setRange] = React.useState<DateRange | undefined>(() => {
-    const from = searchParams.get('from');
-    const to = searchParams.get('to');
-    if (from && to) return rangeFromISO(from, to);
-    return resolvePresetToRange('today');
+  const namedPreset = (['today', 'yesterday', '3', '7'].includes(searchParams.get('preset') ?? '')
+    ? searchParams.get('preset')
+    : 'today') as Exclude<Preset, 'custom'>;
+  const initial = presetRange(namedPreset);
+  const initialCompare = presetRange('yesterday');
+  const [preset, setPreset] = React.useState<Preset>(
+    (queryParam(searchParams, 'preset', 'today') as Preset) || 'today',
+  );
+  const [comparePreset, setComparePreset] = React.useState<Preset>(
+    (queryParam(searchParams, 'comparePreset', 'yesterday') as Preset) || 'yesterday',
+  );
+  const [from, setFrom] = React.useState(queryParam(searchParams, 'from', initial.from));
+  const [to, setTo] = React.useState(queryParam(searchParams, 'to', initial.to));
+  const [compare, setCompare] = React.useState({
+    from: queryParam(searchParams, 'compareFrom', initialCompare.from),
+    to: queryParam(searchParams, 'compareTo', initialCompare.to),
   });
-  const iso = toISODateRange(range);
-  const from = iso?.from ?? '';
-  const to = iso?.to ?? '';
   const [summary, setSummary] = React.useState<MetaAdsSummary | null>(null);
   const [rows, setRows] = React.useState<MetaAdsRow[]>([]);
   const [totals, setTotals] = React.useState<MetaAdsListTotals | null>(null);
@@ -76,10 +115,25 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
   const [query, setQuery] = React.useState(queryParam(searchParams, 'q'));
   const [debounced, setDebounced] = React.useState(queryParam(searchParams, 'q'));
   const [status, setStatus] = React.useState(queryParam(searchParams, 'status', 'all'));
-  const [accountId, setAccountId] = React.useState(queryParam(searchParams, 'account', 'all'));
+  const [accounts, setAccounts] = React.useState<string[]>(
+    queryParam(searchParams, 'accounts').split(',').map((part) => part.trim()).filter(Boolean),
+  );
+  const [locations, setLocations] = React.useState<string[]>(
+    queryParam(searchParams, 'locations').split(',').map((part) => part.trim()).filter(Boolean),
+  );
+  const [genders, setGenders] = React.useState<string[]>(
+    queryParam(searchParams, 'genders').split(',').map((part) => part.trim()).filter(Boolean),
+  );
+  const [ages, setAges] = React.useState<string[]>(
+    queryParam(searchParams, 'ages').split(',').map((part) => part.trim()).filter(Boolean),
+  );
   const [objectives, setObjectives] = React.useState<string[]>(
     queryParam(searchParams, 'objectives').split(',').map((part) => part.trim()).filter(Boolean),
   );
+  const [cprOp, setCprOp] = React.useState<'gte' | 'eq' | 'lte'>(
+    (queryParam(searchParams, 'cprOp', 'gte') as 'gte' | 'eq' | 'lte') || 'gte',
+  );
+  const [cpr, setCpr] = React.useState(queryParam(searchParams, 'cpr'));
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -88,25 +142,49 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
     return () => window.clearTimeout(timer);
   }, [query]);
 
+  const defaultWindow = presetRange('today');
+  const defaultCompareWindow = presetRange('yesterday');
   usePersistQuery(
     [
-      { key: 'from', value: from, omit: defaultRange?.from ?? '' },
-      { key: 'to', value: to, omit: defaultRange?.to ?? '' },
+      { key: 'preset', value: preset, omit: 'today' },
+      { key: 'from', value: from, omit: defaultWindow.from },
+      { key: 'to', value: to, omit: defaultWindow.to },
+      { key: 'comparePreset', value: comparePreset, omit: 'yesterday' },
+      { key: 'compareFrom', value: compare.from, omit: defaultCompareWindow.from },
+      { key: 'compareTo', value: compare.to, omit: defaultCompareWindow.to },
       { key: 'q', value: debounced },
       { key: 'status', value: status, omit: 'all' },
-      { key: 'account', value: accountId, omit: 'all' },
+      { key: 'accounts', value: accounts.join(',') },
+      { key: 'locations', value: genders.length || ages.length ? '' : locations.join(',') },
+      { key: 'genders', value: genders.join(',') },
+      { key: 'ages', value: ages.join(',') },
       { key: 'objectives', value: objectives.join(',') },
+      { key: 'cprOp', value: cprOp, omit: 'gte' },
+      { key: 'cpr', value: cpr },
       { key: 'page', value: String(page), omit: '1' },
       { key: 'pageSize', value: String(pageSize), omit: '25' },
     ],
     (next) => {
-      if (next.from && next.to) setRange(rangeFromISO(next.from, next.to));
-      else setRange(resolvePresetToRange('today'));
+      const today = presetRange('today');
+      const yesterday = presetRange('yesterday');
+      setPreset((next.preset || 'today') as Preset);
+      setComparePreset((next.comparePreset || 'yesterday') as Preset);
+      setFrom(next.from || today.from);
+      setTo(next.to || today.to);
+      setCompare({
+        from: next.compareFrom || yesterday.from,
+        to: next.compareTo || yesterday.to,
+      });
       setQuery(next.q || '');
       setDebounced(next.q || '');
       setStatus(next.status || 'all');
-      setAccountId(next.account || 'all');
+      setAccounts(next.accounts ? next.accounts.split(',').filter(Boolean) : []);
+      setLocations(next.locations ? next.locations.split(',').filter(Boolean) : []);
+      setGenders(next.genders ? next.genders.split(',').filter(Boolean) : []);
+      setAges(next.ages ? next.ages.split(',').filter(Boolean) : []);
       setObjectives(next.objectives ? next.objectives.split(',').filter(Boolean) : []);
+      setCprOp((next.cprOp || 'gte') as 'gte' | 'eq' | 'lte');
+      setCpr(next.cpr || '');
       setPage(Number(next.page) || 1);
       setPageSize(Number(next.pageSize) || 25);
     },
@@ -119,7 +197,7 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
       return;
     }
     setPage(1);
-  }, [from, to, debounced, status, accountId, objectives, level]);
+  }, [from, to, debounced, status, accounts, locations, genders, ages, objectives, cprOp, cpr, level]);
 
   const load = React.useCallback(async () => {
     if (!from || !to) return;
@@ -135,8 +213,13 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
           to,
           q: debounced || undefined,
           status: status === 'all' ? undefined : status,
-          adAccountId: accountId === 'all' ? undefined : accountId,
+          adAccountIds: accounts,
+          locations: genders.length || ages.length ? [] : locations,
+          genders,
+          ages,
           objectives,
+          cprOp: cpr.trim() ? cprOp : undefined,
+          cpr: cpr.trim() ? Number(cpr) / (currency === 'bdt' && rate && rate > 0 ? rate : 1) : undefined,
           page,
           pageSize,
         });
@@ -153,22 +236,36 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
     } finally {
       setLoading(false);
     }
-  }, [from, to, level, debounced, status, accountId, objectives, page, pageSize]);
+  }, [from, to, level, debounced, status, accounts, locations, genders, ages, objectives, cprOp, cpr, rate, currency, page, pageSize]);
 
   React.useEffect(() => {
     void load();
   }, [load]);
 
-  const kpis = summary
+  function applyPreset(next: Preset, target: 'current' | 'compare') {
+    if (target === 'current') {
+      setPreset(next);
+      if (next === 'custom') return;
+      const range = presetRange(next);
+      setFrom(range.from);
+      setTo(range.to);
+      return;
+    }
+    setComparePreset(next);
+    if (next === 'custom') return;
+    setCompare(presetRange(next));
+  }
+
+  const kpis = totals
     ? [
-        { label: 'Spend', value: money(summary.spend) },
-        { label: 'Impressions', value: summary.impressions.toLocaleString() },
-        { label: 'Clicks', value: summary.clicks.toLocaleString() },
-        { label: 'CTR', value: pct(summary.ctr) },
-        { label: 'CPC', value: money(summary.cpc) },
-        { label: 'CPM', value: money(summary.cpm) },
-        { label: 'Reach', value: summary.reach.toLocaleString() },
-        { label: 'Meta purchases', value: summary.purchases.toLocaleString() },
+        { label: 'Spend', value: money(totals.spend) },
+        { label: 'Impressions', value: totals.impressions.toLocaleString() },
+        { label: 'Clicks', value: totals.clicks.toLocaleString() },
+        { label: 'CTR', value: totals.impressions ? pct((totals.clicks / totals.impressions) * 100) : '—' },
+        { label: 'CPC', value: totals.clicks ? money(totals.spend / totals.clicks) : '—' },
+        { label: 'CPM', value: totals.impressions ? money((totals.spend / totals.impressions) * 1000) : '—' },
+        { label: 'Meta purchases', value: totals.purchases.toLocaleString() },
+        { label: 'Purchase value', value: money(totals.purchaseValue) },
       ]
     : [];
 
@@ -194,13 +291,6 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
         </div>
 
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <DateRangePicker
-            align="start"
-            value={range}
-            onChange={(next) => next?.from && setRange(next)}
-            allowAllTime={false}
-            placeholder="Today"
-          />
           <div className="ml-auto flex items-center gap-3">
             <MetaUsdRateField canEdit={canSync} />
             {canSync ? (
@@ -213,6 +303,112 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
             ) : null}
           </div>
         </div>
+
+        <Card className={ORDER_CARD_CLASS}>
+          <CardContent className="grid gap-3 p-3 md:grid-cols-2 xl:grid-cols-4">
+            <PresetField
+              label="Date"
+              preset={preset}
+              onPreset={(value) => applyPreset(value, 'current')}
+              from={from}
+              to={to}
+              onCustom={(nextFrom, nextTo) => {
+                setFrom(nextFrom);
+                setTo(nextTo);
+              }}
+            />
+            <PresetField
+              label="Compare"
+              preset={comparePreset}
+              onPreset={(value) => applyPreset(value, 'compare')}
+              from={compare.from}
+              to={compare.to}
+              onCustom={(nextFrom, nextTo) => setCompare({ from: nextFrom, to: nextTo })}
+            />
+            <FormField label="Ad account">
+              <FormMultiSelect
+                value={accounts}
+                onChange={setAccounts}
+                options={(summary?.accounts ?? []).map((account) => ({
+                  value: account.id,
+                  label: account.name,
+                  description: account.id,
+                }))}
+                placeholder="All accounts"
+                searchPlaceholder="Search accounts…"
+                searchable
+                portal
+              />
+            </FormField>
+            <FormField label="Location">
+              <FormMultiSelect
+                value={genders.length || ages.length ? [] : locations}
+                onChange={setLocations}
+                options={(summary?.locations ?? []).map((location) => ({ value: location, label: location }))}
+                placeholder={genders.length || ages.length ? 'Off with gender or age' : 'All locations'}
+                searchPlaceholder="Search locations…"
+                searchable
+                portal
+                disabled={genders.length > 0 || ages.length > 0}
+              />
+            </FormField>
+            <FormField label="Gender">
+              <FormMultiSelect
+                value={genders}
+                onChange={(next) => {
+                  setGenders(next);
+                  if (next.length) setLocations([]);
+                }}
+                options={META_GENDER_OPTIONS}
+                placeholder="All genders"
+                portal
+              />
+            </FormField>
+            <FormField label="Age">
+              <FormMultiSelect
+                value={ages}
+                onChange={(next) => {
+                  setAges(next);
+                  if (next.length) setLocations([]);
+                }}
+                options={META_AGE_OPTIONS}
+                placeholder="All ages"
+                portal
+              />
+            </FormField>
+            <FormField label="Objective">
+              <FormMultiSelect
+                value={objectives}
+                onChange={setObjectives}
+                options={metaObjectiveOptions(summary?.objectives ?? [])}
+                placeholder="All objectives"
+                searchPlaceholder="Search objectives…"
+                searchable
+                portal
+              />
+            </FormField>
+            <FormSelect value={status} onChange={setStatus} options={STATUS_OPTIONS} />
+            <div className="flex gap-2">
+              <div className="w-24">
+                <FormSelect
+                  value={cprOp}
+                  onChange={(value) => setCprOp(value as 'gte' | 'eq' | 'lte')}
+                  options={[
+                    { value: 'gte', label: '≥' },
+                    { value: 'eq', label: '=' },
+                    { value: 'lte', label: '≤' },
+                  ]}
+                />
+              </div>
+              <Input
+                inputMode="decimal"
+                placeholder="Cost / purchase"
+                value={cpr}
+                onChange={(event) => setCpr(event.target.value)}
+              />
+            </div>
+          </CardContent>
+        </Card>
 
         {summary && !summary.connected ? (
           <Card className={ORDER_CARD_CLASS}>
@@ -254,11 +450,11 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
         {error ? <p className="text-xs text-destructive">{error}</p> : null}
 
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-          {(summary ? kpis : Array.from({ length: 8 }, (_, i) => ({ label: ' ', value: '—' }))).map(
+          {(totals ? kpis : Array.from({ length: 8 }, (_, i) => ({ label: ' ', value: '—' }))).map(
             (kpi, index) => (
               <div key={`${kpi.label}-${index}`} className="rounded-md border bg-muted/30 px-3 py-2">
                 <p className="text-[11px] text-muted-foreground">{kpi.label || '…'}</p>
-                <p className="text-lg font-semibold tabular-nums">{loading && !summary ? '…' : kpi.value}</p>
+                <p className="text-lg font-semibold tabular-nums">{loading && !totals ? '…' : kpi.value}</p>
               </div>
             ),
           )}
@@ -266,37 +462,11 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
 
         {level !== 'overview' ? (
           <div className="space-y-3">
-            <div className="flex flex-wrap gap-2">
-              <div className="w-40">
-                <FormSelect value={status} onChange={setStatus} options={STATUS_OPTIONS} />
-              </div>
-              {(summary?.accounts.length ?? 0) > 1 ? (
-                <div className="w-48">
-                  <FormSelect
-                    value={accountId}
-                    onChange={setAccountId}
-                    options={[
-                      { value: 'all', label: 'All accounts' },
-                      ...(summary?.accounts ?? []).map((account) => ({
-                        value: account.id,
-                        label: account.name,
-                      })),
-                    ]}
-                  />
-                </div>
-              ) : null}
-              <div className="w-52">
-                <FormMultiSelect
-                  value={objectives}
-                  onChange={setObjectives}
-                  options={metaObjectiveOptions(summary?.objectives ?? [])}
-                  placeholder="All objectives"
-                  searchPlaceholder="Search objectives…"
-                  searchable
-                  portal
-                />
-              </div>
-            </div>
+            {genders.length || ages.length ? (
+              <p className="text-xs text-muted-foreground">
+                Gender and age come from Meta. Location is off so spend is not counted twice.
+              </p>
+            ) : null}
             {(summary?.objectives.length ?? 0) === 0 ? (
               <p className="text-xs text-muted-foreground">
                 Sync once to fill campaign objective. Dates outside that sync stay out of this filter.
@@ -337,5 +507,55 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
         )}
       </div>
     </PageShell>
+  );
+}
+
+function PresetField({
+  label,
+  preset,
+  onPreset,
+  from,
+  to,
+  onCustom,
+}: {
+  label: string;
+  preset: Preset;
+  onPreset: (preset: Preset) => void;
+  from: string;
+  to: string;
+  onCustom: (from: string, to: string) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <p className="text-[11px] text-muted-foreground">{label}</p>
+      <div className="flex flex-wrap gap-1">
+        {PRESETS.map((item) => (
+          <Button
+            key={item.id}
+            type="button"
+            size="sm"
+            variant={preset === item.id ? 'default' : 'outline'}
+            onClick={() => onPreset(item.id)}
+          >
+            {item.label}
+          </Button>
+        ))}
+      </div>
+      {preset === 'custom' ? (
+        <DateRangePicker
+          align="start"
+          allowAllTime={false}
+          value={{ from: new Date(`${from}T00:00:00`), to: new Date(`${to}T00:00:00`) }}
+          onChange={(range) => {
+            if (!range?.from || !range.to) return;
+            onCustom(ymd(range.from), ymd(range.to));
+          }}
+        />
+      ) : (
+        <p className="text-[11px] text-muted-foreground">
+          {from} → {to}
+        </p>
+      )}
+    </div>
   );
 }

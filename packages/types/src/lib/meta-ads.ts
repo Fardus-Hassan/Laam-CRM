@@ -84,6 +84,8 @@ export const metaAdsSummarySchema = z.object({
   syncDays: z.number().int(),
   accounts: z.array(z.object({ id: z.string(), name: z.string() })),
   objectives: z.array(z.string()),
+  locations: z.array(z.string()),
+  audienceReady: z.boolean(),
 });
 export type MetaAdsSummary = z.infer<typeof metaAdsSummarySchema>;
 
