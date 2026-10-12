@@ -22,10 +22,9 @@ import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
 } from '@/features/orders/components/create-order/section-layout';
-import { metaMoney, MetaUsdRateField, useMetaFx } from '@/features/meta-ads/components/meta-fx';
+import { MetaUsdRateField, useMetaFx } from '@/features/meta-ads/components/meta-fx';
 import { listSummary, MetaAdsSummaryStrip } from '@/features/meta-ads/components/meta-ads-table-summary';
 import { META_AGE_OPTIONS, META_GENDER_OPTIONS, metaObjectiveOptions } from '@/features/meta-ads/lib/meta-ads-labels';
-import { formatCurrency, formatUsd } from '@/lib/format';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 
 type Preset = 'today' | 'yesterday' | '3' | '7' | 'custom';
@@ -75,19 +74,11 @@ const STATUS_OPTIONS = [
   { value: 'ARCHIVED', label: 'Archived' },
 ];
 
-function pct(value: number): string {
-  return `${value.toFixed(2)}%`;
-}
-
 export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
   const searchParams = useSearchParams();
   const { can } = usePermissions();
   const canSync = can('settings.manage') || can('campaigns.manage_budget');
   const { rate, displayRate, currency } = useMetaFx();
-  const money = (value: number) => {
-    const shown = metaMoney(value, displayRate);
-    return shown.currency === 'bdt' ? formatCurrency(shown.value) : formatUsd(shown.value);
-  };
   const canSetup = can('settings.manage');
   const namedPreset = (['today', 'yesterday', '3', '7'].includes(searchParams.get('preset') ?? '')
     ? searchParams.get('preset')
@@ -256,19 +247,6 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
     setCompare(presetRange(next));
   }
 
-  const kpis = totals
-    ? [
-        { label: 'Spend', value: money(totals.spend) },
-        { label: 'Impressions', value: totals.impressions.toLocaleString() },
-        { label: 'Clicks', value: totals.clicks.toLocaleString() },
-        { label: 'CTR', value: totals.impressions ? pct((totals.clicks / totals.impressions) * 100) : '—' },
-        { label: 'CPC', value: totals.clicks ? money(totals.spend / totals.clicks) : '—' },
-        { label: 'CPM', value: totals.impressions ? money((totals.spend / totals.impressions) * 1000) : '—' },
-        { label: 'Meta purchases', value: totals.purchases.toLocaleString() },
-        { label: 'Purchase value', value: money(totals.purchaseValue) },
-      ]
-    : [];
-
   return (
     <PageShell
       title="Meta Ads"
@@ -276,6 +254,7 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
       breadcrumbs={[{ label: 'Growth' }, { label: 'Meta Ads' }]}
     >
       <div className={ORDER_PAGE_GAP}>
+        <MetaAdsSummaryStrip items={listSummary(totals, displayRate)} />
         <div className="flex flex-wrap items-center gap-2">
           {TABS.map((tab) => (
             <Button
@@ -449,17 +428,6 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
 
         {error ? <p className="text-xs text-destructive">{error}</p> : null}
 
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-          {(totals ? kpis : Array.from({ length: 8 }, (_, i) => ({ label: ' ', value: '—' }))).map(
-            (kpi, index) => (
-              <div key={`${kpi.label}-${index}`} className="rounded-md border bg-muted/30 px-3 py-2">
-                <p className="text-[11px] text-muted-foreground">{kpi.label || '…'}</p>
-                <p className="text-lg font-semibold tabular-nums">{loading && !totals ? '…' : kpi.value}</p>
-              </div>
-            ),
-          )}
-        </div>
-
         {level !== 'overview' ? (
           <div className="space-y-3">
             {genders.length || ages.length ? (
@@ -480,7 +448,7 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
               emptyMessage="No rows in this range. Sync after connecting, or widen the dates."
               entityLabel={level === 'ad' ? 'ads' : level === 'adset' ? 'ad sets' : 'campaigns'}
               density="compact"
-              minTableWidth={1100}
+              minTableWidth={1600}
               search={query}
               onSearchChange={setQuery}
               searchPlaceholder="Search name or id"
@@ -496,7 +464,6 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
                 setPage(1);
               }}
             />
-            <MetaAdsSummaryStrip items={listSummary(totals, displayRate)} />
           </div>
         ) : (
           <p className="text-xs text-muted-foreground">
