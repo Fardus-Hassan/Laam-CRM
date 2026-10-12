@@ -151,7 +151,12 @@ export function CampaignsPage({ initialTab = 'active' }: CampaignsPageProps) {
               label: 'Attributed revenue',
               value: data ? formatCurrency(data.totalRevenueBdt) : '—',
             },
-            { id: 'roas', label: 'Avg ROAS', value: data ? `${data.avgRoas}x` : '—' },
+            {
+              id: 'roas',
+              label: 'ROAS',
+              value: data ? `${data.avgRoas}x` : '—',
+              hint: 'Total revenue ÷ total spend',
+            },
             { id: 'leads', label: 'Leads', value: data ? String(data.totalLeads) : '—' },
           ]}
         />
@@ -202,6 +207,31 @@ export function CampaignsPage({ initialTab = 'active' }: CampaignsPageProps) {
                   )}
                 </TableBody>
               </Table>
+              <div className="border-t p-3">
+                <CrmSummaryStrip
+                  items={(() => {
+                    const pages = data?.landingPages ?? [];
+                    const visits = pages.reduce((sum, page) => sum + page.visits, 0);
+                    const conversions = pages.reduce((sum, page) => sum + page.conversions, 0);
+                    return [
+                      { id: 'pages', label: 'Pages', value: String(pages.length), hint: 'Total' },
+                      { id: 'visits', label: 'Visits', value: visits.toLocaleString(), hint: 'Total' },
+                      {
+                        id: 'conversions',
+                        label: 'Conversions',
+                        value: conversions.toLocaleString(),
+                        hint: 'Total',
+                      },
+                      {
+                        id: 'rate',
+                        label: 'Rate',
+                        value: visits ? `${((conversions / visits) * 100).toFixed(2)}%` : '—',
+                        hint: 'Total conversions ÷ visits',
+                      },
+                    ];
+                  })()}
+                />
+              </div>
             </CardContent>
           </Card>
         ) : (

@@ -2,7 +2,7 @@ import type { MetaAdsLevel, MetaAdsRow } from '@laam/types';
 
 import type { CrmColumnDef } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
-import { formatUsd } from '@/lib/format';
+import { MetaUsdText } from '@/features/meta-ads/components/meta-fx';
 
 export function buildMetaAdsListColumns(level: MetaAdsLevel): CrmColumnDef<MetaAdsRow>[] {
   const columns: CrmColumnDef<MetaAdsRow>[] = [
@@ -63,7 +63,11 @@ export function buildMetaAdsListColumns(level: MetaAdsLevel): CrmColumnDef<MetaA
       header: 'Spend',
       size: 120,
       meta: { label: 'Spend', cellClassName: 'text-right', headerClassName: 'text-right' },
-      cell: ({ row }) => <div className="text-right tabular-nums">{formatUsd(row.original.spend)}</div>,
+      cell: ({ row }) => (
+        <div className="text-right tabular-nums">
+          <MetaUsdText value={row.original.spend} />
+        </div>
+      ),
     },
     {
       id: 'clicks',
@@ -89,7 +93,11 @@ export function buildMetaAdsListColumns(level: MetaAdsLevel): CrmColumnDef<MetaA
       header: 'CPC',
       size: 110,
       meta: { label: 'CPC', cellClassName: 'text-right', headerClassName: 'text-right' },
-      cell: ({ row }) => <div className="text-right tabular-nums">{formatUsd(row.original.cpc)}</div>,
+      cell: ({ row }) => (
+        <div className="text-right tabular-nums">
+          <MetaUsdText value={row.original.cpc} />
+        </div>
+      ),
     },
     {
       id: 'purchases',

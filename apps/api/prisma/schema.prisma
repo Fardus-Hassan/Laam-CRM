@@ -2712,6 +2712,8 @@ model MetaAdsSettings {
   capiTokenEnc    String?
   /// confirm | delivered — used when CRM sales are matched later.
   saleBasis       String       @default("delivered")
+  /// Taka for one US dollar. Meta spend is stored in USD and shown in taka with this rate.
+  usdToBdt        Decimal?     @db.Decimal(10, 2)
   /// { [adAccountId]: account name } from the last successful test.
   accountNames    Json?
   lastTestedAt    DateTime?

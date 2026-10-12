@@ -24,6 +24,8 @@ export const metaAdsSettingsSchema = z.object({
   lastError: z.string().nullable(),
   /** Days of history each sync stores. */
   syncDays: z.number().int(),
+  /** Taka per 1 USD. Null keeps Meta amounts in dollars. */
+  usdToBdt: z.number().nullable(),
 });
 export type MetaAdsSettings = z.infer<typeof metaAdsSettingsSchema>;
 
@@ -38,6 +40,11 @@ export const updateMetaAdsSettingsSchema = z.object({
   saleBasis: z.enum(META_SALE_BASIS),
 });
 export type UpdateMetaAdsSettings = z.infer<typeof updateMetaAdsSettingsSchema>;
+
+export const metaAdsFxSchema = z.object({
+  usdToBdt: z.number().gt(0).max(1_000_000).nullable(),
+});
+export type MetaAdsFx = z.infer<typeof metaAdsFxSchema>;
 
 export const metaAdsTestResultSchema = z.object({
   ok: z.boolean(),
@@ -101,6 +108,16 @@ export const metaAdsRowSchema = z.object({
 });
 export type MetaAdsRow = z.infer<typeof metaAdsRowSchema>;
 
+export const metaAdsListTotalsSchema = z.object({
+  count: z.number().int(),
+  spend: z.number(),
+  impressions: z.number(),
+  clicks: z.number(),
+  purchases: z.number(),
+  purchaseValue: z.number(),
+});
+export type MetaAdsListTotals = z.infer<typeof metaAdsListTotalsSchema>;
+
 export const metaAdsListSchema = z.object({
   from: z.string(),
   to: z.string(),
@@ -109,6 +126,7 @@ export const metaAdsListSchema = z.object({
   total: z.number().int(),
   page: z.number().int(),
   pageSize: z.number().int(),
+  totals: metaAdsListTotalsSchema,
 });
 export type MetaAdsList = z.infer<typeof metaAdsListSchema>;
 
@@ -120,6 +138,8 @@ const metaAdsMetricSchema = z.object({
   roas: z.number(),
   ctr: z.number(),
   cpm: z.number(),
+  impressions: z.number(),
+  clicks: z.number(),
 });
 
 export const metaAdsDashboardRowSchema = z.object({

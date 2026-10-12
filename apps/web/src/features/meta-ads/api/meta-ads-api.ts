@@ -5,6 +5,7 @@ import type {
   MetaAdsList,
   MetaAdsSettings,
   MetaAdsSummary,
+  MetaAdsFx,
   MetaAdsSyncRequest,
   MetaAdsSyncResult,
   MetaAdsTestResult,
@@ -24,6 +25,12 @@ export const metaAdsApi = {
     }),
   test: () =>
     apiRequest<MetaAdsTestResult>(`${base}/test`, { method: 'POST' }),
+  getFx: () => apiRequest<MetaAdsFx>(`${base}/fx`),
+  saveFx: (usdToBdt: number | null) =>
+    apiRequest<MetaAdsFx>(`${base}/fx`, {
+      method: 'PUT',
+      body: JSON.stringify({ usdToBdt }),
+    }),
   sync: (payload: MetaAdsSyncRequest = {}) =>
     apiRequest<MetaAdsSyncResult>(`${base}/sync`, {
       method: 'POST',

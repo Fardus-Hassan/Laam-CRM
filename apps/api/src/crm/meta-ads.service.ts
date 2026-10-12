@@ -58,6 +58,7 @@ type StoredSettings = {
   lastTestedAt: Date | null;
   lastSyncAt: Date | null;
   lastError: string | null;
+  usdToBdt: Prisma.Decimal | null;
 };
 
 @Injectable()
@@ -571,6 +572,17 @@ export class MetaAdsService {
           .some((value) => value!.toLowerCase().includes(needle));
       })
       .sort((a, b) => b.spend - a.spend);
+    const totals = rows.reduce(
+      (sum, row) => ({
+        count: sum.count + 1,
+        spend: sum.spend + row.spend,
+        impressions: sum.impressions + row.impressions,
+        clicks: sum.clicks + row.clicks,
+        purchases: sum.purchases + row.purchases,
+        purchaseValue: sum.purchaseValue + row.purchaseValue,
+      }),
+      { count: 0, spend: 0, impressions: 0, clicks: 0, purchases: 0, purchaseValue: 0 },
+    );
     return {
       from: query.from,
       to: query.to,
@@ -578,6 +590,7 @@ export class MetaAdsService {
       total: rows.length,
       page,
       pageSize,
+      totals,
       items: rows.slice((page - 1) * pageSize, page * pageSize),
     };
   }
@@ -644,7 +657,26 @@ export class MetaAdsService {
       lastSyncAt: row?.lastSyncAt?.toISOString() ?? null,
       lastError: row?.lastError ?? null,
       syncDays: META_SYNC_DAYS,
+      usdToBdt: row?.usdToBdt == null ? null : Number(row.usdToBdt),
     };
+  }
+
+  async getFx(organizationId: string): Promise<{ usdToBdt: number | null }> {
+    const row = await this.prisma.metaAdsSettings.findUnique({
+      where: { organizationId },
+      select: { usdToBdt: true },
+    });
+    return { usdToBdt: row?.usdToBdt == null ? null : Number(row.usdToBdt) };
+  }
+
+  async setFx(organizationId: string, usdToBdt: number | null): Promise<{ usdToBdt: number | null }> {
+    const row = await this.prisma.metaAdsSettings.upsert({
+      where: { organizationId },
+      create: { organizationId, usdToBdt },
+      update: { usdToBdt },
+      select: { usdToBdt: true },
+    });
+    return { usdToBdt: row.usdToBdt == null ? null : Number(row.usdToBdt) };
   }
 
   private assertRange(from: string, to: string): void {
@@ -1107,6 +1139,8 @@ function metricsOf(row: CampaignTotal) {
     roas: rate(row.purchaseValue, row.spend),
     ctr: rate(row.clicks, row.impressions, 100),
     cpm: rate(row.spend, row.impressions, 1000),
+    impressions: row.impressions,
+    clicks: row.clicks,
   };
 }
 

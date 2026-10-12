@@ -3,6 +3,7 @@ import type { MetaAdsRealSalesRow } from '@laam/types';
 import type { CrmColumnDef } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
 import { MetaAdsMetricCell } from '@/features/meta-ads/components/meta-ads-metric-cell';
+import { MetaRealSalesRoas, MetaUsdAmount } from '@/features/meta-ads/components/meta-fx';
 
 const STATUS_COLUMNS: Array<{ key: keyof MetaAdsRealSalesRow['statuses']; label: string }> = [
   { key: 'incomplete', label: 'Incomplete' },
@@ -27,7 +28,13 @@ function metricColumn(
     | 'roas'
     | 'conversion',
   label: string,
-  options?: { money?: boolean; currency?: 'usd' | 'bdt'; suffix?: string; size?: number },
+  options?: {
+    money?: boolean;
+    currency?: 'usd' | 'bdt';
+    suffix?: string;
+    size?: number;
+    lowerIsBetter?: boolean;
+  },
 ): CrmColumnDef<MetaAdsRealSalesRow> {
   return {
     id,
@@ -37,16 +44,25 @@ function metricColumn(
     size: options?.size ?? 140,
     minSize: 120,
     meta: { label, cellClassName: 'text-right', headerClassName: 'text-right' },
-    cell: ({ row }) => (
-      <MetaAdsMetricCell
-        money={options?.money}
-        currency={options?.currency}
-        suffix={options?.suffix}
-        value={row.original[id]}
-        compare={row.original.compare[id]}
-        change={row.original.change[id]}
-      />
-    ),
+    cell: ({ row }) =>
+      options?.money && options.currency !== 'bdt' ? (
+        <MetaUsdAmount
+          lowerIsBetter={options.lowerIsBetter}
+          value={row.original[id]}
+          compare={row.original.compare[id]}
+          change={row.original.change[id]}
+        />
+      ) : (
+        <MetaAdsMetricCell
+          money={options?.money}
+          currency={options?.currency}
+          suffix={options?.suffix}
+          lowerIsBetter={options?.lowerIsBetter}
+          value={row.original[id]}
+          compare={row.original.compare[id]}
+          change={row.original.change[id]}
+        />
+      ),
   };
 }
 
@@ -91,8 +107,23 @@ export function buildMetaAdsRealSalesColumns(): CrmColumnDef<MetaAdsRealSalesRow
     metricColumn('courierSubmitted', 'Courier submitted', { size: 160 }),
     metricColumn('courierSubmittedAmount', 'Submitted amount', { money: true, currency: 'bdt', size: 160 }),
     metricColumn('spend', 'Spend', { money: true }),
-    metricColumn('costPerPurchase', 'Cost / submitted', { money: true, size: 160 }),
-    metricColumn('roas', 'ROAS', { size: 110 }),
+    metricColumn('costPerPurchase', 'Cost / submitted', { money: true, size: 160, lowerIsBetter: true }),
+    {
+      id: 'roas',
+      accessorFn: (row) => row.roas,
+      header: 'ROAS',
+      enableSorting: true,
+      size: 110,
+      minSize: 96,
+      meta: { label: 'ROAS', cellClassName: 'text-right', headerClassName: 'text-right' },
+      cell: ({ row }) => (
+        <MetaRealSalesRoas
+          roas={row.original.roas}
+          compareRoas={row.original.compare.roas}
+          change={row.original.change.roas}
+        />
+      ),
+    },
     metricColumn('conversion', 'Conversion', { suffix: '%', size: 130 }),
     ...STATUS_COLUMNS.map(
       (column): CrmColumnDef<MetaAdsRealSalesRow> => ({

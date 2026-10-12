@@ -41,6 +41,8 @@ type DateRangePickerProps = {
   onPresetChange?: (preset: DateRangePresetId) => void;
   /** Fill the cell like other form controls (filter grids). */
   fullWidth?: boolean;
+  /** Extra classes for the popover panel (for example a higher z-index inside a dialog). */
+  contentClassName?: string;
 };
 
 export function DateRangePicker({
@@ -57,6 +59,7 @@ export function DateRangePicker({
   preset: presetProp,
   onPresetChange,
   fullWidth = false,
+  contentClassName,
 }: DateRangePickerProps) {
   const [open, setOpen] = React.useState(false);
   const [draft, setDraft] = React.useState<DateRange | undefined>(value);
@@ -140,7 +143,7 @@ export function DateRangePicker({
         </Button>
       </PopoverTrigger>
       <PopoverContent
-        className="w-auto max-w-[calc(100vw-1rem)] p-0"
+        className={cn('w-auto max-w-[calc(100vw-1rem)] p-0', contentClassName)}
         align={isMobile ? 'center' : align}
       >
         <div className="flex flex-col sm:flex-row">
