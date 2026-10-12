@@ -12,6 +12,10 @@ import { MetaAdsService } from './meta-ads.service';
 
 const LEVELS = new Set<MetaAdsLevel>(['campaign', 'adset', 'ad']);
 
+function splitQuery(value: string | undefined): string[] {
+  return value?.split(',').map((part) => part.trim()).filter(Boolean) ?? [];
+}
+
 @ApiTags('CRM — Meta Ads')
 @Controller('crm/meta-ads')
 export class MetaAdsController {
@@ -70,6 +74,9 @@ export class MetaAdsController {
     @Query('adAccountIds') adAccountIds?: string,
     @Query('status') status?: string,
     @Query('locations') locations?: string,
+    @Query('genders') genders?: string,
+    @Query('ages') ages?: string,
+    @Query('objectives') objectives?: string,
     @Query('cprOp') cprOp?: string,
     @Query('cpr') cpr?: string,
   ) {
@@ -81,7 +88,10 @@ export class MetaAdsController {
       compareTo,
       adAccountIds: adAccountIds?.split(',').map((id) => id.trim()).filter(Boolean),
       status,
-      locations: locations?.split(',').map((id) => id.trim()).filter(Boolean),
+      locations: splitQuery(locations),
+      genders: splitQuery(genders),
+      ages: splitQuery(ages),
+      objectives: splitQuery(objectives),
       cprOp: op,
       cpr: cpr != null && cpr !== '' ? Number(cpr) : undefined,
     });
@@ -98,6 +108,7 @@ export class MetaAdsController {
     @Query('adAccountIds') adAccountIds?: string,
     @Query('status') status?: string,
     @Query('districts') districts?: string,
+    @Query('objectives') objectives?: string,
     @Query('cprOp') cprOp?: string,
     @Query('cpr') cpr?: string,
   ) {
@@ -109,7 +120,8 @@ export class MetaAdsController {
       compareTo,
       adAccountIds: adAccountIds?.split(',').map((id) => id.trim()).filter(Boolean),
       status,
-      districts: districts?.split(',').map((id) => id.trim()).filter(Boolean),
+      districts: splitQuery(districts),
+      objectives: splitQuery(objectives),
       cprOp: op,
       cpr: cpr != null && cpr !== '' ? Number(cpr) : undefined,
     });
@@ -121,8 +133,9 @@ export class MetaAdsController {
     @CurrentUser() user: AuthUserPayload,
     @Query('from') from: string,
     @Query('to') to: string,
+    @Query('objectives') objectives?: string,
   ) {
-    return this.meta.summary(user.organizationId!, from, to);
+    return this.meta.summary(user.organizationId!, from, to, splitQuery(objectives));
   }
 
   @Get('rows')
@@ -135,6 +148,7 @@ export class MetaAdsController {
     @Query('q') q?: string,
     @Query('status') status?: string,
     @Query('adAccountId') adAccountId?: string,
+    @Query('objectives') objectives?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
@@ -145,6 +159,7 @@ export class MetaAdsController {
       q,
       status,
       adAccountId,
+      objectives: splitQuery(objectives),
       page: page ? Number(page) : undefined,
       pageSize: pageSize ? Number(pageSize) : undefined,
     });

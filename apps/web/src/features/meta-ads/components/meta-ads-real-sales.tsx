@@ -19,6 +19,7 @@ import { metaAdsApi } from '@/features/meta-ads/api/meta-ads-api';
 import { buildMetaAdsRealSalesColumns } from '@/features/meta-ads/components/meta-ads-real-sales-columns';
 import { MetaUsdRateField, useMetaFx } from '@/features/meta-ads/components/meta-fx';
 import { MetaAdsSummaryStrip, realSalesSummary } from '@/features/meta-ads/components/meta-ads-table-summary';
+import { metaObjectiveOptions } from '@/features/meta-ads/lib/meta-ads-labels';
 import { MetaAdsSyncButton } from '@/features/meta-ads/components/meta-ads-sync-button';
 import { ORDER_CARD_CLASS } from '@/features/orders/components/create-order/section-layout';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
@@ -94,6 +95,9 @@ export function MetaAdsRealSalesPage() {
   const [districts, setDistricts] = React.useState<string[]>(
     queryParam(searchParams, 'districts').split(',').map((part) => part.trim()).filter(Boolean),
   );
+  const [objectives, setObjectives] = React.useState<string[]>(
+    queryParam(searchParams, 'objectives').split(',').map((part) => part.trim()).filter(Boolean),
+  );
   const [status, setStatus] = React.useState(queryParam(searchParams, 'status', 'all'));
   const [cprOp, setCprOp] = React.useState<'gte' | 'eq' | 'lte'>(
     (queryParam(searchParams, 'cprOp', 'gte') as 'gte' | 'eq' | 'lte') || 'gte',
@@ -116,6 +120,7 @@ export function MetaAdsRealSalesPage() {
           compareTo: compare.to,
           adAccountIds: accounts,
           districts,
+          objectives,
           status: status === 'all' ? undefined : status,
           cprOp: cpr.trim() ? cprOp : undefined,
           cpr: cpr.trim()
@@ -128,7 +133,7 @@ export function MetaAdsRealSalesPage() {
     } finally {
       setLoading(false);
     }
-  }, [from, to, compare.from, compare.to, accounts, districts, status, cprOp, cpr, rate, currency]);
+  }, [from, to, compare.from, compare.to, accounts, districts, objectives, status, cprOp, cpr, rate, currency]);
 
   React.useEffect(() => {
     void load();
@@ -146,6 +151,7 @@ export function MetaAdsRealSalesPage() {
       { key: 'compareTo', value: compare.to, omit: defaultCompareWindow.to },
       { key: 'accounts', value: accounts.join(',') },
       { key: 'districts', value: districts.join(',') },
+      { key: 'objectives', value: objectives.join(',') },
       { key: 'status', value: status, omit: 'all' },
       { key: 'cprOp', value: cprOp, omit: 'gte' },
       { key: 'cpr', value: cpr },
@@ -163,6 +169,7 @@ export function MetaAdsRealSalesPage() {
       });
       setAccounts(next.accounts ? next.accounts.split(',').filter(Boolean) : []);
       setDistricts(next.districts ? next.districts.split(',').filter(Boolean) : []);
+      setObjectives(next.objectives ? next.objectives.split(',').filter(Boolean) : []);
       setStatus(next.status || 'all');
       setCprOp((next.cprOp || 'gte') as 'gte' | 'eq' | 'lte');
       setCpr(next.cpr || '');
@@ -205,7 +212,7 @@ export function MetaAdsRealSalesPage() {
 
   const paged = useClientPagedRows(rows, {
     initialPageSize: 25,
-    resetKey: `${from}|${to}|${compare.from}|${compare.to}|${accounts.join()}|${districts.join()}|${status}|${cpr}`,
+    resetKey: `${from}|${to}|${compare.from}|${compare.to}|${accounts.join()}|${districts.join()}|${objectives.join()}|${status}|${cpr}`,
   });
 
   return (
@@ -286,6 +293,17 @@ export function MetaAdsRealSalesPage() {
                 portal
               />
             </FormField>
+            <FormField label="Objective">
+              <FormMultiSelect
+                value={objectives}
+                onChange={setObjectives}
+                options={metaObjectiveOptions(data?.objectives ?? [])}
+                placeholder="All objectives"
+                searchPlaceholder="Search objectives…"
+                searchable
+                portal
+              />
+            </FormField>
             <FormSelect
               value={status}
               onChange={setStatus}
@@ -317,6 +335,11 @@ export function MetaAdsRealSalesPage() {
             </div>
           </CardContent>
         </Card>
+        {data && data.objectives.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            Sync once to fill campaign objective. Dates outside that sync stay out of this filter.
+          </p>
+        ) : null}
         {error ? <p className="text-xs text-destructive">{error}</p> : null}
         {data?.lastError ? <p className="text-xs text-destructive">{data.lastError}</p> : null}
         <CrmDataTable

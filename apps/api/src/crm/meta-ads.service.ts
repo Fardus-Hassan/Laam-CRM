@@ -271,6 +271,9 @@ export class MetaAdsService {
       adAccountIds?: string[];
       status?: string;
       locations?: string[];
+      genders?: string[];
+      ages?: string[];
+      objectives?: string[];
       cprOp?: 'gte' | 'eq' | 'lte';
       cpr?: number;
     },
@@ -282,16 +285,25 @@ export class MetaAdsService {
     });
     const names = (settings?.accountNames ?? {}) as Record<string, string>;
     const locations = query.locations?.map((item) => item.trim()).filter(Boolean) ?? [];
+    const genders = query.genders?.map((item) => item.trim().toLowerCase()).filter(Boolean) ?? [];
+    const ages = query.ages?.map((item) => item.trim()).filter(Boolean) ?? [];
+    const objectives = query.objectives?.map((item) => item.trim()).filter(Boolean) ?? [];
     const accountIds = query.adAccountIds?.filter(Boolean) ?? [];
-    const [current, compare, locationRows] = await Promise.all([
-      this.campaignTotals(organizationId, query.from, query.to, accountIds, locations),
-      this.campaignTotals(organizationId, query.compareFrom, query.compareTo, accountIds, locations),
+    const audience = { genders, ages, objectives };
+    const [current, compare, locationRows, objectiveOptions, audienceReady] = await Promise.all([
+      this.campaignTotals(organizationId, query.from, query.to, accountIds, locations, audience),
+      this.campaignTotals(organizationId, query.compareFrom, query.compareTo, accountIds, locations, audience),
       this.prisma.metaAdsInsight.findMany({
-        where: { organizationId, level: 'campaign', NOT: { location: '' } },
+        where: { organizationId, level: 'campaign', gender: '', age: '', NOT: { location: '' } },
         distinct: ['location'],
         select: { location: true },
         orderBy: { location: 'asc' },
         take: 200,
+      }),
+      this.listObjectives(organizationId),
+      this.prisma.metaAdsInsight.findFirst({
+        where: { organizationId, gender: { not: '' } },
+        select: { id: true },
       }),
     ]);
     const status = query.status?.trim().toUpperCase();
@@ -333,6 +345,8 @@ export class MetaAdsService {
       syncDays: META_SYNC_DAYS,
       accounts: (settings?.adAccountIds ?? []).map((id) => ({ id, name: names[id] || id })),
       locations: locationRows.map((row) => row.location),
+      objectives: objectiveOptions,
+      audienceReady: Boolean(audienceReady),
       items,
     };
   }
@@ -347,6 +361,7 @@ export class MetaAdsService {
       adAccountIds?: string[];
       status?: string;
       districts?: string[];
+      objectives?: string[];
       cprOp?: 'gte' | 'eq' | 'lte';
       cpr?: number;
     },
@@ -357,13 +372,17 @@ export class MetaAdsService {
     const names = (settings?.accountNames ?? {}) as Record<string, string>;
     const accountIds = query.adAccountIds?.filter(Boolean) ?? [];
     const districts = query.districts?.map((item) => item.trim()).filter(Boolean) ?? [];
-    const [current, compare, orders, previousOrders] = await Promise.all([
-      this.campaignTotals(organizationId, query.from, query.to, accountIds, []),
-      this.campaignTotals(organizationId, query.compareFrom, query.compareTo, accountIds, []),
+    const objectives = query.objectives?.map((item) => item.trim()).filter(Boolean) ?? [];
+    const [current, compare, orders, previousOrders, objectiveOptions] = await Promise.all([
+      this.campaignTotals(organizationId, query.from, query.to, accountIds, [], { objectives }),
+      this.campaignTotals(organizationId, query.compareFrom, query.compareTo, accountIds, [], { objectives }),
       this.loadRealSalesOrders(organizationId, query.from, query.to, districts),
       this.loadRealSalesOrders(organizationId, query.compareFrom, query.compareTo, districts),
+      this.listObjectives(organizationId),
     ]);
-    const currentRows = buildRealSalesRows(orders, [...current.values()]);
+    const currentRows = buildRealSalesRows(orders, [...current.values()]).filter(
+      (row) => !objectives.length || current.has(row.campaignId),
+    );
     const compareRows = new Map(
       buildRealSalesRows(previousOrders, [...compare.values()]).map((row) => [row.campaignId, row]),
     );
@@ -426,6 +445,7 @@ export class MetaAdsService {
       lastError: settings?.lastError ?? null,
       accounts: (settings?.adAccountIds ?? []).map((id) => ({ id, name: names[id] || id })),
       districts: listDistrictOptions().map((option) => option.value),
+      objectives: objectiveOptions,
       items,
     };
   }
@@ -434,13 +454,24 @@ export class MetaAdsService {
     organizationId: string,
     from: string,
     to: string,
+    objectives: string[] = [],
   ): Promise<MetaAdsSummary> {
     this.assertRange(from, to);
     const settings = await this.prisma.metaAdsSettings.findUnique({
       where: { organizationId },
     });
-    const totals = await this.prisma.metaAdsInsight.aggregate({
-      where: { organizationId, level: 'campaign', location: '', date: { gte: from, lte: to } },
+    const objectiveList = objectives.map((item) => item.trim()).filter(Boolean);
+    const [totals, objectiveOptions] = await Promise.all([
+      this.prisma.metaAdsInsight.aggregate({
+      where: {
+        organizationId,
+        level: 'campaign',
+        location: '',
+        gender: '',
+        age: '',
+        date: { gte: from, lte: to },
+        ...(objectiveList.length ? { objective: { in: objectiveList } } : {}),
+      },
       _sum: {
         spend: true,
         impressions: true,
@@ -449,7 +480,9 @@ export class MetaAdsService {
         purchases: true,
         purchaseValue: true,
       },
-    });
+    }),
+      this.listObjectives(organizationId),
+    ]);
     const spend = num(totals._sum.spend);
     const impressions = totals._sum.impressions ?? 0;
     const clicks = totals._sum.clicks ?? 0;
@@ -473,6 +506,7 @@ export class MetaAdsService {
         id,
         name: ((settings?.accountNames ?? {}) as Record<string, string>)[id] || id,
       })),
+      objectives: objectiveOptions,
     };
   }
 
@@ -485,6 +519,7 @@ export class MetaAdsService {
       q?: string;
       status?: string;
       adAccountId?: string;
+      objectives?: string[];
       page?: number;
       pageSize?: number;
     },
@@ -492,12 +527,16 @@ export class MetaAdsService {
     this.assertRange(query.from, query.to);
     const page = Math.max(1, query.page ?? 1);
     const pageSize = Math.min(1000, Math.max(1, query.pageSize ?? 25));
+    const objectiveList = query.objectives?.map((item) => item.trim()).filter(Boolean) ?? [];
     const where = {
       organizationId,
       level: query.level,
       location: '',
+      gender: '',
+      age: '',
       date: { gte: query.from, lte: query.to },
       ...(query.adAccountId ? { adAccountId: query.adAccountId } : {}),
+      ...(objectiveList.length ? { objective: { in: objectiveList } } : {}),
     };
     const grouped = await this.prisma.metaAdsInsight.groupBy({
       by: ['objectId'],
@@ -514,7 +553,7 @@ export class MetaAdsService {
     const ids = grouped.map((row) => row.objectId);
     const latest = ids.length
       ? await this.prisma.metaAdsInsight.findMany({
-          where: { organizationId, level: query.level, objectId: { in: ids } },
+          where: { organizationId, level: query.level, objectId: { in: ids }, location: '', gender: '', age: '' },
           orderBy: { date: 'desc' },
           distinct: ['objectId'],
           select: {
@@ -741,19 +780,45 @@ export class MetaAdsService {
     };
   }
 
+  private async listObjectives(organizationId: string): Promise<string[]> {
+    const rows = await this.prisma.metaAdsInsight.groupBy({
+      by: ['objective'],
+      where: { organizationId, objective: { not: '' } },
+      orderBy: { objective: 'asc' },
+      take: 50,
+    });
+    return rows.map((row) => row.objective);
+  }
+
   private async campaignTotals(
     organizationId: string,
     from: string,
     to: string,
     adAccountIds: string[],
     locations: string[],
+    audience: { genders?: string[]; ages?: string[]; objectives?: string[] } = {},
   ): Promise<Map<string, CampaignTotal>> {
+    const genders = audience.genders?.filter(Boolean) ?? [];
+    const ages = audience.ages?.filter(Boolean) ?? [];
+    const objectives = audience.objectives?.filter(Boolean) ?? [];
+    const demographic = genders.length > 0 || ages.length > 0;
     const where = {
       organizationId,
       level: 'campaign',
       date: { gte: from, lte: to },
       ...(adAccountIds.length ? { adAccountId: { in: adAccountIds } } : {}),
-      ...(locations.length ? { location: { in: locations } } : { location: '' }),
+      ...(objectives.length ? { objective: { in: objectives } } : {}),
+      ...(demographic
+        ? {
+            location: '',
+            gender: genders.length ? { in: genders } : { not: '' },
+            age: ages.length ? { in: ages } : { not: '' },
+          }
+        : {
+            gender: '',
+            age: '',
+            ...(locations.length ? { location: { in: locations } } : { location: '' }),
+          }),
     };
     const grouped = await this.prisma.metaAdsInsight.groupBy({
       by: ['objectId'],
@@ -763,7 +828,7 @@ export class MetaAdsService {
     const ids = grouped.map((row) => row.objectId);
     const latest = ids.length
       ? await this.prisma.metaAdsInsight.findMany({
-          where: { organizationId, level: 'campaign', objectId: { in: ids }, location: '' },
+          where: { organizationId, level: 'campaign', objectId: { in: ids }, location: '', gender: '', age: '' },
           orderBy: { date: 'desc' },
           distinct: ['objectId'],
           select: {
@@ -851,6 +916,7 @@ export class MetaAdsService {
         '',
         meta.dailyBudget,
         statuses,
+        meta.objectives,
       );
     }
     if (depth === 'full') {
@@ -872,8 +938,30 @@ export class MetaAdsService {
         'region',
         meta.dailyBudget,
         statuses,
+        meta.objectives,
       );
     }
+    const audience = await this.fetchInsights(
+      adAccountId,
+      'campaign',
+      from,
+      to,
+      token,
+      statuses,
+      'age,gender',
+    );
+    rows += await this.replaceAudienceInsights(
+      organizationId,
+      adAccountId,
+      from,
+      to,
+      audience,
+      meta.status.campaign,
+      meta.dailyBudget,
+      statuses,
+      meta.objectives,
+    );
+    await this.applyObjectives(organizationId, from, to, meta.objectives);
     return { name: account.name, rows };
   }
 
@@ -903,15 +991,20 @@ export class MetaAdsService {
     token: string,
     depth: 'campaign' | 'full',
     statuses: string[],
-  ): Promise<{ status: Record<MetaAdsLevel, Map<string, string>>; dailyBudget: Map<string, number> }> {
+  ): Promise<{
+    status: Record<MetaAdsLevel, Map<string, string>>;
+    dailyBudget: Map<string, number>;
+    objectives: Map<string, string>;
+  }> {
     const status = {
       campaign: new Map<string, string>(),
       adset: new Map<string, string>(),
       ad: new Map<string, string>(),
     };
     const dailyBudget = new Map<string, number>();
+    const objectives = new Map<string, string>();
     const edges: Array<[MetaAdsLevel, string, string]> = [
-      ['campaign', 'campaigns', 'id,effective_status,daily_budget'],
+      ['campaign', 'campaigns', 'id,effective_status,daily_budget,objective'],
       ['adset', 'adsets', 'id,effective_status'],
       ['ad', 'ads', 'id,effective_status'],
     ];
@@ -935,9 +1028,11 @@ export class MetaAdsService {
         if (id && value) status[level].set(id, value);
         const budget = Number((row as { daily_budget?: unknown }).daily_budget);
         if (id && Number.isFinite(budget) && budget > 0) dailyBudget.set(id, budget / 100);
+        const objective = String((row as { objective?: unknown }).objective ?? '').trim();
+        if (level === 'campaign' && id && objective) objectives.set(id, objective.slice(0, 80));
       }
     }
-    return { status, dailyBudget };
+    return { status, dailyBudget, objectives };
   }
 
   private async fetchInsights(
@@ -947,7 +1042,7 @@ export class MetaAdsService {
     to: string,
     token: string,
     statuses: string[] = [],
-    breakdown?: 'region',
+    breakdown?: 'region' | 'age,gender',
   ): Promise<Array<Record<string, unknown>>> {
     const fields =
       level === 'campaign'
@@ -1001,6 +1096,7 @@ export class MetaAdsService {
     locationField: '' | 'region' = '',
     dailyBudget: Map<string, number> = new Map(),
     statuses: string[] = [],
+    objectives: Map<string, string> = new Map(),
   ): Promise<number> {
     let saved = 0;
     for (const row of rows) {
@@ -1027,6 +1123,9 @@ export class MetaAdsService {
         adsetName: text(row['adset_name']),
         status: objectStatus,
         location,
+        gender: '',
+        age: '',
+        objective: objectives.get(String(row['campaign_id'] ?? objectId)) ?? '',
         dailyBudget:
           level === 'campaign' && dailyBudget.has(objectId)
             ? new Prisma.Decimal(dailyBudget.get(objectId)!)
@@ -1040,12 +1139,14 @@ export class MetaAdsService {
       };
       await this.prisma.metaAdsInsight.upsert({
         where: {
-          organizationId_level_objectId_date_location: {
+          organizationId_level_objectId_date_location_gender_age: {
             organizationId,
             level,
             objectId,
             date,
             location,
+            gender: '',
+            age: '',
           },
         },
         create: { organizationId, adAccountId, level, objectId, date, ...data },
@@ -1054,6 +1155,104 @@ export class MetaAdsService {
       saved += 1;
     }
     return saved;
+  }
+
+  /** Replaces age-gender rows for the campaigns Meta returned. Totals and location rows stay. */
+  private async replaceAudienceInsights(
+    organizationId: string,
+    adAccountId: string,
+    from: string,
+    to: string,
+    rows: Array<Record<string, unknown>>,
+    status: Map<string, string>,
+    dailyBudget: Map<string, number>,
+    statuses: string[],
+    objectives: Map<string, string>,
+  ): Promise<number> {
+    const allowed = graphStatuses(statuses, 'campaign');
+    const pending: Array<Prisma.MetaAdsInsightCreateManyInput> = [];
+    const campaignIds = new Set<string>();
+    for (const row of rows) {
+      const objectId = String(row['campaign_id'] ?? '');
+      const date = String(row['date_start'] ?? '');
+      const gender = String(row['gender'] ?? '').trim().toLowerCase().slice(0, 40);
+      const age = String(row['age'] ?? '').trim().slice(0, 40);
+      if (!objectId || !gender || !age || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+      const objectStatus = status.get(objectId) ?? null;
+      if (allowed.length && objectStatus && !allowed.includes(objectStatus)) continue;
+      campaignIds.add(objectId);
+      const spend = Number(row['spend']) || 0;
+      const impressions = int(row['impressions']);
+      const clicks = int(row['clicks']);
+      const purchases = Math.round(metaActionValue(row['actions']));
+      const purchaseValue = metaActionValue(row['action_values']);
+      if (!spend && !impressions && !clicks && !purchases && !purchaseValue) continue;
+      pending.push({
+        organizationId,
+        adAccountId,
+        level: 'campaign',
+        objectId,
+        objectName: String(row['campaign_name'] ?? objectId).slice(0, 300),
+        campaignId: text(row['campaign_id']),
+        campaignName: text(row['campaign_name']),
+        status: objectStatus,
+        location: '',
+        gender,
+        age,
+        objective: objectives.get(objectId) ?? '',
+        dailyBudget: dailyBudget.has(objectId) ? new Prisma.Decimal(dailyBudget.get(objectId)!) : null,
+        date,
+        spend: new Prisma.Decimal(spend),
+        impressions,
+        clicks,
+        reach: int(row['reach']),
+        purchases,
+        purchaseValue: new Prisma.Decimal(purchaseValue),
+      });
+    }
+    const ids = [...campaignIds];
+    for (let index = 0; index < ids.length; index += 200) {
+      await this.prisma.metaAdsInsight.deleteMany({
+        where: {
+          organizationId,
+          adAccountId,
+          level: 'campaign',
+          objectId: { in: ids.slice(index, index + 200) },
+          date: { gte: from, lte: to },
+          gender: { not: '' },
+        },
+      });
+    }
+    for (let index = 0; index < pending.length; index += 500) {
+      await this.prisma.metaAdsInsight.createMany({ data: pending.slice(index, index + 500) });
+    }
+    return pending.length;
+  }
+
+  private async applyObjectives(
+    organizationId: string,
+    from: string,
+    to: string,
+    objectives: Map<string, string>,
+  ): Promise<void> {
+    const groups = new Map<string, string[]>();
+    for (const [id, objective] of objectives) {
+      const list = groups.get(objective) ?? [];
+      list.push(id);
+      groups.set(objective, list);
+    }
+    for (const [objective, ids] of groups) {
+      for (let index = 0; index < ids.length; index += 200) {
+        await this.prisma.metaAdsInsight.updateMany({
+          where: {
+            organizationId,
+            campaignId: { in: ids.slice(index, index + 200) },
+            date: { gte: from, lte: to },
+          },
+          data: { objective },
+        });
+      }
+    }
   }
 
   private async getJson(url: URL): Promise<unknown> {
