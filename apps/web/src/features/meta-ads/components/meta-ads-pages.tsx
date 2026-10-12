@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import type { MetaAdsLevel, MetaAdsRow, MetaAdsSummary } from '@laam/types';
+import type { MetaAdsLevel, MetaAdsListTotals, MetaAdsRow, MetaAdsSummary } from '@laam/types';
 import { AlertTriangle } from 'lucide-react';
 import type { DateRange } from 'react-day-picker';
 
@@ -21,7 +21,9 @@ import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
 } from '@/features/orders/components/create-order/section-layout';
-import { formatUsd } from '@/lib/format';
+import { MetaUsdRateField, useMetaFx } from '@/features/meta-ads/components/meta-fx';
+import { listSummary, MetaAdsSummaryStrip } from '@/features/meta-ads/components/meta-ads-table-summary';
+import { formatCurrency, formatUsd } from '@/lib/format';
 import { rangeFromISO, resolvePresetToRange, toISODateRange } from '@/lib/date-range';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 
@@ -39,10 +41,6 @@ const STATUS_OPTIONS = [
   { value: 'ARCHIVED', label: 'Archived' },
 ];
 
-function money(value: number): string {
-  return formatUsd(value);
-}
-
 function pct(value: number): string {
   return `${value.toFixed(2)}%`;
 }
@@ -51,19 +49,22 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
   const searchParams = useSearchParams();
   const { can } = usePermissions();
   const canSync = can('settings.manage') || can('campaigns.manage_budget');
+  const { rate } = useMetaFx();
+  const money = (value: number) => (rate ? formatCurrency(value * rate) : formatUsd(value));
   const canSetup = can('settings.manage');
-  const defaultRange = toISODateRange(resolvePresetToRange('last_7'));
+  const defaultRange = toISODateRange(resolvePresetToRange('today'));
   const [range, setRange] = React.useState<DateRange | undefined>(() => {
     const from = searchParams.get('from');
     const to = searchParams.get('to');
     if (from && to) return rangeFromISO(from, to);
-    return resolvePresetToRange('last_7');
+    return resolvePresetToRange('today');
   });
   const iso = toISODateRange(range);
   const from = iso?.from ?? '';
   const to = iso?.to ?? '';
   const [summary, setSummary] = React.useState<MetaAdsSummary | null>(null);
   const [rows, setRows] = React.useState<MetaAdsRow[]>([]);
+  const [totals, setTotals] = React.useState<MetaAdsListTotals | null>(null);
   const [total, setTotal] = React.useState(0);
   const [page, setPage] = React.useState(Number(queryParam(searchParams, 'page', '1')) || 1);
   const [pageSize, setPageSize] = React.useState(Number(queryParam(searchParams, 'pageSize', '25')) || 25);
@@ -91,7 +92,7 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
     ],
     (next) => {
       if (next.from && next.to) setRange(rangeFromISO(next.from, next.to));
-      else setRange(resolvePresetToRange('last_7'));
+      else setRange(resolvePresetToRange('today'));
       setQuery(next.q || '');
       setDebounced(next.q || '');
       setStatus(next.status || 'all');
@@ -129,8 +130,10 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
           pageSize,
         });
         setRows(list.items);
+        setTotals(list.totals ?? null);
         setTotal(list.total);
       } else {
+        setTotals(null);
         setRows([]);
         setTotal(0);
       }
@@ -185,13 +188,15 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
             value={range}
             onChange={(next) => next?.from && setRange(next)}
             allowAllTime={false}
-            placeholder="Last 7 days"
+            placeholder="Today"
           />
-          <div className="flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-3">
+            <MetaUsdRateField canEdit={canSync} />
             {canSync ? (
               <MetaAdsSyncButton
                 disabled={!summary?.connected}
                 accounts={summary?.accounts ?? []}
+                lastSyncAt={summary?.lastSyncAt}
                 onSynced={load}
               />
             ) : null}
@@ -294,6 +299,7 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
                 setPage(1);
               }}
             />
+            <MetaAdsSummaryStrip items={listSummary(totals, rate)} />
           </div>
         ) : (
           <p className="text-xs text-muted-foreground">

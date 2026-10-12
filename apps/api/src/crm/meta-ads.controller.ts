@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
+  metaAdsFxSchema,
   metaAdsSyncRequestSchema,
   updateMetaAdsSettingsSchema,
   type MetaAdsLevel,
@@ -35,6 +36,18 @@ export class MetaAdsController {
   @RequirePermissions('settings.manage')
   test(@CurrentUser() user: AuthUserPayload) {
     return this.meta.testConnection(user.organizationId!);
+  }
+
+  @Get('fx')
+  @RequirePermissions('campaigns.view', 'settings.manage', 'settings.view')
+  fx(@CurrentUser() user: AuthUserPayload) {
+    return this.meta.getFx(user.organizationId!);
+  }
+
+  @Put('fx')
+  @RequirePermissions('settings.manage', 'campaigns.manage_budget')
+  saveFx(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+    return this.meta.setFx(user.organizationId!, metaAdsFxSchema.parse(body).usdToBdt);
   }
 
   @Post('sync')

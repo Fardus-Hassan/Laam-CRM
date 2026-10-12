@@ -17,6 +17,8 @@ import { Input } from '@/components/ui/input';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { metaAdsApi } from '@/features/meta-ads/api/meta-ads-api';
 import { buildMetaAdsDashboardColumns } from '@/features/meta-ads/components/meta-ads-dashboard-columns';
+import { MetaUsdRateField, useMetaFx } from '@/features/meta-ads/components/meta-fx';
+import { dashboardSummary, MetaAdsSummaryStrip } from '@/features/meta-ads/components/meta-ads-table-summary';
 import { MetaAdsSyncButton } from '@/features/meta-ads/components/meta-ads-sync-button';
 import { ORDER_CARD_CLASS } from '@/features/orders/components/create-order/section-layout';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
@@ -68,27 +70,25 @@ export function MetaAdsDashboard() {
   const searchParams = useSearchParams();
   const { can } = usePermissions();
   const canSync = can('settings.manage') || can('campaigns.manage_budget');
+  const { rate } = useMetaFx();
   const canSetup = can('settings.manage');
   const initial = presetRange(
     (['today', 'yesterday', '3', '7'].includes(searchParams.get('preset') ?? '')
       ? searchParams.get('preset')
-      : '7') as Exclude<Preset, 'custom'>,
+      : 'today') as Exclude<Preset, 'custom'>,
   );
+  const initialCompare = presetRange('yesterday');
   const [preset, setPreset] = React.useState<Preset>(
-    (queryParam(searchParams, 'preset', '7') as Preset) || '7',
+    (queryParam(searchParams, 'preset', 'today') as Preset) || 'today',
   );
   const [comparePreset, setComparePreset] = React.useState<Preset>(
-    (queryParam(searchParams, 'comparePreset', 'custom') as Preset) || 'custom',
+    (queryParam(searchParams, 'comparePreset', 'yesterday') as Preset) || 'yesterday',
   );
   const [from, setFrom] = React.useState(queryParam(searchParams, 'from', initial.from));
   const [to, setTo] = React.useState(queryParam(searchParams, 'to', initial.to));
-  const defaultCompare = previousRange(
-    queryParam(searchParams, 'from', initial.from),
-    queryParam(searchParams, 'to', initial.to),
-  );
   const [compare, setCompare] = React.useState({
-    from: queryParam(searchParams, 'compareFrom', defaultCompare.from),
-    to: queryParam(searchParams, 'compareTo', defaultCompare.to),
+    from: queryParam(searchParams, 'compareFrom', initialCompare.from),
+    to: queryParam(searchParams, 'compareTo', initialCompare.to),
   });
   const [accounts, setAccounts] = React.useState<string[]>(
     queryParam(searchParams, 'accounts')
@@ -126,7 +126,7 @@ export function MetaAdsDashboard() {
           locations,
           status: status === 'all' ? undefined : status,
           cprOp: cpr.trim() ? cprOp : undefined,
-          cpr: cpr.trim() ? Number(cpr) : undefined,
+          cpr: cpr.trim() ? Number(cpr) / (rate && rate > 0 ? rate : 1) : undefined,
         }),
       );
     } catch (err) {
@@ -134,22 +134,22 @@ export function MetaAdsDashboard() {
     } finally {
       setLoading(false);
     }
-  }, [from, to, compare.from, compare.to, accounts, locations, status, cprOp, cpr]);
+  }, [from, to, compare.from, compare.to, accounts, locations, status, cprOp, cpr, rate]);
 
   React.useEffect(() => {
     void load();
   }, [load]);
 
-  const defaultWindow = presetRange('7');
-  const autoCompare = previousRange(from, to);
+  const defaultWindow = presetRange('today');
+  const defaultCompareWindow = presetRange('yesterday');
   usePersistQuery(
     [
-      { key: 'preset', value: preset, omit: '7' },
+      { key: 'preset', value: preset, omit: 'today' },
       { key: 'from', value: from, omit: defaultWindow.from },
       { key: 'to', value: to, omit: defaultWindow.to },
-      { key: 'comparePreset', value: comparePreset, omit: 'custom' },
-      { key: 'compareFrom', value: compare.from, omit: autoCompare.from },
-      { key: 'compareTo', value: compare.to, omit: autoCompare.to },
+      { key: 'comparePreset', value: comparePreset, omit: 'yesterday' },
+      { key: 'compareFrom', value: compare.from, omit: defaultCompareWindow.from },
+      { key: 'compareTo', value: compare.to, omit: defaultCompareWindow.to },
       { key: 'accounts', value: accounts.join(',') },
       { key: 'locations', value: locations.join(',') },
       { key: 'status', value: status, omit: 'all' },
@@ -157,13 +157,15 @@ export function MetaAdsDashboard() {
       { key: 'cpr', value: cpr },
     ],
     (next) => {
-      setPreset((next.preset || '7') as Preset);
-      setComparePreset((next.comparePreset || 'custom') as Preset);
-      if (next.from) setFrom(next.from);
-      if (next.to) setTo(next.to);
+      setPreset((next.preset || 'today') as Preset);
+      setComparePreset((next.comparePreset || 'yesterday') as Preset);
+      const today = presetRange('today');
+      const yesterday = presetRange('yesterday');
+      setFrom(next.from || today.from);
+      setTo(next.to || today.to);
       setCompare({
-        from: next.compareFrom || previousRange(next.from || from, next.to || to).from,
-        to: next.compareTo || previousRange(next.from || from, next.to || to).to,
+        from: next.compareFrom || yesterday.from,
+        to: next.compareTo || yesterday.to,
       });
       setAccounts(next.accounts ? next.accounts.split(',').filter(Boolean) : []);
       setLocations(next.locations ? next.locations.split(',').filter(Boolean) : []);
@@ -224,15 +226,17 @@ export function MetaAdsDashboard() {
           <Button type="button" size="sm" variant="outline" asChild>
             <Link href="/dashboard/ads/ads">Ads</Link>
           </Button>
-          {canSync ? (
-            <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-3">
+            <MetaUsdRateField canEdit={canSync} />
+            {canSync ? (
               <MetaAdsSyncButton
                 disabled={!data?.connected}
                 accounts={data?.accounts ?? []}
+                lastSyncAt={data?.lastSyncAt}
                 onSynced={load}
               />
-            </div>
-          ) : null}
+            ) : null}
+          </div>
         </div>
 
         <Card className={ORDER_CARD_CLASS}>
@@ -353,6 +357,7 @@ export function MetaAdsDashboard() {
           onPageChange={paged.setPage}
           onPageSizeChange={paged.setPageSize}
         />
+        <MetaAdsSummaryStrip items={dashboardSummary(rows, rate)} />
       </div>
     </PageShell>
   );

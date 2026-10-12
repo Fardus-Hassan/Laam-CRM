@@ -3,12 +3,12 @@ import type { MetaAdsDashboardRow } from '@laam/types';
 import type { CrmColumnDef } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
 import { MetaAdsMetricCell } from '@/features/meta-ads/components/meta-ads-metric-cell';
-import { formatUsd } from '@/lib/format';
+import { MetaUsdAmount, MetaUsdText } from '@/features/meta-ads/components/meta-fx';
 
 function metricColumn(
   id: 'purchases' | 'costPerPurchase' | 'spend' | 'purchaseValue' | 'roas' | 'ctr' | 'cpm',
   label: string,
-  options?: { money?: boolean; suffix?: string; size?: number },
+  options?: { money?: boolean; suffix?: string; size?: number; lowerIsBetter?: boolean },
 ): CrmColumnDef<MetaAdsDashboardRow> {
   return {
     id,
@@ -18,15 +18,23 @@ function metricColumn(
     size: options?.size ?? 130,
     minSize: 110,
     meta: { label, cellClassName: 'text-right', headerClassName: 'text-right' },
-    cell: ({ row }) => (
-      <MetaAdsMetricCell
-        money={options?.money}
-        suffix={options?.suffix}
-        value={row.original[id]}
-        compare={row.original.compare[id]}
-        change={row.original.change[id]}
-      />
-    ),
+    cell: ({ row }) =>
+      options?.money ? (
+        <MetaUsdAmount
+          lowerIsBetter={options.lowerIsBetter}
+          value={row.original[id]}
+          compare={row.original.compare[id]}
+          change={row.original.change[id]}
+        />
+      ) : (
+        <MetaAdsMetricCell
+          suffix={options?.suffix}
+          lowerIsBetter={options?.lowerIsBetter}
+          value={row.original[id]}
+          compare={row.original.compare[id]}
+          change={row.original.change[id]}
+        />
+      ),
   };
 }
 
@@ -63,12 +71,12 @@ export function buildMetaAdsDashboardColumns(): CrmColumnDef<MetaAdsDashboardRow
       ),
     },
     metricColumn('purchases', 'Purchase', { size: 120 }),
-    metricColumn('costPerPurchase', 'Cost / purchase', { money: true, size: 150 }),
+    metricColumn('costPerPurchase', 'Cost / purchase', { money: true, size: 150, lowerIsBetter: true }),
     metricColumn('spend', 'Spend', { money: true }),
     metricColumn('purchaseValue', 'Purchase value', { money: true, size: 150 }),
     metricColumn('roas', 'ROAS', { size: 110 }),
     metricColumn('ctr', 'CTR', { suffix: '%', size: 110 }),
-    metricColumn('cpm', 'CPM', { money: true, size: 120 }),
+    metricColumn('cpm', 'CPM', { money: true, size: 120, lowerIsBetter: true }),
     {
       id: 'status',
       accessorKey: 'status',
@@ -94,7 +102,14 @@ export function buildMetaAdsDashboardColumns(): CrmColumnDef<MetaAdsDashboardRow
       meta: { label: 'Daily budget', cellClassName: 'text-right', headerClassName: 'text-right' },
       cell: ({ row }) => (
         <div className="text-right tabular-nums">
-          {row.original.dailyBudget == null ? '—' : `${formatUsd(row.original.dailyBudget)}/day`}
+          {row.original.dailyBudget == null ? (
+            '—'
+          ) : (
+            <>
+              <MetaUsdText value={row.original.dailyBudget} />
+              /day
+            </>
+          )}
         </div>
       ),
     },

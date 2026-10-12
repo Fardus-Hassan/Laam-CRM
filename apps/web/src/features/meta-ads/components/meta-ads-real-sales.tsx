@@ -17,6 +17,8 @@ import { Input } from '@/components/ui/input';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { metaAdsApi } from '@/features/meta-ads/api/meta-ads-api';
 import { buildMetaAdsRealSalesColumns } from '@/features/meta-ads/components/meta-ads-real-sales-columns';
+import { MetaUsdRateField, useMetaFx } from '@/features/meta-ads/components/meta-fx';
+import { MetaAdsSummaryStrip, realSalesSummary } from '@/features/meta-ads/components/meta-ads-table-summary';
 import { MetaAdsSyncButton } from '@/features/meta-ads/components/meta-ads-sync-button';
 import { ORDER_CARD_CLASS } from '@/features/orders/components/create-order/section-layout';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
@@ -67,26 +69,24 @@ function previousRange(from: string, to: string): { from: string; to: string } {
 export function MetaAdsRealSalesPage() {
   const { can } = usePermissions();
   const canSync = can('settings.manage') || can('campaigns.manage_budget');
+  const { rate } = useMetaFx();
   const searchParams = useSearchParams();
   const namedPreset = (['today', 'yesterday', '3', '7'].includes(searchParams.get('preset') ?? '')
     ? searchParams.get('preset')
-    : '7') as Exclude<Preset, 'custom'>;
+    : 'today') as Exclude<Preset, 'custom'>;
   const initial = presetRange(namedPreset);
+  const initialCompare = presetRange('yesterday');
   const [preset, setPreset] = React.useState<Preset>(
-    (queryParam(searchParams, 'preset', '7') as Preset) || '7',
+    (queryParam(searchParams, 'preset', 'today') as Preset) || 'today',
   );
   const [comparePreset, setComparePreset] = React.useState<Preset>(
-    (queryParam(searchParams, 'comparePreset', 'custom') as Preset) || 'custom',
+    (queryParam(searchParams, 'comparePreset', 'yesterday') as Preset) || 'yesterday',
   );
   const [from, setFrom] = React.useState(queryParam(searchParams, 'from', initial.from));
   const [to, setTo] = React.useState(queryParam(searchParams, 'to', initial.to));
-  const defaultCompare = previousRange(
-    queryParam(searchParams, 'from', initial.from),
-    queryParam(searchParams, 'to', initial.to),
-  );
   const [compare, setCompare] = React.useState({
-    from: queryParam(searchParams, 'compareFrom', defaultCompare.from),
-    to: queryParam(searchParams, 'compareTo', defaultCompare.to),
+    from: queryParam(searchParams, 'compareFrom', initialCompare.from),
+    to: queryParam(searchParams, 'compareTo', initialCompare.to),
   });
   const [accounts, setAccounts] = React.useState<string[]>(
     queryParam(searchParams, 'accounts').split(',').map((part) => part.trim()).filter(Boolean),
@@ -118,7 +118,7 @@ export function MetaAdsRealSalesPage() {
           districts,
           status: status === 'all' ? undefined : status,
           cprOp: cpr.trim() ? cprOp : undefined,
-          cpr: cpr.trim() ? Number(cpr) : undefined,
+          cpr: cpr.trim() ? Number(cpr) / (rate && rate > 0 ? rate : 1) : undefined,
         }),
       );
     } catch (err) {
@@ -126,22 +126,22 @@ export function MetaAdsRealSalesPage() {
     } finally {
       setLoading(false);
     }
-  }, [from, to, compare.from, compare.to, accounts, districts, status, cprOp, cpr]);
+  }, [from, to, compare.from, compare.to, accounts, districts, status, cprOp, cpr, rate]);
 
   React.useEffect(() => {
     void load();
   }, [load]);
 
-  const defaultWindow = presetRange('7');
-  const autoCompare = previousRange(from, to);
+  const defaultWindow = presetRange('today');
+  const defaultCompareWindow = presetRange('yesterday');
   usePersistQuery(
     [
-      { key: 'preset', value: preset, omit: '7' },
+      { key: 'preset', value: preset, omit: 'today' },
       { key: 'from', value: from, omit: defaultWindow.from },
       { key: 'to', value: to, omit: defaultWindow.to },
-      { key: 'comparePreset', value: comparePreset, omit: 'custom' },
-      { key: 'compareFrom', value: compare.from, omit: autoCompare.from },
-      { key: 'compareTo', value: compare.to, omit: autoCompare.to },
+      { key: 'comparePreset', value: comparePreset, omit: 'yesterday' },
+      { key: 'compareFrom', value: compare.from, omit: defaultCompareWindow.from },
+      { key: 'compareTo', value: compare.to, omit: defaultCompareWindow.to },
       { key: 'accounts', value: accounts.join(',') },
       { key: 'districts', value: districts.join(',') },
       { key: 'status', value: status, omit: 'all' },
@@ -149,13 +149,15 @@ export function MetaAdsRealSalesPage() {
       { key: 'cpr', value: cpr },
     ],
     (next) => {
-      setPreset((next.preset || '7') as Preset);
-      setComparePreset((next.comparePreset || 'custom') as Preset);
-      if (next.from) setFrom(next.from);
-      if (next.to) setTo(next.to);
+      setPreset((next.preset || 'today') as Preset);
+      setComparePreset((next.comparePreset || 'yesterday') as Preset);
+      const today = presetRange('today');
+      const yesterday = presetRange('yesterday');
+      setFrom(next.from || today.from);
+      setTo(next.to || today.to);
       setCompare({
-        from: next.compareFrom || previousRange(next.from || from, next.to || to).from,
-        to: next.compareTo || previousRange(next.from || from, next.to || to).to,
+        from: next.compareFrom || yesterday.from,
+        to: next.compareTo || yesterday.to,
       });
       setAccounts(next.accounts ? next.accounts.split(',').filter(Boolean) : []);
       setDistricts(next.districts ? next.districts.split(',').filter(Boolean) : []);
@@ -215,15 +217,17 @@ export function MetaAdsRealSalesPage() {
           <Button type="button" size="sm" variant="outline" asChild>
             <Link href="/dashboard/ads">Meta Ads</Link>
           </Button>
-          {canSync ? (
-            <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-3">
+            <MetaUsdRateField canEdit={canSync} />
+            {canSync ? (
               <MetaAdsSyncButton
                 disabled={!data?.connected}
                 accounts={data?.accounts ?? []}
+                lastSyncAt={data?.lastSyncAt}
                 onSynced={load}
               />
-            </div>
-          ) : null}
+            ) : null}
+          </div>
         </div>
         <p className="text-xs text-muted-foreground">
           CRM orders match when the UTM campaign or UTM id is the Meta campaign id. Meta orders
@@ -334,6 +338,7 @@ export function MetaAdsRealSalesPage() {
           onPageChange={paged.setPage}
           onPageSizeChange={paged.setPageSize}
         />
+        <MetaAdsSummaryStrip items={realSalesSummary(rows, rate)} />
       </div>
     </PageShell>
   );

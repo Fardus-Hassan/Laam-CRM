@@ -10,6 +10,7 @@ export function MetaAdsMetricCell({
   money,
   currency = 'usd',
   suffix,
+  lowerIsBetter = false,
 }: {
   value: number;
   compare: number;
@@ -17,21 +18,25 @@ export function MetaAdsMetricCell({
   money?: boolean;
   currency?: 'usd' | 'bdt';
   suffix?: string;
+  /** Cost metrics: a rise is worse, a drop is better. */
+  lowerIsBetter?: boolean;
 }) {
   const format = currency === 'bdt' ? formatCurrency : formatUsd;
   const text = money ? format(value) : `${value.toLocaleString()}${suffix ?? ''}`;
   const previous = money ? format(compare) : `${compare.toLocaleString()}${suffix ?? ''}`;
   const up = (change ?? 0) > 0;
   const down = (change ?? 0) < 0;
+  const improved = lowerIsBetter ? down : up;
+  const worsened = lowerIsBetter ? up : down;
   return (
     <div className="text-right">
       <div className="tabular-nums">{text}</div>
       <div
         className={cn(
           'text-[11px] tabular-nums',
-          up && 'text-emerald-600 dark:text-emerald-400',
-          down && 'text-red-600 dark:text-red-400',
-          !up && !down && 'text-muted-foreground',
+          improved && 'text-emerald-600 dark:text-emerald-400',
+          worsened && 'text-red-600 dark:text-red-400',
+          !improved && !worsened && 'text-muted-foreground',
         )}
       >
         vs {previous}
