@@ -70,7 +70,7 @@ export function MetaAdsDashboard() {
   const searchParams = useSearchParams();
   const { can } = usePermissions();
   const canSync = can('settings.manage') || can('campaigns.manage_budget');
-  const { rate } = useMetaFx();
+  const { rate, displayRate, currency } = useMetaFx();
   const canSetup = can('settings.manage');
   const initial = presetRange(
     (['today', 'yesterday', '3', '7'].includes(searchParams.get('preset') ?? '')
@@ -126,7 +126,9 @@ export function MetaAdsDashboard() {
           locations,
           status: status === 'all' ? undefined : status,
           cprOp: cpr.trim() ? cprOp : undefined,
-          cpr: cpr.trim() ? Number(cpr) / (rate && rate > 0 ? rate : 1) : undefined,
+          cpr: cpr.trim()
+            ? Number(cpr) / (currency === 'bdt' && rate && rate > 0 ? rate : 1)
+            : undefined,
         }),
       );
     } catch (err) {
@@ -134,7 +136,7 @@ export function MetaAdsDashboard() {
     } finally {
       setLoading(false);
     }
-  }, [from, to, compare.from, compare.to, accounts, locations, status, cprOp, cpr, rate]);
+  }, [from, to, compare.from, compare.to, accounts, locations, status, cprOp, cpr, rate, currency]);
 
   React.useEffect(() => {
     void load();
@@ -357,7 +359,7 @@ export function MetaAdsDashboard() {
           onPageChange={paged.setPage}
           onPageSizeChange={paged.setPageSize}
         />
-        <MetaAdsSummaryStrip items={dashboardSummary(rows, rate)} />
+        <MetaAdsSummaryStrip items={dashboardSummary(rows, displayRate)} />
       </div>
     </PageShell>
   );

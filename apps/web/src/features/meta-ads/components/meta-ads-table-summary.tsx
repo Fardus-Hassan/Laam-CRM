@@ -54,13 +54,17 @@ export function dashboardSummary(rows: MetaAdsDashboardRow[], rate: number | nul
   ];
 }
 
-export function realSalesSummary(rows: MetaAdsRealSalesRow[], rate: number | null): CrmSummaryItem[] {
+export function realSalesSummary(
+  rows: MetaAdsRealSalesRow[],
+  displayRate: number | null,
+  savedRate: number | null,
+): CrmSummaryItem[] {
   const orders = rows.reduce((sum, row) => sum + row.orders, 0);
   const metaOrders = rows.reduce((sum, row) => sum + row.metaOrders, 0);
   const submitted = rows.reduce((sum, row) => sum + row.courierSubmitted, 0);
   const submittedAmount = rows.reduce((sum, row) => sum + row.courierSubmittedAmount, 0);
   const spend = rows.reduce((sum, row) => sum + row.spend, 0);
-  const spendTaka = rate && rate > 0 ? spend * rate : null;
+  const spendTaka = savedRate && savedRate > 0 ? spend * savedRate : null;
   return [
     { id: 'count', label: 'Campaigns', value: String(rows.length), hint: 'Total' },
     { id: 'orders', label: 'CRM orders', value: orders.toLocaleString(), hint: 'Total' },
@@ -72,11 +76,11 @@ export function realSalesSummary(rows: MetaAdsRealSalesRow[], rate: number | nul
       value: formatCurrency(submittedAmount),
       hint: 'Total',
     },
-    { id: 'spend', label: 'Spend', value: money(spend, rate), hint: 'Total' },
+    { id: 'spend', label: 'Spend', value: money(spend, displayRate), hint: 'Total' },
     {
       id: 'cost',
-      label: 'Cost / submitted',
-      value: submitted ? money(spend / submitted, rate) : '—',
+      label: 'Real CPR',
+      value: submitted ? money(spend / submitted, displayRate) : '—',
       hint: 'Total spend ÷ submitted',
     },
     {

@@ -69,7 +69,7 @@ function previousRange(from: string, to: string): { from: string; to: string } {
 export function MetaAdsRealSalesPage() {
   const { can } = usePermissions();
   const canSync = can('settings.manage') || can('campaigns.manage_budget');
-  const { rate } = useMetaFx();
+  const { rate, displayRate, currency } = useMetaFx();
   const searchParams = useSearchParams();
   const namedPreset = (['today', 'yesterday', '3', '7'].includes(searchParams.get('preset') ?? '')
     ? searchParams.get('preset')
@@ -118,7 +118,9 @@ export function MetaAdsRealSalesPage() {
           districts,
           status: status === 'all' ? undefined : status,
           cprOp: cpr.trim() ? cprOp : undefined,
-          cpr: cpr.trim() ? Number(cpr) / (rate && rate > 0 ? rate : 1) : undefined,
+          cpr: cpr.trim()
+            ? Number(cpr) / (currency === 'bdt' && rate && rate > 0 ? rate : 1)
+            : undefined,
         }),
       );
     } catch (err) {
@@ -126,7 +128,7 @@ export function MetaAdsRealSalesPage() {
     } finally {
       setLoading(false);
     }
-  }, [from, to, compare.from, compare.to, accounts, districts, status, cprOp, cpr, rate]);
+  }, [from, to, compare.from, compare.to, accounts, districts, status, cprOp, cpr, rate, currency]);
 
   React.useEffect(() => {
     void load();
@@ -308,7 +310,7 @@ export function MetaAdsRealSalesPage() {
               </div>
               <Input
                 inputMode="decimal"
-                placeholder="Cost / courier order"
+                placeholder="Real CPR"
                 value={cpr}
                 onChange={(event) => setCpr(event.target.value)}
               />
@@ -338,7 +340,7 @@ export function MetaAdsRealSalesPage() {
           onPageChange={paged.setPage}
           onPageSizeChange={paged.setPageSize}
         />
-        <MetaAdsSummaryStrip items={realSalesSummary(rows, rate)} />
+        <MetaAdsSummaryStrip items={realSalesSummary(rows, displayRate, rate)} />
       </div>
     </PageShell>
   );

@@ -107,7 +107,7 @@ export function buildMetaAdsRealSalesColumns(): CrmColumnDef<MetaAdsRealSalesRow
     metricColumn('courierSubmitted', 'Courier submitted', { size: 160 }),
     metricColumn('courierSubmittedAmount', 'Submitted amount', { money: true, currency: 'bdt', size: 160 }),
     metricColumn('spend', 'Spend', { money: true }),
-    metricColumn('costPerPurchase', 'Cost / submitted', { money: true, size: 160, lowerIsBetter: true }),
+    metricColumn('costPerPurchase', 'Real CPR', { money: true, size: 160, lowerIsBetter: true }),
     {
       id: 'roas',
       accessorFn: (row) => row.roas,
