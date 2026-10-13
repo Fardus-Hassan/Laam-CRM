@@ -16,6 +16,7 @@ import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { metaAdsApi } from '@/features/meta-ads/api/meta-ads-api';
 import { buildMetaAdsListColumns } from '@/features/meta-ads/components/meta-ads-list-columns';
 import { MetaAdsSyncButton } from '@/features/meta-ads/components/meta-ads-sync-button';
+import { MetaAdsTabs } from '@/features/meta-ads/components/meta-ads-tabs';
 import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
@@ -34,13 +35,6 @@ import {
   type MetaPeriodPreset,
 } from '@/features/meta-ads/components/meta-ads-period';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
-
-const TABS: Array<{ level: MetaAdsLevel | 'overview'; label: string; href: string }> = [
-  { level: 'overview', label: 'Overview', href: '/dashboard/ads' },
-  { level: 'campaign', label: 'Campaigns', href: '/dashboard/ads/campaigns' },
-  { level: 'adset', label: 'Ad sets', href: '/dashboard/ads/ad-sets' },
-  { level: 'ad', label: 'Ads', href: '/dashboard/ads/ads' },
-];
 
 const STATUS_OPTIONS = [
   { value: 'all', label: 'All statuses' },
@@ -225,33 +219,17 @@ export function MetaAdsPage({ level }: { level: MetaAdsLevel | 'overview' }) {
     >
       <div className={ORDER_PAGE_GAP}>
         <MetaAdsSummaryStrip items={listSummary(totals, displayRate)} />
-        <div className="flex flex-wrap items-center gap-2">
-          {TABS.map((tab) => (
-            <Button
-              key={tab.href}
-              type="button"
-              size="sm"
-              variant={tab.level === level ? 'default' : 'outline'}
-              asChild
-            >
-              <Link href={tab.href}>{tab.label}</Link>
-            </Button>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="ml-auto flex items-center gap-3">
-            <MetaUsdRateField canEdit={canSync} />
-            {canSync ? (
-              <MetaAdsSyncButton
-                disabled={!summary?.connected}
-                accounts={summary?.accounts ?? []}
-                lastSyncAt={summary?.lastSyncAt}
-                onSynced={load}
-              />
-            ) : null}
-          </div>
-        </div>
+        <MetaAdsTabs active={level}>
+          <MetaUsdRateField canEdit={canSync} />
+          {canSync ? (
+            <MetaAdsSyncButton
+              disabled={!summary?.connected}
+              accounts={summary?.accounts ?? []}
+              lastSyncAt={summary?.lastSyncAt}
+              onSynced={load}
+            />
+          ) : null}
+        </MetaAdsTabs>
 
         <Card className={ORDER_CARD_CLASS}>
           <CardContent className="space-y-3 p-3">
