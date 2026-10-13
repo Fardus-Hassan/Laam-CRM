@@ -358,6 +358,11 @@ export function buildDefaultSidebarNavLayout(
       ['tiktok-ads-campaigns'],
       ['tiktok-ads-adgroups'],
       ['tiktok-ads-ads'],
+      ['google-ads-overview'],
+      ['google-ads-real-sales'],
+      ['google-ads-campaigns'],
+      ['google-ads-adgroups'],
+      ['google-ads-ads'],
       ['campaigns-active'],
       ['campaigns-budget'],
       ['campaigns-landing'],
@@ -426,6 +431,11 @@ const SEEDED_NAV_PLACEMENTS: {
   { id: 'tiktok-ads-campaigns', folderId: 'folder:marketing', afterIds: ['tiktok-ads-real-sales'] },
   { id: 'tiktok-ads-adgroups', folderId: 'folder:marketing', afterIds: ['tiktok-ads-campaigns'] },
   { id: 'tiktok-ads-ads', folderId: 'folder:marketing', afterIds: ['tiktok-ads-adgroups'] },
+  { id: 'google-ads-overview', folderId: 'folder:marketing', afterIds: ['tiktok-ads-ads'] },
+  { id: 'google-ads-real-sales', folderId: 'folder:marketing', afterIds: ['google-ads-overview'] },
+  { id: 'google-ads-campaigns', folderId: 'folder:marketing', afterIds: ['google-ads-real-sales'] },
+  { id: 'google-ads-adgroups', folderId: 'folder:marketing', afterIds: ['google-ads-campaigns'] },
+  { id: 'google-ads-ads', folderId: 'folder:marketing', afterIds: ['google-ads-adgroups'] },
 ];
 
 function applySeededPlacements(

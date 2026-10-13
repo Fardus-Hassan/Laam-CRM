@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { metaAdsApi } from '@/features/meta-ads/api/meta-ads-api';
+import { AdsConnectGuide, META_CONNECT_STEPS } from '@/features/settings/components/ads-connect-guide';
 import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
@@ -21,13 +22,6 @@ import {
 } from '@/features/orders/components/create-order/section-layout';
 import { formatDateTime } from '@/lib/format';
 
-const STEPS = [
-  'Business settings → Accounts → Ad accounts: copy each numeric Ad Account ID.',
-  'developers.facebook.com → Create App (type Business) and attach it to the Business Manager.',
-  'Business settings → Users → System users → Generate token. Permission: ads_read. Expiry: Never.',
-  'Paste the token here. It is stored encrypted and is never shown again.',
-  'Optional, for the next step: Events Manager → Pixel ID and Conversions API token.',
-];
 
 export function MetaIntegrationSettingsPage() {
   const [settings, setSettings] = React.useState<MetaAdsSettings | null>(null);
@@ -143,18 +137,7 @@ export function MetaIntegrationSettingsPage() {
             Integrations
           </Link>
         </Button>
-        <Card className={ORDER_CARD_CLASS}>
-          <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-            <CardTitle className="text-base">Where to get each value</CardTitle>
-          </CardHeader>
-          <CardContent className={ORDER_SECTION_BODY_CLASS}>
-            <ol className="list-decimal space-y-1.5 pl-4 text-sm text-muted-foreground">
-              {STEPS.map((step) => (
-                <li key={step}>{step}</li>
-              ))}
-            </ol>
-          </CardContent>
-        </Card>
+        <AdsConnectGuide steps={META_CONNECT_STEPS} />
 
         <Card className={ORDER_CARD_CLASS}>
           <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
