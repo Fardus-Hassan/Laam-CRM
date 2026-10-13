@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { tiktokAdsApi } from '@/features/tiktok-ads/api/tiktok-ads-api';
+import { AdsConnectGuide, TIKTOK_CONNECT_STEPS } from '@/features/settings/components/ads-connect-guide';
 import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
@@ -21,13 +22,6 @@ import {
 } from '@/features/orders/components/create-order/section-layout';
 import { formatDateTime } from '@/lib/format';
 
-const STEPS = [
-  'TikTok Ads Manager → the account number under the advertiser name. That is the advertiser id.',
-  'TikTok for Business → developer app → Marketing API. Permission: Reporting and Ads management read.',
-  'Generate a long-lived access token for that advertiser.',
-  'Paste the token here. It is stored encrypted and is never shown again.',
-  'Set the account currency. USD uses the Marketing $1 rate. BDT is already taka.',
-];
 
 export function TikTokIntegrationSettingsPage() {
   const [settings, setSettings] = React.useState<TikTokAdsSettings | null>(null);
@@ -101,18 +95,7 @@ export function TikTokIntegrationSettingsPage() {
             Integrations
           </Link>
         </Button>
-        <Card className={ORDER_CARD_CLASS}>
-          <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-            <CardTitle className="text-sm">How to connect</CardTitle>
-          </CardHeader>
-          <CardContent className={ORDER_SECTION_BODY_CLASS}>
-            <ol className="list-decimal space-y-1 pl-4 text-xs text-muted-foreground">
-              {STEPS.map((step) => (
-                <li key={step}>{step}</li>
-              ))}
-            </ol>
-          </CardContent>
-        </Card>
+        <AdsConnectGuide steps={TIKTOK_CONNECT_STEPS} />
         <Card className={ORDER_CARD_CLASS}>
           <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
             <CardTitle className="text-sm">Connection</CardTitle>

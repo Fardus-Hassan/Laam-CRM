@@ -81,6 +81,9 @@ import { MetaAdsService } from './meta-ads.service';
 import { TikTokAdsController } from './tiktok-ads.controller';
 import { TikTokAdsService } from './tiktok-ads.service';
 import { TikTokAdsSyncService } from './tiktok-ads-sync.service';
+import { GoogleAdsController } from './google-ads.controller';
+import { GoogleAdsService } from './google-ads.service';
+import { GoogleAdsSyncService } from './google-ads-sync.service';
 import { MetaCapiService } from './meta-capi.service';
 import { MetaAdsSyncService } from './meta-ads-sync.service';
 import { CampaignsService } from './campaigns.service';
@@ -164,6 +167,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     CampaignsController,
     MetaAdsController,
     TikTokAdsController,
+    GoogleAdsController,
     AutomationsController,
     SupportController,
     BillingController,
@@ -194,6 +198,8 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     MetaAdsService,
     TikTokAdsService,
     TikTokAdsSyncService,
+    GoogleAdsService,
+    GoogleAdsSyncService,
     MetaCapiService,
     MetaAdsSyncService,
     AutomationsService,

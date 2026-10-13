@@ -162,6 +162,36 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
               permissions: pv('campaigns.view'),
             },
             {
+              id: 'google-ads-overview',
+              title: 'Google overview',
+              url: '/dashboard/ads/google',
+              permissions: pv('campaigns.view'),
+            },
+            {
+              id: 'google-ads-real-sales',
+              title: 'Google real sales',
+              url: '/dashboard/ads/google/real-sales',
+              permissions: pv('campaigns.view'),
+            },
+            {
+              id: 'google-ads-campaigns',
+              title: 'Google campaigns',
+              url: '/dashboard/ads/google/campaigns',
+              permissions: pv('campaigns.view'),
+            },
+            {
+              id: 'google-ads-adgroups',
+              title: 'Google ad groups',
+              url: '/dashboard/ads/google/ad-groups',
+              permissions: pv('campaigns.view'),
+            },
+            {
+              id: 'google-ads-ads',
+              title: 'Google ads',
+              url: '/dashboard/ads/google/ads',
+              permissions: pv('campaigns.view'),
+            },
+            {
               id: 'campaigns-active',
               title: 'Campaigns',
               url: '/dashboard/campaigns',

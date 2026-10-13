@@ -2,6 +2,10 @@
  * Local sample TikTok rows so the pages can be opened before a real token exists.
  * Does not run in production. Safe to run again: it replaces only advertiser id "sample".
  */
+if (process.env.NODE_ENV === 'production') {
+  console.error('Sample seed is local only');
+  process.exit(1);
+}
 import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();

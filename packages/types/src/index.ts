@@ -56,4 +56,5 @@ export * from './lib/payroll.js';
 export * from './lib/ppc.js';
 export * from './lib/meta-ads.js';
 export * from './lib/tiktok-ads.js';
+export * from './lib/google-ads.js';
 export * from './lib/address-location.js';
