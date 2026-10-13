@@ -15,6 +15,16 @@ import {
 } from '@/features/orders/components/shared/courier-tracking-dialog';
 import { cn } from '@/lib/utils';
 
+function formatCourierStatus(value: string): string {
+  if (!value.includes('_')) return value;
+  const match = value.match(/^(Pathao|Carrybee)\s*-\s*(.*)$/i);
+  const prefix = match?.[1];
+  const rest = match?.[2] ?? value;
+  const words = rest.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  const titled = words.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+  return prefix ? `${prefix} - ${titled}` : titled;
+}
+
 function toLocalBdPhone(raw: string): string {
   const digits = raw.replace(/\D/g, '');
   if (digits.startsWith('880')) return `0${digits.slice(3)}`;
@@ -64,7 +74,7 @@ export function CourierConsignmentInline({
       <p
         className={cn('truncate text-[10px] text-muted-foreground', className)}
       >
-        {[rawProvider, courierStatus].filter(Boolean).join(' · ')}
+        {[rawProvider, courierStatus ? formatCourierStatus(courierStatus) : ''].filter(Boolean).join(' · ')}
       </p>
     );
   }
@@ -136,9 +146,9 @@ export function CourierConsignmentInline({
       {courierStatus ? (
         <p
           className="truncate text-[10px] text-muted-foreground"
-          title={courierStatus}
+          title={formatCourierStatus(courierStatus)}
         >
-          {courierStatus}
+          {formatCourierStatus(courierStatus)}
         </p>
       ) : null}
     </div>

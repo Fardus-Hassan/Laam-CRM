@@ -135,12 +135,26 @@ export function OrderListShell({ queue }: OrderListShellProps) {
         params.set('page', String(page));
         params.set('pageSize', String(pageSize));
         // `status` belongs to the queue. All Orders keeps its own filter in `orderStatus`.
-        if (queue.kind === 'all') {
+        if (queue.courierFilter) {
           params.delete('status');
+          params.set('courier', queue.courierFilter.provider);
+          params.set('courierStatusSlug', queue.courierFilter.slug);
+          if (queue.parentSlug && !pathname.includes('/queues/')) {
+            params.set('tabParent', queue.parentSlug);
+          } else {
+            params.delete('tabParent');
+          }
+        } else if (queue.kind === 'all') {
+          params.delete('status');
+          params.delete('tabParent');
         } else if (queue.statusFilter) {
           params.set('status', queue.statusFilter);
+          params.delete('courier');
+          params.delete('courierStatusSlug');
+          params.delete('tabParent');
         } else {
           params.delete('status');
+          params.delete('tabParent');
         }
       },
     });
@@ -151,14 +165,16 @@ export function OrderListShell({ queue }: OrderListShellProps) {
     page,
     pageSize,
     pathname,
+    queue.courierFilter,
     queue.kind,
+    queue.parentSlug,
     queue.statusFilter,
     router,
     searchParamsKey,
   ]);
 
   const listFilters: OrderListFilters = {
-    status: queue.statusFilter ?? filters.status,
+    status: queue.courierFilter ? undefined : (queue.statusFilter ?? filters.status),
     search: debouncedSearch || undefined,
     source: filters.source,
     employee: filters.employee,
@@ -174,8 +190,8 @@ export function OrderListShell({ queue }: OrderListShellProps) {
       ? undefined
       : filters.recoveredFromIncomplete,
     paymentStatus: filters.paymentStatus,
-    courier: filters.courier,
-    courierStatusSlug: filters.courierStatusSlug,
+    courier: queue.courierFilter?.provider ?? filters.courier,
+    courierStatusSlug: queue.courierFilter?.slug ?? filters.courierStatusSlug,
     product: filters.product,
     productId: filters.productId,
     amountMin: filters.amountMin,
@@ -367,11 +383,8 @@ export function OrderListShell({ queue }: OrderListShellProps) {
           />
         ) : null}
 
-        {queue.childStatusSlugs?.length ? (
-          <OrderQueueTabs
-            childStatusSlugs={queue.childStatusSlugs}
-            parentHref={queue.href}
-          />
+        {queue.parentSlug ? (
+          <OrderQueueTabs parentSlug={queue.parentSlug} parentHref={queue.href} />
         ) : null}
 
         {queue.showFilterPanel ? (

@@ -1,4 +1,5 @@
 import {
+  humanizeCourierStatus,
   isPathaoCancelledStatus,
   normalizePathaoStatusSlug,
 } from './pathao-status.defaults';
@@ -9,6 +10,11 @@ describe('pathao status helpers', () => {
     expect(normalizePathaoStatusSlug('Pickup Cancelled')).toBe('pickup_cancelled');
     expect(normalizePathaoStatusSlug('Cancelled')).toBe('pickup_cancelled');
     expect(normalizePathaoStatusSlug('pending')).toBe('pending');
+    expect(normalizePathaoStatusSlug('On_the_way_to_Sorting HUB')).toBe('on_the_way_to_sorting_hub');
+  });
+
+  it('turns a raw courier status into words', () => {
+    expect(humanizeCourierStatus('On_the_way_to_Sorting HUB')).toBe('On The Way To Sorting Hub');
   });
 
   it('detects cancelled Pathao statuses', () => {

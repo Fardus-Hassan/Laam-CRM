@@ -95,7 +95,7 @@ export const CARRYBEE_STATUS_SEEDS: CarrybeeStatusSeed[] = [
   {
     slug: 'delivery_on_hold',
     label: 'Carrybee - Delivery On Hold',
-    crmStatus: 'hold',
+    crmStatus: 'courier_hold',
     isTerminal: false,
     sortOrder: 130,
   },

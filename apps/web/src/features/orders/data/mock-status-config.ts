@@ -130,7 +130,17 @@ export const MOCK_ORDER_STATUSES: OrderStatusConfig[] = [
     group: 'confirm',
     displayMode: 'sidebar',
     sidebarOrder: 45,
-    allowedTransitions: ['pending', 'confirmed', 'hold_followup', 'cancelled'],
+    allowedTransitions: ['pending', 'confirmed', 'hold_followup', 'courier_hold', 'cancelled'],
+    bulkActions: PENDING_BULK,
+  }),
+  status({
+    slug: 'courier_hold',
+    label: 'Courier Hold',
+    color: 'hsl(24 85% 48%)',
+    group: 'confirm',
+    displayMode: 'sidebar_and_tab',
+    sidebarOrder: 46,
+    allowedTransitions: ['pending', 'confirmed', 'hold', 'in_courier', 'cancelled'],
     bulkActions: PENDING_BULK,
   }),
   status({

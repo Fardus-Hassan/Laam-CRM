@@ -23,6 +23,7 @@ import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
+import { CourierStatusPlacementTable } from '@/features/settings/components/courier-status-placement-table';
 import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -137,24 +138,6 @@ export function CarrybeeIntegrationSettingsPage() {
       await refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Disconnect failed');
-    }
-  }
-
-  async function toggleStatusMap(row: CourierStatusMap) {
-    try {
-      const updated = await carrybeeSettingsApi.upsertStatusMap({
-        id: row.id,
-        provider: 'carrybee',
-        slug: row.slug,
-        label: row.label,
-        crmStatus: row.crmStatus,
-        isTerminal: row.isTerminal,
-        sortOrder: row.sortOrder,
-        isActive: !row.isActive,
-      });
-      setStatusMaps((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Update failed');
     }
   }
 
@@ -327,45 +310,15 @@ export function CarrybeeIntegrationSettingsPage() {
               </CardContent>
             </Card>
 
-            <Card className={ORDER_CARD_CLASS}>
-              <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-                <CardTitle className="text-sm">Courier status → CRM map</CardTitle>
-              </CardHeader>
-              <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2')}>
-                <p className="text-xs text-muted-foreground">
-                  Sync maps Carrybee status to CRM status when active (e.g. returned → rts_carrybee).
-                </p>
-                <div className="max-h-80 overflow-auto rounded-md border">
-                  <table className="w-full text-left text-sm">
-                    <thead className="sticky top-0 bg-muted/80 text-xs text-muted-foreground">
-                      <tr>
-                        <th className="px-2 py-1.5 font-medium">Label</th>
-                        <th className="px-2 py-1.5 font-medium">CRM</th>
-                        <th className="px-2 py-1.5 font-medium">Active</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {statusMaps.map((row) => (
-                        <tr key={row.id} className="border-t">
-                          <td className="px-2 py-1.5">{row.label}</td>
-                          <td className="px-2 py-1.5 text-muted-foreground">
-                            {row.crmStatus ?? '—'}
-                          </td>
-                          <td className="px-2 py-1.5">
-                            <input
-                              type="checkbox"
-                              className="size-4"
-                              checked={row.isActive}
-                              onChange={() => void toggleStatusMap(row)}
-                            />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </CardContent>
-            </Card>
+            <CourierStatusPlacementTable
+              providerLabel="Carrybee"
+              hint="Hidden statuses stay in the order filter only. Sidebar and page tabs show the same count. Sync still uses the CRM status when the row is active. Carrybee Delivery On Hold moves the order to Courier Hold."
+              rows={statusMaps}
+              onChange={setStatusMaps}
+              save={(payload) =>
+                carrybeeSettingsApi.upsertStatusMap({ ...payload, provider: 'carrybee' })
+              }
+            />
           </>
         )}
       </div>

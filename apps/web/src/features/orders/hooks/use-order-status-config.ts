@@ -7,6 +7,7 @@ import {
   orderStatusConfigApi,
 } from '@/features/orders/api/order-status-config-api';
 import { orderQueueConfigApi } from '@/features/orders/api/order-queue-config-api';
+import { clearCourierStatusMaps, setCourierStatusMaps } from '@/features/orders/data/courier-status-nav-store';
 import {
   clearServerOrderConfigCache,
   getOrderQueuePages,
@@ -27,6 +28,7 @@ export function resetOrderStatusConfigHydration(organizationId?: string | null):
   hydratePromise = null;
   hydrateOrganizationId = organizationId ?? null;
   clearServerOrderConfigCache();
+  clearCourierStatusMaps();
 }
 
 export function ensureOrderStatusConfigHydrated(
@@ -53,6 +55,21 @@ export function ensureOrderStatusConfigHydrated(
       setServerOrderStatuses(list);
       const queues = await orderQueueConfigApi.list();
       setServerOrderQueues(queues);
+      try {
+        const { pathaoSettingsApi } = await import(
+          '@/features/settings/api/pathao-settings-api'
+        );
+        const { carrybeeSettingsApi } = await import(
+          '@/features/settings/api/carrybee-settings-api'
+        );
+        const [pathao, carrybee] = await Promise.all([
+          pathaoSettingsApi.listStatusMaps(),
+          carrybeeSettingsApi.listStatusMaps(),
+        ]);
+        setCourierStatusMaps([...pathao, ...carrybee]);
+      } catch {
+        // Order nav still works if courier maps cannot be loaded.
+      }
     } catch {
       // Keep seed/session cache until next navigation retry.
       // Reset so a later mount can retry after transient failure.
