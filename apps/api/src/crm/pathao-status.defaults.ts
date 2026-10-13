@@ -14,6 +14,7 @@ export const PATHAO_STATUS_SEEDS: PathaoStatusSeed[] = [
   { slug: 'pickup', label: 'Pathao - Pickup', crmStatus: 'in_courier', isTerminal: false, sortOrder: 40 },
   { slug: 'pickup_failed', label: 'Pathao - Pickup Failed', crmStatus: 'hold', isTerminal: false, sortOrder: 50 },
   { slug: 'pickup_cancelled', label: 'Pathao - Pickup Cancelled', crmStatus: 'hold', isTerminal: true, sortOrder: 60 },
+  { slug: 'on_the_way_to_sorting_hub', label: 'Pathao - On the Way to Sorting Hub', crmStatus: 'in_courier', isTerminal: false, sortOrder: 65 },
   { slug: 'at_the_sorting_hub', label: 'Pathao - At the Sorting Hub', crmStatus: 'in_courier', isTerminal: false, sortOrder: 70 },
   { slug: 'in_transit', label: 'Pathao - In Transit', crmStatus: 'in_courier', isTerminal: false, sortOrder: 80 },
   { slug: 'received_at_last_mile_hub', label: 'Pathao - Received at Last Mile Hub', crmStatus: 'in_courier', isTerminal: false, sortOrder: 90 },
@@ -22,7 +23,7 @@ export const PATHAO_STATUS_SEEDS: PathaoStatusSeed[] = [
   { slug: 'partial_delivery', label: 'Pathao - Partial Delivery', crmStatus: 'delivered', isTerminal: true, sortOrder: 120 },
   { slug: 'return', label: 'Pathao - Return', crmStatus: 'returned', isTerminal: true, sortOrder: 130 },
   { slug: 'delivery_failed', label: 'Pathao - Delivery Failed', crmStatus: 'hold', isTerminal: false, sortOrder: 140 },
-  { slug: 'on_hold', label: 'Pathao - On Hold', crmStatus: 'hold', isTerminal: false, sortOrder: 150 },
+  { slug: 'on_hold', label: 'Pathao - On Hold', crmStatus: 'courier_hold', isTerminal: false, sortOrder: 150 },
   { slug: 'paid_return', label: 'Pathao - Paid Return', crmStatus: 'returned', isTerminal: true, sortOrder: 160 },
   { slug: 'exchange', label: 'Pathao - Exchange', crmStatus: 'in_courier', isTerminal: false, sortOrder: 170 },
   { slug: 'lost', label: 'Pathao - Lost', crmStatus: 'hold', isTerminal: true, sortOrder: 180 },
@@ -49,8 +50,21 @@ export function normalizePathaoStatusSlug(raw: string | null | undefined): strin
     partial_delivered: 'partial_delivery',
     at_sorting_hub: 'at_the_sorting_hub',
     sorting_hub: 'at_the_sorting_hub',
+    on_the_way_to_sortinghub: 'on_the_way_to_sorting_hub',
+    onthewaytosortinghub: 'on_the_way_to_sorting_hub',
   };
   return aliases[s] ?? s;
+}
+
+/** Turns a raw courier status into a readable label when it is not in the catalog. */
+export function humanizeCourierStatus(raw: string): string {
+  const words = raw
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+  if (!words) return raw.trim();
+  return words.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
 }
 
 /** True when Pathao status means the consignment is cancelled / gone. */

@@ -14,6 +14,7 @@ import { decryptSecret, encryptSecret } from './credentials-crypto.util';
 import {
   normalizePathaoStatusSlug,
   PATHAO_STATUS_SEEDS,
+  humanizeCourierStatus,
 } from './pathao-status.defaults';
 
 export type PathaoAuthCredentials = {
@@ -53,6 +54,10 @@ export type CourierStatusMapDto = {
   isTerminal: boolean;
   sortOrder: number;
   isActive: boolean;
+  displayMode: string;
+  parentSlug: string | null;
+  showInSidebar: boolean | null;
+  showInNestedTabs: boolean | null;
 };
 
 export type UpsertPathaoIntegrationInput = {
@@ -797,7 +802,7 @@ export class CourierIntegrationsService {
     });
     const have = new Set(existing.map((r) => r.slug));
     const missing = CARRYBEE_STATUS_SEEDS.filter((s) => !have.has(s.slug));
-    if (missing.length === 0) return;
+    if (missing.length > 0) {
     await this.prisma.courierStatusMap.createMany({
       data: missing.map((s) => ({
         organizationId,
@@ -811,6 +816,8 @@ export class CourierIntegrationsService {
       })),
       skipDuplicates: true,
     });
+    }
+    await this.remapCourierHold(organizationId, 'carrybee', 'delivery_on_hold');
   }
 
   async ensurePathaoStatusMaps(organizationId: string): Promise<void> {
@@ -820,7 +827,7 @@ export class CourierIntegrationsService {
     });
     const have = new Set(existing.map((r) => r.slug));
     const missing = PATHAO_STATUS_SEEDS.filter((s) => !have.has(s.slug));
-    if (missing.length === 0) return;
+    if (missing.length > 0) {
     await this.prisma.courierStatusMap.createMany({
       data: missing.map((s) => ({
         organizationId,
@@ -833,6 +840,20 @@ export class CourierIntegrationsService {
         isActive: true,
       })),
       skipDuplicates: true,
+    });
+    }
+    await this.remapCourierHold(organizationId, 'pathao', 'on_hold');
+  }
+
+  /** Move the seeded hold mapping onto Courier Hold. Leave any other CRM status as the org set it. */
+  private async remapCourierHold(
+    organizationId: string,
+    provider: string,
+    slug: string,
+  ): Promise<void> {
+    await this.prisma.courierStatusMap.updateMany({
+      where: { organizationId, provider, slug, crmStatus: 'hold' },
+      data: { crmStatus: 'courier_hold' },
     });
   }
 
@@ -849,16 +870,7 @@ export class CourierIntegrationsService {
       where: { organizationId, provider },
       orderBy: { sortOrder: 'asc' },
     });
-    return rows.map((r) => ({
-      id: r.id,
-      provider: r.provider,
-      slug: r.slug,
-      label: r.label,
-      crmStatus: r.crmStatus,
-      isTerminal: r.isTerminal,
-      sortOrder: r.sortOrder,
-      isActive: r.isActive,
-    }));
+    return rows.map((r) => this.toStatusMapDto(r));
   }
 
   async upsertStatusMap(
@@ -872,6 +884,10 @@ export class CourierIntegrationsService {
       isTerminal?: boolean;
       sortOrder?: number;
       isActive?: boolean;
+      displayMode?: string;
+      parentSlug?: string | null;
+      showInSidebar?: boolean | null;
+      showInNestedTabs?: boolean | null;
     },
   ): Promise<CourierStatusMapDto> {
     const provider = input.provider ?? 'pathao';
@@ -880,6 +896,15 @@ export class CourierIntegrationsService {
         ? normalizeCarrybeeStatusSlug(input.slug)
         : normalizePathaoStatusSlug(input.slug);
     if (!input.label.trim()) throw new BadRequestException('label is required');
+    const displayMode = this.normalizeDisplayMode(input.displayMode);
+    const placement =
+      displayMode === undefined
+        ? {}
+        : {
+            displayMode,
+            showInSidebar: null,
+            showInNestedTabs: null,
+          };
 
     const row = input.id
       ? await this.prisma.courierStatusMap.update({
@@ -891,6 +916,10 @@ export class CourierIntegrationsService {
             isTerminal: input.isTerminal,
             sortOrder: input.sortOrder,
             isActive: input.isActive,
+            ...placement,
+            ...(input.parentSlug !== undefined
+              ? { parentSlug: input.parentSlug || null }
+              : {}),
           },
         })
       : await this.prisma.courierStatusMap.upsert({
@@ -906,6 +935,8 @@ export class CourierIntegrationsService {
             isTerminal: Boolean(input.isTerminal),
             sortOrder: input.sortOrder ?? 999,
             isActive: input.isActive ?? true,
+            displayMode: displayMode ?? 'filter_only',
+            parentSlug: input.parentSlug || null,
           },
           update: {
             label: input.label.trim(),
@@ -913,6 +944,10 @@ export class CourierIntegrationsService {
             isTerminal: input.isTerminal,
             sortOrder: input.sortOrder,
             isActive: input.isActive,
+            ...placement,
+            ...(input.parentSlug !== undefined
+              ? { parentSlug: input.parentSlug || null }
+              : {}),
           },
         });
 
@@ -920,6 +955,32 @@ export class CourierIntegrationsService {
       throw new NotFoundException('Status map not found');
     }
 
+    return this.toStatusMapDto(row);
+  }
+
+  private normalizeDisplayMode(value: string | undefined): string | undefined {
+    if (value === undefined) return undefined;
+    const allowed = ['sidebar', 'nested_tab', 'filter_only', 'sidebar_and_tab'];
+    if (!allowed.includes(value)) {
+      throw new BadRequestException('displayMode is invalid');
+    }
+    return value;
+  }
+
+  private toStatusMapDto(row: {
+    id: string;
+    provider: string;
+    slug: string;
+    label: string;
+    crmStatus: string | null;
+    isTerminal: boolean;
+    sortOrder: number;
+    isActive: boolean;
+    displayMode: string;
+    parentSlug: string | null;
+    showInSidebar: boolean | null;
+    showInNestedTabs: boolean | null;
+  }): CourierStatusMapDto {
     return {
       id: row.id,
       provider: row.provider,
@@ -929,6 +990,10 @@ export class CourierIntegrationsService {
       isTerminal: row.isTerminal,
       sortOrder: row.sortOrder,
       isActive: row.isActive,
+      displayMode: row.displayMode,
+      parentSlug: row.parentSlug,
+      showInSidebar: row.showInSidebar,
+      showInNestedTabs: row.showInNestedTabs,
     };
   }
 
@@ -964,7 +1029,7 @@ export class CourierIntegrationsService {
       : PATHAO_STATUS_SEEDS.find((s) => s.slug === slug);
     return {
       slug,
-      label: seed?.label ?? `${isCarrybee ? 'Carrybee' : 'Pathao'} - ${rawStatus}`,
+      label: seed?.label ?? `${isCarrybee ? 'Carrybee' : 'Pathao'} - ${humanizeCourierStatus(rawStatus)}`,
       crmStatus: seed?.crmStatus ?? 'in_courier',
       isTerminal: seed?.isTerminal ?? false,
     };

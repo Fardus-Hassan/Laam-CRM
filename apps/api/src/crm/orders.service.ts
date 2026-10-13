@@ -317,6 +317,7 @@ const OPEN_ORDER_WORKLOAD_STATUSES = new Set([
   'processing_2',
   'hold',
   'hold_followup',
+  'courier_hold',
   'in_courier',
   'out_for_delivery',
 ]);
@@ -1329,23 +1330,45 @@ export class OrdersService {
    */
   async getNavStatusCounts(
     organizationId: string,
-    opts: { visibleToUserId?: string } = {},
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
   ): Promise<{
     byStatus: Record<string, number>;
+    byCourier: Record<string, number>;
     followupsDue: number;
   }> {
     const scope = opts.visibleToUserId
       ? assignedToUserWhere(opts.visibleToUserId)
       : {};
+    const statusScope = opts.allowedStatuses
+      ? { status: { in: opts.allowedStatuses.length ? opts.allowedStatuses : ['__none__'] } }
+      : {};
     const grouped = await this.prisma.order.groupBy({
       by: ['status'],
-      where: { organizationId, deletedAt: null, ...scope },
+      where: { organizationId, deletedAt: null, ...scope, ...statusScope },
       _count: { _all: true },
     });
 
     const byStatus: Record<string, number> = {};
     for (const row of grouped) {
       byStatus[row.status] = row._count._all;
+    }
+
+    const courierGrouped = await this.prisma.order.groupBy({
+      by: ['courierProvider', 'courierStatusSlug'],
+      where: {
+        organizationId,
+        deletedAt: null,
+        courierProvider: { not: null },
+        courierStatusSlug: { not: null },
+        ...scope,
+        ...statusScope,
+      },
+      _count: { _all: true },
+    });
+    const byCourier: Record<string, number> = {};
+    for (const row of courierGrouped) {
+      if (!row.courierProvider || !row.courierStatusSlug) continue;
+      byCourier[`${row.courierProvider}:${row.courierStatusSlug}`] = row._count._all;
     }
 
     const dueOrderIds = await this.resolveFollowUpDueOrderIds(organizationId);
@@ -1356,7 +1379,7 @@ export class OrdersService {
           })
         : dueOrderIds.length;
 
-    return { byStatus, followupsDue };
+    return { byStatus, byCourier, followupsDue };
   }
 
   /** Minimal row for per-order ACL checks (status + assignees). */

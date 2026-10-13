@@ -12,6 +12,9 @@ export function OrdersListPage() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const status = searchParams.get('status') ?? undefined;
+  const courier = searchParams.get('courier') ?? undefined;
+  const courierStatusSlug = searchParams.get('courierStatusSlug') ?? undefined;
+  const tabParent = searchParams.get('tabParent') ?? undefined;
   const [version, setVersion] = React.useState(0);
   // Ensure org status/queue config hydrates on this route (not only via sidebar).
   useOrderStatusConfig();
@@ -25,7 +28,11 @@ export function OrdersListPage() {
   }, []);
 
   void version;
-  const queue = resolveOrderQueueFromPath(pathname, status);
+  const queue = resolveOrderQueueFromPath(pathname, status, undefined, {
+    courier,
+    courierStatusSlug,
+    tabParent,
+  });
 
   return <OrderListShell queue={queue} />;
 }

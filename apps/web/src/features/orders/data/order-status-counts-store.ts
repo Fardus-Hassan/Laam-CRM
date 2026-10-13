@@ -42,6 +42,12 @@ export function getStatusCount(slug: OrderStatusType | string): number {
   return 0;
 }
 
+/** Courier-status badge. Key is `provider:slug` (pathao:on_hold). */
+export function getCourierStatusCount(provider: string, slug: string): number {
+  if (!liveCounts?.byCourier) return 0;
+  return liveCounts.byCourier[`${provider}:${slug}`] ?? 0;
+}
+
 export function getFollowupsDueBadgeCount(): number {
   if (liveCounts) return liveCounts.followupsDue;
   if (!useHttpApi) return getFollowUpDueCount();

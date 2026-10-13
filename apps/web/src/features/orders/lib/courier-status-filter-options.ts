@@ -6,6 +6,7 @@ export const PATHAO_COURIER_STATUS_FILTER_OPTIONS: Array<{ slug: string; label: 
   { slug: 'pickup', label: 'Pathao - Pickup' },
   { slug: 'pickup_failed', label: 'Pathao - Pickup Failed' },
   { slug: 'pickup_cancelled', label: 'Pathao - Pickup Cancelled' },
+  { slug: 'on_the_way_to_sorting_hub', label: 'Pathao - On the Way to Sorting Hub' },
   { slug: 'at_the_sorting_hub', label: 'Pathao - At the Sorting Hub' },
   { slug: 'in_transit', label: 'Pathao - In Transit' },
   { slug: 'received_at_last_mile_hub', label: 'Pathao - Received at Last Mile Hub' },

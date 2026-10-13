@@ -146,6 +146,8 @@ export type UpsertOrderStatusConfigPayload = z.infer<typeof upsertOrderStatusCon
 
 export const orderNavStatusCountsSchema = z.object({
   byStatus: z.record(z.string(), z.number().int().nonnegative()),
+  /** Keys are `provider:slug`, e.g. `pathao:on_hold`. */
+  byCourier: z.record(z.string(), z.number().int().nonnegative()).default({}),
   followupsDue: z.number().int().nonnegative(),
 });
 

@@ -166,7 +166,20 @@ const DEFAULT_ORG_ORDER_STATUSES: SeedStatus[] = [
     sidebarOrder: 45,
     isDefault: false,
     isTerminal: false,
-    allowedTransitions: ['pending', 'confirmed', 'hold_followup', 'cancelled'],
+    allowedTransitions: ['pending', 'confirmed', 'hold_followup', 'courier_hold', 'cancelled'],
+    bulkActions: PENDING_BULK,
+    showInGroupByStatus: true,
+  },
+  {
+    slug: 'courier_hold',
+    label: 'Courier Hold',
+    color: 'hsl(24 85% 48%)',
+    group: 'confirm',
+    displayMode: 'sidebar_and_tab',
+    sidebarOrder: 46,
+    isDefault: false,
+    isTerminal: false,
+    allowedTransitions: ['pending', 'confirmed', 'hold', 'in_courier', 'cancelled'],
     bulkActions: PENDING_BULK,
     showInGroupByStatus: true,
   },
@@ -485,6 +498,7 @@ export class OrgOrderStatusesService {
     if (count > 0) {
       await this.ensureHoldFollowupStatus(organizationId);
       await this.ensureMissingDefaultStatuses(organizationId);
+      await this.ensureCourierHoldPlacement(organizationId);
       await this.syncSystemStatusLabels(organizationId);
       await this.importMissingFormOptionStatuses(organizationId);
       return;
@@ -519,6 +533,7 @@ export class OrgOrderStatusesService {
     }
 
     await this.importMissingFormOptionStatuses(organizationId);
+    await this.ensureCourierHoldPlacement(organizationId);
   }
 
   /** Keep COO PDF labels in sync for system-seeded statuses (label only — don't reset displayMode). */
@@ -630,6 +645,42 @@ export class OrgOrderStatusesService {
         },
       });
     }
+  }
+
+  /**
+   * Place Courier Hold beside On Hold. Only fills a still-empty parent and the
+   * seed sidebar slot so a later settings change is left alone.
+   */
+  private async ensureCourierHoldPlacement(organizationId: string): Promise<void> {
+    const [hold, row] = await Promise.all([
+      this.prisma.orgOrderStatus.findFirst({
+        where: { organizationId, slug: 'hold' },
+      }),
+      this.prisma.orgOrderStatus.findFirst({
+        where: { organizationId, slug: 'courier_hold' },
+      }),
+    ]);
+    if (hold && !hold.allowedTransitions.includes('courier_hold')) {
+      await this.prisma.orgOrderStatus.update({
+        where: { id: hold.id },
+        data: {
+          allowedTransitions: [...hold.allowedTransitions, 'courier_hold'],
+        },
+      });
+    }
+    if (!row || !hold) return;
+    const untouched =
+      row.parentSlug == null &&
+      row.sidebarOrder === 46 &&
+      row.displayMode === 'sidebar_and_tab';
+    if (!untouched) return;
+    await this.prisma.orgOrderStatus.update({
+      where: { id: row.id },
+      data: {
+        parentSlug: hold.parentSlug,
+        sidebarOrder: (hold.sidebarOrder ?? 45) + 1,
+      },
+    });
   }
 
   /** Pull any whitelist-only form-option statuses into OrgOrderStatus as filter_only. */

@@ -2,6 +2,13 @@ import type { OrderQueuePage, OrderStatusConfig, Permission } from '@laam/types'
 
 import type { NavChildDefinition } from '@/features/navigation/types/universal-nav';
 import {
+  courierShowsInSidebar,
+  courierStatusHref,
+  getCourierSidebarForParent,
+  getCourierStatusMaps,
+} from '@/features/orders/data/courier-status-nav-store';
+import {
+  getCourierStatusCount,
   getFollowupsDueBadgeCount,
   getStatusCount,
 } from '@/features/orders/data/order-status-counts-store';
@@ -31,6 +38,20 @@ function sumStatusBadges(slugs: string[]): number | undefined {
   return total > 0 ? total : undefined;
 }
 
+function courierToNavItem(
+  row: Parameters<typeof courierStatusHref>[0],
+  folders: Set<string>,
+): OrdersNavChild {
+  const count = getCourierStatusCount(row.provider, row.slug);
+  return {
+    id: `courier-status-${row.provider}-${row.slug}`,
+    title: row.label,
+    url: courierStatusHref(row, Boolean(row.parentSlug && folders.has(row.parentSlug))),
+    permissions: ['orders.view'] as Permission[],
+    badge: count > 0 ? count : undefined,
+  };
+}
+
 function statusToNavItem(
   status: OrderStatusConfig,
   sidebarStatuses: OrderStatusConfig[],
@@ -46,9 +67,14 @@ function statusToNavItem(
   }
   visited.add(status.slug);
 
-  const nested = sidebarStatuses
-    .filter((child) => child.parentSlug === status.slug)
-    .map((child) => statusToNavItem(child, sidebarStatuses, visited));
+  const nested = [
+    ...sidebarStatuses
+      .filter((child) => child.parentSlug === status.slug)
+      .map((child) => statusToNavItem(child, sidebarStatuses, visited)),
+    ...getCourierSidebarForParent(status.slug).map((row) =>
+      courierToNavItem(row, getStatusQueueFolderSlugs()),
+    ),
+  ];
 
   const count = getStatusCount(status.slug);
   const childBadge = sumStatusBadges(nested.map((item) => item.id.replace('orders-status-', '')));
@@ -76,12 +102,21 @@ function pageToNavItem(
     badge = count > 0 ? count : undefined;
   } else if (folders.has(page.slug)) {
     const childSlugs = getSidebarChildStatuses(page.slug).map((status) => status.slug);
-    badge = sumStatusBadges(childSlugs);
+    const statusTotal = childSlugs.reduce((sum, slug) => sum + getStatusCount(slug), 0);
+    const courierTotal = getCourierSidebarForParent(page.slug).reduce(
+      (sum, row) => sum + getCourierStatusCount(row.provider, row.slug),
+      0,
+    );
+    const total = statusTotal + courierTotal;
+    badge = total > 0 ? total : undefined;
   }
 
-  const nestedStatuses = getSidebarChildStatuses(page.slug).map((status) =>
-    statusToNavItem(status, sidebarStatuses, new Set()),
-  );
+  const nestedStatuses = [
+    ...getSidebarChildStatuses(page.slug).map((status) =>
+      statusToNavItem(status, sidebarStatuses, new Set()),
+    ),
+    ...getCourierSidebarForParent(page.slug).map((row) => courierToNavItem(row, folders)),
+  ];
 
   return {
     id: `orders-${page.slug}`,
@@ -115,7 +150,10 @@ export function buildOrdersNav(): OrdersNavChild[] {
 
   const sidebarStatuses = getOrderStatuses()
     .filter((status) => statusShowsInSidebar(status))
-    .sort((a, b) => (a.sidebarOrder ?? 99) - (b.sidebarOrder ?? 99));
+    .sort(
+      (a, b) =>
+        (a.sidebarOrder ?? 99) - (b.sidebarOrder ?? 99) || a.label.localeCompare(b.label),
+    );
 
   const sidebarSlugs = new Set(sidebarStatuses.map((status) => status.slug));
 
@@ -137,10 +175,24 @@ export function buildOrdersNav(): OrdersNavChild[] {
     .filter((status) => isTopLevelSidebarStatus(status, sidebarSlugs, folders))
     .map((status) => statusToNavItem(status, sidebarStatuses, new Set()));
 
+  const placedCourierParents = new Set<string>();
+  for (const page of navPages) {
+    if (folders.has(page.slug)) placedCourierParents.add(page.slug);
+  }
+  for (const status of sidebarStatuses) placedCourierParents.add(status.slug);
+  const looseCourierItems = getCourierStatusMaps()
+    .filter(
+      (row) =>
+        courierShowsInSidebar(row) &&
+        row.parentSlug &&
+        !placedCourierParents.has(row.parentSlug),
+    )
+    .map((row) => courierToNavItem(row, folders));
+
   const toolPages = navPages
     .filter((page) => TOOL_KINDS.has(page.kind))
     .sort((a, b) => a.sidebarOrder - b.sidebarOrder)
     .map((page) => pageToNavItem(page, sidebarStatuses, folders));
 
-  return [...uniqueQueues, ...topLevelStatuses, ...toolPages];
+  return [...uniqueQueues, ...topLevelStatuses, ...looseCourierItems, ...toolPages];
 }

@@ -22,10 +22,12 @@ const fetchStatusCountsOnce = createInFlight(async (): Promise<OrderNavStatusCou
     const { crmEndpoints } = await import('@/lib/api/endpoints');
     const counts = await apiRequest<{
       byStatus: Record<string, number>;
+      byCourier?: Record<string, number>;
       followupsDue: number;
     }>(`${crmEndpoints.orders}/meta/status-counts`);
     const next: OrderNavStatusCounts = {
       byStatus: counts.byStatus ?? {},
+      byCourier: counts.byCourier ?? {},
       followupsDue: counts.followupsDue ?? 0,
     };
     setLiveOrderNavCounts(next);

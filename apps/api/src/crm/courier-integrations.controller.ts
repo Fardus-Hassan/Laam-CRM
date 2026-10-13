@@ -149,6 +149,14 @@ class UpsertStatusMapDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @IsOptional()
+  @IsIn(['sidebar', 'nested_tab', 'filter_only', 'sidebar_and_tab'])
+  displayMode?: string;
+
+  @IsOptional()
+  @IsString()
+  parentSlug?: string | null;
 }
 
 @ApiTags('Courier integrations')

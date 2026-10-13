@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { orderStatusDisplayModeSchema } from './order-status-config.js';
+
 export const pathaoEnvironmentSchema = z.enum(['sandbox', 'live']);
 export type PathaoEnvironment = z.infer<typeof pathaoEnvironmentSchema>;
 
@@ -44,6 +46,10 @@ export const courierStatusMapSchema = z.object({
   isTerminal: z.boolean(),
   sortOrder: z.number().int(),
   isActive: z.boolean(),
+  displayMode: orderStatusDisplayModeSchema.default('filter_only'),
+  parentSlug: z.string().nullable().optional(),
+  showInSidebar: z.boolean().nullable().optional(),
+  showInNestedTabs: z.boolean().nullable().optional(),
 });
 
 export type CourierStatusMap = z.infer<typeof courierStatusMapSchema>;
@@ -57,6 +63,10 @@ export const upsertCourierStatusMapPayloadSchema = z.object({
   isTerminal: z.boolean().optional(),
   sortOrder: z.number().int().optional(),
   isActive: z.boolean().optional(),
+  displayMode: orderStatusDisplayModeSchema.optional(),
+  parentSlug: z.string().nullable().optional(),
+  showInSidebar: z.boolean().nullable().optional(),
+  showInNestedTabs: z.boolean().nullable().optional(),
 });
 
 export type UpsertCourierStatusMapPayload = z.infer<

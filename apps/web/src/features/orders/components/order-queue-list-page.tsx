@@ -19,6 +19,8 @@ type OrderQueueListPageProps = {
 export function OrderQueueListPage({ queueSlug }: OrderQueueListPageProps) {
   const searchParams = useSearchParams();
   const status = searchParams.get('status') ?? undefined;
+  const courier = searchParams.get('courier') ?? undefined;
+  const courierStatusSlug = searchParams.get('courierStatusSlug') ?? undefined;
   const [version, setVersion] = React.useState(0);
   useOrderStatusConfig();
 
@@ -35,6 +37,7 @@ export function OrderQueueListPage({ queueSlug }: OrderQueueListPageProps) {
     `/dashboard/orders/queues/${queueSlug}`,
     status,
     queueSlug,
+    { courier, courierStatusSlug },
   );
 
   return <OrderListShell queue={queue} />;

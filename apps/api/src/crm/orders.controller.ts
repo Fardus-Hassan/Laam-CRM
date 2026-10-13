@@ -741,6 +741,7 @@ export class OrdersController {
     const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
     const counts = await this.orders.getNavStatusCounts(user.organizationId!, {
       visibleToUserId: acl.assignedOnly ? user.userId : undefined,
+      allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
     });
     if (!acl.restricted) return counts;
     const byStatus: Record<string, number> = {};

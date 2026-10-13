@@ -21,6 +21,8 @@ export type OrderQueueContext = {
   href: string;
   /** Active status filter (undefined = all orders). */
   statusFilter?: string;
+  /** Active courier-status tab (`pathao` + slug). Wins over statusFilter. */
+  courierFilter?: { provider: string; slug: string };
   /** Parent queue with nested tabs. */
   parentSlug?: string;
   childStatusSlugs?: string[];
@@ -78,10 +80,24 @@ function resolveStatusTabParentSlug(
   return ownChildren.length > 0 ? statusSlug : undefined;
 }
 
+export type OrderQueueSearch = {
+  courier?: string;
+  courierStatusSlug?: string;
+  tabParent?: string;
+};
+
+function courierFilterFrom(
+  extras?: OrderQueueSearch,
+): OrderQueueContext['courierFilter'] {
+  if (!extras?.courier || !extras.courierStatusSlug) return undefined;
+  return { provider: extras.courier, slug: extras.courierStatusSlug };
+}
+
 export function resolveOrderQueueFromPath(
   pathname: string,
   statusParam?: string,
   queueSlug?: string,
+  extras?: OrderQueueSearch,
 ): OrderQueueContext {
   if (pathname.includes('/orders/tools/bulk-print')) {
     const page = getQueuePageBySlug('bulk_print')!;
@@ -147,11 +163,13 @@ export function resolveOrderQueueFromPath(
     const page = getQueuePageBySlug(queueSlug);
     if (page?.kind === 'list' && page.slug !== 'all' && page.slug !== 'more_statuses') {
       const childStatusSlugs = getQueueChildStatusSlugs(page.slug);
-      const activeChild =
-        statusParam ??
-        (childStatusSlugs.length > 0
-          ? (page.defaultChildSlug ?? childStatusSlugs[0])
-          : page.defaultChildSlug);
+      const courierFilter = courierFilterFrom(extras);
+      const activeChild = courierFilter
+        ? undefined
+        : (statusParam ??
+          (childStatusSlugs.length > 0
+            ? (page.defaultChildSlug ?? childStatusSlugs[0])
+            : page.defaultChildSlug));
 
       return {
         queueSlug: page.slug,
@@ -160,6 +178,7 @@ export function resolveOrderQueueFromPath(
         description: page.description,
         href: page.href,
         statusFilter: activeChild,
+        courierFilter,
         parentSlug: page.slug,
         childStatusSlugs: childStatusSlugs.length > 0 ? childStatusSlugs : undefined,
         defaultChildSlug: page.defaultChildSlug,
@@ -229,6 +248,32 @@ export function resolveOrderQueueFromPath(
         showSalesSummary: DEFAULT_LIST_CONTEXT.showSalesSummary,
       };
     }
+  }
+
+  const courierFilter = courierFilterFrom(extras);
+  if (courierFilter && extras?.tabParent) {
+    const parent = extras.tabParent;
+    const childStatusSlugs = getQueueChildStatusSlugs(parent);
+    const queuePage = getQueuePageBySlug(parent);
+    const statusConfig = getStatusConfigBySlug(parent);
+    return {
+      queueSlug: parent,
+      kind: 'parent',
+      title: queuePage?.title ?? statusConfig?.label ?? 'Orders',
+      description:
+        queuePage?.description ?? `Orders in ${statusConfig?.label ?? parent}.`,
+      href: queuePage ? queuePage.href : '/dashboard/orders',
+      parentSlug: parent,
+      childStatusSlugs: childStatusSlugs.length > 0 ? childStatusSlugs : undefined,
+      courierFilter,
+      bulkActions: statusConfig
+        ? resolveConfiguredBulkActions(statusConfig.bulkActions)
+        : DEFAULT_LIST_CONTEXT.bulkActions,
+      showGroupByStatus: false,
+      showFilterPanel: DEFAULT_LIST_CONTEXT.showFilterPanel,
+      showSalesSummary: DEFAULT_LIST_CONTEXT.showSalesSummary,
+      followUpDue: parent === 'followups' ? true : undefined,
+    };
   }
 
   const allPage = getQueuePageBySlug('all')!;

@@ -219,10 +219,16 @@ model CourierStatusMap {
   provider       String
   slug           String
   label          String
-  crmStatus      String?
-  isTerminal     Boolean      @default(false)
-  sortOrder      Int          @default(0)
-  isActive       Boolean      @default(true)
+  crmStatus       String?
+  isTerminal      Boolean      @default(false)
+  sortOrder       Int          @default(0)
+  isActive         Boolean  @default(true)
+  /// sidebar | nested_tab | filter_only | sidebar_and_tab. Default stays out of the nav.
+  displayMode      String   @default("filter_only")
+  /// Queue folder slug or order-status slug. Required before the row can show in nav.
+  parentSlug       String?
+  showInSidebar   Boolean?
+  showInNestedTabs Boolean?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
