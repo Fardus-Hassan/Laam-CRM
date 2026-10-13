@@ -73,6 +73,8 @@ model Organization {
   websiteStores            WebsiteStore[]
   metaAdsSettings          MetaAdsSettings?
   metaAdsInsights          MetaAdsInsight[]
+  tiktokAdsSettings        TikTokAdsSettings?
+  tiktokAdsInsights        TikTokAdsInsight[]
   metaCapiDeliveries       MetaCapiDelivery[]
   securityBlocks           SecurityBlock[]
   incentiveTeams           IncentiveTeam[]
@@ -2764,6 +2766,60 @@ model MetaAdsInsight {
   @@index([organizationId, adAccountId, date])
   @@index([organizationId, objective])
   @@map("MetaAdsInsights")
+}
+
+/// TikTok Ads connection. Spend is stored in the account currency.
+model TikTokAdsSettings {
+  id              String       @id @default(cuid())
+  organizationId  String       @unique
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  enabled         Boolean      @default(false)
+  advertiserIds   String[]     @default([])
+  accessTokenEnc  String?
+  /// USD amounts use the Marketing dollar rate. BDT amounts are already taka.
+  currency        String       @default("USD")
+  accountNames    Json?
+  lastTestedAt    DateTime?
+  lastSyncAt      DateTime?
+  lastError       String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@map("TikTokAdsSettings")
+}
+
+/// One TikTok object per day (campaign, ad group, or ad).
+model TikTokAdsInsight {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  advertiserId   String
+  /// campaign | adgroup | ad
+  level          String
+  objectId       String
+  objectName     String
+  campaignId     String?
+  campaignName   String?
+  adgroupId      String?
+  adgroupName    String?
+  status         String?
+  objective      String       @default("")
+  /// Daily budget in account currency. Null when the budget sits on the other level.
+  dailyBudget    Decimal?     @db.Decimal(14, 2)
+  /// YYYY-MM-DD in Asia/Dhaka
+  date           String
+  spend          Decimal      @default(0) @db.Decimal(14, 2)
+  impressions    Int          @default(0)
+  clicks         Int          @default(0)
+  reach          Int          @default(0)
+  purchases      Int          @default(0)
+  purchaseValue  Decimal      @default(0) @db.Decimal(14, 2)
+
+  @@unique([organizationId, level, objectId, date], map: "TikTokAdsInsights_slice_key")
+  @@index([organizationId, level, date])
+  @@index([organizationId, advertiserId, date])
+  @@index([organizationId, objective])
+  @@map("TikTokAdsInsights")
 }
 
 /// One Meta Purchase send per order. Retried until Meta accepts it or it is too old.

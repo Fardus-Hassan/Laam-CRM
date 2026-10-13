@@ -6,6 +6,7 @@ import type {
   BdCourierIntegrationSettings,
   CarrybeeIntegrationSettings,
   MetaAdsSettings,
+  TikTokAdsSettings,
   PathaoIntegrationSettings,
   SmsIntegrationSettings,
 } from '@laam/types';
@@ -20,6 +21,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { bdCourierSettingsApi } from '@/features/settings/api/bdcourier-settings-api';
 import { carrybeeSettingsApi } from '@/features/settings/api/carrybee-settings-api';
 import { metaAdsApi } from '@/features/meta-ads/api/meta-ads-api';
+import { tiktokAdsApi } from '@/features/tiktok-ads/api/tiktok-ads-api';
 import { pathaoSettingsApi } from '@/features/settings/api/pathao-settings-api';
 import { smsSettingsApi } from '@/features/settings/api/sms-settings-api';
 import { websiteSettingsApi } from '@/features/settings/api/website-settings-api';
@@ -78,6 +80,7 @@ export function IntegrationsSettingsPage() {
   const [bdcourier, setBdCourier] = React.useState<BdCourierIntegrationSettings | null>(null);
   const [sms, setSms] = React.useState<SmsIntegrationSettings | null>(null);
   const [meta, setMeta] = React.useState<MetaAdsSettings | null>(null);
+  const [tiktok, setTiktok] = React.useState<TikTokAdsSettings | null>(null);
   const [websitesConnected, setWebsitesConnected] = React.useState(0);
   const [websiteStatus, setWebsiteStatus] = React.useState<
     'connected' | 'error' | 'disconnected'
@@ -91,7 +94,7 @@ export function IntegrationsSettingsPage() {
   const refresh = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [p, c, b, s, websites, attendance, metaSettings] = await Promise.all([
+      const [p, c, b, s, websites, attendance, metaSettings, tiktokSettings] = await Promise.all([
         pathaoSettingsApi.get().catch(() => null),
         carrybeeSettingsApi.get().catch(() => null),
         bdCourierSettingsApi.get().catch(() => null),
@@ -99,9 +102,11 @@ export function IntegrationsSettingsPage() {
         websiteSettingsApi.list().catch(() => null),
         attendanceApi.connection().catch(() => null),
         metaAdsApi.getSettings().catch(() => null),
+        tiktokAdsApi.getSettings().catch(() => null),
       ]);
       setPathao(p);
       setMeta(metaSettings);
+      setTiktok(tiktokSettings);
       setCarrybee(c);
       setBdCourier(b);
       setSms(s);
@@ -170,6 +175,39 @@ export function IntegrationsSettingsPage() {
                   <Link href="/dashboard/settings/integrations/meta">
                     <Plug className="size-3.5" />
                     Configure Meta
+                  </Link>
+                </Button>
+              </CardContent>
+            </Card>
+            <Card className={ORDER_CARD_CLASS}>
+              <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-lg">🎵</span>
+                    <CardTitle className="text-sm">TikTok Ads</CardTitle>
+                  </div>
+                  <StatusBadge
+                    status={
+                      tiktok?.lastError
+                        ? 'error'
+                        : tiktok?.enabled && tiktok.hasAccessToken
+                          ? 'connected'
+                          : 'disconnected'
+                    }
+                  />
+                </div>
+              </CardHeader>
+              <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
+                <p className="text-xs text-muted-foreground">
+                  Pull campaign, ad group and ad results into Growth → TikTok Ads.
+                  {tiktok?.advertiserIds.length
+                    ? ` ${tiktok.advertiserIds.length} advertiser${tiktok.advertiserIds.length === 1 ? '' : 's'}.`
+                    : ''}
+                </p>
+                <Button type="button" size="sm" asChild>
+                  <Link href="/dashboard/settings/integrations/tiktok">
+                    <Plug className="size-3.5" />
+                    Configure TikTok
                   </Link>
                 </Button>
               </CardContent>

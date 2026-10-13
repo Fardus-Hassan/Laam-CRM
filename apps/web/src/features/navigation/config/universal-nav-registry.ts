@@ -132,6 +132,36 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
               permissions: pv('campaigns.view'),
             },
             {
+              id: 'tiktok-ads-overview',
+              title: 'TikTok overview',
+              url: '/dashboard/ads/tiktok',
+              permissions: pv('campaigns.view'),
+            },
+            {
+              id: 'tiktok-ads-real-sales',
+              title: 'TikTok real sales',
+              url: '/dashboard/ads/tiktok/real-sales',
+              permissions: pv('campaigns.view'),
+            },
+            {
+              id: 'tiktok-ads-campaigns',
+              title: 'TikTok campaigns',
+              url: '/dashboard/ads/tiktok/campaigns',
+              permissions: pv('campaigns.view'),
+            },
+            {
+              id: 'tiktok-ads-adgroups',
+              title: 'TikTok ad groups',
+              url: '/dashboard/ads/tiktok/ad-groups',
+              permissions: pv('campaigns.view'),
+            },
+            {
+              id: 'tiktok-ads-ads',
+              title: 'TikTok ads',
+              url: '/dashboard/ads/tiktok/ads',
+              permissions: pv('campaigns.view'),
+            },
+            {
               id: 'campaigns-active',
               title: 'Campaigns',
               url: '/dashboard/campaigns',

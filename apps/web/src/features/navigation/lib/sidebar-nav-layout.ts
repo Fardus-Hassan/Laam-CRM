@@ -353,6 +353,11 @@ export function buildDefaultSidebarNavLayout(
       ['meta-ads-campaigns'],
       ['meta-ads-adsets'],
       ['meta-ads-ads'],
+      ['tiktok-ads-overview'],
+      ['tiktok-ads-real-sales'],
+      ['tiktok-ads-campaigns'],
+      ['tiktok-ads-adgroups'],
+      ['tiktok-ads-ads'],
       ['campaigns-active'],
       ['campaigns-budget'],
       ['campaigns-landing'],
@@ -416,6 +421,11 @@ const SEEDED_NAV_PLACEMENTS: {
     folderId: 'folder:courier-delivery',
     afterIds: ['orders-status-delivered', 'orders-delivered', 'delivered'],
   },
+  { id: 'tiktok-ads-overview', folderId: 'folder:marketing', afterIds: ['meta-ads-ads'] },
+  { id: 'tiktok-ads-real-sales', folderId: 'folder:marketing', afterIds: ['tiktok-ads-overview'] },
+  { id: 'tiktok-ads-campaigns', folderId: 'folder:marketing', afterIds: ['tiktok-ads-real-sales'] },
+  { id: 'tiktok-ads-adgroups', folderId: 'folder:marketing', afterIds: ['tiktok-ads-campaigns'] },
+  { id: 'tiktok-ads-ads', folderId: 'folder:marketing', afterIds: ['tiktok-ads-adgroups'] },
 ];
 
 function applySeededPlacements(
