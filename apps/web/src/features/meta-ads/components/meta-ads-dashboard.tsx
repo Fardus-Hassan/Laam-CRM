@@ -19,6 +19,7 @@ import { MetaUsdRateField, useMetaFx } from '@/features/meta-ads/components/meta
 import { META_AGE_OPTIONS, META_GENDER_OPTIONS, metaObjectiveOptions } from '@/features/meta-ads/lib/meta-ads-labels';
 import { dashboardSummary, MetaAdsSummaryStrip } from '@/features/meta-ads/components/meta-ads-table-summary';
 import { MetaAdsSyncButton } from '@/features/meta-ads/components/meta-ads-sync-button';
+import { MetaAdsTabs } from '@/features/meta-ads/components/meta-ads-tabs';
 import {
   MetaAmountFilter,
   MetaPeriodBar,
@@ -193,28 +194,17 @@ export function MetaAdsDashboard() {
     >
       <div className="space-y-3">
         <MetaAdsSummaryStrip items={dashboardSummary(rows, displayRate)} />
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" variant="outline" asChild>
-            <Link href="/dashboard/ads/real-sales">Real sales</Link>
-          </Button>
-          <Button type="button" size="sm" variant="outline" asChild>
-            <Link href="/dashboard/ads/ad-sets">Ad sets</Link>
-          </Button>
-          <Button type="button" size="sm" variant="outline" asChild>
-            <Link href="/dashboard/ads/ads">Ads</Link>
-          </Button>
-          <div className="ml-auto flex items-center gap-3">
-            <MetaUsdRateField canEdit={canSync} />
-            {canSync ? (
-              <MetaAdsSyncButton
-                disabled={!data?.connected}
-                accounts={data?.accounts ?? []}
-                lastSyncAt={data?.lastSyncAt}
-                onSynced={load}
-              />
-            ) : null}
-          </div>
-        </div>
+        <MetaAdsTabs active="overview">
+          <MetaUsdRateField canEdit={canSync} />
+          {canSync ? (
+            <MetaAdsSyncButton
+              disabled={!data?.connected}
+              accounts={data?.accounts ?? []}
+              lastSyncAt={data?.lastSyncAt}
+              onSynced={load}
+            />
+          ) : null}
+        </MetaAdsTabs>
 
         <Card className={ORDER_CARD_CLASS}>
           <CardContent className="space-y-3 p-3">

@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import type { MetaAdsRealSales } from '@laam/types';
 
@@ -10,7 +9,6 @@ import { PageShell } from '@/components/layout/page-shell';
 import { FormField } from '@/components/form/form-field';
 import { FormMultiSelect } from '@/components/form/form-multi-select';
 import { FormSelect } from '@/components/form/form-select';
-import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { metaAdsApi } from '@/features/meta-ads/api/meta-ads-api';
@@ -19,6 +17,7 @@ import { MetaUsdRateField, useMetaFx } from '@/features/meta-ads/components/meta
 import { MetaAdsSummaryStrip, realSalesSummary } from '@/features/meta-ads/components/meta-ads-table-summary';
 import { metaObjectiveOptions } from '@/features/meta-ads/lib/meta-ads-labels';
 import { MetaAdsSyncButton } from '@/features/meta-ads/components/meta-ads-sync-button';
+import { MetaAdsTabs } from '@/features/meta-ads/components/meta-ads-tabs';
 import {
   MetaAmountFilter,
   MetaPeriodBar,
@@ -173,28 +172,23 @@ export function MetaAdsRealSalesPage() {
 
   return (
     <PageShell
-      title="Real sales"
+      title="Meta Ads"
       description="CRM orders matched to Meta campaigns. Courier submitted means a consignment was booked."
-      breadcrumbs={[{ label: 'Growth' }, { label: 'Real sales' }]}
+      breadcrumbs={[{ label: 'Growth' }, { label: 'Meta Ads' }]}
     >
       <div className="space-y-3">
         <MetaAdsSummaryStrip items={realSalesSummary(rows, displayRate, rate)} />
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" variant="outline" asChild>
-            <Link href="/dashboard/ads">Meta Ads</Link>
-          </Button>
-          <div className="ml-auto flex items-center gap-3">
-            <MetaUsdRateField canEdit={canSync} />
-            {canSync ? (
-              <MetaAdsSyncButton
-                disabled={!data?.connected}
-                accounts={data?.accounts ?? []}
-                lastSyncAt={data?.lastSyncAt}
-                onSynced={load}
-              />
-            ) : null}
-          </div>
-        </div>
+        <MetaAdsTabs active="real-sales">
+          <MetaUsdRateField canEdit={canSync} />
+          {canSync ? (
+            <MetaAdsSyncButton
+              disabled={!data?.connected}
+              accounts={data?.accounts ?? []}
+              lastSyncAt={data?.lastSyncAt}
+              onSynced={load}
+            />
+          ) : null}
+        </MetaAdsTabs>
         <p className="text-xs text-muted-foreground">
           CRM orders match when the UTM campaign or UTM id is the Meta campaign id. Meta orders
           are the purchases Meta reported for that campaign. Spend and Meta orders stay the full
