@@ -232,6 +232,45 @@ export type UpdateOrderInput = {
   fulfillmentWarehouseId?: string | null;
 };
 
+/** Fields that change what Pathao or Carrybee already booked. */
+const COURIER_LOCKED_EDIT_FIELDS = [
+  'customerName',
+  'customerPhone',
+  'customerEmail',
+  'altMobile',
+  'shippingAddress',
+  'shippingArea',
+  'district',
+  'source',
+  'deliveryCharge',
+  'discount',
+  'couponCode',
+  'customerTag',
+  'orderTag',
+  'referenceNo',
+  'pathaoCity',
+  'pathaoZone',
+  'pathaoArea',
+  'pathaoCityId',
+  'pathaoZoneId',
+  'pathaoAreaId',
+  'carrybeeCity',
+  'carrybeeZone',
+  'carrybeeArea',
+  'carrybeeCityId',
+  'carrybeeZoneId',
+  'carrybeeAreaId',
+  'lineItems',
+  'attachmentNames',
+  'attachmentUrls',
+  'utmSource',
+  'utmId',
+  'utmContent',
+  'utmCampaign',
+  'courierWeightKg',
+  'courierDeliveryType',
+] as const satisfies readonly (keyof UpdateOrderInput)[];
+
 /** Same rule as the Incomplete report's "recovered": team-converted, not shopper self-completes. */
 const RECOVERED_FROM_INCOMPLETE_WHERE: Prisma.OrderWhereInput = {
   incompleteResolvedAt: { not: null },
@@ -4068,6 +4107,17 @@ export class OrdersService {
           key === 'fulfillmentWarehouseId' ||
           value === undefined,
       );
+    if (existing.courierConsignmentId) {
+      const blocked = COURIER_LOCKED_EDIT_FIELDS.filter(
+        (key) => input[key] !== undefined,
+      );
+      if (blocked.length) {
+        throw new BadRequestException(
+          'This order is with the courier and can no longer be edited.',
+        );
+      }
+    }
+
     if (statusOnly) {
       this.assertHoldRequiresFollowUpDate(input.status!, input.followUpDate);
       return this.updateStatus(

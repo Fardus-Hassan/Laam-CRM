@@ -157,6 +157,7 @@ export function buildOrderTableColumns(options?: {
           products={row.original.products}
           maxItems={2}
           compact
+          locked={Boolean(row.original.courierConsignmentId)}
         />
       ),
     },

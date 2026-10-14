@@ -2,12 +2,38 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Package } from 'lucide-react';
+import { Lock, Package } from 'lucide-react';
 import type { OrderListProductPreview } from '@laam/types';
 
 import { Button } from '@/components/ui/button';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { formatCurrency } from '@/lib/format';
 import { cn } from '@/lib/utils';
+
+function CourierEditLock() {
+  return (
+    <TooltipProvider delayDuration={150}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span
+            className="inline-flex size-4 items-center justify-center text-muted-foreground"
+            aria-label="With courier, cannot edit"
+          >
+            <Lock className="size-3.5" />
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="right" className="max-w-[220px] text-xs">
+          With the courier. This order can no longer be edited.
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
 
 function ProductThumb({ imageUrl, name }: { imageUrl?: string; name: string }) {
   const [failed, setFailed] = React.useState(false);
@@ -39,6 +65,7 @@ export function DataTableProductList({
   className,
   maxItems = 2,
   compact = false,
+  locked = false,
 }: {
   orderNumber: string;
   orderHref: string;
@@ -46,6 +73,8 @@ export function DataTableProductList({
   className?: string;
   maxItems?: number;
   compact?: boolean;
+  /** Courier already has this parcel, so the order can no longer be edited. */
+  locked?: boolean;
 }) {
   const displayId = orderNumber.replace(/^ORD-/, '');
   const visible = products.slice(0, maxItems);
@@ -53,12 +82,15 @@ export function DataTableProductList({
 
   return (
     <div className={cn(compact ? 'space-y-1' : 'space-y-1.5', className)}>
-      <Link
-        href={orderHref}
-        className="inline-flex items-center text-sm font-semibold text-primary hover:underline"
-      >
-        #{displayId}
-      </Link>
+      <span className="inline-flex items-center gap-1">
+        <Link
+          href={orderHref}
+          className="inline-flex items-center text-sm font-semibold text-primary hover:underline"
+        >
+          #{displayId}
+        </Link>
+        {locked ? <CourierEditLock /> : null}
+      </span>
       <div className={cn('space-y-1', compact && 'space-y-0.5')}>
         {visible.map((product, index) => (
           <div

@@ -8,6 +8,8 @@ import type {
 } from '@laam/types';
 import { toast } from 'sonner';
 
+import { Lock } from 'lucide-react';
+
 import { PageShell } from '@/components/layout/page-shell';
 import { Button } from '@/components/ui/button';
 import { CourierPhoneHistoryPanel } from '@/features/courier/components/courier-phone-history-panel';
@@ -150,8 +152,10 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
     hydratedForId.current = null;
   }
 
+  const courierLocked = Boolean(order.courierConsignmentId);
+
   async function handleUpdate() {
-    if (saving) return;
+    if (saving || courierLocked) return;
     if (!form.validate()) {
       toast.error('Please fill all required fields');
       return;
@@ -274,6 +278,13 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
           />
         ) : null}
 
+        {courierLocked ? (
+          <div className="flex items-center gap-2 rounded-md border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+            <Lock className="size-3.5 shrink-0" />
+            This order is with the courier, so the customer, address, products, and amount cannot be edited.
+          </div>
+        ) : null}
+
         <OrderActionBar
           order={order}
           onConfirm={confirmOrder}
@@ -337,10 +348,18 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
         {/* Create-like form + wider sticky sidebar (meta + summary + activity) */}
         <div className={cn('grid items-start gap-3', ORDER_DETAIL_SIDEBAR_GRID_CLASS)}>
           <div className="min-w-0 space-y-3 pb-24 xl:pb-0">
+            <fieldset
+              disabled={courierLocked}
+              className={cn(
+                'min-w-0 space-y-3 border-0 p-0',
+                courierLocked && 'opacity-80',
+              )}
+            >
             <div id="order-detail-customer" className="scroll-mt-24">
               <CustomerBlock mode="create" form={form} />
             </div>
             <div id="order-detail-products" className="scroll-mt-24 space-y-2">
+              {courierLocked ? null : (
               <div className="flex justify-end">
                 <OrderReturnItemsButton
                   order={order}
@@ -351,6 +370,7 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
                   }}
                 />
               </div>
+              )}
               <ProductPicker mode="create" form={form} />
             </div>
             <div id="order-detail-other" className="scroll-mt-24">
@@ -360,6 +380,7 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
                 referrerUrl={order.referrerUrl}
               />
             </div>
+            </fieldset>
 
             <div className="grid gap-3 lg:grid-cols-2">
               <OrderTimeline
@@ -408,21 +429,31 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
                 }}
               />
 
-              <MoneySummaryPanel
-                mode="edit"
-                form={form}
-                order={order}
-                isSaving={saving}
-                className="w-full"
-                onSubmit={() => void handleUpdate()}
-                onCollected={() => void refreshOrder()}
-              />
+              {courierLocked ? (
+                <MoneySummaryPanel
+                  mode="readonly"
+                  order={order}
+                  className="w-full"
+                  onCollected={() => void refreshOrder()}
+                />
+              ) : (
+                <MoneySummaryPanel
+                  mode="edit"
+                  form={form}
+                  order={order}
+                  isSaving={saving}
+                  className="w-full"
+                  onSubmit={() => void handleUpdate()}
+                  onCollected={() => void refreshOrder()}
+                />
+              )}
 
             </div>
           </aside>
         </div>
       </div>
 
+      {courierLocked ? null : (
       <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(0,0,0,0.06)] backdrop-blur supports-[backdrop-filter]:bg-background/80 xl:hidden">
         <div className="mx-auto flex max-w-lg items-center gap-3">
           <div className="min-w-0 flex-1">
@@ -441,6 +472,7 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
           </Button>
         </div>
       </div>
+      )}
 
       <PrintPreviewDialog
         open={printType !== null}

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import type { OrderListRow } from '@laam/types';
 import {
+  Lock,
   MessageCircle,
   MessageSquare,
   MessageSquarePlus,
@@ -26,6 +27,12 @@ import { crmRowSerialNumber } from '@/components/data-table/use-crm-data-table';
 import { StatusBadge } from '@/components/dashboard/status-badge';
 import { FormPhoneInput } from '@/components/form/form-phone-input';
 import { Button } from '@/components/ui/button';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ORDER_SOURCE_LABELS } from '@/features/orders/config/order-status';
 import { CourierConsignmentInline } from '@/features/orders/components/order-list/courier-consignment-inline';
@@ -111,6 +118,23 @@ export function OrderTableMobileCard({
             >
               #{displayId}
             </Link>
+            {row.courierConsignmentId ? (
+              <TooltipProvider delayDuration={150}>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span
+                      className="inline-flex size-4 items-center justify-center text-muted-foreground"
+                      aria-label="With courier, cannot edit"
+                    >
+                      <Lock className="size-3.5" />
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="right" className="max-w-[220px] text-xs">
+                    With the courier. This order can no longer be edited.
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            ) : null}
           </div>
           <div className="flex flex-wrap gap-1.5">
             <Button
