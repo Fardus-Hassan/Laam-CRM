@@ -314,6 +314,8 @@ export class PathaoCourierService {
     orderStatus: string;
     orderStatusSlug?: string;
     updatedAt?: string;
+    /** Present once Pathao has put this parcel on a payment invoice. */
+    invoiceId?: string;
   }> {
     const data = (await this.pathaoGet(
       organizationId,
@@ -337,6 +339,7 @@ export class PathaoCourierService {
         ? String(data['order_status_slug'])
         : undefined,
       updatedAt: data['updated_at'] ? String(data['updated_at']) : undefined,
+      invoiceId: pathaoInvoiceId(data['invoice_id']),
     };
   }
 
@@ -474,6 +477,13 @@ export type PathaoUserSuccessRate = {
   rating?: string;
   raw?: unknown;
 };
+
+function pathaoInvoiceId(raw: unknown): string | undefined {
+  if (raw == null) return undefined;
+  const value = String(raw).trim();
+  if (!value || value.toLowerCase() === 'null') return undefined;
+  return value;
+}
 
 function formatPathaoError(
   json: { message?: string; errors?: unknown },

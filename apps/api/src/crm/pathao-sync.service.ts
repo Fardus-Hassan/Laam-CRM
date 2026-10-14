@@ -25,6 +25,8 @@ const TERMINAL_CRM = new Set([
 ]);
 /** Keep each org's pass short so one large org cannot starve the others. */
 const SYNC_BUDGET_MS = 40_000;
+/** Keep checking Delivered parcels until Pathao attaches a payment invoice. */
+const SETTLE_WINDOW_DAYS = 45;
 
 @Injectable()
 export class PathaoSyncService implements OnModuleInit, OnModuleDestroy {
@@ -120,6 +122,9 @@ export class PathaoSyncService implements OnModuleInit, OnModuleDestroy {
   ): Promise<{ synced: number }> {
     const startedAt = Date.now();
     const staleBefore = new Date(startedAt - 90_000);
+    const settleWindowStart = new Date(
+      startedAt - SETTLE_WINDOW_DAYS * 86_400_000,
+    );
     let synced = 0;
     // Synced rows get a fresh courierStatusSyncedAt, so each batch moves on.
     while (Date.now() - startedAt < SYNC_BUDGET_MS) {
@@ -128,10 +133,24 @@ export class PathaoSyncService implements OnModuleInit, OnModuleDestroy {
           organizationId,
           courierProvider: 'pathao',
           courierConsignmentId: { not: null },
-          status: { notIn: [...TERMINAL_CRM] },
-          OR: [
-            { courierStatusSyncedAt: null },
-            { courierStatusSyncedAt: { lt: staleBefore } },
+          AND: [
+            {
+              OR: [
+                { status: { notIn: [...TERMINAL_CRM] } },
+                // Delivered stays open until Pathao sends a payment invoice id.
+                {
+                  status: 'delivered',
+                  courierBookedAt: { gte: settleWindowStart },
+                  courierInvoiceId: null,
+                },
+              ],
+            },
+            {
+              OR: [
+                { courierStatusSyncedAt: null },
+                { courierStatusSyncedAt: { lt: staleBefore } },
+              ],
+            },
           ],
         },
         orderBy: { courierStatusSyncedAt: 'asc' },
@@ -140,9 +159,12 @@ export class PathaoSyncService implements OnModuleInit, OnModuleDestroy {
           id: true,
           orderNumber: true,
           status: true,
+          amount: true,
+          paymentStatus: true,
           courierConsignmentId: true,
           courierStatusSlug: true,
           courierStatus: true,
+          courierInvoiceId: true,
         },
       });
       if (!rows.length) break;
@@ -165,9 +187,12 @@ export class PathaoSyncService implements OnModuleInit, OnModuleDestroy {
       id: string;
       orderNumber: string;
       status: string;
+      amount?: number | null;
+      paymentStatus?: string | null;
       courierConsignmentId: string | null;
       courierStatusSlug: string | null;
       courierStatus: string | null;
+      courierInvoiceId?: string | null;
     },
   ): Promise<{ updated: boolean }> {
     if (!order.courierConsignmentId) return { updated: false };
@@ -200,6 +225,12 @@ export class PathaoSyncService implements OnModuleInit, OnModuleDestroy {
     const statusChanged =
       order.courierStatusSlug !== mapped.slug ||
       order.courierStatus !== mapped.label;
+    const invoiceId = info.invoiceId;
+    const settles =
+      order.status === 'delivered' &&
+      Boolean(invoiceId) &&
+      !order.courierInvoiceId &&
+      mapped.slug !== 'paid_return';
 
     await this.prisma.order.update({
       where: { id: order.id },
@@ -231,16 +262,49 @@ export class PathaoSyncService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    if (statusChanged) {
+    if (settles && invoiceId) {
+      try {
+        await this.orders.updateStatus(
+          organizationId,
+          order.id,
+          'completed',
+          { name: 'Pathao sync' },
+        );
+        if (order.paymentStatus !== 'paid' && order.amount != null) {
+          await this.orders.update(
+            organizationId,
+            order.id,
+            { paymentStatus: 'paid', paidAmount: order.amount },
+            { name: 'Pathao sync' },
+          );
+        }
+        await this.prisma.order.update({
+          where: { id: order.id },
+          data: { courierInvoiceId: invoiceId },
+        });
+      } catch (err) {
+        this.logger.warn(
+          `Pathao invoice settle skipped for ${order.orderNumber}: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      }
+    }
+
+    if (statusChanged || settles) {
       this.notifications.notifySafe({
         organizationId,
         type: 'courier_update',
-        title: `${order.orderNumber}: ${mapped.label}`,
-        body: `Pathao status → ${mapped.label}`,
+        title: settles
+          ? `${order.orderNumber}: Pathao invoice ${invoiceId}`
+          : `${order.orderNumber}: ${mapped.label}`,
+        body: settles
+          ? `Pathao payment invoice ${invoiceId} → Completed`
+          : `Pathao status → ${mapped.label}`,
         href: `/dashboard/orders/${order.orderNumber}`,
       });
     }
 
-    return { updated: statusChanged };
+    return { updated: statusChanged || settles };
   }
 }
