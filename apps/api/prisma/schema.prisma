@@ -588,6 +588,8 @@ model Order {
   courierStatus      String?
   courierStatusSlug  String?
   courierStatusSyncedAt DateTime?
+  /// Pathao payment invoice id. Set only after Delivered settles to Completed.
+  courierInvoiceId   String?
   /// Last courier book/submit failure reason (cleared on successful book).
   courierSubmitError String?
   /// When the last failed courier submit attempt happened.
