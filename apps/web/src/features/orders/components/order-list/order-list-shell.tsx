@@ -205,6 +205,10 @@ export function OrderListShell({ queue }: OrderListShellProps) {
     courierDateRange: filters.courierDateRange,
     courierDateFrom: filters.courierDateFrom,
     courierDateTo: filters.courierDateTo,
+    staleHours: filters.staleHours,
+    repeatCustomer: filters.repeatCustomer,
+    outcome: filters.outcome,
+    courierSubmitFailed: filters.courierSubmitFailed,
     followUpDue: queue.followUpDue,
     incompleteReason: isIncompleteQueue ? incompleteReason : undefined,
   };

@@ -9,6 +9,7 @@ type DashboardCardProps = {
   children: React.ReactNode;
   className?: string;
   contentClassName?: string;
+  compact?: boolean;
 };
 
 export function DashboardCard({
@@ -19,10 +20,16 @@ export function DashboardCard({
   children,
   className,
   contentClassName,
+  compact,
 }: DashboardCardProps) {
   return (
     <Card className={cn('@container h-fit w-full gap-0 py-0 shadow-none', className)}>
-      <div className="flex items-start justify-between gap-3 border-b px-3 py-3 sm:px-5">
+      <div
+        className={cn(
+          'flex items-start justify-between gap-3 border-b',
+          compact ? 'px-3 py-2 sm:px-4' : 'px-3 py-3 sm:px-5',
+        )}
+      >
         <div className="min-w-0 flex-1">
           <CardTitle className="text-sm font-semibold leading-snug text-balance">
             {title}
@@ -38,7 +45,10 @@ export function DashboardCard({
         ) : null}
       </div>
       <CardContent
-        className={cn('px-3 py-3 sm:px-5 sm:py-3', contentClassName)}
+        className={cn(
+          compact ? 'px-3 py-2 sm:px-4 sm:py-2.5' : 'px-3 py-3 sm:px-5 sm:py-3',
+          contentClassName,
+        )}
       >
         {children}
         {footer}

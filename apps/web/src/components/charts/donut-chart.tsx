@@ -18,6 +18,7 @@ type DonutChartProps = {
   legendPosition?: 'bottom' | 'right' | 'responsive';
   legendVariant?: 'percent' | 'value-percent';
   showTooltip?: boolean;
+  onSegmentClick?: (segment: DonutSegment) => void;
 };
 
 function renderCenterLabel(label: string | string[]) {
@@ -39,11 +40,13 @@ function DonutLegend({
   className,
   compact = false,
   variant = 'percent',
+  onSegmentClick,
 }: {
   segments: DonutSegment[];
   className?: string;
   compact?: boolean;
   variant?: 'percent' | 'value-percent';
+  onSegmentClick?: (segment: DonutSegment) => void;
 }) {
   return (
     <ul
@@ -53,23 +56,39 @@ function DonutLegend({
         className,
       )}
     >
-      {segments.map((segment, index) => (
-        <li
-          key={segment.id}
-          className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 text-xs sm:text-sm"
-        >
-          <span
-            className="size-2.5 shrink-0 rounded-full"
-            style={{ backgroundColor: getSeriesColor(index, segment.color) }}
-          />
-          <span className="truncate text-muted-foreground">{segment.label}</span>
-          <span className="shrink-0 font-semibold text-foreground">
-            {variant === 'value-percent'
-              ? `${segment.value.toLocaleString('en-BD')} (${segment.percent}%)`
-              : `${segment.percent}%`}
-          </span>
-        </li>
-      ))}
+      {segments.map((segment, index) => {
+        const body = (
+          <>
+            <span
+              className="size-2.5 shrink-0 rounded-full"
+              style={{ backgroundColor: getSeriesColor(index, segment.color) }}
+            />
+            <span className="truncate text-muted-foreground">{segment.label}</span>
+            <span className="shrink-0 font-semibold text-foreground">
+              {variant === 'value-percent'
+                ? `${segment.value.toLocaleString('en-BD')} (${segment.percent}%)`
+                : `${segment.percent}%`}
+            </span>
+          </>
+        );
+        return (
+          <li key={segment.id}>
+            {onSegmentClick ? (
+              <button
+                type="button"
+                onClick={() => onSegmentClick(segment)}
+                className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 rounded-md px-0.5 py-0.5 text-left text-xs hover:bg-muted/60 sm:text-sm"
+              >
+                {body}
+              </button>
+            ) : (
+              <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 text-xs sm:text-sm">
+                {body}
+              </div>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -85,6 +104,7 @@ export function DonutChart({
   legendPosition = 'bottom',
   legendVariant = 'percent',
   showTooltip = true,
+  onSegmentClick,
 }: DonutChartProps) {
   const chartSize = height;
   const forceBottom = legendPosition === 'bottom';
@@ -110,8 +130,15 @@ export function DonutChart({
               nameKey="label"
               innerRadius={innerRadius}
               outerRadius="88%"
-              paddingAngle={2}
-              strokeWidth={0}
+              paddingAngle={2.5}
+              cornerRadius={6}
+              stroke="var(--card)"
+              strokeWidth={3}
+              className={onSegmentClick ? 'cursor-pointer' : undefined}
+              onClick={(_, index) => {
+                const segment = segments[index];
+                if (segment) onSegmentClick?.(segment);
+              }}
             >
               {segments.map((segment, index) => (
                 <Cell
@@ -159,6 +186,7 @@ export function DonutChart({
           segments={segments}
           className="min-w-0 flex-1"
           variant={legendVariant}
+          onSegmentClick={onSegmentClick}
         />
       </div>
     );
@@ -178,6 +206,7 @@ export function DonutChart({
             segments={segments}
             className="min-w-0 flex-1 grid grid-cols-1 gap-x-3 gap-y-2 @min-[26rem]:flex @min-[26rem]:flex-col"
             variant={legendVariant}
+            onSegmentClick={onSegmentClick}
           />
         </div>
       </div>
@@ -197,6 +226,7 @@ export function DonutChart({
           segments={segments}
           className="grid gap-2 sm:grid-cols-2"
           variant={legendVariant}
+          onSegmentClick={onSegmentClick}
         />
       ) : null}
     </div>

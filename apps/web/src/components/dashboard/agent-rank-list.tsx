@@ -7,6 +7,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 type AgentRankListProps = {
   rows: AgentRankRow[];
   className?: string;
+  onRowClick?: (row: AgentRankRow) => void;
 };
 
 function initials(name: string) {
@@ -18,13 +19,21 @@ function initials(name: string) {
     .toUpperCase();
 }
 
-export function AgentRankList({ rows, className }: AgentRankListProps) {
+export function AgentRankList({
+  rows,
+  className,
+  onRowClick,
+}: AgentRankListProps) {
   return (
     <ul className={cn('space-y-3', className)}>
       {rows.map((row) => (
         <li
           key={row.id}
-          className="flex items-center gap-2 rounded-lg border border-border/60 p-2.5 sm:gap-3 sm:p-3"
+          className={cn(
+            'flex items-center gap-2 rounded-lg border border-border/60 p-2.5 sm:gap-3 sm:p-3',
+            onRowClick && 'cursor-pointer hover:bg-muted/40',
+          )}
+          onClick={onRowClick ? () => onRowClick(row) : undefined}
         >
           <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
             {row.rank}

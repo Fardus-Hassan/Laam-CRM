@@ -7,15 +7,24 @@ import { Badge } from '@/components/ui/badge';
 type MetricRowListProps = {
   metrics: MetricRow[];
   className?: string;
+  onMetricClick?: (metric: MetricRow) => void;
 };
 
-export function MetricRowList({ metrics, className }: MetricRowListProps) {
+export function MetricRowList({
+  metrics,
+  className,
+  onMetricClick,
+}: MetricRowListProps) {
   return (
     <ul className={cn('space-y-4', className)}>
       {metrics.map((metric) => (
         <li
           key={metric.id}
-          className="flex items-center justify-between gap-3 border-b border-border/60 pb-4 last:border-0 last:pb-0"
+          className={cn(
+            'flex items-center justify-between gap-3 border-b border-border/60 pb-4 last:border-0 last:pb-0',
+            onMetricClick && 'cursor-pointer rounded-md hover:bg-muted/40',
+          )}
+          onClick={onMetricClick ? () => onMetricClick(metric) : undefined}
         >
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">{metric.label}</p>

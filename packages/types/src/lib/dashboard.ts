@@ -138,6 +138,157 @@ export const BUILTIN_ORDER_STATUS_SLUGS = [
 /** Org-configurable order status slug (string — not a closed enum). */
 export const orderStatusTypeSchema = z.string().min(1);
 export type OrderStatusType = z.infer<typeof orderStatusTypeSchema>;
+
+export const orderStatusChartRowSchema = z.object({
+  slug: z.string(),
+  label: z.string(),
+  color: z.string(),
+  count: z.number().int().nonnegative(),
+  amount: z.number().nonnegative(),
+});
+export type OrderStatusChartRow = z.infer<typeof orderStatusChartRowSchema>;
+
+export const orderStatusChartSchema = z.object({
+  total: z.number().int().nonnegative(),
+  amount: z.number().nonnegative(),
+  rows: z.array(orderStatusChartRowSchema),
+  sample: z.boolean().optional(),
+});
+export type OrderStatusChart = z.infer<typeof orderStatusChartSchema>;
+export const orderSourceChartSchema = orderStatusChartSchema;
+export type OrderSourceChart = OrderStatusChart;
+
+export const orderTrendPointSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  label: z.string(),
+  orders: z.number().int().nonnegative(),
+  amount: z.number().nonnegative(),
+});
+export type OrderTrendPoint = z.infer<typeof orderTrendPointSchema>;
+
+export const orderTrendChartSchema = z.object({
+  grain: z.enum(['day', 'week']),
+  total: z.number().int().nonnegative(),
+  amount: z.number().nonnegative(),
+  points: z.array(orderTrendPointSchema),
+  sample: z.boolean().optional(),
+});
+export type OrderTrendChart = z.infer<typeof orderTrendChartSchema>;
+
+export const orderAgingBucketSchema = z.object({
+  slug: z.enum(['fresh', 'd1', 'd2', 'd3']),
+  label: z.string(),
+  hoursMin: z.number().int().nonnegative(),
+  hoursMax: z.number().int().positive().nullable(),
+  count: z.number().int().nonnegative(),
+});
+export type OrderAgingBucket = z.infer<typeof orderAgingBucketSchema>;
+
+export const orderAgingRowSchema = z.object({
+  slug: z.string(),
+  label: z.string(),
+  color: z.string(),
+  count: z.number().int().nonnegative(),
+  stuckCount: z.number().int().nonnegative(),
+  avgIdleHours: z.number().nonnegative(),
+});
+export type OrderAgingRow = z.infer<typeof orderAgingRowSchema>;
+
+export const orderAgingChartSchema = z.object({
+  open: z.number().int().nonnegative(),
+  stuck: z.number().int().nonnegative(),
+  buckets: z.array(orderAgingBucketSchema),
+  rows: z.array(orderAgingRowSchema),
+  sample: z.boolean().optional(),
+});
+export type OrderAgingChart = z.infer<typeof orderAgingChartSchema>;
+
+export const orderHoldChartSchema = z.object({
+  total: z.number().int().nonnegative(),
+  amount: z.number().nonnegative(),
+  due: z.number().int().nonnegative(),
+  rows: z.array(orderStatusChartRowSchema),
+  sample: z.boolean().optional(),
+});
+export type OrderHoldChart = z.infer<typeof orderHoldChartSchema>;
+
+export const orderTopProductRowSchema = z.object({
+  slug: z.string(),
+  productId: z.string().nullable(),
+  name: z.string(),
+  quantity: z.number().int().nonnegative(),
+  amount: z.number().nonnegative(),
+});
+export type OrderTopProductRow = z.infer<typeof orderTopProductRowSchema>;
+
+export const orderTopProductsSchema = z.object({
+  quantity: z.number().int().nonnegative(),
+  amount: z.number().nonnegative(),
+  rows: z.array(orderTopProductRowSchema),
+  sample: z.boolean().optional(),
+});
+export type OrderTopProducts = z.infer<typeof orderTopProductsSchema>;
+
+export const orderCodChartSchema = z.object({
+  count: z.number().int().nonnegative(),
+  amount: z.number().nonnegative(),
+  periodAmount: z.number().nonnegative(),
+  sharePercent: z.number().nonnegative(),
+  sample: z.boolean().optional(),
+});
+export type OrderCodChart = z.infer<typeof orderCodChartSchema>;
+
+export const orderRepeatChartSchema = z.object({
+  newCount: z.number().int().nonnegative(),
+  newAmount: z.number().nonnegative(),
+  repeatCount: z.number().int().nonnegative(),
+  repeatAmount: z.number().nonnegative(),
+  sample: z.boolean().optional(),
+});
+export type OrderRepeatChart = z.infer<typeof orderRepeatChartSchema>;
+
+export const orderCourierOutcomeRowSchema = z.object({
+  slug: z.string(),
+  label: z.string(),
+  booked: z.number().int().nonnegative(),
+  success: z.number().int().nonnegative(),
+  returned: z.number().int().nonnegative(),
+  successPercent: z.number().nonnegative(),
+  returnPercent: z.number().nonnegative(),
+});
+export type OrderCourierOutcomeRow = z.infer<typeof orderCourierOutcomeRowSchema>;
+
+export const orderCourierOutcomeSchema = z.object({
+  rows: z.array(orderCourierOutcomeRowSchema),
+  sample: z.boolean().optional(),
+});
+export type OrderCourierOutcome = z.infer<typeof orderCourierOutcomeSchema>;
+
+export const orderUnassignedChartSchema = z.object({
+  count: z.number().int().nonnegative(),
+  amount: z.number().nonnegative(),
+  sharePercent: z.number().nonnegative(),
+  sample: z.boolean().optional(),
+});
+export type OrderUnassignedChart = z.infer<typeof orderUnassignedChartSchema>;
+
+export const orderBookFailRowSchema = z.object({
+  slug: z.string(),
+  label: z.string(),
+  count: z.number().int().nonnegative(),
+});
+export type OrderBookFailRow = z.infer<typeof orderBookFailRowSchema>;
+
+/** Orders whose last courier book/submit failed and is still unbooked. */
+export const orderBookFailChartSchema = z.object({
+  count: z.number().int().nonnegative(),
+  amount: z.number().nonnegative(),
+  latestError: z.string().nullable(),
+  rows: z.array(orderBookFailRowSchema),
+  sample: z.boolean().optional(),
+});
+export type OrderBookFailChart = z.infer<typeof orderBookFailChartSchema>;
 export type BuiltinOrderStatusSlug = (typeof BUILTIN_ORDER_STATUS_SLUGS)[number];
 
 export const agentOrderRowSchema = z.object({

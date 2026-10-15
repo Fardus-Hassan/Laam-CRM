@@ -1,0 +1,1279 @@
+import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  INCOMPLETE_ORDER_STATUS,
+  type OrderAgingChart,
+  type OrderCodChart,
+  type OrderCourierOutcome,
+  type OrderHoldChart,
+  type OrderRepeatChart,
+  type OrderStatusChart,
+  type OrderTopProducts,
+  type OrderTrendChart,
+  type OrderUnassignedChart,
+  type OrderBookFailChart,
+} from '@laam/types';
+import type { Prisma } from '@prisma/client';
+
+import {
+  assignedToUserWhere,
+  canAccessOrderSlug,
+} from '../common/order-access-acl';
+import { PrismaService } from '../prisma/prisma.service';
+import { OrgOrderStatusesService } from './org-order-statuses.service';
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+const SOURCE_ORDER = [
+  'facebook',
+  'campaign',
+  'website',
+  'landing_page',
+  'call',
+  'ecommerce',
+  'walk_in',
+] as const;
+
+const HOLD_SLUGS = ['hold', 'hold_followup', 'courier_hold'] as const;
+const HOLD_LABELS: Record<(typeof HOLD_SLUGS)[number], string> = {
+  hold: 'On hold',
+  hold_followup: 'Hold follow-up',
+  courier_hold: 'Courier hold',
+};
+
+const HOUR_MS = 60 * 60 * 1000;
+
+const SOURCE_LABELS: Record<string, string> = {
+  facebook: 'Facebook',
+  campaign: 'Facebook Campaign',
+  website: 'Website',
+  landing_page: 'Landing Page',
+  call: 'Call',
+  ecommerce: 'Online Store',
+  walk_in: 'Walk-in',
+};
+
+@Injectable()
+export class OrderStatusChartService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly orgStatuses: OrgOrderStatusesService,
+  ) {}
+
+  private scopedWhere(
+    organizationId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Prisma.OrderWhereInput {
+    if (!ISO_DATE.test(from) || !ISO_DATE.test(to) || from > to) {
+      throw new BadRequestException('Choose a valid date range');
+    }
+    const start = new Date(`${from}T00:00:00+06:00`);
+    const end = new Date(`${to}T23:59:59.999+06:00`);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+      throw new BadRequestException('Choose a valid date range');
+    }
+
+    const storeIds = websiteStoreIds
+      .map((id) => id.trim())
+      .filter(Boolean)
+      .slice(0, 50);
+
+    const where: Prisma.OrderWhereInput = {
+      organizationId,
+      deletedAt: null,
+      createdAt: { gte: start, lte: end },
+      status: opts.allowedStatuses
+        ? {
+            in: opts.allowedStatuses.length
+              ? opts.allowedStatuses.filter(
+                  (slug) => slug !== INCOMPLETE_ORDER_STATUS,
+                )
+              : ['__none__'],
+          }
+        : { not: INCOMPLETE_ORDER_STATUS },
+    };
+    if (storeIds.length) where.websiteStoreId = { in: storeIds };
+    if (opts.visibleToUserId) {
+      Object.assign(where, assignedToUserWhere(opts.visibleToUserId));
+    }
+    return where;
+  }
+
+  async get(
+    organizationId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Promise<OrderStatusChart> {
+    const where = this.scopedWhere(
+      organizationId,
+      from,
+      to,
+      websiteStoreIds,
+      opts,
+    );
+
+    const grouped = await this.prisma.order.groupBy({
+      by: ['status'],
+      where,
+      _count: { _all: true },
+      _sum: { amount: true },
+    });
+
+    const counts = new Map(
+      grouped.map((row) => [
+        row.status,
+        {
+          count: row._count._all,
+          amount: Number(row._sum.amount ?? 0),
+        },
+      ]),
+    );
+
+    const statuses = await this.orgStatuses.list(organizationId);
+    const rows = statuses
+      .filter((status) => {
+        const hit = counts.get(status.slug);
+        if (!hit || hit.count <= 0) return false;
+        if (status.slug === INCOMPLETE_ORDER_STATUS) return false;
+        if (
+          opts.allowedStatuses &&
+          !canAccessOrderSlug(
+            {
+              restricted: true,
+              allowedSlugs: opts.allowedStatuses,
+              assignedOnly: false,
+            },
+            status.slug,
+          )
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .map((status) => {
+        const hit = counts.get(status.slug)!;
+        counts.delete(status.slug);
+        return {
+          slug: status.slug,
+          label: status.label,
+          color: status.color,
+          count: hit.count,
+          amount: Math.round(hit.amount),
+        };
+      });
+
+    for (const [slug, hit] of counts) {
+      if (slug === INCOMPLETE_ORDER_STATUS || hit.count <= 0) continue;
+      rows.push({
+        slug,
+        label: slug.replace(/_/g, ' '),
+        color: '#127A3B',
+        count: hit.count,
+        amount: Math.round(hit.amount),
+      });
+    }
+
+    return {
+      total: rows.reduce((sum, row) => sum + row.count, 0),
+      amount: rows.reduce((sum, row) => sum + row.amount, 0),
+      rows,
+    };
+  }
+
+  async getBySource(
+    organizationId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Promise<OrderStatusChart> {
+    const where = this.scopedWhere(
+      organizationId,
+      from,
+      to,
+      websiteStoreIds,
+      opts,
+    );
+    const grouped = await this.prisma.order.groupBy({
+      by: ['source'],
+      where,
+      _count: { _all: true },
+      _sum: { amount: true },
+    });
+
+    const counts = new Map(
+      grouped.map((row) => [
+        row.source || 'unknown',
+        {
+          count: row._count._all,
+          amount: Number(row._sum.amount ?? 0),
+        },
+      ]),
+    );
+
+    const rows: OrderStatusChart['rows'] = [];
+    for (const slug of SOURCE_ORDER) {
+      const hit = counts.get(slug);
+      if (!hit || hit.count <= 0) continue;
+      counts.delete(slug);
+      rows.push({
+        slug,
+        label: SOURCE_LABELS[slug] ?? slug,
+        color: '#127A3B',
+        count: hit.count,
+        amount: Math.round(hit.amount),
+      });
+    }
+    for (const [slug, hit] of counts) {
+      if (hit.count <= 0) continue;
+      rows.push({
+        slug,
+        label: SOURCE_LABELS[slug] ?? slug.replace(/_/g, ' '),
+        color: '#127A3B',
+        count: hit.count,
+        amount: Math.round(hit.amount),
+      });
+    }
+
+    return {
+      total: rows.reduce((sum, row) => sum + row.count, 0),
+      amount: rows.reduce((sum, row) => sum + row.amount, 0),
+      rows,
+    };
+  }
+
+  async getTrend(
+    organizationId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Promise<OrderTrendChart> {
+    const where = this.scopedWhere(
+      organizationId,
+      from,
+      to,
+      websiteStoreIds,
+      opts,
+    );
+    const days = listIsoDays(from, to);
+    if (days.length > 366) {
+      throw new BadRequestException('Choose a date range of at most 366 days');
+    }
+    const grain: OrderTrendChart['grain'] = days.length > 31 ? 'week' : 'day';
+    const orders = await this.prisma.order.findMany({
+      where,
+      select: { createdAt: true, amount: true },
+    });
+
+    const buckets = new Map<string, { orders: number; amount: number }>();
+    for (const order of orders) {
+      const day = dhakaIsoDate(order.createdAt);
+      const key = grain === 'week' ? mondayOf(day) : day;
+      const hit = buckets.get(key) ?? { orders: 0, amount: 0 };
+      hit.orders += 1;
+      hit.amount += Number(order.amount ?? 0);
+      buckets.set(key, hit);
+    }
+
+    const keys =
+      grain === 'week' ? weekStartsInRange(from, to) : days;
+    const points = keys.map((start) => {
+      const end = grain === 'week' ? minIso(addIsoDays(start, 6), to) : start;
+      const hit = buckets.get(start) ?? { orders: 0, amount: 0 };
+      return {
+        from: grain === 'week' && start < from ? from : start,
+        to: end,
+        label:
+          grain === 'week'
+            ? `${formatDayLabel(start)}–${formatDayLabel(end)}`
+            : formatDayLabel(start),
+        orders: hit.orders,
+        amount: Math.round(hit.amount),
+      };
+    });
+
+    return {
+      grain,
+      total: points.reduce((sum, row) => sum + row.orders, 0),
+      amount: points.reduce((sum, row) => sum + row.amount, 0),
+      points,
+    };
+  }
+
+  async getByCourier(
+    organizationId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Promise<OrderStatusChart> {
+    const where = this.scopedWhere(
+      organizationId,
+      from,
+      to,
+      websiteStoreIds,
+      opts,
+    );
+    const grouped = await this.prisma.order.groupBy({
+      by: ['courierProvider'],
+      where,
+      _count: { _all: true },
+      _sum: { amount: true },
+    });
+    const counts = new Map(
+      grouped.map((row) => [
+        (row.courierProvider || 'unbooked').toLowerCase(),
+        {
+          count: row._count._all,
+          amount: Number(row._sum.amount ?? 0),
+        },
+      ]),
+    );
+    const order = ['pathao', 'carrybee', 'unbooked'] as const;
+    const labels: Record<string, string> = {
+      pathao: 'Pathao',
+      carrybee: 'Carrybee',
+      unbooked: 'Not booked',
+    };
+    const rows: OrderStatusChart['rows'] = [];
+    for (const slug of order) {
+      const hit = counts.get(slug);
+      if (!hit || hit.count <= 0) continue;
+      counts.delete(slug);
+      rows.push({
+        slug,
+        label: labels[slug],
+        color: '#127A3B',
+        count: hit.count,
+        amount: Math.round(hit.amount),
+      });
+    }
+    for (const [slug, hit] of counts) {
+      if (hit.count <= 0) continue;
+      rows.push({
+        slug,
+        label: slug.replace(/_/g, ' '),
+        color: '#127A3B',
+        count: hit.count,
+        amount: Math.round(hit.amount),
+      });
+    }
+    return chartFromRows(rows);
+  }
+
+  async getByPayment(
+    organizationId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Promise<OrderStatusChart> {
+    const where = this.scopedWhere(
+      organizationId,
+      from,
+      to,
+      websiteStoreIds,
+      opts,
+    );
+    const grouped = await this.prisma.order.groupBy({
+      by: ['paymentStatus'],
+      where,
+      _count: { _all: true },
+      _sum: { amount: true },
+    });
+    const labels: Record<string, string> = {
+      cod: 'COD',
+      paid: 'Paid',
+      partial: 'Partial',
+      refunded: 'Refunded',
+    };
+    const order = ['cod', 'paid', 'partial', 'refunded'];
+    const counts = new Map(
+      grouped.map((row) => [
+        row.paymentStatus,
+        {
+          count: row._count._all,
+          amount: Number(row._sum.amount ?? 0),
+        },
+      ]),
+    );
+    const rows: OrderStatusChart['rows'] = [];
+    for (const slug of order) {
+      const hit = counts.get(slug);
+      if (!hit || hit.count <= 0) continue;
+      counts.delete(slug);
+      rows.push({
+        slug,
+        label: labels[slug] ?? slug,
+        color: '#127A3B',
+        count: hit.count,
+        amount: Math.round(hit.amount),
+      });
+    }
+    for (const [slug, hit] of counts) {
+      if (hit.count <= 0) continue;
+      rows.push({
+        slug,
+        label: labels[slug] ?? slug.replace(/_/g, ' '),
+        color: '#127A3B',
+        count: hit.count,
+        amount: Math.round(hit.amount),
+      });
+    }
+    return chartFromRows(rows);
+  }
+
+  async getByAgent(
+    organizationId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Promise<OrderStatusChart> {
+    const where = this.scopedWhere(
+      organizationId,
+      from,
+      to,
+      websiteStoreIds,
+      opts,
+    );
+    const grouped = await this.prisma.order.groupBy({
+      by: ['assignedAgentName'],
+      where,
+      _count: { _all: true },
+      _sum: { amount: true },
+    });
+    const rows = grouped
+      .map((row) => {
+        const name = row.assignedAgentName?.trim() ?? '';
+        const slug = name || '__unassigned__';
+        return {
+          slug,
+          label: name || 'Unassigned',
+          color: '#127A3B',
+          count: row._count._all,
+          amount: Math.round(Number(row._sum.amount ?? 0)),
+        };
+      })
+      .filter((row) => row.count > 0)
+      .sort((a, b) => b.count - a.count || b.amount - a.amount);
+    return chartFromRows(rows);
+  }
+
+  async getOutcome(
+    organizationId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Promise<OrderStatusChart> {
+    const where = this.scopedWhere(
+      organizationId,
+      from,
+      to,
+      websiteStoreIds,
+      opts,
+    );
+    const grouped = await this.prisma.order.groupBy({
+      by: ['status'],
+      where,
+      _count: { _all: true },
+      _sum: { amount: true },
+    });
+    const buckets = {
+      cancelled: { count: 0, amount: 0 },
+      returned: { count: 0, amount: 0 },
+      other: { count: 0, amount: 0 },
+    };
+    for (const row of grouped) {
+      const key = outcomeBucket(row.status);
+      buckets[key].count += row._count._all;
+      buckets[key].amount += Number(row._sum.amount ?? 0);
+    }
+    const labels = {
+      cancelled: 'Cancelled',
+      returned: 'Returned',
+      other: 'Other',
+    };
+    const rows = (['cancelled', 'returned', 'other'] as const)
+      .filter((slug) => buckets[slug].count > 0)
+      .map((slug) => ({
+        slug,
+        label: labels[slug],
+        color: '#127A3B',
+        count: buckets[slug].count,
+        amount: Math.round(buckets[slug].amount),
+      }));
+    return chartFromRows(rows);
+  }
+
+  async getAging(
+    organizationId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Promise<OrderAgingChart> {
+    const where = this.scopedWhere(
+      organizationId,
+      from,
+      to,
+      websiteStoreIds,
+      opts,
+    );
+    const statuses = await this.orgStatuses.list(organizationId);
+    const open = statuses.filter((status) => {
+      if (status.isTerminal || status.slug === INCOMPLETE_ORDER_STATUS) {
+        return false;
+      }
+      if (
+        opts.allowedStatuses &&
+        !canAccessOrderSlug(
+          {
+            restricted: true,
+            allowedSlugs: opts.allowedStatuses,
+            assignedOnly: false,
+          },
+          status.slug,
+        )
+      ) {
+        return false;
+      }
+      return true;
+    });
+    if (!open.length) {
+      return emptyAging();
+    }
+    const bySlug = new Map(open.map((status) => [status.slug, status]));
+    const orders = await this.prisma.order.findMany({
+      where: { ...where, status: { in: open.map((status) => status.slug) } },
+      select: { status: true, updatedAt: true },
+    });
+    const now = Date.now();
+    const bucketCounts = { fresh: 0, d1: 0, d2: 0, d3: 0 };
+    const perStatus = new Map<
+      string,
+      { count: number; stuck: number; idleSum: number }
+    >();
+    for (const order of orders) {
+      const idleHours = Math.max(
+        0,
+        (now - order.updatedAt.getTime()) / HOUR_MS,
+      );
+      const bucket = agingBucket(idleHours);
+      bucketCounts[bucket] += 1;
+      const current = perStatus.get(order.status) ?? {
+        count: 0,
+        stuck: 0,
+        idleSum: 0,
+      };
+      current.count += 1;
+      current.idleSum += idleHours;
+      if (idleHours >= 48) current.stuck += 1;
+      perStatus.set(order.status, current);
+    }
+    const rows = [...perStatus.entries()]
+      .map(([slug, hit]) => {
+        const status = bySlug.get(slug);
+        return {
+          slug,
+          label: status?.label ?? slug.replace(/_/g, ' '),
+          color: status?.color ?? '#127A3B',
+          count: hit.count,
+          stuckCount: hit.stuck,
+          avgIdleHours: hit.count
+            ? Math.round((hit.idleSum / hit.count) * 10) / 10
+            : 0,
+        };
+      })
+      .filter((row) => row.stuckCount > 0)
+      .sort((a, b) => b.stuckCount - a.stuckCount || b.count - a.count)
+      .slice(0, 8);
+    return {
+      open: orders.length,
+      stuck: bucketCounts.d2 + bucketCounts.d3,
+      buckets: [
+        {
+          slug: 'fresh',
+          label: 'Under 24h',
+          hoursMin: 0,
+          hoursMax: 24,
+          count: bucketCounts.fresh,
+        },
+        {
+          slug: 'd1',
+          label: '1–2 days',
+          hoursMin: 24,
+          hoursMax: 48,
+          count: bucketCounts.d1,
+        },
+        {
+          slug: 'd2',
+          label: '2–3 days',
+          hoursMin: 48,
+          hoursMax: 72,
+          count: bucketCounts.d2,
+        },
+        {
+          slug: 'd3',
+          label: '3+ days',
+          hoursMin: 72,
+          hoursMax: null,
+          count: bucketCounts.d3,
+        },
+      ],
+      rows,
+    };
+  }
+
+  async getHold(
+    organizationId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Promise<OrderHoldChart> {
+    const where = this.scopedWhere(
+      organizationId,
+      from,
+      to,
+      websiteStoreIds,
+      opts,
+    );
+    const allowed = HOLD_SLUGS.filter((slug) =>
+      opts.allowedStatuses
+        ? canAccessOrderSlug(
+            {
+              restricted: true,
+              allowedSlugs: opts.allowedStatuses,
+              assignedOnly: false,
+            },
+            slug,
+          )
+        : true,
+    );
+    if (!allowed.length) {
+      return { total: 0, amount: 0, due: 0, rows: [] };
+    }
+    const grouped = await this.prisma.order.groupBy({
+      by: ['status'],
+      where: { ...where, status: { in: [...allowed] } },
+      _count: { _all: true },
+      _sum: { amount: true },
+    });
+    const rows = allowed
+      .map((slug) => {
+        const hit = grouped.find((row) => row.status === slug);
+        return {
+          slug,
+          label: HOLD_LABELS[slug],
+          color: '#C4A000',
+          count: hit?._count._all ?? 0,
+          amount: Math.round(Number(hit?._sum.amount ?? 0)),
+        };
+      })
+      .filter((row) => row.count > 0);
+    const total = rows.reduce((sum, row) => sum + row.count, 0);
+    const amount = rows.reduce((sum, row) => sum + row.amount, 0);
+    if (total === 0) {
+      return { total: 0, amount: 0, due: 0, rows: [] };
+    }
+    const dueOnOrBefore = dhakaTodayUtcMidnight();
+    const dueFollowups = await this.prisma.followup.findMany({
+      where: {
+        organizationId,
+        orderId: { not: null },
+        scheduleDate: { lte: dueOnOrBefore },
+        skipped: false,
+        followupStatus: { notIn: ['done', 'converted'] },
+      },
+      select: { orderId: true },
+    });
+    const dueIds = [
+      ...new Set(
+        dueFollowups
+          .map((row) => row.orderId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    const due = dueIds.length
+      ? await this.prisma.order.count({
+          where: {
+            ...where,
+            status: { in: [...allowed] },
+            id: { in: dueIds },
+          },
+        })
+      : 0;
+    return { total, amount, due, rows };
+  }
+
+  async getTopProducts(
+    organizationId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Promise<OrderTopProducts> {
+    const where = this.scopedWhere(
+      organizationId,
+      from,
+      to,
+      websiteStoreIds,
+      opts,
+    );
+    const grouped = await this.prisma.orderItem.groupBy({
+      by: ['productId', 'productName'],
+      where: { organizationId, order: where },
+      _sum: { quantity: true, lineTotal: true },
+    });
+    const rows = grouped
+      .map((row) => {
+        const quantity = row._sum.quantity ?? 0;
+        const name = row.productName.trim() || 'Unknown product';
+        const productId = row.productId?.trim() || null;
+        return {
+          slug: productId || `name:${name}`,
+          productId,
+          name,
+          quantity,
+          amount: Math.round(Number(row._sum.lineTotal ?? 0)),
+        };
+      })
+      .filter((row) => row.quantity > 0)
+      .sort((a, b) => b.quantity - a.quantity || b.amount - a.amount)
+      .slice(0, 8);
+    return {
+      quantity: rows.reduce((sum, row) => sum + row.quantity, 0),
+      amount: rows.reduce((sum, row) => sum + row.amount, 0),
+      rows,
+    };
+  }
+
+  async getUnbookedAging(
+    organizationId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Promise<OrderAgingChart> {
+    const where = this.scopedWhere(
+      organizationId,
+      from,
+      to,
+      websiteStoreIds,
+      opts,
+    );
+    const statuses = await this.orgStatuses.list(organizationId);
+    const open = statuses.filter((status) => {
+      if (status.isTerminal || status.slug === INCOMPLETE_ORDER_STATUS) {
+        return false;
+      }
+      if (
+        opts.allowedStatuses &&
+        !canAccessOrderSlug(
+          {
+            restricted: true,
+            allowedSlugs: opts.allowedStatuses,
+            assignedOnly: false,
+          },
+          status.slug,
+        )
+      ) {
+        return false;
+      }
+      return true;
+    });
+    if (!open.length) return emptyAging();
+    const orders = await this.prisma.order.findMany({
+      where: {
+        ...where,
+        courierProvider: null,
+        status: { in: open.map((status) => status.slug) },
+      },
+      select: { updatedAt: true },
+    });
+    const now = Date.now();
+    const bucketCounts = { fresh: 0, d1: 0, d2: 0, d3: 0 };
+    for (const order of orders) {
+      bucketCounts[agingBucket((now - order.updatedAt.getTime()) / HOUR_MS)] +=
+        1;
+    }
+    return {
+      open: orders.length,
+      stuck: bucketCounts.d2 + bucketCounts.d3,
+      buckets: [
+        {
+          slug: 'fresh',
+          label: 'Under 24h',
+          hoursMin: 0,
+          hoursMax: 24,
+          count: bucketCounts.fresh,
+        },
+        {
+          slug: 'd1',
+          label: '1–2 days',
+          hoursMin: 24,
+          hoursMax: 48,
+          count: bucketCounts.d1,
+        },
+        {
+          slug: 'd2',
+          label: '2–3 days',
+          hoursMin: 48,
+          hoursMax: 72,
+          count: bucketCounts.d2,
+        },
+        {
+          slug: 'd3',
+          label: '3+ days',
+          hoursMin: 72,
+          hoursMax: null,
+          count: bucketCounts.d3,
+        },
+      ],
+      rows: [],
+    };
+  }
+
+  async getCodOutstanding(
+    organizationId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Promise<OrderCodChart> {
+    const where = this.scopedWhere(
+      organizationId,
+      from,
+      to,
+      websiteStoreIds,
+      opts,
+    );
+    const statuses = await this.orgStatuses.list(organizationId);
+    const dead = statuses
+      .filter(
+        (status) =>
+          status.isTerminal &&
+          (outcomeBucket(status.slug) === 'cancelled' ||
+            outcomeBucket(status.slug) === 'returned'),
+      )
+      .map((status) => status.slug);
+    const extraAnd: Prisma.OrderWhereInput[] = Array.isArray(where.AND)
+      ? [...where.AND]
+      : where.AND
+        ? [where.AND]
+        : [];
+    if (dead.length) extraAnd.push({ status: { notIn: dead } });
+    const { AND: _and, ...base } = where;
+    const codWhere: Prisma.OrderWhereInput = {
+      ...base,
+      paymentStatus: 'cod',
+      ...(extraAnd.length ? { AND: extraAnd } : {}),
+    };
+    const [cod, period] = await Promise.all([
+      this.prisma.order.aggregate({
+        where: codWhere,
+        _count: { _all: true },
+        _sum: { amount: true },
+      }),
+      this.prisma.order.aggregate({
+        where,
+        _sum: { amount: true },
+      }),
+    ]);
+    const amount = Math.round(Number(cod._sum.amount ?? 0));
+    const periodAmount = Math.round(Number(period._sum.amount ?? 0));
+    return {
+      count: cod._count._all,
+      amount,
+      periodAmount,
+      sharePercent: periodAmount
+        ? Math.round((amount / periodAmount) * 1000) / 10
+        : 0,
+    };
+  }
+
+  async getRepeatMix(
+    organizationId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Promise<OrderRepeatChart> {
+    const where = this.scopedWhere(
+      organizationId,
+      from,
+      to,
+      websiteStoreIds,
+      opts,
+    );
+    const period = await this.prisma.order.findMany({
+      where,
+      select: { customerPhone: true, amount: true },
+    });
+    const phones = [
+      ...new Set(
+        period
+          .map((row) => row.customerPhone.trim())
+          .filter(Boolean),
+      ),
+    ].slice(0, 5000);
+    const start = new Date(`${from}T00:00:00+06:00`);
+    const prior = phones.length
+      ? await this.prisma.order.findMany({
+          where: {
+            organizationId,
+            deletedAt: null,
+            status: { not: INCOMPLETE_ORDER_STATUS },
+            createdAt: { lt: start },
+            customerPhone: { in: phones },
+          },
+          distinct: ['customerPhone'],
+          select: { customerPhone: true },
+        })
+      : [];
+    const priorSet = new Set(prior.map((row) => row.customerPhone.trim()));
+    let newCount = 0;
+    let newAmount = 0;
+    let repeatCount = 0;
+    let repeatAmount = 0;
+    for (const row of period) {
+      const phone = row.customerPhone.trim();
+      const amount = Number(row.amount ?? 0);
+      if (phone && priorSet.has(phone)) {
+        repeatCount += 1;
+        repeatAmount += amount;
+      } else {
+        newCount += 1;
+        newAmount += amount;
+      }
+    }
+    return {
+      newCount,
+      newAmount: Math.round(newAmount),
+      repeatCount,
+      repeatAmount: Math.round(repeatAmount),
+    };
+  }
+
+  async getCourierOutcome(
+    organizationId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Promise<OrderCourierOutcome> {
+    const where = this.scopedWhere(
+      organizationId,
+      from,
+      to,
+      websiteStoreIds,
+      opts,
+    );
+    const statuses = await this.orgStatuses.list(organizationId);
+    const bySlug = new Map(
+      statuses.map((status) => [status.slug, status.isTerminal]),
+    );
+    const booked = await this.prisma.order.findMany({
+      where: {
+        ...where,
+        courierProvider: { in: ['pathao', 'carrybee'] },
+      },
+      select: { courierProvider: true, status: true },
+    });
+    const empty = {
+      booked: 0,
+      success: 0,
+      returned: 0,
+    };
+    const byProvider: Record<string, typeof empty> = {
+      pathao: { ...empty },
+      carrybee: { ...empty },
+    };
+    for (const row of booked) {
+      const slug = (row.courierProvider || '').toLowerCase();
+      const bucket = byProvider[slug];
+      if (!bucket) continue;
+      bucket.booked += 1;
+      const outcome = outcomeBucket(row.status);
+      if (outcome === 'returned') bucket.returned += 1;
+      else if (isSuccessStatus(row.status, bySlug.get(row.status) === true)) {
+        bucket.success += 1;
+      }
+    }
+    const labels: Record<string, string> = {
+      pathao: 'Pathao',
+      carrybee: 'Carrybee',
+    };
+    return {
+      rows: (['pathao', 'carrybee'] as const)
+        .filter((slug) => byProvider[slug].booked > 0)
+        .map((slug) => {
+          const hit = byProvider[slug];
+          return {
+            slug,
+            label: labels[slug],
+            booked: hit.booked,
+            success: hit.success,
+            returned: hit.returned,
+            successPercent: hit.booked
+              ? Math.round((hit.success / hit.booked) * 1000) / 10
+              : 0,
+            returnPercent: hit.booked
+              ? Math.round((hit.returned / hit.booked) * 1000) / 10
+              : 0,
+          };
+        }),
+    };
+  }
+
+  async getUnassigned(
+    organizationId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Promise<OrderUnassignedChart> {
+    const where = this.scopedWhere(
+      organizationId,
+      from,
+      to,
+      websiteStoreIds,
+      opts,
+    );
+    const extraAnd: Prisma.OrderWhereInput[] = Array.isArray(where.AND)
+      ? [...where.AND]
+      : where.AND
+        ? [where.AND]
+        : [];
+    extraAnd.push({
+      OR: [{ assignedAgentName: null }, { assignedAgentName: '' }],
+    });
+    const { AND: _and, ...base } = where;
+    const [open, period] = await Promise.all([
+      this.prisma.order.aggregate({
+        where: { ...base, AND: extraAnd },
+        _count: { _all: true },
+        _sum: { amount: true },
+      }),
+      this.prisma.order.aggregate({
+        where,
+        _count: { _all: true },
+      }),
+    ]);
+    const count = open._count._all;
+    const total = period._count._all;
+    return {
+      count,
+      amount: Math.round(Number(open._sum.amount ?? 0)),
+      sharePercent: total ? Math.round((count / total) * 1000) / 10 : 0,
+    };
+  }
+
+  async getBookFail(
+    organizationId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Promise<OrderBookFailChart> {
+    const where = this.scopedWhere(
+      organizationId,
+      from,
+      to,
+      websiteStoreIds,
+      opts,
+    );
+    const extraAnd: Prisma.OrderWhereInput[] = Array.isArray(where.AND)
+      ? [...where.AND]
+      : where.AND
+        ? [where.AND]
+        : [];
+    extraAnd.push(courierSubmitFailedWhere());
+    const { AND: _and, ...base } = where;
+    const failWhere: Prisma.OrderWhereInput = { ...base, AND: extraAnd };
+
+    const [grouped, latest, totals] = await Promise.all([
+      this.prisma.order.groupBy({
+        by: ['courierProvider'],
+        where: failWhere,
+        _count: { _all: true },
+      }),
+      this.prisma.order.findFirst({
+        where: failWhere,
+        orderBy: { courierSubmitFailedAt: 'desc' },
+        select: { courierSubmitError: true },
+      }),
+      this.prisma.order.aggregate({
+        where: failWhere,
+        _count: { _all: true },
+        _sum: { amount: true },
+      }),
+    ]);
+
+    const labels: Record<string, string> = {
+      pathao: 'Pathao',
+      carrybee: 'Carrybee',
+      unbooked: 'No courier',
+    };
+    const counts = new Map<string, number>();
+    for (const row of grouped) {
+      const slug = (row.courierProvider || '').toLowerCase() || 'unbooked';
+      counts.set(slug, (counts.get(slug) ?? 0) + row._count._all);
+    }
+    const ordered = ['pathao', 'carrybee', ...[...counts.keys()].filter(
+      (slug) => slug !== 'pathao' && slug !== 'carrybee',
+    )];
+    return {
+      count: totals._count._all,
+      amount: Math.round(Number(totals._sum.amount ?? 0)),
+      latestError: latest?.courierSubmitError?.trim() || null,
+      rows: ordered
+        .filter((slug) => (counts.get(slug) ?? 0) > 0)
+        .map((slug) => ({
+          slug,
+          label: labels[slug] ?? slug,
+          count: counts.get(slug) ?? 0,
+        })),
+    };
+  }
+}
+
+export function courierSubmitFailedWhere(): Prisma.OrderWhereInput {
+  return {
+    courierConsignmentId: null,
+    OR: [
+      { courierSubmitFailedAt: { not: null } },
+      {
+        AND: [
+          { courierSubmitError: { not: null } },
+          { NOT: { courierSubmitError: '' } },
+        ],
+      },
+    ],
+  };
+}
+
+function emptyAging(): OrderAgingChart {
+  return {
+    open: 0,
+    stuck: 0,
+    buckets: [
+      { slug: 'fresh', label: 'Under 24h', hoursMin: 0, hoursMax: 24, count: 0 },
+      { slug: 'd1', label: '1–2 days', hoursMin: 24, hoursMax: 48, count: 0 },
+      { slug: 'd2', label: '2–3 days', hoursMin: 48, hoursMax: 72, count: 0 },
+      { slug: 'd3', label: '3+ days', hoursMin: 72, hoursMax: null, count: 0 },
+    ],
+    rows: [],
+  };
+}
+
+function agingBucket(idleHours: number): 'fresh' | 'd1' | 'd2' | 'd3' {
+  if (idleHours < 24) return 'fresh';
+  if (idleHours < 48) return 'd1';
+  if (idleHours < 72) return 'd2';
+  return 'd3';
+}
+
+function dhakaTodayUtcMidnight(): Date {
+  const shifted = new Date(Date.now() + 6 * 60 * 60 * 1000);
+  return new Date(
+    Date.UTC(
+      shifted.getUTCFullYear(),
+      shifted.getUTCMonth(),
+      shifted.getUTCDate(),
+    ),
+  );
+}
+
+function chartFromRows(rows: OrderStatusChart['rows']): OrderStatusChart {
+  return {
+    total: rows.reduce((sum, row) => sum + row.count, 0),
+    amount: rows.reduce((sum, row) => sum + row.amount, 0),
+    rows,
+  };
+}
+
+export function isSuccessStatus(status: string, isTerminal: boolean): boolean {
+  const key = status.toLowerCase();
+  if (outcomeBucket(key) !== 'other') return false;
+  return isTerminal || /(deliver|complete)/.test(key);
+}
+
+export function outcomeBucket(status: string): 'cancelled' | 'returned' | 'other' {
+  const key = status.toLowerCase();
+  if (key.includes('cancel')) return 'cancelled';
+  if (/(return|rts|refund)/.test(key)) return 'returned';
+  return 'other';
+}
+
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+function dhakaIsoDate(date: Date): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(
+    date,
+  );
+}
+
+function listIsoDays(from: string, to: string): string[] {
+  const days: string[] = [];
+  let cursor = from;
+  while (cursor <= to) {
+    days.push(cursor);
+    cursor = addIsoDays(cursor, 1);
+  }
+  return days;
+}
+
+function addIsoDays(iso: string, days: number): string {
+  const [year, month, day] = iso.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function mondayOf(iso: string): string {
+  const [year, month, day] = iso.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const offset = (date.getUTCDay() + 6) % 7;
+  date.setUTCDate(date.getUTCDate() - offset);
+  return date.toISOString().slice(0, 10);
+}
+
+function weekStartsInRange(from: string, to: string): string[] {
+  const starts: string[] = [];
+  let cursor = mondayOf(from);
+  while (cursor <= to) {
+    starts.push(cursor);
+    cursor = addIsoDays(cursor, 7);
+  }
+  return starts;
+}
+
+function minIso(a: string, b: string): string {
+  return a < b ? a : b;
+}
+
+function formatDayLabel(iso: string): string {
+  const [, month, day] = iso.split('-');
+  return `${Number(day)} ${MONTHS[Number(month) - 1]}`;
+}

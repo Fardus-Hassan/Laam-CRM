@@ -51,6 +51,22 @@ function orgIdFromToken(): string | null {
   }
 }
 
+function hydrateLayoutResponse(
+  response: DashboardLayoutResponse,
+  fallbackTemplate: DashboardTemplate,
+): DashboardLayoutResponse {
+  const template = response.template || fallbackTemplate;
+  const layout = mergeDashboardLayout(template, response.widgets, {
+    updatedAt: response.updatedAt,
+  });
+  return {
+    ...layout,
+    catalog: catalogForTemplate(template),
+    roleId: response.roleId,
+    role: response.role,
+  };
+}
+
 function cacheLayoutResponse(response: DashboardLayoutResponse) {
   writeDashboardLayoutCache(orgIdFromToken(), {
     template: response.template,
@@ -108,11 +124,15 @@ export async function fetchDashboardLayout(options: {
       `${crmEndpoints.dashboardLayouts}?${params.toString()}`,
       { timeoutMs: 12_000 },
     );
-    cacheLayoutResponse({
-      ...response,
-      roleId: response.roleId ?? options.roleId,
-    });
-    return response;
+    const hydrated = hydrateLayoutResponse(
+      {
+        ...response,
+        roleId: response.roleId ?? options.roleId,
+      },
+      template,
+    );
+    cacheLayoutResponse(hydrated);
+    return hydrated;
   } catch {
     return localLayoutResponse(template, null, options.roleId);
   }
@@ -153,11 +173,15 @@ export async function saveDashboardLayout(
           code: 'SAVE_NOT_PERSISTED',
         });
       }
-      cacheLayoutResponse({
-        ...response,
-        roleId: response.roleId ?? payload.roleId,
-      });
-      return response;
+      const hydrated = hydrateLayoutResponse(
+        {
+          ...response,
+          roleId: response.roleId ?? payload.roleId,
+        },
+        template,
+      );
+      cacheLayoutResponse(hydrated);
+      return hydrated;
     } catch (error) {
       lastError = error;
       if (!isRetryableSaveError(error) || attempt === attempts) break;
@@ -193,9 +217,13 @@ export async function resetDashboardLayout(options: {
     `${crmEndpoints.dashboardLayouts}?${params.toString()}`,
     { method: 'DELETE', timeoutMs: 15_000 },
   );
-  cacheLayoutResponse({
-    ...response,
-    roleId: response.roleId ?? options.roleId,
-  });
-  return response;
+  const hydrated = hydrateLayoutResponse(
+    {
+      ...response,
+      roleId: response.roleId ?? options.roleId,
+    },
+    template,
+  );
+  cacheLayoutResponse(hydrated);
+  return hydrated;
 }
