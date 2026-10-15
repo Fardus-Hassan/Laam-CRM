@@ -60,9 +60,11 @@ export function DualAxisComboChart({
             }}
             className={onPointClick ? 'cursor-pointer' : undefined}
             onClick={(state) => {
-              const point = state?.activePayload?.[0]?.payload as
-                | DualAxisPoint
-                | undefined;
+              const raw = state?.activeIndex ?? state?.activeTooltipIndex;
+              if (raw == null || raw === '') return;
+              const index = Number(raw);
+              if (!Number.isInteger(index) || index < 0) return;
+              const point = data[index];
               if (point) onPointClick?.(point);
             }}
           >
