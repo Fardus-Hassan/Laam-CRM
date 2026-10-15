@@ -12,6 +12,9 @@ type DashboardDateContextValue = {
   range: DateRange;
   setRange: (range: DateRange | undefined) => void;
   isoRange: { from: string; to: string } | null;
+  /** Empty = all websites (including manual / no store). */
+  websiteStoreIds: string[];
+  setWebsiteStoreIds: (ids: string[]) => void;
 };
 
 const DashboardDateContext =
@@ -23,6 +26,7 @@ export function DashboardDateProvider({
   children: React.ReactNode;
 }) {
   const [range, setRangeState] = React.useState<DateRange>(getDefaultDateRange);
+  const [websiteStoreIds, setWebsiteStoreIds] = React.useState<string[]>([]);
 
   const setRange = React.useCallback((next: DateRange | undefined) => {
     if (next?.from) {
@@ -33,8 +37,14 @@ export function DashboardDateProvider({
   const isoRange = React.useMemo(() => toISODateRange(range), [range]);
 
   const value = React.useMemo(
-    () => ({ range, setRange, isoRange }),
-    [range, setRange, isoRange],
+    () => ({
+      range,
+      setRange,
+      isoRange,
+      websiteStoreIds,
+      setWebsiteStoreIds,
+    }),
+    [range, setRange, isoRange, websiteStoreIds],
   );
 
   return (

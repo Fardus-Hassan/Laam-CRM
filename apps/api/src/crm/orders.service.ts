@@ -65,6 +65,11 @@ import { CourierPhoneHistoryService } from './courier-phone-history.service';
 import { CustomersService } from './customers.service';
 import { FollowupsService } from './followups.service';
 import { dhakaYmd } from './order-hold-workflow.util';
+import {
+  courierSubmitFailedWhere,
+  isSuccessStatus,
+  outcomeBucket,
+} from './order-status-chart.service';
 import { OrderRealtimeService } from './order-realtime.service';
 import { InventoryCatalogService } from './inventory-catalog.service';
 import { LeadsService } from './leads.service';
@@ -2147,7 +2152,9 @@ export class OrdersService {
     }
     if (query.courierStatusSlug)
       where.courierStatusSlug = query.courierStatusSlug;
-    if (query.courier === 'pathao' || query.courier === 'carrybee') {
+    if (query.courier === 'unbooked') {
+      where.courierProvider = null;
+    } else if (query.courier === 'pathao' || query.courier === 'carrybee') {
       if (query.excludeCourier) {
         andFilters.push({
           OR: [
@@ -2242,6 +2249,84 @@ export class OrdersService {
     if (query.followUpDue === true) {
       const dueOrderIds = await this.resolveFollowUpDueOrderIds(organizationId);
       where.id = { in: dueOrderIds.length > 0 ? dueOrderIds : ['__none__'] };
+    }
+
+    if (query.repeatCustomer === true || query.repeatCustomer === false) {
+      const start = createdAtFilter?.gte;
+      if (start) {
+        const prior = await this.prisma.order.findMany({
+          where: {
+            organizationId,
+            deletedAt: null,
+            status: { not: INCOMPLETE_ORDER_STATUS },
+            createdAt: { lt: start },
+          },
+          distinct: ['customerPhone'],
+          select: { customerPhone: true },
+        });
+        const phones = prior
+          .map((row) => row.customerPhone.trim())
+          .filter(Boolean);
+        if (query.repeatCustomer === true) {
+          andFilters.push({
+            customerPhone: { in: phones.length ? phones : ['__none__'] },
+          });
+        } else {
+          andFilters.push({
+            AND: [
+              { customerPhone: { not: '' } },
+              ...(phones.length
+                ? [{ customerPhone: { notIn: phones } }]
+                : []),
+            ],
+          });
+        }
+      }
+    }
+
+    if (query.courierSubmitFailed === true) {
+      andFilters.push(courierSubmitFailedWhere());
+    } else if (query.courierSubmitFailed === false) {
+      andFilters.push({ NOT: courierSubmitFailedWhere() });
+    }
+
+    if (query.outcome) {
+      const statuses = await this.prisma.orgOrderStatus.findMany({
+        where: { organizationId },
+        select: { slug: true, isTerminal: true },
+      });
+      const slugs = statuses
+        .filter((status) => {
+          const bucket = outcomeBucket(status.slug);
+          if (query.outcome === 'returned') return bucket === 'returned';
+          if (query.outcome === 'cancelled') return bucket === 'cancelled';
+          return isSuccessStatus(status.slug, status.isTerminal);
+        })
+        .map((status) => status.slug);
+      andFilters.push({
+        status: { in: slugs.length ? slugs : ['__none__'] },
+      });
+    }
+
+    const staleHours = Number(query.staleHours ?? 0);
+    if (staleHours > 0) {
+      where.updatedAt = {
+        lte: new Date(Date.now() - staleHours * 60 * 60 * 1000),
+      };
+      if (!query.status) {
+        const terminals = await this.prisma.orgOrderStatus.findMany({
+          where: { organizationId, isTerminal: true },
+          select: { slug: true },
+        });
+        andFilters.push({
+          status: {
+            notIn: [
+              INCOMPLETE_ORDER_STATUS,
+              ...terminals.map((row) => row.slug),
+            ],
+          },
+        });
+      }
     }
 
     if (query.search?.trim()) {

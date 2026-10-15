@@ -26,6 +26,7 @@ type SimpleBarChartProps = {
   className?: string;
   size?: 'sm' | 'md' | 'lg';
   showValueLabels?: boolean;
+  onBarClick?: (point: ChartPoint) => void;
 };
 
 const SIZE_CLASS = {
@@ -41,6 +42,7 @@ export function SimpleBarChart({
   className,
   size = 'md',
   showValueLabels = false,
+  onBarClick,
 }: SimpleBarChartProps) {
   const theme = useChartTheme();
   const isMobile = useIsMobile();
@@ -94,6 +96,11 @@ export function SimpleBarChart({
             fill={color}
             radius={[4, 4, 0, 0]}
             maxBarSize={isMobile ? 28 : 40}
+            className={onBarClick ? 'cursor-pointer' : undefined}
+            onClick={(entry) => {
+              const point = (entry as { payload?: ChartPoint }).payload;
+              if (point) onBarClick?.(point);
+            }}
           >
             {showValueLabels ? (
               <LabelList

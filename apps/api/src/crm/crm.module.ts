@@ -12,6 +12,7 @@ import { CustomersController } from './customers.controller';
 import { CustomersService } from './customers.service';
 import { DashboardController } from './dashboard.controller';
 import { DistrictSalesService } from './district-sales.service';
+import { OrderStatusChartService } from './order-status-chart.service';
 import { DashboardLayoutsController } from './dashboard-layouts.controller';
 import { DashboardLayoutService } from './dashboard-layout.service';
 import { DealsController, PipelineController } from './deals.controller';
@@ -187,6 +188,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     OrgSettingsService,
     DashboardLayoutService,
     DistrictSalesService,
+    OrderStatusChartService,
     LeadsService,
     CustomersService,
     ContactsService,

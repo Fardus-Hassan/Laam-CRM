@@ -28,6 +28,7 @@ type DualAxisComboChartProps = {
   className?: string;
   heightClassName?: string;
   showLegend?: boolean;
+  onPointClick?: (point: DualAxisPoint) => void;
 };
 
 export function DualAxisComboChart({
@@ -39,6 +40,7 @@ export function DualAxisComboChart({
   className,
   heightClassName = 'h-[220px] w-full sm:h-[240px]',
   showLegend = true,
+  onPointClick,
 }: DualAxisComboChartProps) {
   const theme = useChartTheme();
   const isMobile = useIsMobile();
@@ -55,6 +57,13 @@ export function DualAxisComboChart({
               right: isMobile ? 4 : 12,
               left: isMobile ? -8 : 0,
               bottom: 0,
+            }}
+            className={onPointClick ? 'cursor-pointer' : undefined}
+            onClick={(state) => {
+              const point = state?.activePayload?.[0]?.payload as
+                | DualAxisPoint
+                | undefined;
+              if (point) onPointClick?.(point);
             }}
           >
             <CartesianGrid strokeDasharray="3 3" stroke={theme.grid} vertical={false} />

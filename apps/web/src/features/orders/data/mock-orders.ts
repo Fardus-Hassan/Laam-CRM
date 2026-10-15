@@ -836,7 +836,22 @@ function orderMatchesFilters(order: OrderDetail, query: OrderListQuery): boolean
       if (t > to.getTime()) return false;
     }
   }
-  if (query.courier === 'pathao' || query.courier === 'carrybee') {
+  const staleHours = Number(query.staleHours ?? 0);
+  if (staleHours > 0) {
+    const updated = new Date(order.updatedAt ?? order.createdAt).getTime();
+    if (updated > Date.now() - staleHours * 60 * 60 * 1000) return false;
+    if (
+      !query.status &&
+      ['cancelled', 'completed', 'delivered', 'returned', 'incomplete'].includes(
+        order.status,
+      )
+    ) {
+      return false;
+    }
+  }
+  if (query.courier === 'unbooked') {
+    if (order.courierProvider) return false;
+  } else if (query.courier === 'pathao' || query.courier === 'carrybee') {
     const provider = order.courierProvider?.toLowerCase();
     const match = provider === query.courier;
     if (query.excludeCourier ? match : provider && !match) {
@@ -845,6 +860,38 @@ function orderMatchesFilters(order: OrderDetail, query: OrderListQuery): boolean
     }
   }
   if (query.followUpDue && !isFollowUpDue(order.createdAt, order.status)) {
+    return false;
+  }
+  if (query.repeatCustomer === true || query.repeatCustomer === false) {
+    const start = query.dateFrom
+      ? new Date(query.dateFrom).setHours(0, 0, 0, 0)
+      : 0;
+    const phone = order.customerPhone.replace(/\D/g, '');
+    const hadPrior = getOrderStore().some(
+      (other) =>
+        other.id !== order.id &&
+        other.status !== 'incomplete' &&
+        other.customerPhone.replace(/\D/g, '') === phone &&
+        new Date(other.createdAt).getTime() < start,
+    );
+    if (query.repeatCustomer === true ? !hadPrior : hadPrior) return false;
+  }
+  if (query.courierSubmitFailed === true && !order.courierSubmitFailed) {
+    return false;
+  }
+  if (query.courierSubmitFailed === false && order.courierSubmitFailed) {
+    return false;
+  }
+  if (query.outcome === 'returned' && !/return|rts/.test(order.status)) {
+    return false;
+  }
+  if (query.outcome === 'cancelled' && !order.status.includes('cancel')) {
+    return false;
+  }
+  if (
+    query.outcome === 'success' &&
+    !['delivered', 'completed'].includes(order.status)
+  ) {
     return false;
   }
   return true;

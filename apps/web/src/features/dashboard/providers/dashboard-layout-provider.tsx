@@ -11,6 +11,7 @@ import {
   catalogForTemplate,
   defaultLayoutForTemplate,
   getWidgetDef,
+  mergeDashboardLayout,
 } from '@laam/types';
 
 import { useAuth } from '@/features/auth/hooks/use-auth';
@@ -52,12 +53,9 @@ function readCachedLayout(
     template: roleId ? undefined : template,
   });
   if (!cached?.widgets?.length) return null;
-  return {
-    template: cached.template || template,
-    widgets: cached.widgets,
-    source: cached.source,
+  return mergeDashboardLayout(template, cached.widgets, {
     updatedAt: cached.updatedAt,
-  };
+  });
 }
 
 export function DashboardLayoutProvider({
@@ -111,19 +109,18 @@ export function DashboardLayoutProvider({
     })
       .then((response) => {
         if (cancelled) return;
-        const next: DashboardLayout = {
-          template: response.template,
-          widgets: response.widgets,
-          source: response.source,
-          updatedAt: response.updatedAt,
-        };
+        const next = mergeDashboardLayout(
+          effectiveTemplate,
+          response.widgets,
+          { updatedAt: response.updatedAt },
+        );
         setFetchedLayout(next);
-        setCatalog(response.catalog);
+        setCatalog(catalogForTemplate(effectiveTemplate));
         writeDashboardLayoutCache(orgId, {
-          template: response.template,
-          widgets: response.widgets,
-          source: response.source,
-          updatedAt: response.updatedAt,
+          template: next.template,
+          widgets: next.widgets,
+          source: next.source,
+          updatedAt: next.updatedAt,
           roleId: response.roleId ?? roleId,
         });
       })

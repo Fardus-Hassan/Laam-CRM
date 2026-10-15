@@ -331,6 +331,14 @@ export const orderListQuerySchema = z.object({
   courierDateFrom: z.string().optional(),
   courierDateTo: z.string().optional(),
   followUpDue: z.boolean().optional(),
+  /** Open pipeline: last update at least this many hours ago. */
+  staleHours: z.number().int().positive().max(2160).optional(),
+  /** True = phone had an order before dateFrom. False = first order in this range. */
+  repeatCustomer: z.boolean().optional(),
+  /** Booked-parcel outcome: success (delivered/completed), returned, cancelled. */
+  outcome: z.enum(['success', 'returned', 'cancelled']).optional(),
+  /** Last courier book/submit failed and consignment is still missing. */
+  courierSubmitFailed: z.boolean().optional(),
   /** Incomplete queue only: filter by why the order is incomplete. */
   incompleteReason: z.string().optional(),
   page: z.number().int().positive().default(1),

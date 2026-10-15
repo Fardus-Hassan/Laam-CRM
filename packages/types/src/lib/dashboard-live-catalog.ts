@@ -1,0 +1,167 @@
+import type { DashboardTemplate } from './dashboard-template.js';
+
+export const ALL_DASHBOARD_TEMPLATES: DashboardTemplate[] = [
+  'platform',
+  'executive',
+  'sales_head',
+  'team_leader',
+  'agent',
+  'marketing',
+  'support',
+  'finance',
+  'default',
+];
+
+/** Live dashboard widgets — hide/reorder from Settings → Dashboard layout. */
+export const LIVE_DASHBOARD_WIDGETS = [
+  {
+    id: 'order-trend',
+    label: 'Order trend',
+    description: 'Orders and amount over the selected dates',
+    kind: 'chart' as const,
+    defaultW: 12,
+  },
+  {
+    id: 'order-status',
+    label: 'Pipeline mix',
+    description: 'Where orders sit right now',
+    kind: 'chart' as const,
+    defaultW: 7,
+  },
+  {
+    id: 'order-source',
+    label: 'How orders arrive',
+    description: 'Share of each source',
+    kind: 'chart' as const,
+    defaultW: 5,
+  },
+  {
+    id: 'order-courier',
+    label: 'Courier coverage',
+    description: 'Who is carrying these orders',
+    kind: 'chart' as const,
+    defaultW: 12,
+  },
+  {
+    id: 'order-courier-outcome',
+    label: 'Courier success',
+    description: 'Delivered vs returned after book',
+    kind: 'chart' as const,
+    defaultW: 7,
+  },
+  {
+    id: 'order-unbooked',
+    label: 'Unbooked aging',
+    description: 'Open, still no courier',
+    kind: 'chart' as const,
+    defaultW: 5,
+  },
+  {
+    id: 'order-book-fail',
+    label: 'Book fail',
+    description: 'Courier submit failed — retry',
+    kind: 'chart' as const,
+    defaultW: 5,
+  },
+  {
+    id: 'order-products',
+    label: 'Top products',
+    description: 'Units sold in this period',
+    kind: 'chart' as const,
+    defaultW: 7,
+  },
+  {
+    id: 'inventory-low-stock',
+    label: 'Low stock',
+    description: 'SKUs at or below reorder',
+    kind: 'chart' as const,
+    defaultW: 5,
+  },
+  {
+    id: 'order-payment',
+    label: 'How they pay',
+    description: 'COD vs collected money',
+    kind: 'chart' as const,
+    defaultW: 7,
+  },
+  {
+    id: 'order-cod',
+    label: 'COD still out',
+    description: 'Not marked paid yet',
+    kind: 'chart' as const,
+    defaultW: 5,
+  },
+  {
+    id: 'order-outcome',
+    label: 'Cancel & return',
+    description: 'Leak from the pipeline',
+    kind: 'chart' as const,
+    defaultW: 5,
+  },
+  {
+    id: 'order-aging',
+    label: 'Stuck in pipeline',
+    description: 'No update on the order',
+    kind: 'chart' as const,
+    defaultW: 7,
+  },
+  {
+    id: 'incomplete-orders',
+    label: 'Incomplete checkout',
+    description: 'Never became a real order',
+    kind: 'chart' as const,
+    defaultW: 5,
+  },
+  {
+    id: 'followup-queue',
+    label: 'Call queue',
+    description: 'Follow-ups due now',
+    kind: 'card' as const,
+    defaultW: 7,
+  },
+  {
+    id: 'order-hold',
+    label: 'On hold',
+    description: 'Waiting on a callback',
+    kind: 'chart' as const,
+    defaultW: 12,
+  },
+  {
+    id: 'order-repeat',
+    label: 'New vs repeat',
+    description: 'By phone, before this range',
+    kind: 'chart' as const,
+    defaultW: 5,
+  },
+  {
+    id: 'order-unassigned',
+    label: 'Unassigned',
+    description: 'No agent on the order',
+    kind: 'card' as const,
+    defaultW: 7,
+  },
+  {
+    id: 'order-agents',
+    label: 'Agent rank',
+    description: 'Who booked the most',
+    kind: 'list' as const,
+    defaultW: 12,
+  },
+  {
+    id: 'district-top',
+    label: 'Top districts',
+    description: 'Highest order value',
+    kind: 'chart' as const,
+    defaultW: 12,
+  },
+  {
+    id: 'district-map',
+    label: 'District map',
+    description: 'Orders by Bangladesh district',
+    kind: 'chart' as const,
+    defaultW: 12,
+  },
+] as const;
+
+export const LIVE_DASHBOARD_WIDGET_ORDER: readonly string[] =
+  LIVE_DASHBOARD_WIDGETS.map((item) => item.id);

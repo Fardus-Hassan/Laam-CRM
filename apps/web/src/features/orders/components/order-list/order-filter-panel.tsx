@@ -77,6 +77,10 @@ export type OrderFilterValues = Pick<
   | 'courierDateRange'
   | 'courierDateFrom'
   | 'courierDateTo'
+  | 'staleHours'
+  | 'repeatCustomer'
+  | 'outcome'
+  | 'courierSubmitFailed'
 > & { status?: OrderStatusType };
 
 const EMPTY_FILTERS: OrderFilterValues = {
@@ -107,6 +111,10 @@ const EMPTY_FILTERS: OrderFilterValues = {
   courierDateRange: 'all_time',
   courierDateFrom: undefined,
   courierDateTo: undefined,
+  staleHours: undefined,
+  repeatCustomer: undefined,
+  outcome: undefined,
+  courierSubmitFailed: undefined,
   status: undefined,
 };
 

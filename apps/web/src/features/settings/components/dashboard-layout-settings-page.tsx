@@ -29,7 +29,9 @@ import type {
 import {
   ORG_ADMIN_DASHBOARD_LAYOUT_KEY,
   ROLE_DASHBOARD_TEMPLATE,
+  catalogForTemplate,
   getMockDashboardForRole,
+  mergeDashboardLayout,
 } from '@laam/types';
 import { Eye, EyeOff, GripVertical, LayoutDashboard, RotateCcw, Save } from 'lucide-react';
 import { toast } from 'sonner';
@@ -47,6 +49,10 @@ import {
   saveDashboardLayout,
 } from '@/features/dashboard/api/dashboard-layout-api';
 import { getDashboardRoleForTemplate } from '@/features/dashboard/config/dashboard-templates';
+import {
+  DASHBOARD_WIDTH_PRESETS,
+  activeWidthPreset,
+} from '@/features/dashboard/config/dashboard-widget-spans';
 import { DashboardLayoutProvider } from '@/features/dashboard/providers/dashboard-layout-provider';
 import { DashboardPreviewModeProvider } from '@/features/dashboard/providers/dashboard-preview-mode';
 import { rbacApi } from '@/features/rbac/api/rbac-api';
@@ -67,18 +73,22 @@ function WidgetRowContent({
   item,
   disabled,
   onVisibleChange,
+  onWidthChange,
   dragHandleProps,
 }: {
   item: DraftItem;
   disabled?: boolean;
   onVisibleChange?: (visible: boolean) => void;
+  onWidthChange?: (w: number) => void;
   dragHandleProps?: React.HTMLAttributes<HTMLButtonElement>;
 }) {
+  const preset = activeWidthPreset(item.w);
+
   return (
     <>
       <button
         type="button"
-        className="inline-flex size-7 touch-none cursor-grab items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground active:cursor-grabbing disabled:opacity-50"
+        className="inline-flex size-7 shrink-0 touch-none cursor-grab items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground active:cursor-grabbing disabled:opacity-50"
         aria-label={`Drag ${item.label}`}
         disabled={disabled}
         {...dragHandleProps}
@@ -89,10 +99,33 @@ function WidgetRowContent({
         <p className="truncate text-sm font-medium">{item.label}</p>
         <p className="truncate text-[11px] text-muted-foreground">{item.kind}</p>
       </div>
+      {onWidthChange ? (
+        <div className="flex shrink-0 rounded-md border bg-muted/40 p-0.5">
+          {DASHBOARD_WIDTH_PRESETS.map((option) => (
+            <button
+              key={option.w}
+              type="button"
+              title={option.title}
+              aria-label={`${item.label}: ${option.title}`}
+              aria-pressed={preset === option.w}
+              disabled={disabled}
+              className={cn(
+                'rounded px-1.5 py-0.5 text-[10px] font-medium leading-none disabled:opacity-50',
+                preset === option.w
+                  ? 'bg-background text-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+              onClick={() => onWidthChange(option.w)}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {onVisibleChange ? (
         <button
           type="button"
-          className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
           aria-label={item.visible ? `Hide ${item.label}` : `Show ${item.label}`}
           disabled={disabled}
           onClick={() => onVisibleChange(!item.visible)}
@@ -112,10 +145,12 @@ function SortableWidgetRow({
   item,
   disabled,
   onVisibleChange,
+  onWidthChange,
 }: {
   item: DraftItem;
   disabled?: boolean;
   onVisibleChange: (visible: boolean) => void;
+  onWidthChange: (w: number) => void;
 }) {
   const {
     attributes,
@@ -143,6 +178,7 @@ function SortableWidgetRow({
         item={item}
         disabled={disabled}
         onVisibleChange={onVisibleChange}
+        onWidthChange={onWidthChange}
         dragHandleProps={{ ...attributes, ...listeners }}
       />
     </div>
@@ -218,14 +254,16 @@ export function DashboardLayoutSettingsPage() {
 
   const applyResponse = React.useCallback(
     (response: {
-      source: 'default' | 'custom';
       widgets: DashboardLayoutItem[];
-      catalog: DashboardWidgetDef[];
+      catalog?: DashboardWidgetDef[];
     }) => {
-      const catalogById = new Map(response.catalog.map((item) => [item.id, item]));
-      setSource(response.source);
+      const layout = mergeDashboardLayout(template, response.widgets);
+      const catalogById = new Map(
+        catalogForTemplate(template).map((item) => [item.id, item]),
+      );
+      setSource(layout.source);
       setDraft(
-        response.widgets.map((item) => {
+        layout.widgets.map((item) => {
           const def = catalogById.get(item.id);
           return {
             ...item,
@@ -235,7 +273,7 @@ export function DashboardLayoutSettingsPage() {
         }),
       );
     },
-    [],
+    [template],
   );
 
   const load = React.useCallback(
@@ -327,7 +365,7 @@ export function DashboardLayoutSettingsPage() {
   return (
     <PageShell
       title="Dashboard layout"
-      description="Pick Org Admin or a custom role, then reorder and toggle widgets."
+      description="Pick Org Admin or a custom role, then reorder, resize, and toggle widgets."
     >
       <Can
         permission="settings.manage"
@@ -338,7 +376,7 @@ export function DashboardLayoutSettingsPage() {
         }
       >
         <div className="flex flex-col gap-4 xl:flex-row xl:items-start">
-          <Card className="w-full shrink-0 xl:w-80">
+          <Card className="w-full shrink-0 xl:w-96">
             <CardHeader className="space-y-3 border-b">
               <div className="flex items-start gap-3">
                 <LayoutDashboard className="mt-0.5 size-5 text-primary" />
@@ -412,6 +450,13 @@ export function DashboardLayoutSettingsPage() {
                               ),
                             )
                           }
+                          onWidthChange={(w) =>
+                            setDraft((items) =>
+                              items.map((row) =>
+                                row.id === item.id ? { ...row, w } : row,
+                              ),
+                            )
+                          }
                         />
                       ))}
                     </div>
@@ -434,7 +479,7 @@ export function DashboardLayoutSettingsPage() {
                 Live preview · {roleLabel}
               </CardTitle>
               <p className="text-xs text-muted-foreground">
-                Hide/show and drag order update this preview immediately.
+                Hide, drag, and 1/3 · 1/2 · Full width update this preview immediately.
               </p>
             </CardHeader>
             <CardContent className="p-0">

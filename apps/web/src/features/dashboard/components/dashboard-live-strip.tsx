@@ -1,0 +1,64 @@
+'use client';
+
+import type { ReactNode } from 'react';
+
+import { DashboardLayoutBody } from '@/features/dashboard/components/dashboard-layout-body';
+import { DistrictSalesMap } from '@/features/dashboard/components/district-sales-map';
+import { DistrictTopTable } from '@/features/dashboard/components/district-top-table';
+import { FollowupDueCard } from '@/features/dashboard/components/followup-due-card';
+import { IncompleteOrdersCard } from '@/features/dashboard/components/incomplete-orders-card';
+import { LowStockCard } from '@/features/dashboard/components/low-stock-card';
+import { OrderAgentChart } from '@/features/dashboard/components/order-agent-chart';
+import { OrderAgingChart } from '@/features/dashboard/components/order-aging-chart';
+import { OrderBookFailCard } from '@/features/dashboard/components/order-book-fail-card';
+import { OrderCodChartWidget } from '@/features/dashboard/components/order-cod-chart';
+import { OrderCourierChart } from '@/features/dashboard/components/order-courier-chart';
+import { OrderCourierOutcomeCard } from '@/features/dashboard/components/order-courier-outcome';
+import { OrderHoldChartWidget } from '@/features/dashboard/components/order-hold-chart';
+import { OrderOutcomeChart } from '@/features/dashboard/components/order-outcome-chart';
+import { OrderPaymentChart } from '@/features/dashboard/components/order-payment-chart';
+import { OrderRepeatChartWidget } from '@/features/dashboard/components/order-repeat-chart';
+import { OrderUnassignedCard } from '@/features/dashboard/components/order-unassigned-card';
+import { OrderSourceChart } from '@/features/dashboard/components/order-source-chart';
+import { OrderStatusChart } from '@/features/dashboard/components/order-status-chart';
+import { OrderTopProductsCard } from '@/features/dashboard/components/order-top-products';
+import { OrderTrendChart } from '@/features/dashboard/components/order-trend-chart';
+import { OrderUnbookedAging } from '@/features/dashboard/components/order-unbooked-aging';
+import { dashboardGridClass } from '@/features/dashboard/lib/dashboard-grid';
+import { useDashboardLayoutContext } from '@/features/dashboard/providers/dashboard-layout-provider';
+
+export function DashboardLiveStrip() {
+  const { template } = useDashboardLayoutContext();
+
+  const slots: Record<string, ReactNode> = {
+    'order-trend': <OrderTrendChart />,
+    'order-status': <OrderStatusChart />,
+    'order-source': <OrderSourceChart />,
+    'order-courier': <OrderCourierChart />,
+    'order-courier-outcome': <OrderCourierOutcomeCard />,
+    'order-unbooked': <OrderUnbookedAging />,
+    'order-book-fail': <OrderBookFailCard />,
+    'order-products': <OrderTopProductsCard />,
+    'inventory-low-stock': <LowStockCard />,
+    'order-payment': <OrderPaymentChart />,
+    'order-cod': <OrderCodChartWidget />,
+    'order-outcome': <OrderOutcomeChart />,
+    'order-aging': <OrderAgingChart />,
+    'incomplete-orders': <IncompleteOrdersCard />,
+    'followup-queue': <FollowupDueCard />,
+    'order-hold': <OrderHoldChartWidget />,
+    'order-repeat': <OrderRepeatChartWidget />,
+    'order-unassigned': <OrderUnassignedCard />,
+    'order-agents': <OrderAgentChart />,
+    'district-top': <DistrictTopTable />,
+    'district-map': <DistrictSalesMap />,
+  };
+
+  return (
+    <DashboardLayoutBody
+      template={template}
+      slots={slots}
+      gridClassName={dashboardGridClass('lg:grid-cols-12')}
+    />
+  );
+}

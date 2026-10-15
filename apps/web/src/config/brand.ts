@@ -95,11 +95,12 @@ export function brandColorsToCssVars(colors: BrandColors): Record<string, string
     '--brand-sidebar-fg-dark': contrastFg(colors.sidebarBgDark, colors.sidebarFg),
     '--brand-surface-light': colors.surfaceLight,
     '--brand-surface-dark': colors.surfaceDark,
-    // Chart companions — tinted from brand so series feel on-palette
-    '--brand-chart-blue': `color-mix(in oklab, ${colors.primary} 35%, #3B82F6)`,
-    '--brand-chart-purple': `color-mix(in oklab, ${colors.primary} 25%, #8B5CF6)`,
-    '--brand-chart-danger': '#EF4444',
-    '--brand-chart-muted': '#94A3B8',
+    // Chart companions — always mixed from live brand, not a separate palette
+    '--brand-chart-blue': `color-mix(in oklab, ${colors.primary} 38%, #3B82F6)`,
+    '--brand-chart-purple': `color-mix(in oklab, ${colors.primary} 28%, #8B5CF6)`,
+    '--brand-chart-hold': `color-mix(in oklab, ${colors.accent} 62%, ${colors.primaryDark})`,
+    '--brand-chart-danger': `color-mix(in oklab, ${colors.primaryDark} 22%, #EF4444)`,
+    '--brand-chart-muted': `color-mix(in oklab, ${colors.primaryDark} 28%, #94A3B8)`,
     '--brand-chart-track': `color-mix(in oklab, ${colors.surfaceLight} 70%, ${colors.primaryDark})`,
   };
 }

@@ -6,9 +6,11 @@ import {
   RequirePermissions,
   type AuthUserPayload,
 } from '../common/decorators';
+import { PermissionResolverService } from '../common/permission-resolver.service';
 import { getMockDashboardForRole } from './data/dashboard-mocks';
 import { DistrictSalesService } from './district-sales.service';
 import { IncentiveService } from './incentive.service';
+import { OrderStatusChartService } from './order-status-chart.service';
 
 const LIVE_INCENTIVE_ROLES = new Set([
   'agent',
@@ -41,6 +43,8 @@ export class DashboardController {
   constructor(
     private readonly incentive: IncentiveService,
     private readonly districtSales: DistrictSalesService,
+    private readonly orderStatusChart: OrderStatusChartService,
+    private readonly permissions: PermissionResolverService,
   ) {}
 
   @Get('district-sales')
@@ -50,11 +54,476 @@ export class DashboardController {
     @CurrentUser() user: AuthUserPayload,
     @Query('from') from?: string,
     @Query('to') to?: string,
+    @Query('websiteStoreIds') websiteStoreIds?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
     }
-    return this.districtSales.get(user.organizationId, from ?? '', to ?? '');
+    return this.districtSales.get(
+      user.organizationId,
+      from ?? '',
+      to ?? '',
+      (websiteStoreIds ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+    );
+  }
+
+  @Get('order-status')
+  @RequirePermissions('dashboard.view')
+  @ApiOperation({
+    summary: 'Order counts by current status for a created-at range',
+  })
+  async getOrderStatus(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('websiteStoreIds') websiteStoreIds?: string,
+  ) {
+    if (!user.organizationId) {
+      throw new BadRequestException('Organization context required');
+    }
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    return this.orderStatusChart.get(
+      user.organizationId,
+      from ?? '',
+      to ?? '',
+      (websiteStoreIds ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+      {
+        visibleToUserId: acl.assignedOnly ? user.userId : undefined,
+        allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+      },
+    );
+  }
+
+  @Get('order-source')
+  @RequirePermissions('dashboard.view')
+  @ApiOperation({
+    summary: 'Order counts by source for a created-at range',
+  })
+  async getOrderSource(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('websiteStoreIds') websiteStoreIds?: string,
+  ) {
+    if (!user.organizationId) {
+      throw new BadRequestException('Organization context required');
+    }
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    return this.orderStatusChart.getBySource(
+      user.organizationId,
+      from ?? '',
+      to ?? '',
+      (websiteStoreIds ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+      {
+        visibleToUserId: acl.assignedOnly ? user.userId : undefined,
+        allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+      },
+    );
+  }
+
+  @Get('order-trend')
+  @RequirePermissions('dashboard.view')
+  @ApiOperation({
+    summary: 'Orders created per day or week in a date range',
+  })
+  async getOrderTrend(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('websiteStoreIds') websiteStoreIds?: string,
+  ) {
+    if (!user.organizationId) {
+      throw new BadRequestException('Organization context required');
+    }
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    return this.orderStatusChart.getTrend(
+      user.organizationId,
+      from ?? '',
+      to ?? '',
+      (websiteStoreIds ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+      {
+        visibleToUserId: acl.assignedOnly ? user.userId : undefined,
+        allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+      },
+    );
+  }
+
+  @Get('order-courier')
+  @RequirePermissions('dashboard.view')
+  @ApiOperation({ summary: 'Order counts by courier' })
+  async getOrderCourier(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('websiteStoreIds') websiteStoreIds?: string,
+  ) {
+    if (!user.organizationId) {
+      throw new BadRequestException('Organization context required');
+    }
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    return this.orderStatusChart.getByCourier(
+      user.organizationId,
+      from ?? '',
+      to ?? '',
+      (websiteStoreIds ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+      {
+        visibleToUserId: acl.assignedOnly ? user.userId : undefined,
+        allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+      },
+    );
+  }
+
+  @Get('order-payment')
+  @RequirePermissions('dashboard.view')
+  @ApiOperation({ summary: 'Order counts by payment status' })
+  async getOrderPayment(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('websiteStoreIds') websiteStoreIds?: string,
+  ) {
+    if (!user.organizationId) {
+      throw new BadRequestException('Organization context required');
+    }
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    return this.orderStatusChart.getByPayment(
+      user.organizationId,
+      from ?? '',
+      to ?? '',
+      (websiteStoreIds ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+      {
+        visibleToUserId: acl.assignedOnly ? user.userId : undefined,
+        allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+      },
+    );
+  }
+
+  @Get('order-agent')
+  @RequirePermissions('dashboard.view')
+  @ApiOperation({ summary: 'Order counts by assigned agent' })
+  async getOrderAgent(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('websiteStoreIds') websiteStoreIds?: string,
+  ) {
+    if (!user.organizationId) {
+      throw new BadRequestException('Organization context required');
+    }
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    return this.orderStatusChart.getByAgent(
+      user.organizationId,
+      from ?? '',
+      to ?? '',
+      (websiteStoreIds ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+      {
+        visibleToUserId: acl.assignedOnly ? user.userId : undefined,
+        allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+      },
+    );
+  }
+
+  @Get('order-outcome')
+  @RequirePermissions('dashboard.view')
+  @ApiOperation({ summary: 'Cancelled vs returned vs other orders' })
+  async getOrderOutcome(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('websiteStoreIds') websiteStoreIds?: string,
+  ) {
+    if (!user.organizationId) {
+      throw new BadRequestException('Organization context required');
+    }
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    return this.orderStatusChart.getOutcome(
+      user.organizationId,
+      from ?? '',
+      to ?? '',
+      (websiteStoreIds ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+      {
+        visibleToUserId: acl.assignedOnly ? user.userId : undefined,
+        allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+      },
+    );
+  }
+
+  @Get('order-aging')
+  @RequirePermissions('dashboard.view')
+  @ApiOperation({ summary: 'Open orders idle by last update' })
+  async getOrderAging(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('websiteStoreIds') websiteStoreIds?: string,
+  ) {
+    if (!user.organizationId) {
+      throw new BadRequestException('Organization context required');
+    }
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    return this.orderStatusChart.getAging(
+      user.organizationId,
+      from ?? '',
+      to ?? '',
+      (websiteStoreIds ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+      {
+        visibleToUserId: acl.assignedOnly ? user.userId : undefined,
+        allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+      },
+    );
+  }
+
+  @Get('order-products')
+  @RequirePermissions('dashboard.view')
+  @ApiOperation({ summary: 'Top products by quantity in the date range' })
+  async getOrderProducts(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('websiteStoreIds') websiteStoreIds?: string,
+  ) {
+    if (!user.organizationId) {
+      throw new BadRequestException('Organization context required');
+    }
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    return this.orderStatusChart.getTopProducts(
+      user.organizationId,
+      from ?? '',
+      to ?? '',
+      (websiteStoreIds ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+      {
+        visibleToUserId: acl.assignedOnly ? user.userId : undefined,
+        allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+      },
+    );
+  }
+
+  @Get('order-unbooked')
+  @RequirePermissions('dashboard.view')
+  @ApiOperation({ summary: 'Unbooked open orders by last update age' })
+  async getOrderUnbooked(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('websiteStoreIds') websiteStoreIds?: string,
+  ) {
+    if (!user.organizationId) {
+      throw new BadRequestException('Organization context required');
+    }
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    return this.orderStatusChart.getUnbookedAging(
+      user.organizationId,
+      from ?? '',
+      to ?? '',
+      (websiteStoreIds ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+      {
+        visibleToUserId: acl.assignedOnly ? user.userId : undefined,
+        allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+      },
+    );
+  }
+
+  @Get('order-cod')
+  @RequirePermissions('dashboard.view')
+  @ApiOperation({ summary: 'COD amount not yet marked paid' })
+  async getOrderCod(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('websiteStoreIds') websiteStoreIds?: string,
+  ) {
+    if (!user.organizationId) {
+      throw new BadRequestException('Organization context required');
+    }
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    return this.orderStatusChart.getCodOutstanding(
+      user.organizationId,
+      from ?? '',
+      to ?? '',
+      (websiteStoreIds ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+      {
+        visibleToUserId: acl.assignedOnly ? user.userId : undefined,
+        allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+      },
+    );
+  }
+
+  @Get('order-repeat')
+  @RequirePermissions('dashboard.view')
+  @ApiOperation({ summary: 'New vs repeat customers in the date range' })
+  async getOrderRepeat(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('websiteStoreIds') websiteStoreIds?: string,
+  ) {
+    if (!user.organizationId) {
+      throw new BadRequestException('Organization context required');
+    }
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    return this.orderStatusChart.getRepeatMix(
+      user.organizationId,
+      from ?? '',
+      to ?? '',
+      (websiteStoreIds ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+      {
+        visibleToUserId: acl.assignedOnly ? user.userId : undefined,
+        allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+      },
+    );
+  }
+
+  @Get('order-courier-outcome')
+  @RequirePermissions('dashboard.view')
+  @ApiOperation({ summary: 'Delivered vs returned by booked courier' })
+  async getOrderCourierOutcome(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('websiteStoreIds') websiteStoreIds?: string,
+  ) {
+    if (!user.organizationId) {
+      throw new BadRequestException('Organization context required');
+    }
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    return this.orderStatusChart.getCourierOutcome(
+      user.organizationId,
+      from ?? '',
+      to ?? '',
+      (websiteStoreIds ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+      {
+        visibleToUserId: acl.assignedOnly ? user.userId : undefined,
+        allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+      },
+    );
+  }
+
+  @Get('order-book-fail')
+  @RequirePermissions('dashboard.view')
+  @ApiOperation({
+    summary: 'Orders whose last courier book/submit still failed',
+  })
+  async getOrderBookFail(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('websiteStoreIds') websiteStoreIds?: string,
+  ) {
+    if (!user.organizationId) {
+      throw new BadRequestException('Organization context required');
+    }
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    return this.orderStatusChart.getBookFail(
+      user.organizationId,
+      from ?? '',
+      to ?? '',
+      (websiteStoreIds ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+      {
+        visibleToUserId: acl.assignedOnly ? user.userId : undefined,
+        allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+      },
+    );
+  }
+
+  @Get('order-unassigned')
+  @RequirePermissions('dashboard.view')
+  @ApiOperation({ summary: 'Orders with no assigned agent' })
+  async getOrderUnassigned(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('websiteStoreIds') websiteStoreIds?: string,
+  ) {
+    if (!user.organizationId) {
+      throw new BadRequestException('Organization context required');
+    }
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    return this.orderStatusChart.getUnassigned(
+      user.organizationId,
+      from ?? '',
+      to ?? '',
+      (websiteStoreIds ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+      {
+        visibleToUserId: acl.assignedOnly ? user.userId : undefined,
+        allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+      },
+    );
+  }
+
+  @Get('order-hold')
+  @RequirePermissions('dashboard.view')
+  @ApiOperation({ summary: 'Hold / hold follow-up / courier hold counts' })
+  async getOrderHold(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('websiteStoreIds') websiteStoreIds?: string,
+  ) {
+    if (!user.organizationId) {
+      throw new BadRequestException('Organization context required');
+    }
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    return this.orderStatusChart.getHold(
+      user.organizationId,
+      from ?? '',
+      to ?? '',
+      (websiteStoreIds ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+      {
+        visibleToUserId: acl.assignedOnly ? user.userId : undefined,
+        allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+      },
+    );
   }
 
   @Get()

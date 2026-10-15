@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { listDistrictOptions, matchAddressLocation } from '@laam/types';
+import type { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -15,7 +16,12 @@ export type DistrictSalesRow = {
 export class DistrictSalesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async get(organizationId: string, from: string, to: string) {
+  async get(
+    organizationId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[] = [],
+  ) {
     if (!ISO_DATE.test(from) || !ISO_DATE.test(to) || from > to) {
       throw new BadRequestException('Choose a valid date range');
     }
@@ -25,12 +31,19 @@ export class DistrictSalesService {
       throw new BadRequestException('Choose a valid date range');
     }
 
+    const storeIds = websiteStoreIds
+      .map((id) => id.trim())
+      .filter(Boolean)
+      .slice(0, 50);
+    const where: Prisma.OrderWhereInput = {
+      organizationId,
+      deletedAt: null,
+      createdAt: { gte: start, lte: end },
+    };
+    if (storeIds.length) where.websiteStoreId = { in: storeIds };
+
     const orders = await this.prisma.order.findMany({
-      where: {
-        organizationId,
-        deletedAt: null,
-        createdAt: { gte: start, lte: end },
-      },
+      where,
       select: {
         amount: true,
         district: true,

@@ -4,14 +4,16 @@ import Link from 'next/link';
 import { Package } from 'lucide-react';
 
 import { Can } from '@/components/auth/can';
-import { getLowStockCount } from '@/features/inventory/data/mock-inventory';
 import { Button } from '@/components/ui/button';
+import { env } from '@/config/env';
 import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
+import { useLowStockAlert } from '@/features/dashboard/hooks/use-low-stock-alert';
 
 export function LowStockBanner() {
   const isPreview = useIsDashboardPreview();
-  const count = getLowStockCount();
-  if (count <= 0) return null;
+  const { count, showSample } = useLowStockAlert();
+  const liveCount = env.useApi && showSample ? 0 : count;
+  if (liveCount <= 0) return null;
 
   return (
     <Can permission="inventory.view">
@@ -19,8 +21,8 @@ export function LowStockBanner() {
         <div className="flex items-center gap-2 text-sm">
           <Package className="size-4 text-amber-700 dark:text-amber-400" />
           <span>
-            <strong className="tabular-nums">{count}</strong> product
-            {count === 1 ? '' : 's'} low or out of stock
+            <strong className="tabular-nums">{liveCount}</strong> product
+            {liveCount === 1 ? '' : 's'} low or out of stock
           </span>
         </div>
         {isPreview ? (

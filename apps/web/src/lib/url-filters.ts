@@ -13,7 +13,9 @@ export function readUrlFields(
   for (const field of fields) {
     const raw = params.get(field.key);
     if (field.kind === 'boolean') {
-      out[field.key] = raw === '1' || raw === 'true' ? true : undefined;
+      if (raw === '1' || raw === 'true') out[field.key] = true;
+      else if (raw === '0' || raw === 'false') out[field.key] = false;
+      else out[field.key] = undefined;
       continue;
     }
     if (field.kind === 'number') {
@@ -60,6 +62,7 @@ export function writeUrlFields(
     const value = values[field.key];
     if (field.kind === 'boolean') {
       if (value === true) params.set(field.key, '1');
+      if (value === false) params.set(field.key, '0');
       continue;
     }
     if (field.kind === 'number') {
