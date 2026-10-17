@@ -20,6 +20,12 @@ type DistrictSales = {
   districts: Array<{ name: string; orders: number; amount: number }>;
 };
 
+const EMPTY: DistrictSales = {
+  totals: { orders: 0, amount: 0 },
+  unassigned: { orders: 0, amount: 0 },
+  districts: [],
+};
+
 const SAMPLE: DistrictSales = {
   totals: { orders: 186, amount: 842_500 },
   unassigned: { orders: 12, amount: 48_000 },
@@ -39,15 +45,16 @@ export function DistrictTopTable() {
   const router = useRouter();
   const preview = useIsDashboardPreview();
   const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
-  const [sales, setSales] = React.useState<DistrictSales>(SAMPLE);
-  const [sample, setSample] = React.useState(!env.useApi);
+  const [sales, setSales] = React.useState<DistrictSales>(EMPTY);
+  const [sample, setSample] = React.useState(false);
 
   const from = isoRange?.from;
   const to = isoRange?.to;
   const storeKey = storeIds.join(',');
 
   React.useEffect(() => {
-    if (!from || !to || !env.useApi) {
+    if (!from || !to) return;
+    if (!env.useApi) {
       setSales(SAMPLE);
       setSample(true);
       return;
@@ -60,20 +67,13 @@ export function DistrictTopTable() {
       { signal: controller.signal },
     )
       .then((payload) => {
-        if (payload.totals.orders === 0 && env.isDev) {
-          setSales(SAMPLE);
-          setSample(true);
-        } else {
-          setSales(payload);
-          setSample(false);
-        }
+        setSales(payload);
+        setSample(false);
       })
       .catch(() => {
         if (controller.signal.aborted) return;
-        if (env.isDev) {
-          setSales(SAMPLE);
-          setSample(true);
-        }
+        setSales(EMPTY);
+        setSample(false);
       });
     return () => controller.abort();
   }, [from, to, storeKey]);

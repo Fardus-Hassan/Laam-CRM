@@ -10,6 +10,7 @@ import {
 
 import { MetricRowList } from '@/components/dashboard/metric-row-list';
 import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-chart-frame';
+import { EMPTY_UNASSIGNED_CHART } from '@/features/dashboard/data/empty-dashboard-charts';
 import { sampleUnassignedChart } from '@/features/dashboard/data/sample-order-extra-charts';
 import { ordersListHref } from '@/features/dashboard/hooks/use-dashboard-breakdown';
 import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
@@ -24,7 +25,7 @@ export function OrderUnassignedCard() {
   const preview = useIsDashboardPreview();
   const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
   const [chart, setChart] = React.useState<OrderUnassignedChart>(
-    sampleUnassignedChart,
+    EMPTY_UNASSIGNED_CHART,
   );
   const from = isoRange?.from;
   const to = isoRange?.to;
@@ -46,16 +47,10 @@ export function OrderUnassignedCard() {
       .then((payload) => {
         const parsed = orderUnassignedChartSchema.safeParse(payload);
         if (!parsed.success) throw new Error('bad payload');
-        setChart(
-          parsed.data.count === 0 && env.isDev
-            ? sampleUnassignedChart()
-            : parsed.data,
-        );
+        setChart(parsed.data);
       })
       .catch(() => {
-        if (!controller.signal.aborted && env.isDev) {
-          setChart(sampleUnassignedChart());
-        }
+        if (!controller.signal.aborted) setChart(EMPTY_UNASSIGNED_CHART);
       });
     return () => controller.abort();
   }, [from, to, storeKey]);

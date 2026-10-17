@@ -76,25 +76,16 @@ function loadSnapshot(): Promise<Snapshot> {
         Number(low.summary.lowStockCount ?? 0) +
         Number(low.summary.outOfStockCount ?? 0);
       const items = mergeItems(low.items, out.items);
-      if (env.useApi && count === 0 && env.isDev) {
-        const sample = sampleSkus();
-        snapshot = { count: sample.length, items: sample, showSample: true };
-      } else {
-        snapshot = { count, items, showSample: false };
-      }
+      snapshot = { count, items, showSample: false };
       return snapshot;
     })
     .catch(() => {
-      if (env.useApi && !env.isDev) {
+      if (env.useApi) {
         snapshot = { count: 0, items: [], showSample: false };
         return snapshot;
       }
       const sample = sampleSkus();
-      snapshot = {
-        count: sample.length,
-        items: sample,
-        showSample: Boolean(env.useApi),
-      };
+      snapshot = { count: sample.length, items: sample, showSample: false };
       return snapshot;
     })
     .finally(() => {

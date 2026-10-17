@@ -2,50 +2,78 @@
 
 import * as React from 'react';
 
+import { followupsDueChartSchema, type FollowupsDueChart } from '@laam/types';
+
 import { MetricRowList } from '@/components/dashboard/metric-row-list';
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
 import { PreviewSafeLink } from '@/features/dashboard/components/preview-safe-link';
+import { ordersListHref } from '@/features/dashboard/hooks/use-dashboard-breakdown';
+import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
 import { env } from '@/config/env';
 import { apiRequest } from '@/lib/api/client';
 import { crmEndpoints } from '@/lib/api/endpoints';
 
+const EMPTY: FollowupsDueChart = { count: 0, overdue: 0, dueToday: 0 };
+const SAMPLE: FollowupsDueChart = {
+  sample: true,
+  count: 11,
+  overdue: 4,
+  dueToday: 7,
+};
+
 export function FollowupDueCard() {
-  const [due, setDue] = React.useState(env.isDev ? 11 : 0);
+  const { websiteStoreIds: storeIds } = useDashboardDate();
+  const [data, setData] = React.useState<FollowupsDueChart>(EMPTY);
+  const storeKey = storeIds.join(',');
 
   React.useEffect(() => {
-    if (!env.useApi) return;
+    if (!env.useApi) {
+      setData(SAMPLE);
+      return;
+    }
     const controller = new AbortController();
-    apiRequest<{ followupsDue?: number }>(
-      `${crmEndpoints.orders}/meta/status-counts`,
+    const params = new URLSearchParams();
+    if (storeKey) params.set('websiteStoreIds', storeKey);
+    const q = params.toString();
+    apiRequest<unknown>(
+      `${crmEndpoints.dashboard}/followups-due${q ? `?${q}` : ''}`,
       { signal: controller.signal },
     )
       .then((payload) => {
-        const count = Number(payload.followupsDue ?? 0);
-        setDue(count === 0 && env.isDev ? 11 : count);
+        const parsed = followupsDueChartSchema.safeParse(payload);
+        if (!parsed.success) throw new Error('bad payload');
+        setData(parsed.data);
       })
       .catch(() => {
-        if (!controller.signal.aborted && env.isDev) setDue(11);
+        if (!controller.signal.aborted) setData(EMPTY);
       });
     return () => controller.abort();
-  }, []);
+  }, [storeKey]);
+
+  const href = ordersListHref({
+    storeIds,
+    path: '/dashboard/orders/queues/followups',
+  });
+  const clear = data.count === 0;
 
   return (
     <DashboardCard
       title="Call queue"
-      description="Follow-ups due now"
+      description="Open callbacks · overdue vs due today"
       compact
       className="h-full"
     >
-      <PreviewSafeLink href="/dashboard/orders/queues/followups">
+      <PreviewSafeLink href={href}>
         <MetricRowList
           className="space-y-3"
-          metrics={[
-            {
-              id: 'due',
-              label: due > 0 ? 'Need a call today' : 'Queue is clear',
-              value: due,
-            },
-          ]}
+          metrics={
+            clear
+              ? [{ id: 'clear', label: 'Queue is clear', value: 0 }]
+              : [
+                  { id: 'overdue', label: 'Overdue', value: data.overdue },
+                  { id: 'today', label: 'Due today', value: data.dueToday },
+                ]
+          }
         />
       </PreviewSafeLink>
     </DashboardCard>

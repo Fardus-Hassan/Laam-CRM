@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { orderCodChartSchema, type OrderCodChart } from '@laam/types';
 import { SemiGaugeChart } from '@/components/charts/semi-gauge-chart';
 import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-chart-frame';
+import { EMPTY_COD_CHART } from '@/features/dashboard/data/empty-dashboard-charts';
 import { sampleCodChart } from '@/features/dashboard/data/sample-order-extra-charts';
 import { ordersListHref } from '@/features/dashboard/hooks/use-dashboard-breakdown';
 import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
@@ -18,7 +19,7 @@ export function OrderCodChartWidget() {
   const router = useRouter();
   const preview = useIsDashboardPreview();
   const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
-  const [chart, setChart] = React.useState<OrderCodChart>(sampleCodChart);
+  const [chart, setChart] = React.useState<OrderCodChart>(EMPTY_COD_CHART);
   const from = isoRange?.from;
   const to = isoRange?.to;
   const storeKey = storeIds.join(',');
@@ -39,14 +40,10 @@ export function OrderCodChartWidget() {
       .then((payload) => {
         const parsed = orderCodChartSchema.safeParse(payload);
         if (!parsed.success) throw new Error('bad payload');
-        setChart(
-          parsed.data.count === 0 && env.isDev ? sampleCodChart() : parsed.data,
-        );
+        setChart(parsed.data);
       })
       .catch(() => {
-        if (!controller.signal.aborted && env.isDev) {
-          setChart(sampleCodChart());
-        }
+        if (!controller.signal.aborted) setChart(EMPTY_COD_CHART);
       });
     return () => controller.abort();
   }, [from, to, storeKey]);

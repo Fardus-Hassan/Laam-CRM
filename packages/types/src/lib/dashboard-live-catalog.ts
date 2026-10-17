@@ -15,6 +15,38 @@ export const ALL_DASHBOARD_TEMPLATES: DashboardTemplate[] = [
 /** Live dashboard widgets — hide/reorder from Settings → Dashboard layout. */
 export const LIVE_DASHBOARD_WIDGETS = [
   {
+    id: 'agent-me',
+    label: 'My today',
+    description: 'Your orders today vs yesterday',
+    kind: 'kpi' as const,
+    defaultW: 12,
+    templates: ['agent'] as const,
+  },
+  {
+    id: 'agent-compare',
+    label: 'Vs last period',
+    description: 'Your orders vs the same number of days before',
+    kind: 'chart' as const,
+    defaultW: 7,
+    templates: ['agent'] as const,
+  },
+  {
+    id: 'agent-team',
+    label: 'Team rank',
+    description: 'Your place on the team this range',
+    kind: 'list' as const,
+    defaultW: 5,
+    templates: ['agent'] as const,
+  },
+  {
+    id: 'agent-kpi',
+    label: 'My KPI',
+    description: 'Plan target, next slab, and incentive',
+    kind: 'card' as const,
+    defaultW: 12,
+    templates: ['agent'] as const,
+  },
+  {
     id: 'order-trend',
     label: 'Order trend',
     description: 'Orders and amount over the selected dates',
@@ -115,9 +147,49 @@ export const LIVE_DASHBOARD_WIDGETS = [
   {
     id: 'followup-queue',
     label: 'Call queue',
-    description: 'Follow-ups due now',
+    description: 'Overdue vs due today',
     kind: 'card' as const,
     defaultW: 7,
+  },
+  {
+    id: 'next-calls',
+    label: 'Next calls',
+    description: 'Who to call now — overdue first',
+    kind: 'list' as const,
+    defaultW: 12,
+    templates: ['agent', 'team_leader', 'sales_head'] as const,
+  },
+  {
+    id: 'today-outcome',
+    label: 'Today outcome',
+    description: 'Confirmed, cancelled, hold today',
+    kind: 'card' as const,
+    defaultW: 5,
+    templates: ['agent', 'team_leader', 'sales_head'] as const,
+  },
+  {
+    id: 'pending-aging',
+    label: 'Pending aging',
+    description: 'Confirm queue sitting too long',
+    kind: 'list' as const,
+    defaultW: 7,
+    templates: ['agent', 'team_leader', 'sales_head'] as const,
+  },
+  {
+    id: 'hold-leftover',
+    label: 'Hold leftover',
+    description: 'Hold callback missed 1+ day',
+    kind: 'list' as const,
+    defaultW: 5,
+    templates: ['agent', 'team_leader', 'sales_head'] as const,
+  },
+  {
+    id: 'book-fail-retry',
+    label: 'Retry book',
+    description: 'Failed courier book — open and retry',
+    kind: 'list' as const,
+    defaultW: 7,
+    templates: ['agent', 'team_leader', 'sales_head'] as const,
   },
   {
     id: 'order-hold',
@@ -165,3 +237,22 @@ export const LIVE_DASHBOARD_WIDGETS = [
 
 export const LIVE_DASHBOARD_WIDGET_ORDER: readonly string[] =
   LIVE_DASHBOARD_WIDGETS.map((item) => item.id);
+
+/** Agent default: own pipeline. Rest stay in catalog, hidden until layout on. */
+export const AGENT_DEFAULT_VISIBLE_IDS: ReadonlySet<string> = new Set([
+  'agent-me',
+  'agent-compare',
+  'agent-team',
+  'agent-kpi',
+  'order-status',
+  'order-unbooked',
+  'incomplete-orders',
+  'followup-queue',
+  'next-calls',
+  'today-outcome',
+  'pending-aging',
+  'hold-leftover',
+  'book-fail-retry',
+  'order-hold',
+  'order-unassigned',
+]);

@@ -9,6 +9,7 @@ import {
 } from '@laam/types';
 
 import { env } from '@/config/env';
+import { EMPTY_STATUS_CHART } from '@/features/dashboard/data/empty-dashboard-charts';
 import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
 import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
 import { apiRequest } from '@/lib/api/client';
@@ -37,8 +38,8 @@ export function ordersListHref(opts: {
   param?: string;
   value?: string;
   extra?: Record<string, string>;
-  from: string;
-  to: string;
+  from?: string;
+  to?: string;
   storeIds: string[];
   path?: string;
 }) {
@@ -49,11 +50,14 @@ export function ordersListHref(opts: {
       if (value) params.set(key, value);
     }
   }
-  params.set('dateRange', 'custom');
-  params.set('dateFrom', opts.from);
-  params.set('dateTo', opts.to);
+  if (opts.from && opts.to) {
+    params.set('dateRange', 'custom');
+    params.set('dateFrom', opts.from);
+    params.set('dateTo', opts.to);
+  }
   if (opts.storeIds.length) params.set('websiteStoreIds', opts.storeIds.join(','));
-  return `${opts.path ?? '/dashboard/orders'}?${params.toString()}`;
+  const q = params.toString();
+  return `${opts.path ?? '/dashboard/orders'}${q ? `?${q}` : ''}`;
 }
 
 export function useDashboardBreakdown({
@@ -68,9 +72,7 @@ export function useDashboardBreakdown({
   const router = useRouter();
   const preview = useIsDashboardPreview();
   const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
-  const [chart, setChart] = React.useState<OrderStatusChart>(() =>
-    sampleFor([]),
-  );
+  const [chart, setChart] = React.useState<OrderStatusChart>(EMPTY_STATUS_CHART);
   const [status, setStatus] = React.useState<'idle' | 'loading' | 'error'>(
     env.useApi ? 'loading' : 'idle',
   );
@@ -97,20 +99,12 @@ export function useDashboardBreakdown({
       .then((payload) => {
         const parsed = orderStatusChartSchema.safeParse(payload);
         if (!parsed.success) throw new Error('bad payload');
-        setChart(
-          parsed.data.total === 0 && env.isDev
-            ? sampleFor(storeIds)
-            : parsed.data,
-        );
+        setChart(parsed.data);
         setStatus('idle');
       })
       .catch(() => {
         if (controller.signal.aborted) return;
-        if (env.isDev) {
-          setChart(sampleFor(storeIds));
-          setStatus('idle');
-          return;
-        }
+        setChart(EMPTY_STATUS_CHART);
         setStatus('error');
       });
     return () => controller.abort();

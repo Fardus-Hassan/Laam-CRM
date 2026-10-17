@@ -9,6 +9,7 @@ import {
 
 import { FunnelChart } from '@/components/charts/funnel-chart';
 import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-chart-frame';
+import { EMPTY_INCOMPLETE_REPORT } from '@/features/dashboard/data/empty-dashboard-charts';
 import { sampleIncompleteReport } from '@/features/dashboard/data/sample-order-extra-charts';
 import { ordersListHref } from '@/features/dashboard/hooks/use-dashboard-breakdown';
 import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
@@ -22,11 +23,12 @@ export function IncompleteOrdersCard() {
   const preview = useIsDashboardPreview();
   const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
   const [report, setReport] = React.useState<IncompleteReport>(
-    sampleIncompleteReport,
+    EMPTY_INCOMPLETE_REPORT,
   );
-  const [sample, setSample] = React.useState(!env.useApi);
+  const [sample, setSample] = React.useState(false);
   const from = isoRange?.from;
   const to = isoRange?.to;
+  const storeKey = storeIds.join(',');
 
   React.useEffect(() => {
     if (!from || !to) return;
@@ -36,30 +38,25 @@ export function IncompleteOrdersCard() {
       return;
     }
     const controller = new AbortController();
+    const params = new URLSearchParams({ from, to });
+    if (storeKey) params.set('websiteStoreIds', storeKey);
     apiRequest<unknown>(
-      `${crmEndpoints.orders}/incomplete/report?from=${from}&to=${to}`,
+      `${crmEndpoints.orders}/incomplete/report?${params.toString()}`,
       { signal: controller.signal },
     )
       .then((payload) => {
         const parsed = incompleteReportSchema.safeParse(payload);
         if (!parsed.success) throw new Error('bad payload');
-        if (parsed.data.total === 0 && env.isDev) {
-          setReport({ ...sampleIncompleteReport(), from, to });
-          setSample(true);
-        } else {
-          setReport(parsed.data);
-          setSample(false);
-        }
+        setReport(parsed.data);
+        setSample(false);
       })
       .catch(() => {
         if (controller.signal.aborted) return;
-        if (env.isDev) {
-          setReport({ ...sampleIncompleteReport(), from, to });
-          setSample(true);
-        }
+        setReport(EMPTY_INCOMPLETE_REPORT);
+        setSample(false);
       });
     return () => controller.abort();
-  }, [from, to]);
+  }, [from, to, storeKey]);
 
   function open(reason?: string) {
     if (preview || sample || !from || !to) return;

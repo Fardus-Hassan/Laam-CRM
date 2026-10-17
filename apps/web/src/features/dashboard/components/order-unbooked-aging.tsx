@@ -8,6 +8,7 @@ import {
 } from '@laam/types';
 
 import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-chart-frame';
+import { EMPTY_AGING_CHART } from '@/features/dashboard/data/empty-dashboard-charts';
 import { sampleUnbookedAging } from '@/features/dashboard/data/sample-order-extra-charts';
 import { ordersListHref } from '@/features/dashboard/hooks/use-dashboard-breakdown';
 import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
@@ -29,7 +30,7 @@ export function OrderUnbookedAging() {
   const router = useRouter();
   const preview = useIsDashboardPreview();
   const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
-  const [chart, setChart] = React.useState<OrderAgingChart>(sampleUnbookedAging);
+  const [chart, setChart] = React.useState<OrderAgingChart>(EMPTY_AGING_CHART);
   const from = isoRange?.from;
   const to = isoRange?.to;
   const storeKey = storeIds.join(',');
@@ -50,16 +51,10 @@ export function OrderUnbookedAging() {
       .then((payload) => {
         const parsed = orderAgingChartSchema.safeParse(payload);
         if (!parsed.success) throw new Error('bad payload');
-        setChart(
-          parsed.data.open === 0 && env.isDev
-            ? sampleUnbookedAging()
-            : parsed.data,
-        );
+        setChart(parsed.data);
       })
       .catch(() => {
-        if (!controller.signal.aborted && env.isDev) {
-          setChart(sampleUnbookedAging());
-        }
+        if (!controller.signal.aborted) setChart(EMPTY_AGING_CHART);
       });
     return () => controller.abort();
   }, [from, to, storeKey]);

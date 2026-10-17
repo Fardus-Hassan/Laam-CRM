@@ -2,10 +2,19 @@
 
 import type { ReactNode } from 'react';
 
+import { AgentCompareChartWidget } from '@/features/dashboard/components/agent-compare-chart';
+import { AgentKpiCard } from '@/features/dashboard/components/agent-kpi-card';
+import { AgentMeCard } from '@/features/dashboard/components/agent-me-card';
+import { AgentTeamRankCard } from '@/features/dashboard/components/agent-team-rank-card';
 import { DashboardLayoutBody } from '@/features/dashboard/components/dashboard-layout-body';
 import { DistrictSalesMap } from '@/features/dashboard/components/district-sales-map';
 import { DistrictTopTable } from '@/features/dashboard/components/district-top-table';
 import { FollowupDueCard } from '@/features/dashboard/components/followup-due-card';
+import { NextCallsCard } from '@/features/dashboard/components/next-calls-card';
+import { TodayOutcomeCard } from '@/features/dashboard/components/today-outcome-card';
+import { PendingAgingCard } from '@/features/dashboard/components/pending-aging-card';
+import { HoldLeftoverCard } from '@/features/dashboard/components/hold-leftover-card';
+import { BookFailRetryCard } from '@/features/dashboard/components/book-fail-retry-card';
 import { IncompleteOrdersCard } from '@/features/dashboard/components/incomplete-orders-card';
 import { LowStockCard } from '@/features/dashboard/components/low-stock-card';
 import { OrderAgentChart } from '@/features/dashboard/components/order-agent-chart';
@@ -31,6 +40,10 @@ export function DashboardLiveStrip() {
   const { template } = useDashboardLayoutContext();
 
   const slots: Record<string, ReactNode> = {
+    'agent-me': <AgentMeCard />,
+    'agent-compare': <AgentCompareChartWidget />,
+    'agent-team': <AgentTeamRankCard />,
+    'agent-kpi': <AgentKpiCard />,
     'order-trend': <OrderTrendChart />,
     'order-status': <OrderStatusChart />,
     'order-source': <OrderSourceChart />,
@@ -46,6 +59,11 @@ export function DashboardLiveStrip() {
     'order-aging': <OrderAgingChart />,
     'incomplete-orders': <IncompleteOrdersCard />,
     'followup-queue': <FollowupDueCard />,
+    'next-calls': <NextCallsCard />,
+    'today-outcome': <TodayOutcomeCard />,
+    'pending-aging': <PendingAgingCard />,
+    'hold-leftover': <HoldLeftoverCard />,
+    'book-fail-retry': <BookFailRetryCard />,
     'order-hold': <OrderHoldChartWidget />,
     'order-repeat': <OrderRepeatChartWidget />,
     'order-unassigned': <OrderUnassignedCard />,

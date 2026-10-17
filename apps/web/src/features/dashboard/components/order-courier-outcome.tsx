@@ -8,6 +8,7 @@ import {
 } from '@laam/types';
 
 import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-chart-frame';
+import { EMPTY_COURIER_OUTCOME } from '@/features/dashboard/data/empty-dashboard-charts';
 import { sampleCourierOutcome } from '@/features/dashboard/data/sample-order-extra-charts';
 import { ordersListHref } from '@/features/dashboard/hooks/use-dashboard-breakdown';
 import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
@@ -23,7 +24,7 @@ export function OrderCourierOutcomeCard() {
   const preview = useIsDashboardPreview();
   const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
   const [chart, setChart] = React.useState<OrderCourierOutcome>(
-    sampleCourierOutcome,
+    EMPTY_COURIER_OUTCOME,
   );
   const from = isoRange?.from;
   const to = isoRange?.to;
@@ -45,16 +46,10 @@ export function OrderCourierOutcomeCard() {
       .then((payload) => {
         const parsed = orderCourierOutcomeSchema.safeParse(payload);
         if (!parsed.success) throw new Error('bad payload');
-        setChart(
-          parsed.data.rows.length === 0 && env.isDev
-            ? sampleCourierOutcome()
-            : parsed.data,
-        );
+        setChart(parsed.data);
       })
       .catch(() => {
-        if (!controller.signal.aborted && env.isDev) {
-          setChart(sampleCourierOutcome());
-        }
+        if (!controller.signal.aborted) setChart(EMPTY_COURIER_OUTCOME);
       });
     return () => controller.abort();
   }, [from, to, storeKey]);

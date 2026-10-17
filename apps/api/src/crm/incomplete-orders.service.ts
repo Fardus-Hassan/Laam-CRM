@@ -10,6 +10,8 @@ import type {
 } from '@laam/types';
 import { INCOMPLETE_ORDER_STATUS, incompleteReportQuerySchema } from '@laam/types';
 
+import { Prisma } from '@prisma/client';
+
 import { PrismaService } from '../prisma/prisma.service';
 import { FailedOrdersService } from './failed-orders.service';
 import { OrderRealtimeService } from './order-realtime.service';
@@ -109,7 +111,11 @@ export class IncompleteOrdersService {
    * Recovered = became a real order; cancelled = moved to Cancelled; deleted =
    * sent to the recycle bin while still incomplete.
    */
-  async report(organizationId: string, raw: unknown): Promise<IncompleteReport> {
+  async report(
+    organizationId: string,
+    raw: unknown,
+    websiteStoreIds: string[] = [],
+  ): Promise<IncompleteReport> {
     const parsed = incompleteReportQuerySchema.safeParse(raw);
     if (!parsed.success) {
       throw new BadRequestException(parsed.error.issues[0]?.message ?? 'Invalid date range');
@@ -125,6 +131,16 @@ export class IncompleteOrdersService {
     }
 
     await this.ensureLegacyMigrated(organizationId);
+
+    const storeIds = websiteStoreIds
+      .map((id) => id.trim())
+      .filter(Boolean)
+      .slice(0, 50);
+    const storeSql = storeIds.length
+      ? Prisma.sql`AND "websiteStoreId" IN (${Prisma.join(
+          storeIds.map((id) => Prisma.sql`${id}`),
+        )})`
+      : Prisma.empty;
 
     const rows = await this.prisma.$queryRaw<ReportRow[]>`
       SELECT COALESCE("incompleteReason", 'other') AS reason,
@@ -143,6 +159,7 @@ export class IncompleteOrdersService {
       WHERE "organizationId" = ${organizationId}
         AND "incompleteAt" >= ${start}
         AND "incompleteAt" < ${end}
+        ${storeSql}
       GROUP BY 1
       ORDER BY 2 DESC`;
 

@@ -1227,10 +1227,18 @@ export class OrdersController {
     @CurrentUser() user: AuthUserPayload,
     @Query('from') from?: string,
     @Query('to') to?: string,
+    @Query('websiteStoreIds') websiteStoreIds?: string,
   ) {
     this.orders.requireOrg(user.organizationId);
     await this.assertIncompleteAccess(user);
-    return this.incomplete.report(user.organizationId!, { from, to });
+    return this.incomplete.report(
+      user.organizationId!,
+      { from, to },
+      (websiteStoreIds ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+    );
   }
 
   @Get('incomplete/sync')
