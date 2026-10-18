@@ -117,3 +117,11 @@ export const employeeCareerDueItemSchema = z.object({
   designation: z.string().nullable().optional(),
 });
 export type EmployeeCareerDueItem = z.infer<typeof employeeCareerDueItemSchema>;
+
+export const employeeCareerDueQueueSchema = z.object({
+  count: z.number().int().nonnegative(),
+  items: z.array(employeeCareerDueItemSchema),
+});
+export type EmployeeCareerDueQueue = z.infer<
+  typeof employeeCareerDueQueueSchema
+>;

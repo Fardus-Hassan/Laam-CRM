@@ -172,6 +172,27 @@ export type LeaveRequestListResult = z.infer<
   typeof leaveRequestListResultSchema
 >;
 
+/** Compact HR / manager inbox for the dashboard — same ACL as listRequests. */
+export const leaveInboxQueueItemSchema = z.object({
+  id: z.string(),
+  employeeName: z.string(),
+  leaveTypeName: z.string(),
+  fromDate: ymd,
+  toDate: ymd,
+  days: z.number().positive(),
+  status: z.enum(['pending_manager', 'pending']),
+  createdAt: z.string(),
+});
+export type LeaveInboxQueueItem = z.infer<typeof leaveInboxQueueItemSchema>;
+
+export const leaveInboxQueueSchema = z.object({
+  pendingManagerCount: z.number().int().nonnegative(),
+  pendingHrCount: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+  items: z.array(leaveInboxQueueItemSchema),
+});
+export type LeaveInboxQueue = z.infer<typeof leaveInboxQueueSchema>;
+
 const attachmentFields = {
   attachmentNames: z.array(z.string().trim().min(1).max(200)).max(5).optional(),
   attachmentUrls: z.array(z.string().trim().min(1).max(500)).max(5).optional(),
@@ -286,6 +307,22 @@ export const leaveCalendarItemSchema = z.object({
   leaveTypeCode: z.string().nullable().optional(),
 });
 export type LeaveCalendarItem = z.infer<typeof leaveCalendarItemSchema>;
+
+export const leaveOffTodayItemSchema = z.object({
+  employeeId: z.string(),
+  employeeName: z.string(),
+  label: z.string(),
+  leaveRequestId: z.string().nullable().optional(),
+});
+export type LeaveOffTodayItem = z.infer<typeof leaveOffTodayItemSchema>;
+
+export const leaveOffTodaySchema = z.object({
+  date: ymd,
+  holidayName: z.string().nullable(),
+  count: z.number().int().nonnegative(),
+  items: z.array(leaveOffTodayItemSchema),
+});
+export type LeaveOffToday = z.infer<typeof leaveOffTodaySchema>;
 
 export const leaveActivitySchema = z.object({
   id: z.string(),

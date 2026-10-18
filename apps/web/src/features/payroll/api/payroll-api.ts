@@ -9,6 +9,7 @@ import type {
   PayrollLineListResult,
   PayrollOrgSettings,
   PayrollPeriod,
+  PayrollPeriodSnapshot,
   PayrollProfileListResult,
   SalaryStructure,
   SalaryStructurePayload,
@@ -97,6 +98,8 @@ export const payrollApi = {
       body: JSON.stringify(payload),
     }),
   listPeriods: () => apiRequest<PayrollPeriod[]>(`${base}/periods`),
+  currentPeriod: (init?: RequestInit) =>
+    apiRequest<PayrollPeriodSnapshot>(`${base}/periods/current`, init),
   getPeriod: (yearMonth: string) =>
     apiRequest<PayrollPeriod>(
       `${base}/periods/${encodeURIComponent(yearMonth)}`,

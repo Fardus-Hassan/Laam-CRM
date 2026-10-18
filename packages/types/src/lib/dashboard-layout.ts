@@ -42,6 +42,10 @@ export const dashboardWidgetPermissionKeySchema = z.enum([
   'team',
   'marketing',
   'platform',
+  'hr',
+  'leave',
+  'payroll',
+  'setup',
 ]);
 export type DashboardWidgetPermissionKey = z.infer<
   typeof dashboardWidgetPermissionKeySchema
@@ -162,7 +166,10 @@ export const DASHBOARD_WIDGET_CATALOG: readonly DashboardWidgetDef[] =
       label: item.label,
       description: item.description,
       kind: item.kind,
-      permissionKey: null,
+      permissionKey:
+        'permissionKey' in item && item.permissionKey
+          ? item.permissionKey
+          : null,
       templates: [
         ...('templates' in item && item.templates?.length
           ? item.templates

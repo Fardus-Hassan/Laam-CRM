@@ -378,6 +378,27 @@ export type AttendanceCorrectionRequest = z.infer<
   typeof attendanceCorrectionRequestSchema
 >;
 
+/** Compact HR inbox for the dashboard — pending punch fixes only. */
+export const attendanceCorrectionQueueItemSchema = z.object({
+  id: z.string(),
+  employeeName: z.string(),
+  date: z.string(),
+  checkInTime: z.string().nullable(),
+  checkOutTime: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type AttendanceCorrectionQueueItem = z.infer<
+  typeof attendanceCorrectionQueueItemSchema
+>;
+
+export const attendanceCorrectionQueueSchema = z.object({
+  pendingCount: z.number().int().nonnegative(),
+  items: z.array(attendanceCorrectionQueueItemSchema),
+});
+export type AttendanceCorrectionQueue = z.infer<
+  typeof attendanceCorrectionQueueSchema
+>;
+
 export const createAttendanceCorrectionRequestPayloadSchema = z
   .object({
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD'),
@@ -618,6 +639,13 @@ export const attendanceTodayAlertsSchema = z.object({
   /** True once Bangladesh local time is past work-start + late grace. */
   alertWindowOpen: z.boolean(),
   items: z.array(attendanceAlertItemSchema),
+  /** Scheduled to work today (not weekend / holiday / no shift). */
+  expectedCount: z.number().int().nonnegative().optional().default(0),
+  /** Punched in today (includes late). */
+  inCount: z.number().int().nonnegative().optional().default(0),
+  /** On time (present and not late). */
+  presentCount: z.number().int().nonnegative().optional().default(0),
+  onLeaveCount: z.number().int().nonnegative().optional().default(0),
 });
 export type AttendanceTodayAlerts = z.infer<typeof attendanceTodayAlertsSchema>;
 

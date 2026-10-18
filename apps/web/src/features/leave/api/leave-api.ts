@@ -8,6 +8,8 @@ import type {
   LeaveBalance,
   LeaveBalanceListResult,
   LeaveCalendarItem,
+  LeaveInboxQueue,
+  LeaveOffToday,
   LeaveRequest,
   LeaveRequestListResult,
   ListLeaveActivitiesQuery,
@@ -100,6 +102,10 @@ export const leaveApi = {
       body: JSON.stringify(payload),
     }),
   myBalances: () => apiRequest<LeaveBalance[]>(`${base}/me/balances`),
+  inboxQueue: (init?: RequestInit) =>
+    apiRequest<LeaveInboxQueue>(`${base}/inbox/queue`, init),
+  offToday: (init?: RequestInit) =>
+    apiRequest<LeaveOffToday>(`${base}/off-today`, init),
   listRequests: (opts?: ListLeaveRequestsQuery) =>
     apiRequest<LeaveRequest[] | LeaveRequestListResult>(
       `${base}/requests${requestsQuery(opts)}`,

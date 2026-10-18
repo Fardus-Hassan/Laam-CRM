@@ -295,7 +295,10 @@ export function HrCorrectionRequestsCard({
   });
 
   return (
-    <Card className={cn(ORDER_CARD_CLASS, 'flex min-h-0 min-w-0 flex-col', className)}>
+    <Card
+      id="correction-requests"
+      className={cn(ORDER_CARD_CLASS, 'flex min-h-0 min-w-0 flex-col', className)}
+    >
       <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
         <CardTitle className="text-sm">
           Correction requests

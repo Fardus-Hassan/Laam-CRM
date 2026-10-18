@@ -167,6 +167,13 @@ export class PayrollController {
     return this.payroll.listPeriods(user.organizationId!);
   }
 
+  @Get('periods/current')
+  @RequirePermissions('payroll.view', 'payroll.manage', 'attendance.manage')
+  currentPeriod(@CurrentUser() user: AuthUserPayload) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.getCurrentPeriodSnapshot(user.organizationId!);
+  }
+
   @Get('periods/:yearMonth/lines')
   @RequirePermissions('payroll.view', 'payroll.manage', 'attendance.manage')
   listPeriodLines(

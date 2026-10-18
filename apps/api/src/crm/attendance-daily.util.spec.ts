@@ -2,6 +2,7 @@ import {
   applyEmploymentWindow,
   ATTENDANCE_TIMEZONE,
   buildAttendanceTodayAlerts,
+  floorCountsFromDailyRows,
   buildDailyRow,
   clampRangeToToday,
   eachDateInclusive,
@@ -261,6 +262,45 @@ describe('attendance-daily.util', () => {
     );
     expect(preview.total).toBe(3);
     expect(preview.badgeCount).toBe(1); // early leave only before grace
+  });
+
+  it('counts expected present and leave for today floor', () => {
+    const present = buildDailyRow({
+      date: '2026-09-10',
+      employeeId: 'e3',
+      employeeName: 'Karim',
+      devicePin: '1003',
+      punches: [new Date('2026-09-10T04:05:00.000Z')],
+      policy: { ...FALLBACK_ATTENDANCE_POLICY, weekendDays: [] },
+    });
+    const weekend = buildDailyRow({
+      date: '2026-09-11',
+      employeeId: 'e3',
+      employeeName: 'Karim',
+      devicePin: '1003',
+      punches: [],
+      policy: FALLBACK_ATTENDANCE_POLICY,
+    });
+    const late = buildDailyRow({
+      date: '2026-09-10',
+      employeeId: 'e4',
+      employeeName: 'Rafi',
+      devicePin: '1004',
+      punches: [new Date('2026-09-10T04:30:00.000Z')],
+      policy: {
+        ...FALLBACK_ATTENDANCE_POLICY,
+        weekendDays: [],
+        lateGraceMinutes: 0,
+      },
+    });
+    const counts = floorCountsFromDailyRows([present, late, weekend], '2026-09-10');
+    expect(late.isLate).toBe(true);
+    expect(counts.expectedCount).toBe(2);
+    expect(counts.inCount).toBe(2);
+    expect(counts.presentCount).toBe(1);
+    expect(counts.presentCount + counts.onLeaveCount).toBeLessThanOrEqual(
+      counts.expectedCount,
+    );
   });
 
   it('marks AM leave as leave when only morning punches exist', () => {

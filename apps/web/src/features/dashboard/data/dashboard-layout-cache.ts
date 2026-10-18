@@ -4,7 +4,7 @@ import type {
   DashboardTemplate,
 } from '@laam/types';
 
-const CACHE_PREFIX = 'laam:dashboard-layout:v6:';
+const CACHE_PREFIX = 'laam:dashboard-layout:v11:';
 
 export type CachedDashboardLayout = {
   template: DashboardTemplate;

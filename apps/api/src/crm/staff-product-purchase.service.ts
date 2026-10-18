@@ -8,6 +8,7 @@ import type {
   ListStaffProductPurchasesQuery,
   StaffProductPurchase,
   StaffProductPurchaseLine,
+  StaffPurchaseQueue,
   UpdateStaffProductPurchasePayload,
 } from '@laam/types';
 import { calcStaffPurchaseLineTotal } from '@laam/types';
@@ -185,6 +186,34 @@ export class StaffProductPurchaseService {
     const items = rows.map((r) => this.mapRow(r));
     if (!paginate) return items;
     return { items, total, page, pageSize };
+  }
+
+  async getDraftQueue(organizationId: string): Promise<StaffPurchaseQueue> {
+    const where = { organizationId, status: 'draft' as const };
+    const [pendingCount, rows] = await Promise.all([
+      this.prisma.staffProductPurchase.count({ where }),
+      this.prisma.staffProductPurchase.findMany({
+        where,
+        include: {
+          employee: { select: { name: true, employeeCode: true } },
+        },
+        orderBy: { createdAt: 'asc' },
+        take: 6,
+      }),
+    ]);
+    return {
+      pendingCount,
+      items: rows.map((row) => {
+        const mapped = this.mapRow(row);
+        return {
+          id: mapped.id,
+          employeeName: mapped.employeeName,
+          yearMonth: mapped.yearMonth,
+          totalBdt: mapped.totalBdt,
+          createdAt: mapped.createdAt,
+        };
+      }),
+    };
   }
 
   async get(

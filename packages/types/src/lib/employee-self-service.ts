@@ -461,6 +461,24 @@ export type EmployeeProfileChangeRequest = z.infer<
   typeof employeeProfileChangeRequestSchema
 >;
 
+export const employeeProfileChangeQueueItemSchema = z.object({
+  id: z.string(),
+  employeeName: z.string(),
+  fieldCount: z.number().int().nonnegative(),
+  createdAt: z.string(),
+});
+export type EmployeeProfileChangeQueueItem = z.infer<
+  typeof employeeProfileChangeQueueItemSchema
+>;
+
+export const employeeProfileChangeQueueSchema = z.object({
+  pendingCount: z.number().int().nonnegative(),
+  items: z.array(employeeProfileChangeQueueItemSchema),
+});
+export type EmployeeProfileChangeQueue = z.infer<
+  typeof employeeProfileChangeQueueSchema
+>;
+
 export const reviewProfileChangeRequestPayloadSchema = z.object({
   reviewNote: z.string().trim().max(500).optional().nullable(),
   /** Approve even though the request has stale/locked warnings. */

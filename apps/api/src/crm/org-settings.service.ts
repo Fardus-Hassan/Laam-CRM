@@ -4,10 +4,19 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { IntegrationConfig, OrgProfile, OrgSettings } from '@laam/types';
+import type {
+  IntegrationConfig,
+  OrgProfile,
+  OrgSettings,
+  OrgSetupGapItem,
+  OrgSetupGaps,
+} from '@laam/types';
 import type { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
+import { CourierIntegrationsService } from './courier-integrations.service';
+import { SmsService } from './sms.service';
+import { WebsiteIntegrationsService } from './website-integrations.service';
 
 type OrgSettingsJson = {
   email?: string;
@@ -39,7 +48,104 @@ function asBranding(value: unknown): { logos?: { light?: string } } {
 
 @Injectable()
 export class OrgSettingsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly couriers: CourierIntegrationsService,
+    private readonly sms: SmsService,
+    private readonly websites: WebsiteIntegrationsService,
+  ) {}
+
+  async getSetupGaps(organizationId: string): Promise<OrgSetupGaps> {
+    const [pathao, carrybee, sms, stores, invitedUsers] = await Promise.all([
+      this.couriers.getPathaoPublic(organizationId),
+      this.couriers.getCarrybeePublic(organizationId),
+      this.sms.getPublic(organizationId),
+      this.websites.list(organizationId),
+      this.prisma.user.count({
+        where: { organizationId, status: 'invited' },
+      }),
+    ]);
+
+    const items: OrgSetupGapItem[] = [];
+    const pathaoReady = pathao.enabled && pathao.hasCredentials;
+    const carrybeeReady = carrybee.enabled && carrybee.hasCredentials;
+
+    if (!pathaoReady && !carrybeeReady) {
+      items.push({
+        id: 'courier',
+        title: 'No courier connected',
+        detail: 'Connect Pathao or Carrybee to book parcels.',
+        href: '/dashboard/settings/integrations',
+      });
+    } else {
+      if (pathao.hasCredentials && !String(pathao.storeId ?? '').trim()) {
+        items.push({
+          id: 'pathao_store',
+          title: 'Pathao store missing',
+          detail: 'Credentials are saved; pick a Pathao store.',
+          href: '/dashboard/settings/integrations/pathao',
+        });
+      }
+      if (pathao.enabled && !pathao.hasCredentials) {
+        items.push({
+          id: 'pathao_creds',
+          title: 'Pathao credentials missing',
+          detail: 'Pathao is on but login details are incomplete.',
+          href: '/dashboard/settings/integrations/pathao',
+        });
+      }
+      if (carrybee.hasCredentials && !String(carrybee.storeId ?? '').trim()) {
+        items.push({
+          id: 'carrybee_store',
+          title: 'Carrybee store missing',
+          detail: 'Credentials are saved; pick a Carrybee store.',
+          href: '/dashboard/settings/integrations/carrybee',
+        });
+      }
+      if (carrybee.enabled && !carrybee.hasCredentials) {
+        items.push({
+          id: 'carrybee_creds',
+          title: 'Carrybee credentials missing',
+          detail: 'Carrybee is on but login details are incomplete.',
+          href: '/dashboard/settings/integrations/carrybee',
+        });
+      }
+    }
+
+    if (!sms.hasCredentials) {
+      items.push({
+        id: 'sms',
+        title: 'SMS gateway not set',
+        detail: 'Status SMS will not send until a gateway is connected.',
+        href: '/dashboard/settings/integrations/sms',
+      });
+    }
+
+    const liveSite = stores.some((store) => store.enabled && store.hasIngestToken);
+    if (!liveSite) {
+      items.push({
+        id: 'website',
+        title: 'No website store',
+        detail: 'Add a Woo/store ingest token to pull website orders.',
+        href: '/dashboard/settings/integrations/websites',
+      });
+    }
+
+    if (invitedUsers > 0) {
+      items.push({
+        id: 'invited_users',
+        title: 'Pending invites',
+        detail: `${invitedUsers} teammate${invitedUsers === 1 ? '' : 's'} invited, not signed in yet.`,
+        href: '/dashboard/users',
+      });
+    }
+
+    return {
+      checked: 6,
+      gapCount: items.length,
+      items,
+    };
+  }
 
   async getSettings(organizationId: string): Promise<OrgSettings> {
     const org = await this.prisma.organization.findUnique({

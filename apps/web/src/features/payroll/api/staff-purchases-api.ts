@@ -3,6 +3,7 @@ import type {
   ListStaffProductPurchasesQuery,
   StaffProductPurchase,
   StaffProductPurchaseListResult,
+  StaffPurchaseQueue,
   UpdateStaffProductPurchasePayload,
 } from '@laam/types';
 
@@ -24,6 +25,8 @@ function toQuery(params: ListStaffProductPurchasesQuery): string {
 }
 
 export const staffPurchasesApi = {
+  queue: (init?: RequestInit) =>
+    apiRequest<StaffPurchaseQueue>(`${base}/queue`, init),
   list: (query: ListStaffProductPurchasesQuery = {}) =>
     apiRequest<StaffProductPurchase[] | StaffProductPurchaseListResult>(
       `${base}${toQuery(query)}`,

@@ -10,7 +10,17 @@ import { DashboardLayoutBody } from '@/features/dashboard/components/dashboard-l
 import { DistrictSalesMap } from '@/features/dashboard/components/district-sales-map';
 import { DistrictTopTable } from '@/features/dashboard/components/district-top-table';
 import { FollowupDueCard } from '@/features/dashboard/components/followup-due-card';
+import { HrCareerDueCard } from '@/features/dashboard/components/hr-career-due-card';
+import { HrCorrectionQueueCard } from '@/features/dashboard/components/hr-correction-queue-card';
+import { HrLeaveQueueCard } from '@/features/dashboard/components/hr-leave-queue-card';
+import { HrOffTodayCard } from '@/features/dashboard/components/hr-off-today-card';
+import { HrPayrollPeriodCard } from '@/features/dashboard/components/hr-payroll-period-card';
+import { HrProfileQueueCard } from '@/features/dashboard/components/hr-profile-queue-card';
+import { HrRosterTodayCard } from '@/features/dashboard/components/hr-roster-today-card';
+import { HrStaffPurchasesCard } from '@/features/dashboard/components/hr-staff-purchases-card';
+import { HrTodayFloorCard } from '@/features/dashboard/components/hr-today-floor-card';
 import { NextCallsCard } from '@/features/dashboard/components/next-calls-card';
+import { OrgSetupGapsCard } from '@/features/dashboard/components/org-setup-gaps-card';
 import { TodayOutcomeCard } from '@/features/dashboard/components/today-outcome-card';
 import { PendingAgingCard } from '@/features/dashboard/components/pending-aging-card';
 import { HoldLeftoverCard } from '@/features/dashboard/components/hold-leftover-card';
@@ -70,6 +80,16 @@ export function DashboardLiveStrip() {
     'order-agents': <OrderAgentChart />,
     'district-top': <DistrictTopTable />,
     'district-map': <DistrictSalesMap />,
+    'org-setup-gaps': <OrgSetupGapsCard />,
+    'hr-today-floor': <HrTodayFloorCard />,
+    'hr-leave-queue': <HrLeaveQueueCard />,
+    'hr-correction-queue': <HrCorrectionQueueCard />,
+    'hr-roster-today': <HrRosterTodayCard />,
+    'hr-off-today': <HrOffTodayCard />,
+    'hr-profile-queue': <HrProfileQueueCard />,
+    'hr-career-due': <HrCareerDueCard />,
+    'hr-payroll-period': <HrPayrollPeriodCard />,
+    'hr-staff-purchases': <HrStaffPurchasesCard />,
   };
 
   return (

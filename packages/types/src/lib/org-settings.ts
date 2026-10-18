@@ -62,3 +62,18 @@ export const updateIntegrationPayloadSchema = z.object({
 });
 
 export type UpdateIntegrationPayload = z.infer<typeof updateIntegrationPayloadSchema>;
+
+export const orgSetupGapItemSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  detail: z.string(),
+  href: z.string(),
+});
+export type OrgSetupGapItem = z.infer<typeof orgSetupGapItemSchema>;
+
+export const orgSetupGapsSchema = z.object({
+  checked: z.number().int().nonnegative(),
+  gapCount: z.number().int().nonnegative(),
+  items: z.array(orgSetupGapItemSchema),
+});
+export type OrgSetupGaps = z.infer<typeof orgSetupGapsSchema>;

@@ -3,7 +3,17 @@ import type {
   AgentKpiSnapshot,
   AgentMeSnapshot,
   AgentTeamRank,
+  AttendanceCorrectionQueue,
+  AttendanceTodayAlerts,
+  EmployeeCareerDueQueue,
+  EmployeeProfileChangeQueue,
   IncompleteReport,
+  LeaveInboxQueue,
+  LeaveOffToday,
+  OrgSetupGaps,
+  PayrollPeriodSnapshot,
+  RosterTodayCoverage,
+  StaffPurchaseQueue,
   NextCallsList,
   PendingAgingChart,
   HoldLeftoverChart,
@@ -159,6 +169,76 @@ export const EMPTY_AGENT_KPI: AgentKpiSnapshot = {
   nextSlabTarget: null,
   remainingToNext: null,
   nextPayoutDate: '',
+};
+
+export const EMPTY_TODAY_FLOOR: AttendanceTodayAlerts = {
+  date: '',
+  lateCount: 0,
+  absentCount: 0,
+  earlyLeaveCount: 0,
+  total: 0,
+  badgeCount: 0,
+  alertWindowOpen: true,
+  items: [],
+  expectedCount: 0,
+  inCount: 0,
+  presentCount: 0,
+  onLeaveCount: 0,
+};
+
+export const EMPTY_LEAVE_QUEUE: LeaveInboxQueue = {
+  pendingManagerCount: 0,
+  pendingHrCount: 0,
+  total: 0,
+  items: [],
+};
+
+export const EMPTY_CORRECTION_QUEUE: AttendanceCorrectionQueue = {
+  pendingCount: 0,
+  items: [],
+};
+
+export const EMPTY_ROSTER_TODAY: RosterTodayCoverage = {
+  date: '',
+  onDutyCount: 0,
+  mismatchCount: 0,
+  mismatches: [],
+};
+
+export const EMPTY_OFF_TODAY: LeaveOffToday = {
+  date: '',
+  holidayName: null,
+  count: 0,
+  items: [],
+};
+
+export const EMPTY_PROFILE_QUEUE: EmployeeProfileChangeQueue = {
+  pendingCount: 0,
+  items: [],
+};
+
+export const EMPTY_CAREER_DUE: EmployeeCareerDueQueue = {
+  count: 0,
+  items: [],
+};
+
+export const EMPTY_PAYROLL_PERIOD: PayrollPeriodSnapshot = {
+  yearMonth: '',
+  generated: false,
+  status: null,
+  lineCount: 0,
+  totalNetBdt: 0,
+};
+
+export const EMPTY_STAFF_PURCHASES: StaffPurchaseQueue = {
+  pendingCount: 0,
+  items: [],
+};
+
+export const EMPTY_SETUP_GAPS: OrgSetupGaps = {
+  checked: 0,
+  gapCount: 0,
+  items: [],
 };
 
 export const EMPTY_INCOMPLETE_REPORT: IncompleteReport = {

@@ -6,6 +6,7 @@ import type {
   RosterBoard,
   RosterMismatchItem,
   RosterOnDutyItem,
+  RosterTodayCoverage,
   ShiftTemplate,
   UpdateShiftTemplatePayload,
   UpsertRosterAssignmentPayload,
@@ -82,6 +83,10 @@ export const rosterApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  todayCoverage: (date?: string, init?: RequestInit) => {
+    const q = date ? `?date=${encodeURIComponent(date)}` : '';
+    return apiRequest<RosterTodayCoverage>(`${base}/today${q}`, init);
+  },
   onDuty: (date?: string) => {
     const q = date ? `?date=${encodeURIComponent(date)}` : '';
     return apiRequest<RosterOnDutyItem[]>(`${base}/on-duty${q}`);
