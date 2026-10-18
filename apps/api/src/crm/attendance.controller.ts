@@ -338,6 +338,13 @@ export class AttendanceController {
     );
   }
 
+  @Get('correction-requests/queue')
+  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  correctionQueue(@CurrentUser() user: AuthUserPayload) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.attendance.getCorrectionQueue(user.organizationId!);
+  }
+
   @Get('correction-requests')
   @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
   listCorrectionRequests(
@@ -450,6 +457,20 @@ export class AttendanceController {
   employeeCounts(@CurrentUser() user: AuthUserPayload) {
     this.attendance.requireOrg(user.organizationId);
     return this.attendance.employeeCounts(user.organizationId!);
+  }
+
+  @Get('career-due/queue')
+  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  careerDueQueue(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('withinDays') withinDays?: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const days = withinDays ? Number(withinDays) : 45;
+    return this.career.getDueSoonQueue(
+      user.organizationId!,
+      Number.isFinite(days) ? days : 45,
+    );
   }
 
   @Get('career-due')

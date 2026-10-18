@@ -513,7 +513,7 @@ export class TikTokAdsService {
     return buildRealSalesRows(
       matched.map((order) => ({
         status: order.status,
-        amount: order.amount,
+        amount: Number(order.amount),
         utmCampaign: order.utmCampaign,
         utmId: order.utmId,
         courierConsignmentId: order.courierConsignmentId,

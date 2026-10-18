@@ -51,4 +51,8 @@ export const DASHBOARD_WIDGET_PERMISSIONS = {
   team: 'dashboard.widget.team',
   marketing: 'dashboard.widget.marketing',
   platform: 'dashboard.widget.platform',
+  hr: 'attendance.view',
+  leave: 'leave.view',
+  payroll: 'payroll.view',
+  setup: 'settings.manage',
 } as const satisfies Record<string, Permission>;

@@ -333,6 +333,16 @@ export const payrollPeriodSchema = z.object({
 });
 export type PayrollPeriod = z.infer<typeof payrollPeriodSchema>;
 
+/** Current month snapshot for the dashboard — zeros if not generated. */
+export const payrollPeriodSnapshotSchema = z.object({
+  yearMonth: yearMonth,
+  generated: z.boolean(),
+  status: payrollPeriodStatusSchema.nullable(),
+  lineCount: z.number().int().nonnegative(),
+  totalNetBdt: z.number().finite(),
+});
+export type PayrollPeriodSnapshot = z.infer<typeof payrollPeriodSnapshotSchema>;
+
 export const generatePayrollPeriodPayloadSchema = z.object({
   yearMonth: yearMonth,
   notes: z.string().trim().max(1000).optional().nullable(),

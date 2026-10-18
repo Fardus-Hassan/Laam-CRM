@@ -1,5 +1,6 @@
 import type {
   BulkApproveProfileRequestsResult,
+  EmployeeProfileChangeQueue,
   EmployeeProfileChangeRequest,
   EmployeeSelfServiceSettings,
   MyProfileUpdateResult,
@@ -65,6 +66,8 @@ export const selfServiceApi = {
         method: 'POST',
       },
     ),
+  profileQueue: (init?: RequestInit) =>
+    apiRequest<EmployeeProfileChangeQueue>(`${base}/requests/queue`, init),
   listRequests: (params?: { status?: string; employeeId?: string }) => {
     const q = new URLSearchParams();
     if (params?.status) q.set('status', params.status);

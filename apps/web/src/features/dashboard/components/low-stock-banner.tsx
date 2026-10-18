@@ -17,7 +17,7 @@ export function LowStockBanner() {
 
   return (
     <Can permission="inventory.view">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-1.5">
         <div className="flex items-center gap-2 text-sm">
           <Package className="size-4 text-amber-700 dark:text-amber-400" />
           <span>

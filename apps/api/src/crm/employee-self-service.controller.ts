@@ -224,6 +224,13 @@ export class EmployeeSelfServiceController {
     return { count: await this.selfService.pendingCount(user.organizationId!) };
   }
 
+  @Get('requests/queue')
+  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  profileQueue(@CurrentUser() user: AuthUserPayload) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.selfService.getProfileChangeQueue(user.organizationId!);
+  }
+
   @Post('requests/bulk-approve')
   @RequirePermissions('attendance.manage', 'settings.manage')
   @ApiOperation({

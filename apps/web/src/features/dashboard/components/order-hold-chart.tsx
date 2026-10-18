@@ -7,6 +7,7 @@ import { orderHoldChartSchema, type OrderHoldChart } from '@laam/types';
 import { DonutChart } from '@/components/charts/donut-chart';
 import { dashboardStatusColor } from '@/components/charts/chart-theme';
 import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-chart-frame';
+import { EMPTY_HOLD_CHART } from '@/features/dashboard/data/empty-dashboard-charts';
 import { sampleOrderHoldChart } from '@/features/dashboard/data/sample-order-extra-charts';
 import { ordersListHref } from '@/features/dashboard/hooks/use-dashboard-breakdown';
 import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
@@ -20,7 +21,7 @@ export function OrderHoldChartWidget() {
   const router = useRouter();
   const preview = useIsDashboardPreview();
   const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
-  const [chart, setChart] = React.useState<OrderHoldChart>(sampleOrderHoldChart);
+  const [chart, setChart] = React.useState<OrderHoldChart>(EMPTY_HOLD_CHART);
   const from = isoRange?.from;
   const to = isoRange?.to;
   const storeKey = storeIds.join(',');
@@ -41,16 +42,10 @@ export function OrderHoldChartWidget() {
       .then((payload) => {
         const parsed = orderHoldChartSchema.safeParse(payload);
         if (!parsed.success) throw new Error('bad payload');
-        setChart(
-          parsed.data.total === 0 && env.isDev
-            ? sampleOrderHoldChart()
-            : parsed.data,
-        );
+        setChart(parsed.data);
       })
       .catch(() => {
-        if (!controller.signal.aborted && env.isDev) {
-          setChart(sampleOrderHoldChart());
-        }
+        if (!controller.signal.aborted) setChart(EMPTY_HOLD_CHART);
       });
     return () => controller.abort();
   }, [from, to, storeKey]);

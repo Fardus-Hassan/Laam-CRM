@@ -69,6 +69,18 @@ class UpdateOrgProfileDto {
 export class OrgSettingsController {
   constructor(private readonly settings: OrgSettingsService) {}
 
+  @Get('setup-gaps')
+  @RequirePermissions('settings.manage')
+  @ApiOperation({
+    summary: 'Dashboard setup gaps (no secrets — flags and settings links only)',
+  })
+  getSetupGaps(@CurrentUser() user: AuthUserPayload) {
+    if (!user.organizationId) {
+      throw new BadRequestException('Organization required');
+    }
+    return this.settings.getSetupGaps(user.organizationId);
+  }
+
   @Get()
   @RequirePermissions('settings.manage', 'settings.view', 'brand.view')
   @ApiOperation({ summary: 'Organization profile and integration summary' })

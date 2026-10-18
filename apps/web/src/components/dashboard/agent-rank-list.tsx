@@ -7,6 +7,8 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 type AgentRankListProps = {
   rows: AgentRankRow[];
   className?: string;
+  highlightId?: string;
+  showScore?: boolean;
   onRowClick?: (row: AgentRankRow) => void;
 };
 
@@ -22,6 +24,8 @@ function initials(name: string) {
 export function AgentRankList({
   rows,
   className,
+  highlightId,
+  showScore = true,
   onRowClick,
 }: AgentRankListProps) {
   return (
@@ -31,6 +35,8 @@ export function AgentRankList({
           key={row.id}
           className={cn(
             'flex items-center gap-2 rounded-lg border border-border/60 p-2.5 sm:gap-3 sm:p-3',
+            highlightId === row.id &&
+              'border-[color:var(--brand-primary)] bg-[color:color-mix(in_oklab,var(--brand-primary)_8%,transparent)]',
             onRowClick && 'cursor-pointer hover:bg-muted/40',
           )}
           onClick={onRowClick ? () => onRowClick(row) : undefined}
@@ -49,10 +55,12 @@ export function AgentRankList({
               {row.orders} orders · {formatCurrency(row.revenue, { compact: true })}
             </p>
           </div>
-          <div className="text-right">
-            <p className="text-sm font-semibold text-primary">{row.score}</p>
-            <p className="text-[10px] text-muted-foreground">score</p>
-          </div>
+          {showScore ? (
+            <div className="text-right">
+              <p className="text-sm font-semibold text-primary">{row.score}</p>
+              <p className="text-[10px] text-muted-foreground">score</p>
+            </div>
+          ) : null}
         </li>
       ))}
     </ul>

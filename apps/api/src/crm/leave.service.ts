@@ -15,6 +15,8 @@ import type {
   LeaveBalance,
   LeaveCalendarItem,
   LeaveDayPart,
+  LeaveInboxQueue,
+  LeaveOffToday,
   LeaveRequest,
   LeaveType,
   OrgHoliday,
@@ -1302,6 +1304,65 @@ export class LeaveService {
     });
   }
 
+  /** Compact inbox for dashboard — same ACL as pendingCount / listRequests. */
+  async getInboxQueue(
+    organizationId: string,
+    actorUserId: string,
+  ): Promise<LeaveInboxQueue> {
+    const canManage = await this.actorCanManageLeave(actorUserId);
+    const managerWhere: Prisma.LeaveRequestWhereInput = {
+      organizationId,
+      status: 'pending_manager',
+      ...(canManage ? {} : { employee: { managerUserId: actorUserId } }),
+    };
+    const hrWhere: Prisma.LeaveRequestWhereInput = {
+      organizationId,
+      status: 'pending',
+    };
+    const listWhere: Prisma.LeaveRequestWhereInput = canManage
+      ? {
+          organizationId,
+          status: { in: ['pending_manager', 'pending'] },
+        }
+      : managerWhere;
+
+    const [pendingManagerCount, pendingHrCount, rows] = await Promise.all([
+      this.prisma.leaveRequest.count({ where: managerWhere }),
+      canManage
+        ? this.prisma.leaveRequest.count({ where: hrWhere })
+        : Promise.resolve(0),
+      this.prisma.leaveRequest.findMany({
+        where: listWhere,
+        include: {
+          employee: { select: { name: true, devicePin: true } },
+          leaveType: { select: { name: true, code: true } },
+        },
+        orderBy: { createdAt: 'asc' },
+        take: 6,
+      }),
+    ]);
+
+    return {
+      pendingManagerCount,
+      pendingHrCount,
+      total: pendingManagerCount + pendingHrCount,
+      items: rows.map((row) => {
+        const mapped = this.mapRequest(row);
+        return {
+          id: mapped.id,
+          employeeName: mapped.employeeName,
+          leaveTypeName: mapped.leaveTypeName,
+          fromDate: mapped.fromDate,
+          toDate: mapped.toDate,
+          days: mapped.days,
+          status:
+            mapped.status === 'pending_manager' ? 'pending_manager' : 'pending',
+          createdAt: mapped.createdAt,
+        };
+      }),
+    };
+  }
+
   async reviewRequest(
     organizationId: string,
     requestId: string,
@@ -2047,6 +2108,38 @@ export class LeaveService {
         ? a.kind.localeCompare(b.kind)
         : a.date.localeCompare(b.date),
     );
+  }
+
+  async getOffToday(
+    organizationId: string,
+    actorUserId: string,
+  ): Promise<LeaveOffToday> {
+    const date = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
+    const rows = await this.calendar(organizationId, date, date, {
+      actorUserId,
+    });
+    const holiday = rows.find((row) => row.kind === 'holiday');
+    const leaves = rows.filter(
+      (row) => row.kind === 'leave' && row.employeeId && row.employeeName,
+    );
+    const seen = new Set<string>();
+    const items: LeaveOffToday['items'] = [];
+    for (const row of leaves) {
+      if (seen.has(row.employeeId!)) continue;
+      seen.add(row.employeeId!);
+      items.push({
+        employeeId: row.employeeId!,
+        employeeName: row.employeeName!,
+        label: row.label,
+        leaveRequestId: row.leaveRequestId ?? null,
+      });
+    }
+    return {
+      date,
+      holidayName: holiday?.label ?? null,
+      count: items.length,
+      items: items.slice(0, 6),
+    };
   }
 
   /** Self-scoped calendar: org holidays + only this user's approved leave. */

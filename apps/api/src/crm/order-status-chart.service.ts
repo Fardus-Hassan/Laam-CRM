@@ -1,6 +1,9 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import {
   INCOMPLETE_ORDER_STATUS,
+  type AgentCompareChart,
+  type AgentMeSnapshot,
+  type AgentTeamRank,
   type OrderAgingChart,
   type OrderCodChart,
   type OrderCourierOutcome,
@@ -11,6 +14,13 @@ import {
   type OrderTrendChart,
   type OrderUnassignedChart,
   type OrderBookFailChart,
+  type FollowupsDueChart,
+  type NextCallsList,
+  type PendingAgingChart,
+  type HoldLeftoverChart,
+  type BookFailRetryChart,
+  type TodayOutcomeChart,
+  type TrendDirection,
 } from '@laam/types';
 import type { Prisma } from '@prisma/client';
 
@@ -33,6 +43,7 @@ const SOURCE_ORDER = [
   'walk_in',
 ] as const;
 
+const PENDING_SLUGS = ['pending', 'pendings'] as const;
 const HOLD_SLUGS = ['hold', 'hold_followup', 'courier_hold'] as const;
 const HOLD_LABELS: Record<(typeof HOLD_SLUGS)[number], string> = {
   hold: 'On hold',
@@ -41,6 +52,18 @@ const HOLD_LABELS: Record<(typeof HOLD_SLUGS)[number], string> = {
 };
 
 const HOUR_MS = 60 * 60 * 1000;
+const NEXT_CALLS_LIMIT = 15;
+const QUEUE_LIST_LIMIT = 8;
+const DAY_MS = 24 * HOUR_MS;
+
+type DueCallOrder = {
+  orderId: string;
+  orderNumber: string;
+  name: string;
+  phone: string;
+  scheduleDate: Date;
+  amount: number;
+};
 
 const SOURCE_LABELS: Record<string, string> = {
   facebook: 'Facebook',
@@ -59,6 +82,36 @@ export class OrderStatusChartService {
     private readonly orgStatuses: OrgOrderStatusesService,
   ) {}
 
+  private liveOrderWhere(
+    organizationId: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Prisma.OrderWhereInput {
+    const storeIds = websiteStoreIds
+      .map((id) => id.trim())
+      .filter(Boolean)
+      .slice(0, 50);
+
+    const where: Prisma.OrderWhereInput = {
+      organizationId,
+      deletedAt: null,
+      status: opts.allowedStatuses
+        ? {
+            in: opts.allowedStatuses.length
+              ? opts.allowedStatuses.filter(
+                  (slug) => slug !== INCOMPLETE_ORDER_STATUS,
+                )
+              : ['__none__'],
+          }
+        : { not: INCOMPLETE_ORDER_STATUS },
+    };
+    if (storeIds.length) where.websiteStoreId = { in: storeIds };
+    if (opts.visibleToUserId) {
+      Object.assign(where, assignedToUserWhere(opts.visibleToUserId));
+    }
+    return where;
+  }
+
   private scopedWhere(
     organizationId: string,
     from: string,
@@ -75,30 +128,10 @@ export class OrderStatusChartService {
       throw new BadRequestException('Choose a valid date range');
     }
 
-    const storeIds = websiteStoreIds
-      .map((id) => id.trim())
-      .filter(Boolean)
-      .slice(0, 50);
-
-    const where: Prisma.OrderWhereInput = {
-      organizationId,
-      deletedAt: null,
+    return {
+      ...this.liveOrderWhere(organizationId, websiteStoreIds, opts),
       createdAt: { gte: start, lte: end },
-      status: opts.allowedStatuses
-        ? {
-            in: opts.allowedStatuses.length
-              ? opts.allowedStatuses.filter(
-                  (slug) => slug !== INCOMPLETE_ORDER_STATUS,
-                )
-              : ['__none__'],
-          }
-        : { not: INCOMPLETE_ORDER_STATUS },
     };
-    if (storeIds.length) where.websiteStoreId = { in: storeIds };
-    if (opts.visibleToUserId) {
-      Object.assign(where, assignedToUserWhere(opts.visibleToUserId));
-    }
-    return where;
   }
 
   async get(
@@ -1143,6 +1176,591 @@ export class OrderStatusChartService {
         })),
     };
   }
+
+  private async listDueCallOrders(
+    organizationId: string,
+    websiteStoreIds: string[],
+    opts: {
+      visibleToUserId?: string;
+      allowedStatuses?: string[];
+      asOf?: string;
+    } = {},
+  ): Promise<{ asOf: string; rows: DueCallOrder[] }> {
+    const asOf = opts.asOf ?? dhakaIsoDate(new Date());
+    if (!ISO_DATE.test(asOf)) {
+      throw new BadRequestException('Choose a valid date range');
+    }
+    const where = this.liveOrderWhere(organizationId, websiteStoreIds, opts);
+    const dueFollowups = await this.prisma.followup.findMany({
+      where: {
+        organizationId,
+        orderId: { not: null },
+        scheduleDate: { lte: utcMidnightForIsoDate(asOf) },
+        skipped: false,
+        followupStatus: { notIn: ['done', 'converted'] },
+      },
+      select: {
+        orderId: true,
+        orderNumber: true,
+        name: true,
+        phone: true,
+        scheduleDate: true,
+      },
+    });
+    const dueIds = [
+      ...new Set(
+        dueFollowups
+          .map((row) => row.orderId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    if (!dueIds.length) return { asOf, rows: [] };
+    const live = await this.prisma.order.findMany({
+      where: { ...where, id: { in: dueIds } },
+      select: { id: true, orderNumber: true, amount: true },
+    });
+    const liveById = new Map(live.map((row) => [row.id, row]));
+    const earliest = new Map<string, DueCallOrder>();
+    for (const row of dueFollowups) {
+      if (!row.orderId || !row.scheduleDate) continue;
+      const order = liveById.get(row.orderId);
+      if (!order) continue;
+      const prev = earliest.get(row.orderId);
+      if (prev && prev.scheduleDate.getTime() <= row.scheduleDate.getTime()) {
+        continue;
+      }
+      earliest.set(row.orderId, {
+        orderId: row.orderId,
+        orderNumber: order.orderNumber || row.orderNumber || row.orderId,
+        name: row.name.trim() || 'Customer',
+        phone: row.phone.trim(),
+        scheduleDate: row.scheduleDate,
+        amount: Math.round(Number(order.amount ?? 0)),
+      });
+    }
+    const rows = [...earliest.values()].sort(
+      (a, b) => a.scheduleDate.getTime() - b.scheduleDate.getTime(),
+    );
+    return { asOf, rows };
+  }
+
+  /**
+   * Open follow-ups due on `asOf` (Dhaka) or earlier.
+   * Matches the Follow-ups queue: live orders, website + assignee — not order createdAt.
+   */
+  async getFollowupsDue(
+    organizationId: string,
+    websiteStoreIds: string[],
+    opts: {
+      visibleToUserId?: string;
+      allowedStatuses?: string[];
+      asOf?: string;
+    } = {},
+  ): Promise<FollowupsDueChart> {
+    const { asOf, rows } = await this.listDueCallOrders(
+      organizationId,
+      websiteStoreIds,
+      opts,
+    );
+    const asOfMs = utcMidnightForIsoDate(asOf).getTime();
+    let overdue = 0;
+    let dueToday = 0;
+    for (const row of rows) {
+      if (row.scheduleDate.getTime() < asOfMs) overdue += 1;
+      else dueToday += 1;
+    }
+    return { count: rows.length, overdue, dueToday };
+  }
+
+  async getNextCalls(
+    organizationId: string,
+    websiteStoreIds: string[],
+    opts: {
+      visibleToUserId?: string;
+      allowedStatuses?: string[];
+      asOf?: string;
+    } = {},
+  ): Promise<NextCallsList> {
+    const { asOf, rows } = await this.listDueCallOrders(
+      organizationId,
+      websiteStoreIds,
+      opts,
+    );
+    const asOfMs = utcMidnightForIsoDate(asOf).getTime();
+    let overdue = 0;
+    let dueToday = 0;
+    for (const row of rows) {
+      if (row.scheduleDate.getTime() < asOfMs) overdue += 1;
+      else dueToday += 1;
+    }
+    return {
+      overdue,
+      dueToday,
+      rows: rows.slice(0, NEXT_CALLS_LIMIT).map((row) => ({
+        orderId: row.orderId,
+        orderNumber: row.orderNumber,
+        name: row.name,
+        phone: row.phone,
+        scheduleDate: row.scheduleDate.toISOString().slice(0, 10),
+        bucket:
+          row.scheduleDate.getTime() < asOfMs ? 'overdue' : 'today',
+        amount: row.amount,
+      })),
+    };
+  }
+
+  async getPendingAging(
+    organizationId: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Promise<PendingAgingChart> {
+    const empty: PendingAgingChart = {
+      waiting: 0,
+      stale: 0,
+      old: 0,
+      rows: [],
+    };
+    const allowed = PENDING_SLUGS.filter((slug) =>
+      opts.allowedStatuses
+        ? canAccessOrderSlug(
+            {
+              restricted: true,
+              allowedSlugs: opts.allowedStatuses,
+              assignedOnly: false,
+            },
+            slug,
+          )
+        : true,
+    );
+    if (!allowed.length) return empty;
+    const orders = await this.prisma.order.findMany({
+      where: {
+        ...this.liveOrderWhere(organizationId, websiteStoreIds, opts),
+        status: { in: [...allowed] },
+      },
+      select: {
+        id: true,
+        orderNumber: true,
+        customerName: true,
+        amount: true,
+        updatedAt: true,
+      },
+    });
+    const now = Date.now();
+    let waiting = 0;
+    let stale = 0;
+    let old = 0;
+    const scored = orders.map((order) => {
+      const idleHours = Math.max(0, (now - order.updatedAt.getTime()) / HOUR_MS);
+      if (idleHours < 2) waiting += 1;
+      else stale += 1;
+      if (idleHours >= 8) old += 1;
+      return {
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        name: order.customerName.trim() || 'Customer',
+        idleHours: Math.round(idleHours * 10) / 10,
+        amount: Math.round(Number(order.amount ?? 0)),
+      };
+    });
+    return {
+      waiting,
+      stale,
+      old,
+      rows: scored
+        .filter((row) => row.idleHours >= 2)
+        .sort((a, b) => b.idleHours - a.idleHours)
+        .slice(0, QUEUE_LIST_LIMIT),
+    };
+  }
+
+  async getHoldLeftover(
+    organizationId: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Promise<HoldLeftoverChart> {
+    const empty: HoldLeftoverChart = { count: 0, rows: [] };
+    const allowed = HOLD_SLUGS.filter((slug) =>
+      opts.allowedStatuses
+        ? canAccessOrderSlug(
+            {
+              restricted: true,
+              allowedSlugs: opts.allowedStatuses,
+              assignedOnly: false,
+            },
+            slug,
+          )
+        : true,
+    );
+    if (!allowed.length) return empty;
+    const today = dhakaIsoDate(new Date());
+    const { rows } = await this.listDueCallOrders(
+      organizationId,
+      websiteStoreIds,
+      { ...opts, asOf: addIsoDays(today, -1) },
+    );
+    if (!rows.length) return empty;
+    const live = await this.prisma.order.findMany({
+      where: {
+        ...this.liveOrderWhere(organizationId, websiteStoreIds, opts),
+        status: { in: [...allowed] },
+        id: { in: rows.map((row) => row.orderId) },
+      },
+      select: { id: true },
+    });
+    const holdIds = new Set(live.map((row) => row.id));
+    const leftover = rows.filter((row) => holdIds.has(row.orderId));
+    const todayMs = utcMidnightForIsoDate(today).getTime();
+    return {
+      count: leftover.length,
+      rows: leftover.slice(0, QUEUE_LIST_LIMIT).map((row) => ({
+        orderId: row.orderId,
+        orderNumber: row.orderNumber,
+        name: row.name,
+        phone: row.phone,
+        scheduleDate: row.scheduleDate.toISOString().slice(0, 10),
+        daysOverdue: Math.max(
+          1,
+          Math.round((todayMs - row.scheduleDate.getTime()) / DAY_MS),
+        ),
+        amount: row.amount,
+      })),
+    };
+  }
+
+  async getBookFailRetry(
+    organizationId: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Promise<BookFailRetryChart> {
+    const extraAnd: Prisma.OrderWhereInput[] = [courierSubmitFailedWhere()];
+    const where: Prisma.OrderWhereInput = {
+      ...this.liveOrderWhere(organizationId, websiteStoreIds, opts),
+      AND: extraAnd,
+    };
+    const [count, rows] = await Promise.all([
+      this.prisma.order.count({ where }),
+      this.prisma.order.findMany({
+        where,
+        orderBy: { courierSubmitFailedAt: 'desc' },
+        take: QUEUE_LIST_LIMIT,
+        select: {
+          id: true,
+          orderNumber: true,
+          customerName: true,
+          courierProvider: true,
+          courierSubmitError: true,
+          amount: true,
+        },
+      }),
+    ]);
+    return {
+      count,
+      rows: rows.map((row) => ({
+        orderId: row.id,
+        orderNumber: row.orderNumber,
+        name: row.customerName.trim() || 'Customer',
+        courier: (row.courierProvider || 'unbooked').toLowerCase(),
+        error: row.courierSubmitError?.trim() || 'Courier book failed',
+        amount: Math.round(Number(row.amount ?? 0)),
+      })),
+    };
+  }
+
+  async getTodayOutcome(
+    organizationId: string,
+    websiteStoreIds: string[],
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Promise<TodayOutcomeChart> {
+    const today = dhakaIsoDate(new Date());
+    const where = this.scopedWhere(
+      organizationId,
+      today,
+      today,
+      websiteStoreIds,
+      opts,
+    );
+    const grouped = await this.prisma.order.groupBy({
+      by: ['status'],
+      where,
+      _count: { _all: true },
+    });
+    let confirmed = 0;
+    let cancelled = 0;
+    let hold = 0;
+    for (const row of grouped) {
+      const slug = row.status.toLowerCase();
+      if ((HOLD_SLUGS as readonly string[]).includes(slug)) {
+        hold += row._count._all;
+      } else if (outcomeBucket(slug) === 'cancelled') {
+        cancelled += row._count._all;
+      } else if (/confirm/.test(slug)) {
+        confirmed += row._count._all;
+      }
+    }
+    return { today, confirmed, cancelled, hold };
+  }
+
+  async getAgentMe(
+    organizationId: string,
+    userId: string,
+    websiteStoreIds: string[],
+    opts: { allowedStatuses?: string[] } = {},
+  ): Promise<AgentMeSnapshot> {
+    const today = dhakaIsoDate(new Date());
+    const yesterday = addIsoDays(today, -1);
+    const [now, prior] = await Promise.all([
+      this.agentDayStats(organizationId, userId, today, websiteStoreIds, opts),
+      this.agentDayStats(
+        organizationId,
+        userId,
+        yesterday,
+        websiteStoreIds,
+        opts,
+      ),
+    ]);
+    return {
+      today,
+      yesterday,
+      metrics: [
+        metricVs('orders', 'Orders', now.orders, prior.orders),
+        metricVs('amount', 'Amount', now.amount, prior.amount),
+        metricVs('hold', 'On hold', now.hold, prior.hold),
+        metricVs('followups', 'Calls due', now.followups, prior.followups),
+      ],
+    };
+  }
+
+  async getAgentCompare(
+    organizationId: string,
+    userId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+    opts: { allowedStatuses?: string[] } = {},
+  ): Promise<AgentCompareChart> {
+    const span = listIsoDays(from, to).length;
+    const previousTo = addIsoDays(from, -1);
+    const previousFrom = addIsoDays(previousTo, -(span - 1));
+    const scope = { visibleToUserId: userId, allowedStatuses: opts.allowedStatuses };
+    const [current, previous] = await Promise.all([
+      this.getTrend(organizationId, from, to, websiteStoreIds, scope),
+      this.getTrend(
+        organizationId,
+        previousFrom,
+        previousTo,
+        websiteStoreIds,
+        scope,
+      ),
+    ]);
+    const vs = deltaVs(current.total, previous.total);
+    return {
+      grain: current.grain,
+      currentFrom: from,
+      currentTo: to,
+      previousFrom,
+      previousTo,
+      currentTotal: current.total,
+      previousTotal: previous.total,
+      currentAmount: current.amount,
+      previousAmount: previous.amount,
+      changePercent: vs.changePercent,
+      trend: vs.trend,
+      points: current.points.map((point, index) => {
+        const prior = previous.points[index];
+        return {
+          label: point.label,
+          from: point.from,
+          to: point.to,
+          currentOrders: point.orders,
+          previousOrders: prior?.orders ?? 0,
+          currentAmount: point.amount,
+          previousAmount: prior?.amount ?? 0,
+        };
+      }),
+    };
+  }
+
+  async getAgentTeamRank(
+    organizationId: string,
+    userId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+  ): Promise<AgentTeamRank> {
+    this.scopedWhere(organizationId, from, to, websiteStoreIds);
+    const start = new Date(`${from}T00:00:00+06:00`);
+    const end = new Date(`${to}T23:59:59.999+06:00`);
+    const storeIds = websiteStoreIds
+      .map((id) => id.trim())
+      .filter(Boolean)
+      .slice(0, 50);
+
+    const me = await this.prisma.user.findFirst({
+      where: { id: userId, organizationId },
+      select: {
+        id: true,
+        name: true,
+        teamId: true,
+        team: { select: { id: true, name: true, leaderUserId: true } },
+        ledTeams: { select: { id: true, name: true, leaderUserId: true } },
+      },
+    });
+    const team = me?.team ?? me?.ledTeams[0] ?? null;
+    if (!team) {
+      const mine = await this.prisma.order.aggregate({
+        where: {
+          organizationId,
+          deletedAt: null,
+          createdAt: { gte: start, lte: end },
+          status: { not: INCOMPLETE_ORDER_STATUS },
+          assignedUserId: userId,
+          ...(storeIds.length ? { websiteStoreId: { in: storeIds } } : {}),
+        },
+        _count: { _all: true },
+        _sum: { amount: true },
+      });
+      const orders = mine._count._all;
+      const amount = Math.round(Number(mine._sum.amount ?? 0));
+      return {
+        teamName: null,
+        teamSize: 1,
+        myRank: 1,
+        teamAverageOrders: orders,
+        rows: [
+          {
+            id: userId,
+            rank: 1,
+            name: me?.name?.trim() || 'You',
+            orders,
+            amount,
+            isMe: true,
+          },
+        ],
+      };
+    }
+
+    const members = await this.prisma.user.findMany({
+      where: {
+        organizationId,
+        status: { not: 'suspended' },
+        OR: [{ teamId: team.id }, { id: team.leaderUserId }],
+      },
+      select: { id: true, name: true },
+    });
+    const memberIds = [...new Set(members.map((row) => row.id))];
+    const grouped = await this.prisma.order.groupBy({
+      by: ['assignedUserId'],
+      where: {
+        organizationId,
+        deletedAt: null,
+        createdAt: { gte: start, lte: end },
+        status: { not: INCOMPLETE_ORDER_STATUS },
+        assignedUserId: { in: memberIds },
+        ...(storeIds.length ? { websiteStoreId: { in: storeIds } } : {}),
+      },
+      _count: { _all: true },
+      _sum: { amount: true },
+    });
+    const byUser = new Map(
+      grouped.map((row) => [
+        row.assignedUserId ?? '',
+        {
+          orders: row._count._all,
+          amount: Math.round(Number(row._sum.amount ?? 0)),
+        },
+      ]),
+    );
+    const ranked = members
+      .map((member) => ({
+        id: member.id,
+        name: member.name.trim() || 'Agent',
+        orders: byUser.get(member.id)?.orders ?? 0,
+        amount: byUser.get(member.id)?.amount ?? 0,
+        isMe: member.id === userId,
+      }))
+      .sort(
+        (a, b) =>
+          b.orders - a.orders ||
+          b.amount - a.amount ||
+          a.name.localeCompare(b.name),
+      )
+      .map((row, index) => ({ ...row, rank: index + 1 }));
+    const mine = ranked.find((row) => row.isMe);
+    const totalOrders = ranked.reduce((sum, row) => sum + row.orders, 0);
+    return {
+      teamName: team.name,
+      teamSize: ranked.length,
+      myRank: mine?.rank ?? null,
+      teamAverageOrders:
+        ranked.length > 0
+          ? Math.round((totalOrders / ranked.length) * 10) / 10
+          : 0,
+      rows: ranked,
+    };
+  }
+
+  private async agentDayStats(
+    organizationId: string,
+    userId: string,
+    day: string,
+    websiteStoreIds: string[],
+    opts: { allowedStatuses?: string[] },
+  ) {
+    const where = this.scopedWhere(
+      organizationId,
+      day,
+      day,
+      websiteStoreIds,
+      { visibleToUserId: userId, allowedStatuses: opts.allowedStatuses },
+    );
+    const [totals, hold, followups] = await Promise.all([
+      this.prisma.order.aggregate({
+        where,
+        _count: { _all: true },
+        _sum: { amount: true },
+      }),
+      this.prisma.order.count({
+        where: { ...where, status: { in: [...HOLD_SLUGS] } },
+      }),
+      this.getFollowupsDue(organizationId, websiteStoreIds, {
+        visibleToUserId: userId,
+        allowedStatuses: opts.allowedStatuses,
+        asOf: day,
+      }),
+    ]);
+    return {
+      orders: totals._count._all,
+      amount: Math.round(Number(totals._sum.amount ?? 0)),
+      hold,
+      followups: followups.count,
+    };
+  }
+}
+
+function deltaVs(
+  current: number,
+  previous: number,
+): { changePercent: number; trend: TrendDirection } {
+  if (previous === 0) {
+    if (current === 0) return { changePercent: 0, trend: 'neutral' };
+    return { changePercent: 100, trend: 'up' };
+  }
+  const changePercent = Math.round(((current - previous) / previous) * 1000) / 10;
+  return {
+    changePercent,
+    trend: changePercent > 0 ? 'up' : changePercent < 0 ? 'down' : 'neutral',
+  };
+}
+
+function metricVs(
+  id: string,
+  label: string,
+  value: number,
+  previous: number,
+) {
+  const vs = deltaVs(value, previous);
+  return { id, label, value, previous, ...vs };
 }
 
 export function courierSubmitFailedWhere(): Prisma.OrderWhereInput {
@@ -1181,15 +1799,13 @@ function agingBucket(idleHours: number): 'fresh' | 'd1' | 'd2' | 'd3' {
   return 'd3';
 }
 
+function utcMidnightForIsoDate(iso: string): Date {
+  const [year, month, day] = iso.split('-').map((part) => Number.parseInt(part, 10));
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
 function dhakaTodayUtcMidnight(): Date {
-  const shifted = new Date(Date.now() + 6 * 60 * 60 * 1000);
-  return new Date(
-    Date.UTC(
-      shifted.getUTCFullYear(),
-      shifted.getUTCMonth(),
-      shifted.getUTCDate(),
-    ),
-  );
+  return utcMidnightForIsoDate(dhakaIsoDate(new Date()));
 }
 
 function chartFromRows(rows: OrderStatusChart['rows']): OrderStatusChart {

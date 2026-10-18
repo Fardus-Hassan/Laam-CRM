@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import type {
   AttendanceConnectionInfo,
+  AttendanceCorrectionQueue,
   AttendanceCorrectionRequest,
   AttendanceDailyRow,
   AttendanceDevice,
@@ -42,6 +43,7 @@ import {
   addDaysYmd,
   applyEmploymentWindow,
   buildAttendanceTodayAlerts,
+  floorCountsFromDailyRows,
   buildDailyRow,
   clampRangeToToday,
   eachDateInclusive,
@@ -1626,6 +1628,36 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /** Compact inbox for dashboard — pending only, oldest first. */
+  async getCorrectionQueue(
+    organizationId: string,
+  ): Promise<AttendanceCorrectionQueue> {
+    const include = { employee: { select: { name: true, devicePin: true } } };
+    const [pendingCount, rows] = await Promise.all([
+      this.pendingCorrectionCount(organizationId),
+      this.prisma.attendanceCorrectionRequest.findMany({
+        where: { organizationId, status: 'pending' },
+        include,
+        orderBy: { createdAt: 'asc' },
+        take: 6,
+      }),
+    ]);
+    return {
+      pendingCount,
+      items: rows.map((row) => {
+        const mapped = this.mapCorrectionRequest(row);
+        return {
+          id: mapped.id,
+          employeeName: mapped.employeeName,
+          date: mapped.date,
+          checkInTime: mapped.checkInTime,
+          checkOutTime: mapped.checkOutTime,
+          createdAt: mapped.createdAt,
+        };
+      }),
+    };
+  }
+
   async listMyCorrectionRequests(
     organizationId: string,
     userId: string,
@@ -2169,9 +2201,13 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       todayPendingAsUpcoming: false,
     });
     const flat = Array.isArray(rows) ? rows : rows.items;
-    return buildAttendanceTodayAlerts(flat, today, {
-      alertWindowOpen: isPastAttendanceAlertCutoff(policy),
-    });
+    const todayRows = flat.filter((row) => row.date === today);
+    return {
+      ...buildAttendanceTodayAlerts(todayRows, today, {
+        alertWindowOpen: isPastAttendanceAlertCutoff(policy),
+      }),
+      ...floorCountsFromDailyRows(todayRows, today),
+    };
   }
 
   /** Confirmed late/absent (after grace) + early leave. */

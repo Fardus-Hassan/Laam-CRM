@@ -1,5 +1,6 @@
 import type {
   AttendanceConnectionInfo,
+  AttendanceCorrectionQueue,
   AttendanceCorrectionRequest,
   AttendanceDailyListResult,
   AttendanceDailyRow,
@@ -19,6 +20,7 @@ import type {
   CreateManualAttendancePunchPayload,
   EmployeeAsset,
   EmployeeCareerDueItem,
+  EmployeeCareerDueQueue,
   EmployeeCareerEvent,
   ExtendEmployeeCareerTrackPayload,
   HrOrgOption,
@@ -115,8 +117,8 @@ export const attendanceApi = {
     if (filters?.customRoleId) q.set('customRoleId', filters.customRoleId);
     return apiRequest<AttendancePeriodSummary>(`${base}/summary?${q.toString()}`);
   },
-  todayAlerts: () =>
-    apiRequest<AttendanceTodayAlerts>(`${base}/alerts/today`),
+  todayAlerts: (init?: RequestInit) =>
+    apiRequest<AttendanceTodayAlerts>(`${base}/alerts/today`, init),
   myDaily: (from: string, to: string) => {
     const q = new URLSearchParams({ from, to });
     return apiRequest<AttendanceDailyRow[]>(`${base}/me/daily?${q.toString()}`);
@@ -165,6 +167,11 @@ export const attendanceApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  correctionQueue: (init?: RequestInit) =>
+    apiRequest<AttendanceCorrectionQueue>(
+      `${base}/correction-requests/queue`,
+      init,
+    ),
   listCorrectionRequests: (status?: string) => {
     const q = status ? `?status=${encodeURIComponent(status)}` : '';
     return apiRequest<AttendanceCorrectionRequest[]>(
@@ -345,6 +352,8 @@ export const attendanceApi = {
         body: JSON.stringify(payload),
       },
     ),
+  careerDueQueue: (init?: RequestInit) =>
+    apiRequest<EmployeeCareerDueQueue>(`${base}/career-due/queue`, init),
   listCareerDue: (withinDays?: number) => {
     const q = new URLSearchParams();
     if (withinDays != null) q.set('withinDays', String(withinDays));

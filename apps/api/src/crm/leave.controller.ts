@@ -177,6 +177,13 @@ export class LeaveController {
     res.send(csv);
   }
 
+  @Get('inbox/queue')
+  @RequirePermissions('leave.view', 'leave.manage')
+  inboxQueue(@CurrentUser() user: AuthUserPayload) {
+    this.leave.requireOrg(user.organizationId);
+    return this.leave.getInboxQueue(user.organizationId!, user.userId);
+  }
+
   @Get('requests')
   @RequirePermissions('leave.view', 'leave.manage')
   listRequests(
@@ -432,6 +439,13 @@ export class LeaveController {
       to.trim(),
       { leaveTypeId: leaveTypeId || undefined },
     );
+  }
+
+  @Get('off-today')
+  @RequirePermissions('leave.view', 'leave.manage')
+  offToday(@CurrentUser() user: AuthUserPayload) {
+    this.leave.requireOrg(user.organizationId);
+    return this.leave.getOffToday(user.organizationId!, user.userId);
   }
 
   @Get('calendar')

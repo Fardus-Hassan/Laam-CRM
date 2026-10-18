@@ -213,6 +213,95 @@ export const orderHoldChartSchema = z.object({
 });
 export type OrderHoldChart = z.infer<typeof orderHoldChartSchema>;
 
+export const followupsDueChartSchema = z.object({
+  count: z.number().int().nonnegative(),
+  overdue: z.number().int().nonnegative(),
+  dueToday: z.number().int().nonnegative(),
+  sample: z.boolean().optional(),
+});
+export type FollowupsDueChart = z.infer<typeof followupsDueChartSchema>;
+
+export const nextCallRowSchema = z.object({
+  orderId: z.string(),
+  orderNumber: z.string(),
+  name: z.string(),
+  phone: z.string(),
+  scheduleDate: z.string(),
+  bucket: z.enum(['overdue', 'today']),
+  amount: z.number().nonnegative(),
+});
+export type NextCallRow = z.infer<typeof nextCallRowSchema>;
+
+export const nextCallsListSchema = z.object({
+  overdue: z.number().int().nonnegative(),
+  dueToday: z.number().int().nonnegative(),
+  rows: z.array(nextCallRowSchema),
+  sample: z.boolean().optional(),
+});
+export type NextCallsList = z.infer<typeof nextCallsListSchema>;
+
+export const pendingAgingRowSchema = z.object({
+  orderId: z.string(),
+  orderNumber: z.string(),
+  name: z.string(),
+  idleHours: z.number().nonnegative(),
+  amount: z.number().nonnegative(),
+});
+export type PendingAgingRow = z.infer<typeof pendingAgingRowSchema>;
+
+export const pendingAgingChartSchema = z.object({
+  waiting: z.number().int().nonnegative(),
+  stale: z.number().int().nonnegative(),
+  old: z.number().int().nonnegative(),
+  rows: z.array(pendingAgingRowSchema),
+  sample: z.boolean().optional(),
+});
+export type PendingAgingChart = z.infer<typeof pendingAgingChartSchema>;
+
+export const holdLeftoverRowSchema = z.object({
+  orderId: z.string(),
+  orderNumber: z.string(),
+  name: z.string(),
+  phone: z.string(),
+  scheduleDate: z.string(),
+  daysOverdue: z.number().int().nonnegative(),
+  amount: z.number().nonnegative(),
+});
+export type HoldLeftoverRow = z.infer<typeof holdLeftoverRowSchema>;
+
+export const holdLeftoverChartSchema = z.object({
+  count: z.number().int().nonnegative(),
+  rows: z.array(holdLeftoverRowSchema),
+  sample: z.boolean().optional(),
+});
+export type HoldLeftoverChart = z.infer<typeof holdLeftoverChartSchema>;
+
+export const bookFailRetryRowSchema = z.object({
+  orderId: z.string(),
+  orderNumber: z.string(),
+  name: z.string(),
+  courier: z.string(),
+  error: z.string(),
+  amount: z.number().nonnegative(),
+});
+export type BookFailRetryRow = z.infer<typeof bookFailRetryRowSchema>;
+
+export const bookFailRetryChartSchema = z.object({
+  count: z.number().int().nonnegative(),
+  rows: z.array(bookFailRetryRowSchema),
+  sample: z.boolean().optional(),
+});
+export type BookFailRetryChart = z.infer<typeof bookFailRetryChartSchema>;
+
+export const todayOutcomeChartSchema = z.object({
+  today: z.string(),
+  confirmed: z.number().int().nonnegative(),
+  cancelled: z.number().int().nonnegative(),
+  hold: z.number().int().nonnegative(),
+  sample: z.boolean().optional(),
+});
+export type TodayOutcomeChart = z.infer<typeof todayOutcomeChartSchema>;
+
 export const orderTopProductRowSchema = z.object({
   slug: z.string(),
   productId: z.string().nullable(),
@@ -289,6 +378,88 @@ export const orderBookFailChartSchema = z.object({
   sample: z.boolean().optional(),
 });
 export type OrderBookFailChart = z.infer<typeof orderBookFailChartSchema>;
+
+export const agentMeMetricSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  value: z.number(),
+  previous: z.number(),
+  changePercent: z.number(),
+  trend: trendDirectionSchema,
+});
+export type AgentMeMetric = z.infer<typeof agentMeMetricSchema>;
+
+export const agentMeSnapshotSchema = z.object({
+  today: z.string(),
+  yesterday: z.string(),
+  metrics: z.array(agentMeMetricSchema),
+  sample: z.boolean().optional(),
+});
+export type AgentMeSnapshot = z.infer<typeof agentMeSnapshotSchema>;
+
+export const agentComparePointSchema = z.object({
+  label: z.string(),
+  from: z.string(),
+  to: z.string(),
+  currentOrders: z.number().int().nonnegative(),
+  previousOrders: z.number().int().nonnegative(),
+  currentAmount: z.number().nonnegative(),
+  previousAmount: z.number().nonnegative(),
+});
+export type AgentComparePoint = z.infer<typeof agentComparePointSchema>;
+
+export const agentCompareChartSchema = z.object({
+  grain: z.enum(['day', 'week']),
+  currentFrom: z.string(),
+  currentTo: z.string(),
+  previousFrom: z.string(),
+  previousTo: z.string(),
+  currentTotal: z.number().int().nonnegative(),
+  previousTotal: z.number().int().nonnegative(),
+  currentAmount: z.number().nonnegative(),
+  previousAmount: z.number().nonnegative(),
+  changePercent: z.number(),
+  trend: trendDirectionSchema,
+  points: z.array(agentComparePointSchema),
+  sample: z.boolean().optional(),
+});
+export type AgentCompareChart = z.infer<typeof agentCompareChartSchema>;
+
+export const agentTeamRankRowSchema = z.object({
+  id: z.string(),
+  rank: z.number().int().positive(),
+  name: z.string(),
+  orders: z.number().int().nonnegative(),
+  amount: z.number().nonnegative(),
+  isMe: z.boolean(),
+});
+export type AgentTeamRankRow = z.infer<typeof agentTeamRankRowSchema>;
+
+export const agentTeamRankSchema = z.object({
+  teamName: z.string().nullable(),
+  teamSize: z.number().int().nonnegative(),
+  myRank: z.number().int().positive().nullable(),
+  teamAverageOrders: z.number().nonnegative(),
+  rows: z.array(agentTeamRankRowSchema),
+  sample: z.boolean().optional(),
+});
+export type AgentTeamRank = z.infer<typeof agentTeamRankSchema>;
+
+export const agentKpiSnapshotSchema = z.object({
+  hasPlan: z.boolean(),
+  yearMonth: z.string(),
+  planName: z.string().nullable(),
+  metricType: z.string().nullable(),
+  actualValue: z.number(),
+  monthlyTarget: z.number().nullable(),
+  incentiveBdt: z.number(),
+  nextSlabLabel: z.string().nullable(),
+  nextSlabTarget: z.number().nullable(),
+  remainingToNext: z.number().nullable(),
+  nextPayoutDate: z.string(),
+  sample: z.boolean().optional(),
+});
+export type AgentKpiSnapshot = z.infer<typeof agentKpiSnapshotSchema>;
 export type BuiltinOrderStatusSlug = (typeof BUILTIN_ORDER_STATUS_SLUGS)[number];
 
 export const agentOrderRowSchema = z.object({

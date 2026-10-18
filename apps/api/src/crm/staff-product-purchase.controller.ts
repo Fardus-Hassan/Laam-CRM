@@ -31,6 +31,13 @@ function parseBody<T>(schema: { parse: (data: unknown) => T }, body: unknown): T
 export class StaffProductPurchaseController {
   constructor(private readonly purchases: StaffProductPurchaseService) {}
 
+  @Get('queue')
+  @RequirePermissions('payroll.view', 'payroll.manage', 'attendance.manage')
+  queue(@CurrentUser() user: AuthUserPayload) {
+    this.purchases.requireOrg(user.organizationId);
+    return this.purchases.getDraftQueue(user.organizationId!);
+  }
+
   @Get()
   @RequirePermissions('payroll.view', 'payroll.manage', 'attendance.manage')
   list(

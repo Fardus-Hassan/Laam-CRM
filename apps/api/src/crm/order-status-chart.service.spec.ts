@@ -288,5 +288,186 @@ describe('OrderStatusChartService', () => {
     expect(result.rows.map((row) => row.slug)).toEqual(['pathao', 'unbooked']);
     expect(result.latestError).toBe('Pathao: invalid city');
   });
+
+  it('splits due follow-ups into overdue vs due today', async () => {
+    const today = new Date(Date.UTC(2026, 9, 17));
+    const yesterday = new Date(Date.UTC(2026, 9, 16));
+    const followupFindMany = jest.fn(async () => [
+      {
+        orderId: 'o1',
+        orderNumber: 'DL-1',
+        name: 'A',
+        phone: '0171',
+        scheduleDate: yesterday,
+      },
+      {
+        orderId: 'o1',
+        orderNumber: 'DL-1',
+        name: 'A',
+        phone: '0171',
+        scheduleDate: today,
+      },
+      {
+        orderId: 'o2',
+        orderNumber: 'DL-2',
+        name: 'B',
+        phone: '0172',
+        scheduleDate: today,
+      },
+      {
+        orderId: 'o3',
+        orderNumber: 'DL-3',
+        name: 'C',
+        phone: '0173',
+        scheduleDate: yesterday,
+      },
+    ]);
+    const orderFindMany = jest.fn(async () => [
+      { id: 'o1', orderNumber: 'DL-1', amount: 100 },
+      { id: 'o2', orderNumber: 'DL-2', amount: 200 },
+      { id: 'o3', orderNumber: 'DL-3', amount: 300 },
+    ]);
+    const service = new OrderStatusChartService(
+      {
+        followup: { findMany: followupFindMany },
+        order: { findMany: orderFindMany, groupBy: jest.fn() },
+      } as never,
+      { list: jest.fn() } as never,
+    );
+    const result = await service.getFollowupsDue('org-1', ['store-a'], {
+      asOf: '2026-10-17',
+    });
+    expect(result).toEqual({ count: 3, overdue: 2, dueToday: 1 });
+    expect(orderFindMany.mock.calls[0][0].where.createdAt).toBeUndefined();
+  });
+
+  it('lists next calls overdue first then due today', async () => {
+    const today = new Date(Date.UTC(2026, 9, 17));
+    const yesterday = new Date(Date.UTC(2026, 9, 16));
+    const service = new OrderStatusChartService(
+      {
+        followup: {
+          findMany: jest.fn(async () => [
+            {
+              orderId: 'o2',
+              orderNumber: 'DL-2',
+              name: 'Bina',
+              phone: '01720000000',
+              scheduleDate: today,
+            },
+            {
+              orderId: 'o1',
+              orderNumber: 'DL-1',
+              name: 'Asha',
+              phone: '01710000000',
+              scheduleDate: yesterday,
+            },
+          ]),
+        },
+        order: {
+          findMany: jest.fn(async () => [
+            { id: 'o1', orderNumber: 'DL-1', amount: 900 },
+            { id: 'o2', orderNumber: 'DL-2', amount: 400 },
+          ]),
+        },
+      } as never,
+      { list: jest.fn() } as never,
+    );
+    const result = await service.getNextCalls('org-1', [], {
+      asOf: '2026-10-17',
+    });
+    expect(result.overdue).toBe(1);
+    expect(result.dueToday).toBe(1);
+    expect(result.rows.map((row) => row.orderNumber)).toEqual(['DL-1', 'DL-2']);
+    expect(result.rows[0]?.bucket).toBe('overdue');
+    expect(result.rows[1]?.bucket).toBe('today');
+  });
+
+  it('compares agent orders against the previous equal-length range', async () => {
+    const findMany = jest.fn(async () => []);
+    const service = new OrderStatusChartService(
+      { order: { findMany } } as never,
+      { list: jest.fn() } as never,
+    );
+    const result = await service.getAgentCompare(
+      'org-1',
+      'user-1',
+      '2026-10-11',
+      '2026-10-17',
+      [],
+    );
+    expect(result.previousFrom).toBe('2026-10-04');
+    expect(result.previousTo).toBe('2026-10-10');
+    expect(result.currentTotal).toBe(0);
+    expect(findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('flags pending orders idle 2h+', async () => {
+    const service = new OrderStatusChartService(
+      {
+        order: {
+          findMany: jest.fn(async () => [
+            {
+              id: 'p1',
+              orderNumber: 'DL-1',
+              customerName: 'Asha',
+              amount: 100,
+              updatedAt: new Date(Date.now() - 3 * 60 * 60 * 1000),
+            },
+            {
+              id: 'p2',
+              orderNumber: 'DL-2',
+              customerName: 'Bina',
+              amount: 80,
+              updatedAt: new Date(Date.now() - 30 * 60 * 1000),
+            },
+          ]),
+        },
+      } as never,
+      { list: jest.fn() } as never,
+    );
+    const result = await service.getPendingAging('org-1', []);
+    expect(result.waiting).toBe(1);
+    expect(result.stale).toBe(1);
+    expect(result.rows.map((row) => row.orderNumber)).toEqual(['DL-1']);
+  });
+
+  it('counts today confirm cancel hold', async () => {
+    const groupBy = jest.fn(async () => [
+      { status: 'confirmed', _count: { _all: 5 } },
+      { status: 'cancelled', _count: { _all: 2 } },
+      { status: 'hold', _count: { _all: 1 } },
+    ]);
+    const service = new OrderStatusChartService(
+      { order: { groupBy } } as never,
+      { list: jest.fn() } as never,
+    );
+    const result = await service.getTodayOutcome('org-1', []);
+    expect(result.confirmed).toBe(5);
+    expect(result.cancelled).toBe(2);
+    expect(result.hold).toBe(1);
+  });
+
+  it('lists unbooked courier book failures for retry', async () => {
+    const count = jest.fn(async () => 1);
+    const findMany = jest.fn(async () => [
+      {
+        id: 'f1',
+        orderNumber: 'DL-9',
+        customerName: 'Rafiq',
+        courierProvider: 'pathao',
+        courierSubmitError: 'invalid city',
+        amount: 500,
+      },
+    ]);
+    const service = new OrderStatusChartService(
+      { order: { count, findMany } } as never,
+      { list: jest.fn() } as never,
+    );
+    const result = await service.getBookFailRetry('org-1', []);
+    expect(result.count).toBe(1);
+    expect(result.rows[0]?.error).toBe('invalid city');
+    expect(findMany.mock.calls[0][0].where.createdAt).toBeUndefined();
+  });
 });
 

@@ -520,6 +520,10 @@ export function HrAttendancePage() {
                     badgeCount: 0,
                     alertWindowOpen: false,
                     items: [],
+                    expectedCount: 0,
+                    inCount: 0,
+                    presentCount: 0,
+                    onLeaveCount: 0,
                   }
                 }
                 onOpenToday={() => {

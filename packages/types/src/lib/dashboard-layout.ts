@@ -7,11 +7,13 @@ import {
 import { userRoleSchema } from './roles.js';
 import {
   ALL_DASHBOARD_TEMPLATES,
+  AGENT_DEFAULT_VISIBLE_IDS,
   LIVE_DASHBOARD_WIDGETS,
   LIVE_DASHBOARD_WIDGET_ORDER,
 } from './dashboard-live-catalog.js';
 
 export {
+  AGENT_DEFAULT_VISIBLE_IDS,
   ALL_DASHBOARD_TEMPLATES,
   LIVE_DASHBOARD_WIDGETS,
   LIVE_DASHBOARD_WIDGET_ORDER,
@@ -40,6 +42,10 @@ export const dashboardWidgetPermissionKeySchema = z.enum([
   'team',
   'marketing',
   'platform',
+  'hr',
+  'leave',
+  'payroll',
+  'setup',
 ]);
 export type DashboardWidgetPermissionKey = z.infer<
   typeof dashboardWidgetPermissionKeySchema
@@ -160,8 +166,15 @@ export const DASHBOARD_WIDGET_CATALOG: readonly DashboardWidgetDef[] =
       label: item.label,
       description: item.description,
       kind: item.kind,
-      permissionKey: null,
-      templates: [...ALL_DASHBOARD_TEMPLATES],
+      permissionKey:
+        'permissionKey' in item && item.permissionKey
+          ? item.permissionKey
+          : null,
+      templates: [
+        ...('templates' in item && item.templates?.length
+          ? item.templates
+          : ALL_DASHBOARD_TEMPLATES),
+      ],
       defaultVisible: true,
       defaultW: item.defaultW,
     }),
@@ -213,7 +226,10 @@ export function defaultLayoutForTemplate(
     seen.add(id);
     widgets.push({
       id: item.id,
-      visible: item.defaultVisible,
+      visible:
+        template === 'agent'
+          ? AGENT_DEFAULT_VISIBLE_IDS.has(item.id)
+          : item.defaultVisible,
       w: item.defaultW,
     });
   }
@@ -223,7 +239,10 @@ export function defaultLayoutForTemplate(
     if (seen.has(item.id)) continue;
     widgets.push({
       id: item.id,
-      visible: item.defaultVisible,
+      visible:
+        template === 'agent'
+          ? AGENT_DEFAULT_VISIBLE_IDS.has(item.id)
+          : item.defaultVisible,
       w: item.defaultW,
     });
   }
@@ -276,6 +295,19 @@ export function mergeDashboardLayout(
 
   // Saved layout used only retired widget ids — treat as default live layout.
   if (!merged.length) {
+    return {
+      ...defaults,
+      source: 'default',
+      updatedAt: options?.updatedAt,
+    };
+  }
+
+  // Agent layouts that still have every live widget on are the old default.
+  if (
+    template === 'agent' &&
+    merged.length === catalog.length &&
+    merged.every((item) => item.visible)
+  ) {
     return {
       ...defaults,
       source: 'default',

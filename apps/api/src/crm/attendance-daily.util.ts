@@ -515,6 +515,35 @@ export function isPastAttendanceAlertCutoff(
   return localMinutesOfDay(now, ATTENDANCE_TIMEZONE) >= cutoff;
 }
 
+const NOT_EXPECTED_TODAY = new Set([
+  'weekend',
+  'holiday',
+  'no_shift',
+  'upcoming',
+  'not_employed',
+]);
+
+export function floorCountsFromDailyRows(
+  rows: AttendanceDailyRow[],
+  date: string,
+): {
+  expectedCount: number;
+  inCount: number;
+  presentCount: number;
+  onLeaveCount: number;
+} {
+  const todayRows = rows.filter((row) => row.date === date);
+  const inRows = todayRows.filter((row) => row.status === 'present');
+  return {
+    expectedCount: todayRows.filter(
+      (row) => !NOT_EXPECTED_TODAY.has(row.status),
+    ).length,
+    inCount: inRows.length,
+    presentCount: inRows.filter((row) => !row.isLate).length,
+    onLeaveCount: todayRows.filter((row) => row.status === 'leave').length,
+  };
+}
+
 export function buildAttendanceTodayAlerts(
   rows: AttendanceDailyRow[],
   date: string,
@@ -572,5 +601,6 @@ export function buildAttendanceTodayAlerts(
     badgeCount,
     alertWindowOpen: options.alertWindowOpen,
     items,
+    ...floorCountsFromDailyRows(rows, date),
   };
 }

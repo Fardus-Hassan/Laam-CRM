@@ -13,6 +13,7 @@ import type {
   PayrollLine,
   PayrollOrgSettings,
   PayrollPeriod,
+  PayrollPeriodSnapshot,
   SalaryAllowanceAmount,
   SalaryStructure,
   SalaryStructurePayload,
@@ -24,7 +25,11 @@ import type {
 import { PAYROLL_MAX_ALLOWANCE_TYPES } from '@laam/types';
 
 import { PrismaService } from '../prisma/prisma.service';
-import { eachDateInclusive } from './attendance-daily.util';
+import {
+  ATTENDANCE_TIMEZONE,
+  eachDateInclusive,
+  formatDateInTimeZone,
+} from './attendance-daily.util';
 import {
   AttendanceService,
   employedDuringRangeWhere,
@@ -1616,6 +1621,35 @@ export class PayrollService {
       take: 36,
     });
     return rows.map((r) => this.mapPeriod(r));
+  }
+
+  async getCurrentPeriodSnapshot(
+    organizationId: string,
+  ): Promise<PayrollPeriodSnapshot> {
+    const yearMonth = formatDateInTimeZone(
+      new Date(),
+      ATTENDANCE_TIMEZONE,
+    ).slice(0, 7);
+    const row = await this.prisma.payrollPeriod.findUnique({
+      where: { organizationId_yearMonth: { organizationId, yearMonth } },
+    });
+    if (!row) {
+      return {
+        yearMonth,
+        generated: false,
+        status: null,
+        lineCount: 0,
+        totalNetBdt: 0,
+      };
+    }
+    const mapped = this.mapPeriod(row);
+    return {
+      yearMonth,
+      generated: true,
+      status: mapped.status,
+      lineCount: mapped.lineCount,
+      totalNetBdt: mapped.totalNetBdt,
+    };
   }
 
   async getPeriod(

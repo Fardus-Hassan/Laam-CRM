@@ -2,6 +2,7 @@ import { Inject, Injectable, NotFoundException, BadRequestException } from '@nes
 import type {
   CompleteEmployeePromotionPayload,
   EmployeeCareerDueItem,
+  EmployeeCareerDueQueue,
   EmployeeCareerEvent,
   EmployeeCareerTrack,
   ExtendEmployeeCareerTrackPayload,
@@ -441,6 +442,14 @@ export class EmployeeCareerService {
     }
 
     return out.sort((a, b) => a.dueOn.localeCompare(b.dueOn));
+  }
+
+  async getDueSoonQueue(
+    organizationId: string,
+    withinDays = 45,
+  ): Promise<EmployeeCareerDueQueue> {
+    const items = await this.listDueSoon(organizationId, withinDays);
+    return { count: items.length, items: items.slice(0, 6) };
   }
 
   /**

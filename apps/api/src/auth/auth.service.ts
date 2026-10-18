@@ -13,6 +13,7 @@ import { ROLE_DASHBOARD_TEMPLATE } from '@laam/types';
 
 import { PermissionResolverService } from '../common/permission-resolver.service';
 import { orderAccessFromRoleRow } from '../common/order-access-acl';
+import { isEmailMockMode } from '../common/tenant.util';
 import { NotificationsService } from '../crm/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { OtpChallengeResult } from './otp.service';
@@ -134,10 +135,24 @@ export class AuthService {
 
     this.assertLoginContext(user, tenantSlug);
 
+    const trimmedDeviceId = deviceId.trim();
     const trusted = await this.prisma.trustedDevice.findUnique({
-      where: { userId_deviceId: { userId: user.id, deviceId: deviceId.trim() } },
+      where: {
+        userId_deviceId: { userId: user.id, deviceId: trimmedDeviceId },
+      },
     });
-    if (trusted) {
+    // Org / platform admins own the staff OTP inbox — they cannot open it
+    // until they are signed in, and their own code is not stored there.
+    if (trusted || this.skipsNewDeviceOtp(user)) {
+      if (!trusted) {
+        await this.prisma.trustedDevice.upsert({
+          where: {
+            userId_deviceId: { userId: user.id, deviceId: trimmedDeviceId },
+          },
+          create: { userId: user.id, deviceId: trimmedDeviceId },
+          update: { trustedAt: new Date() },
+        });
+      }
       const session = await this.issueLoginSession(user);
       await this.recordLoginAudit({
         organizationId: user.organizationId,
@@ -501,14 +516,13 @@ export class AuthService {
   }
 
   private toOtpChallengeResponse(challenge: OtpChallengeResult): OtpChallengeResponse {
-    const isMock = process.env['EMAIL_MODE'] === 'mock';
     return {
       challengeId: challenge.challengeId,
       expiresAt: challenge.expiresAt.toISOString(),
       resendAfter: challenge.resendAfter.toISOString(),
       delivery: challenge.delivery,
       message: this.deliveryMessage(challenge.delivery),
-      devOtp: isMock ? challenge.code : undefined,
+      devOtp: isEmailMockMode() ? challenge.code : undefined,
     };
   }
 
@@ -554,8 +568,12 @@ export class AuthService {
     }
   }
 
+  private skipsNewDeviceOtp(user: { systemRole: string }): boolean {
+    return user.systemRole === 'org_admin' || user.systemRole === 'super_admin';
+  }
+
   private otpDeliveryForUser(user: { systemRole: string }): 'email' | 'admin_inbox' {
-    if (user.systemRole === 'super_admin' || user.systemRole === 'org_admin') {
+    if (this.skipsNewDeviceOtp(user)) {
       return 'email';
     }
     return 'admin_inbox';

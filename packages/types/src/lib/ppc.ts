@@ -105,6 +105,21 @@ export type StaffProductPurchaseListResult = z.infer<
   typeof staffProductPurchaseListResultSchema
 >;
 
+export const staffPurchaseQueueItemSchema = z.object({
+  id: z.string(),
+  employeeName: z.string(),
+  yearMonth: yearMonth,
+  totalBdt: money,
+  createdAt: z.string(),
+});
+export type StaffPurchaseQueueItem = z.infer<typeof staffPurchaseQueueItemSchema>;
+
+export const staffPurchaseQueueSchema = z.object({
+  pendingCount: z.number().int().nonnegative(),
+  items: z.array(staffPurchaseQueueItemSchema),
+});
+export type StaffPurchaseQueue = z.infer<typeof staffPurchaseQueueSchema>;
+
 /** Compute line total from unit/qty/discount. */
 export function calcStaffPurchaseLineTotal(input: {
   unitPriceBdt: number;

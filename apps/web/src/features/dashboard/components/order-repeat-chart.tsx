@@ -10,6 +10,7 @@ import {
 import { DonutChart } from '@/components/charts/donut-chart';
 import { CHART_COLORS } from '@/components/charts/chart-theme';
 import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-chart-frame';
+import { EMPTY_REPEAT_CHART } from '@/features/dashboard/data/empty-dashboard-charts';
 import { sampleRepeatChart } from '@/features/dashboard/data/sample-order-extra-charts';
 import { ordersListHref } from '@/features/dashboard/hooks/use-dashboard-breakdown';
 import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
@@ -23,7 +24,7 @@ export function OrderRepeatChartWidget() {
   const router = useRouter();
   const preview = useIsDashboardPreview();
   const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
-  const [chart, setChart] = React.useState<OrderRepeatChart>(sampleRepeatChart);
+  const [chart, setChart] = React.useState<OrderRepeatChart>(EMPTY_REPEAT_CHART);
   const from = isoRange?.from;
   const to = isoRange?.to;
   const storeKey = storeIds.join(',');
@@ -44,13 +45,10 @@ export function OrderRepeatChartWidget() {
       .then((payload) => {
         const parsed = orderRepeatChartSchema.safeParse(payload);
         if (!parsed.success) throw new Error('bad payload');
-        const empty = parsed.data.newCount + parsed.data.repeatCount === 0;
-        setChart(empty && env.isDev ? sampleRepeatChart() : parsed.data);
+        setChart(parsed.data);
       })
       .catch(() => {
-        if (!controller.signal.aborted && env.isDev) {
-          setChart(sampleRepeatChart());
-        }
+        if (!controller.signal.aborted) setChart(EMPTY_REPEAT_CHART);
       });
     return () => controller.abort();
   }, [from, to, storeKey]);

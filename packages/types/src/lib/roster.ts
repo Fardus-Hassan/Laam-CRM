@@ -287,6 +287,15 @@ export const rosterMismatchItemSchema = z.object({
 });
 export type RosterMismatchItem = z.infer<typeof rosterMismatchItemSchema>;
 
+/** Compact roster vs attendance snapshot for the dashboard. */
+export const rosterTodayCoverageSchema = z.object({
+  date: ymd,
+  onDutyCount: z.number().int().nonnegative(),
+  mismatchCount: z.number().int().nonnegative(),
+  mismatches: z.array(rosterMismatchItemSchema),
+});
+export type RosterTodayCoverage = z.infer<typeof rosterTodayCoverageSchema>;
+
 export const rosterBoardEmployeeSchema = z.object({
   employeeId: z.string(),
   employeeName: z.string(),

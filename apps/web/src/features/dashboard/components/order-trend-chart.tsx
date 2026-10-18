@@ -9,6 +9,7 @@ import { DualAxisComboChart } from '@/components/charts/dual-axis-combo-chart';
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
 import { Badge } from '@/components/ui/badge';
 import { env } from '@/config/env';
+import { EMPTY_TREND_CHART } from '@/features/dashboard/data/empty-dashboard-charts';
 import { sampleOrderTrendChart } from '@/features/dashboard/data/sample-order-trend-chart';
 import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
 import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
@@ -33,9 +34,7 @@ export function OrderTrendChart() {
   const router = useRouter();
   const preview = useIsDashboardPreview();
   const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
-  const [chart, setChart] = React.useState<OrderTrendChart>(() =>
-    sampleOrderTrendChart([]),
-  );
+  const [chart, setChart] = React.useState<OrderTrendChart>(EMPTY_TREND_CHART);
   const [status, setStatus] = React.useState<'idle' | 'loading' | 'error'>(
     env.useApi ? 'loading' : 'idle',
   );
@@ -66,20 +65,12 @@ export function OrderTrendChart() {
         if (!parsed.success) {
           throw new Error('Could not read order trend');
         }
-        if (parsed.data.total === 0 && env.isDev) {
-          setChart(sampleOrderTrendChart(storeIds));
-        } else {
-          setChart(parsed.data);
-        }
+        setChart(parsed.data);
         setStatus('idle');
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
-        if (env.isDev) {
-          setChart(sampleOrderTrendChart(storeIds));
-          setStatus('idle');
-          return;
-        }
+        setChart(EMPTY_TREND_CHART);
         setStatus('error');
         setError(
           err instanceof Error ? err.message : 'Could not load order trend',

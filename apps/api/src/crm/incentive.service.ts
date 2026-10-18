@@ -1625,6 +1625,102 @@ export class IncentiveService {
     };
   }
 
+  async myKpi(
+    organizationId: string,
+    actor: { userId: string; name?: string | null },
+    yearMonth?: string,
+  ): Promise<{
+    hasPlan: boolean;
+    yearMonth: string;
+    planName: string | null;
+    metricType: string | null;
+    actualValue: number;
+    monthlyTarget: number | null;
+    incentiveBdt: number;
+    nextSlabLabel: string | null;
+    nextSlabTarget: number | null;
+    remainingToNext: number | null;
+    nextPayoutDate: string;
+  }> {
+    const summary = await this.mySummary(organizationId, actor, yearMonth);
+    const ym = summary.periodLabel;
+    const empty = {
+      hasPlan: false,
+      yearMonth: ym,
+      planName: null as string | null,
+      metricType: null as string | null,
+      actualValue: 0,
+      monthlyTarget: null as number | null,
+      incentiveBdt: 0,
+      nextSlabLabel: null as string | null,
+      nextSlabTarget: null as number | null,
+      remainingToNext: null as number | null,
+      nextPayoutDate: summary.nextPayoutDate,
+    };
+    const report = await this.performance(organizationId, ym);
+    const assignments = await this.prisma.incentiveAssignment.findMany({
+      where: {
+        organizationId,
+        isActive: true,
+        OR: [
+          { userId: actor.userId },
+          ...(actor.name?.trim()
+            ? [
+                {
+                  agentName: {
+                    equals: actor.name.trim(),
+                    mode: 'insensitive' as const,
+                  },
+                },
+              ]
+            : []),
+        ],
+      },
+      select: { id: true, planId: true },
+    });
+    const assignmentIds = new Set(assignments.map((row) => row.id));
+    const nameKey = (actor.name ?? '').trim().toLowerCase();
+    const mine = report.lines.filter((line) =>
+      assignmentIds.has(line.assignmentId),
+    );
+    const fallback = report.lines.filter(
+      (line) => nameKey && line.agentName.trim().toLowerCase() === nameKey,
+    );
+    const line = (mine.length ? mine : fallback).sort(
+      (a, b) => (b.totalPayBdt ?? b.incentiveBdt) - (a.totalPayBdt ?? a.incentiveBdt),
+    )[0];
+    if (!line) return empty;
+
+    const plan = await this.prisma.incentivePlan.findFirst({
+      where: { id: line.planId, organizationId },
+      include: { slabs: { orderBy: { monthlyTarget: 'asc' } } },
+    });
+    const direction = line.metricType === 'return_ratio' ? 'lower' : 'higher';
+    const slabs = plan?.slabs ?? [];
+    const next =
+      direction === 'higher'
+        ? slabs.find((slab) => slab.monthlyTarget > line.actualValue) ?? null
+        : null;
+    const remainingToNext =
+      next != null
+        ? Math.max(0, next.monthlyTarget - line.actualValue)
+        : null;
+
+    return {
+      hasPlan: true,
+      yearMonth: ym,
+      planName: line.planName,
+      metricType: line.metricType,
+      actualValue: line.actualValue,
+      monthlyTarget: line.monthlyTarget ?? next?.monthlyTarget ?? null,
+      incentiveBdt: line.totalPayBdt ?? line.incentiveBdt,
+      nextSlabLabel: next?.label ?? (next ? `Target ${next.monthlyTarget}` : null),
+      nextSlabTarget: next?.monthlyTarget ?? null,
+      remainingToNext,
+      nextPayoutDate: summary.nextPayoutDate,
+    };
+  }
+
   async exportPayrollCsv(
     organizationId: string,
     yearMonth: string,

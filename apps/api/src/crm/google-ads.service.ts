@@ -541,7 +541,7 @@ export class GoogleAdsService {
     return buildRealSalesRows(
       matched.map((order) => ({
         status: order.status,
-        amount: order.amount,
+        amount: Number(order.amount),
         utmCampaign: order.utmCampaign,
         utmId: order.utmId,
         courierConsignmentId: order.courierConsignmentId,
@@ -986,7 +986,12 @@ export class GoogleAdsService {
     if (mustBeEnabled && !row.enabled) {
       throw new BadRequestException('Turn Google on in Settings before syncing.');
     }
-    return { ...row, customerIds: ids, currency: this.currencyOf(row.currency) };
+    return {
+      ...row,
+      clientId: row.clientId,
+      customerIds: ids,
+      currency: this.currencyOf(row.currency),
+    };
   }
 
   private async accessToken(row: ReadyAccount): Promise<string> {
@@ -1243,6 +1248,7 @@ type ReadyAccount = {
   loginCustomerId: string | null;
   currency: GoogleAccountCurrency;
   customerIds: string[];
+  accountNames?: Prisma.JsonValue | null;
 };
 
 type ObjectMeta = {

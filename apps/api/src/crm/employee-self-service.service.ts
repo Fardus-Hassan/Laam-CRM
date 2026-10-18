@@ -22,6 +22,7 @@ import {
   type UpdateMyRosterPayload,
   type UpdateAttendanceEmployeePayload,
   type BulkApproveProfileRequestsResult,
+  type EmployeeProfileChangeQueue,
   type EmployeeProfileChangeRequest,
   type EmployeeSelfServiceSettings,
   type MyProfileUpdateResult,
@@ -1121,6 +1122,29 @@ export class EmployeeSelfServiceService {
     return this.prisma.employeeProfileChangeRequest.count({
       where: { organizationId, status: 'pending' },
     });
+  }
+
+  async getProfileChangeQueue(
+    organizationId: string,
+  ): Promise<EmployeeProfileChangeQueue> {
+    const [pendingCount, rows] = await Promise.all([
+      this.pendingCount(organizationId),
+      this.prisma.employeeProfileChangeRequest.findMany({
+        where: { organizationId, status: 'pending' },
+        include: { employee: { select: { name: true } } },
+        orderBy: { createdAt: 'asc' },
+        take: 6,
+      }),
+    ]);
+    return {
+      pendingCount,
+      items: rows.map((row) => ({
+        id: row.id,
+        employeeName: row.employee.name,
+        fieldCount: this.parseChanges(row.changes).length,
+        createdAt: row.createdAt.toISOString(),
+      })),
+    };
   }
 
   async review(
