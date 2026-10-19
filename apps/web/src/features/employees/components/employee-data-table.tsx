@@ -49,6 +49,7 @@ export function EmployeeDataTable({
   onEdit,
   onDeactivate,
   onReactivate,
+  onDelete,
 }: EmployeeDataTableProps) {
   const actions = React.useMemo(
     () => ({
@@ -58,8 +59,9 @@ export function EmployeeDataTable({
       onEdit,
       onDeactivate,
       onReactivate,
+      onDelete,
     }),
-    [canManage, busy, onView, onEdit, onDeactivate, onReactivate],
+    [canManage, busy, onView, onEdit, onDeactivate, onReactivate, onDelete],
   );
 
   const columns = React.useMemo(

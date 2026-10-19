@@ -21,7 +21,7 @@ export function OrderStatusChart() {
 
   return (
     <DashboardChartFrame
-      title="Pipeline mix"
+      title="Order Status"
       description="Where orders sit right now"
       compact
       className="h-full"

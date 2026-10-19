@@ -8,6 +8,7 @@ import { PackageSearch } from 'lucide-react';
 import { DualAxisComboChart } from '@/components/charts/dual-axis-combo-chart';
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
 import { Badge } from '@/components/ui/badge';
+import { WidgetFilterAction } from '@/features/dashboard/components/dashboard-widget-filters';
 import { env } from '@/config/env';
 import { EMPTY_TREND_CHART } from '@/features/dashboard/data/empty-dashboard-charts';
 import { sampleOrderTrendChart } from '@/features/dashboard/data/sample-order-trend-chart';
@@ -98,11 +99,15 @@ export function OrderTrendChart() {
           : `Created in the selected dates · ${grainLabel}`
       }
       action={
-        showSample ? (
-          <Badge variant="outline" className="font-normal text-muted-foreground">
-            Sample
-          </Badge>
-        ) : null
+        <WidgetFilterAction
+          extra={
+            showSample ? (
+              <Badge variant="outline" className="font-normal text-muted-foreground">
+                Sample
+              </Badge>
+            ) : null
+          }
+        />
       }
       className="min-w-0"
     >

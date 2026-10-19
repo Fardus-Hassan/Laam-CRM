@@ -53,6 +53,11 @@ export function MyAttendancePage() {
   >([]);
   const [loading, setLoading] = React.useState(true);
   const [requestOpen, setRequestOpen] = React.useState(false);
+  const [editingCorrection, setEditingCorrection] =
+    React.useState<AttendanceCorrectionRequest | null>(null);
+  const [correctionBusyId, setCorrectionBusyId] = React.useState<string | null>(
+    null,
+  );
 
   const refresh = React.useCallback(async () => {
     setLoading(true);
@@ -153,7 +158,29 @@ export function MyAttendancePage() {
 
             <MyCorrectionRequestsCard
               requests={corrections}
-              onRequest={() => setRequestOpen(true)}
+              busyId={correctionBusyId}
+              onRequest={() => {
+                setEditingCorrection(null);
+                setRequestOpen(true);
+              }}
+              onEdit={(req) => {
+                setEditingCorrection(req);
+                setRequestOpen(true);
+              }}
+              onCancel={async (id) => {
+                setCorrectionBusyId(id);
+                try {
+                  await attendanceApi.cancelCorrectionRequest(id);
+                  toast.success('Correction request withdrawn');
+                  await refresh();
+                } catch (error) {
+                  toast.error(
+                    error instanceof Error ? error.message : 'Withdraw failed',
+                  );
+                } finally {
+                  setCorrectionBusyId(null);
+                }
+              }}
             />
 
             <Card className={ORDER_CARD_CLASS}>
@@ -178,7 +205,11 @@ export function MyAttendancePage() {
 
       <CorrectionRequestDialog
         open={requestOpen}
-        onOpenChange={setRequestOpen}
+        editing={editingCorrection}
+        onOpenChange={(open) => {
+          setRequestOpen(open);
+          if (!open) setEditingCorrection(null);
+        }}
         onSaved={refresh}
       />
     </PageShell>

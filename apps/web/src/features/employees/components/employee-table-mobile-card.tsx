@@ -5,6 +5,7 @@ import {
   Eye,
   MoreHorizontal,
   Pencil,
+  Trash2,
   UserMinus,
   UserPlus,
 } from 'lucide-react';
@@ -41,6 +42,7 @@ export function EmployeeTableMobileCard({
   onEdit,
   onDeactivate,
   onReactivate,
+  onDelete,
 }: EmployeeTableMobileCardProps) {
   return (
     <div className="divide-y divide-border/60">
@@ -67,7 +69,7 @@ export function EmployeeTableMobileCard({
               <MoreHorizontal className="size-4" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-44">
+          <DropdownMenuContent align="end" className="w-52">
             <DropdownMenuItem onClick={() => onView(row)}>
               <Eye className="size-4" />
               View
@@ -80,10 +82,7 @@ export function EmployeeTableMobileCard({
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 {row.isActive ? (
-                  <DropdownMenuItem
-                    className="text-destructive focus:text-destructive"
-                    onClick={() => onDeactivate(row)}
-                  >
+                  <DropdownMenuItem onClick={() => onDeactivate(row)}>
                     <UserMinus className="size-4" />
                     Deactivate
                   </DropdownMenuItem>
@@ -93,6 +92,13 @@ export function EmployeeTableMobileCard({
                     Reactivate
                   </DropdownMenuItem>
                 )}
+                <DropdownMenuItem
+                  className="text-destructive focus:text-destructive"
+                  onClick={() => onDelete(row)}
+                >
+                  <Trash2 className="size-4" />
+                  Delete
+                </DropdownMenuItem>
               </>
             ) : null}
           </DropdownMenuContent>

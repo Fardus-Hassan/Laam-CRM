@@ -193,6 +193,26 @@ export function deleteMockSpecialBonus(id: string) {
   }
 }
 
+export function updateMockSpecialBonus(
+  id: string,
+  patch: { amountBdt: number; reason: string },
+) {
+  for (const ops of opsByMonth.values()) {
+    const index = ops.specialBonuses.findIndex((row) => row.id === id);
+    if (index < 0) continue;
+    const next = {
+      ...ops.specialBonuses[index],
+      amountBdt: patch.amountBdt,
+      reason: patch.reason,
+    };
+    ops.specialBonuses = ops.specialBonuses.map((row, i) =>
+      i === index ? next : row,
+    );
+    return next;
+  }
+  throw new Error('Special bonus not found');
+}
+
 export function upsertMockOpsRow<T extends { id: string }>(
   rows: T[],
   next: T,

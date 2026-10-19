@@ -1,6 +1,7 @@
 import type {
   BulkReviewLeaveRequestsPayload,
   CreateLeaveRequestPayload,
+  UpdateLeaveRequestPayload,
   CreateLeaveTypePayload,
   CreateOrgHolidayPayload,
   LeaveActivity,
@@ -19,6 +20,7 @@ import type {
   OrgHoliday,
   ReviewLeaveRequestPayload,
   UpdateLeaveTypePayload,
+  UpdateOrgHolidayPayload,
 } from '@laam/types';
 
 import { apiRequest } from '@/lib/api/client';
@@ -183,6 +185,16 @@ export const leaveApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  updateMyRequest: (id: string, payload: UpdateLeaveRequestPayload) =>
+    apiRequest<LeaveRequest>(`${base}/me/requests/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  updateForEmployee: (id: string, payload: UpdateLeaveRequestPayload) =>
+    apiRequest<LeaveRequest>(`${base}/requests/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
   cancelMyRequest: (id: string) =>
     apiRequest<LeaveRequest>(`${base}/me/requests/${id}/cancel`, {
       method: 'POST',
@@ -233,6 +245,11 @@ export const leaveApi = {
   createHoliday: (payload: CreateOrgHolidayPayload) =>
     apiRequest<OrgHoliday>(`${base}/holidays`, {
       method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateHoliday: (id: string, payload: UpdateOrgHolidayPayload) =>
+    apiRequest<OrgHoliday>(`${base}/holidays/${id}`, {
+      method: 'PUT',
       body: JSON.stringify(payload),
     }),
   deleteHoliday: (id: string) =>

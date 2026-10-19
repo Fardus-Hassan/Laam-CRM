@@ -351,6 +351,17 @@ export type CreateManualAttendancePunchPayload = z.infer<
   typeof createManualAttendancePunchPayloadSchema
 >;
 
+export const updateManualAttendancePunchPayloadSchema = z.object({
+  /** Bangladesh local calendar date YYYY-MM-DD */
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD'),
+  /** Bangladesh local time HH:mm (24h storage) */
+  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'time must be HH:mm'),
+  note: z.string().trim().min(3).max(300),
+});
+export type UpdateManualAttendancePunchPayload = z.infer<
+  typeof updateManualAttendancePunchPayloadSchema
+>;
+
 const hhMmOptional = z
   .string()
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'time must be HH:mm')
@@ -367,7 +378,7 @@ export const attendanceCorrectionRequestSchema = z.object({
   checkInTime: z.string().nullable(),
   checkOutTime: z.string().nullable(),
   reason: z.string(),
-  status: z.enum(['pending', 'approved', 'rejected']),
+  status: z.enum(['pending', 'approved', 'rejected', 'cancelled']),
   reviewNote: z.string().nullable().optional(),
   reviewedByUserId: z.string().nullable().optional(),
   reviewedAt: z.string().nullable().optional(),
@@ -417,6 +428,12 @@ export const createAttendanceCorrectionRequestPayloadSchema = z
   });
 export type CreateAttendanceCorrectionRequestPayload = z.infer<
   typeof createAttendanceCorrectionRequestPayloadSchema
+>;
+
+export const updateAttendanceCorrectionRequestPayloadSchema =
+  createAttendanceCorrectionRequestPayloadSchema;
+export type UpdateAttendanceCorrectionRequestPayload = z.infer<
+  typeof updateAttendanceCorrectionRequestPayloadSchema
 >;
 
 export const reviewAttendanceCorrectionRequestPayloadSchema = z.object({

@@ -19,6 +19,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   completeEmployeePromotionPayloadSchema,
   createAttendanceCorrectionRequestPayloadSchema,
+  updateAttendanceCorrectionRequestPayloadSchema,
   createAttendanceDevicePayloadSchema,
   createAttendanceEmployeePayloadSchema,
   createEmployeeAssetPayloadSchema,
@@ -32,6 +33,7 @@ import {
   setEmployeePromotionReviewPayloadSchema,
   simulateAttendancePunchPayloadSchema,
   updateAttendanceDevicePayloadSchema,
+  updateManualAttendancePunchPayloadSchema,
   updateAttendanceEmployeePayloadSchema,
   updateAttendancePolicyPayloadSchema,
   updateEmployeeAssetPayloadSchema,
@@ -304,6 +306,24 @@ export class AttendanceController {
     );
   }
 
+  @Put('punches/:id')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  @ApiOperation({ summary: 'Edit a manual correction punch (Bangladesh local time)' })
+  updateManualPunch(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const payload = parseBody(updateManualAttendancePunchPayloadSchema, body);
+    return this.attendance.updateManualPunch(
+      user.organizationId!,
+      id,
+      user.userId,
+      payload,
+    );
+  }
+
   @Delete('punches/:id')
   @RequirePermissions('attendance.manage', 'settings.manage')
   @ApiOperation({ summary: 'Delete a punch (correction undo)' })
@@ -335,6 +355,42 @@ export class AttendanceController {
       user.organizationId!,
       user.userId,
       payload,
+    );
+  }
+
+  @Put('me/correction-requests/:id')
+  @RequirePermissions('attendance.self')
+  @ApiOperation({ summary: 'Edit a pending punch correction request' })
+  updateMyCorrectionRequest(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const payload = parseBody(
+      updateAttendanceCorrectionRequestPayloadSchema,
+      body,
+    );
+    return this.attendance.updateMyCorrectionRequest(
+      user.organizationId!,
+      user.userId,
+      id,
+      payload,
+    );
+  }
+
+  @Post('me/correction-requests/:id/cancel')
+  @RequirePermissions('attendance.self')
+  @ApiOperation({ summary: 'Withdraw a pending punch correction request' })
+  cancelMyCorrectionRequest(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.attendance.cancelMyCorrectionRequest(
+      user.organizationId!,
+      user.userId,
+      id,
     );
   }
 
@@ -728,6 +784,21 @@ export class AttendanceController {
       payload,
       user.userId,
     );
+  }
+
+  @Delete('employees/:id/purge')
+  @RequirePermissions('settings.manage', 'attendance.manage')
+  @ApiOperation({
+    summary:
+      'Permanently delete an employee with no HR history (duplicate add). Blocked if punches, leave, payroll, etc. exist.',
+  })
+  async purgeEmployee(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    await this.attendance.purgeEmployee(user.organizationId!, id);
+    return { ok: true };
   }
 
   @Delete('employees/:id')

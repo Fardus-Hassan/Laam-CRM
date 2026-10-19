@@ -2,6 +2,7 @@ import type {
   CreateIncentiveAssignmentPayload,
   CreateIncentivePlanPayload,
   CreateIncentiveSpecialBonusPayload,
+  UpdateIncentiveSpecialBonusPayload,
   CreateIncentiveTeamPayload,
   IncentiveAssignment,
   IncentiveAttendance,
@@ -30,6 +31,7 @@ import type {
 import { apiRequest } from '@/lib/api/client';
 import {
   deleteMockSpecialBonus,
+  updateMockSpecialBonus,
   getEmptyIncentiveOverview,
   getMockManualActual,
   mutateMockIncentive,
@@ -77,6 +79,10 @@ export type IncentiveApi = {
   upsertChannel: (payload: UpsertIncentiveChannelPayload) => Promise<IncentiveChannelLog>;
   createSpecialBonus: (
     payload: CreateIncentiveSpecialBonusPayload,
+  ) => Promise<IncentiveSpecialBonus>;
+  updateSpecialBonus: (
+    id: string,
+    payload: UpdateIncentiveSpecialBonusPayload,
   ) => Promise<IncentiveSpecialBonus>;
   deleteSpecialBonus: (id: string) => Promise<void>;
   seedSyncMissing: () => Promise<IncentiveOverview>;
@@ -558,6 +564,10 @@ export function createMockIncentiveApi(): IncentiveApi {
         return row;
       });
     },
+    async updateSpecialBonus(id, payload) {
+      await delay(60);
+      return updateMockSpecialBonus(id, payload);
+    },
     async deleteSpecialBonus(id) {
       await delay(60);
       deleteMockSpecialBonus(id);
@@ -819,6 +829,11 @@ export function createHttpIncentiveApi(): IncentiveApi {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
+    updateSpecialBonus: (id, payload) =>
+      apiRequest<IncentiveSpecialBonus>(
+        `/crm/incentive/special-bonuses/${encodeURIComponent(id)}`,
+        { method: 'PATCH', body: JSON.stringify(payload) },
+      ),
     deleteSpecialBonus: async (id) => {
       await apiRequest(`/crm/incentive/special-bonuses/${encodeURIComponent(id)}`, {
         method: 'DELETE',

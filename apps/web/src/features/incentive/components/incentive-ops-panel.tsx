@@ -6,6 +6,7 @@ import type {
   IncentiveChannel,
   IncentiveOpsMonth,
 } from '@laam/types';
+import { Pencil } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { FormField } from '@/components/form/form-field';
@@ -67,6 +68,7 @@ export function IncentiveOpsPanel({
   const [workingDays, setWorkingDays] = React.useState('26');
   const [bonusAmount, setBonusAmount] = React.useState('');
   const [bonusReason, setBonusReason] = React.useState('');
+  const [editingBonusId, setEditingBonusId] = React.useState<string | null>(null);
 
   const activeAssignments = React.useMemo(
     () => assignments.filter((row) => row.isActive),
@@ -287,26 +289,57 @@ export function IncentiveOpsPanel({
                 placeholder="Reason"
                 rows={2}
               />
-              <Button
-                type="button"
-                size="sm"
-                disabled={busy || !assignmentId || !agentName.trim() || !bonusReason.trim()}
-                onClick={() =>
-                  void run(
-                    () =>
-                      incentiveApi.createSpecialBonus({
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={
+                    busy ||
+                    !bonusReason.trim() ||
+                    (!editingBonusId && (!assignmentId || !agentName.trim()))
+                  }
+                  onClick={() =>
+                    void run(async () => {
+                      if (editingBonusId) {
+                        await incentiveApi.updateSpecialBonus(editingBonusId, {
+                          amountBdt: Number(bonusAmount) || 0,
+                          reason: bonusReason.trim(),
+                        });
+                        setEditingBonusId(null);
+                        setBonusAmount('');
+                        setBonusReason('');
+                        return;
+                      }
+                      await incentiveApi.createSpecialBonus({
                         agentName: agentName.trim(),
                         assignmentId,
                         yearMonth,
                         amountBdt: Number(bonusAmount) || 0,
                         reason: bonusReason.trim(),
-                      }),
-                    'Special bonus added',
-                  )
-                }
-              >
-                Add bonus
-              </Button>
+                      });
+                      setBonusAmount('');
+                      setBonusReason('');
+                    }, editingBonusId ? 'Special bonus updated' : 'Special bonus added')
+                  }
+                >
+                  {editingBonusId ? 'Save bonus' : 'Add bonus'}
+                </Button>
+                {editingBonusId ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => {
+                      setEditingBonusId(null);
+                      setBonusAmount('');
+                      setBonusReason('');
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                ) : null}
+              </div>
             </div>
           </div>
         </CardContent>
@@ -443,20 +476,38 @@ export function IncentiveOpsPanel({
                         {formatCurrency(row.amountBdt)}
                       </TableCell>
                       <TableCell className="text-right">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          disabled={busy}
-                          onClick={() =>
-                            void run(
-                              () => incentiveApi.deleteSpecialBonus(row.id),
-                              'Bonus removed',
-                            )
-                          }
-                        >
-                          Remove
-                        </Button>
+                        <div className="flex justify-end gap-1">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={busy}
+                            aria-label="Edit bonus"
+                            onClick={() => {
+                              setEditingBonusId(row.id);
+                              setBonusAmount(String(row.amountBdt));
+                              setBonusReason(row.reason);
+                              setAgentName(row.agentName);
+                              setAssignmentId(row.assignmentId ?? '');
+                            }}
+                          >
+                            <Pencil className="size-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={busy}
+                            onClick={() =>
+                              void run(
+                                () => incentiveApi.deleteSpecialBonus(row.id),
+                                'Bonus removed',
+                              )
+                            }
+                          >
+                            Remove
+                          </Button>
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}

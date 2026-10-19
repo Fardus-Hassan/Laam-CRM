@@ -1,7 +1,7 @@
 'use client';
 
 import type { AttendanceDevice, AttendanceEmployee, AttendancePunch } from '@laam/types';
-import { Trash2 } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
 
 import { Can } from '@/components/auth/can';
 import type { CrmColumnDef } from '@/components/data-table';
@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
 export function buildDeviceTableColumns(actions: {
+  onEdit?: (device: AttendanceDevice) => void;
   onDelete: (id: string) => void;
   formatWhen: (iso: string | null | undefined) => string;
 }): CrmColumnDef<AttendanceDevice>[] {
@@ -68,17 +69,30 @@ export function buildDeviceTableColumns(actions: {
       header: '',
       enableSorting: false,
       meta: { priority: 'primary', label: 'Actions', align: 'middle' },
-      size: 48,
+      size: 88,
       cell: ({ row }) => (
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          onClick={() => actions.onDelete(row.original.id)}
-          aria-label={`Remove ${row.original.name}`}
-        >
-          <Trash2 className="size-3.5" />
-        </Button>
+        <div className="flex justify-end gap-0.5">
+          {actions.onEdit ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => actions.onEdit?.(row.original)}
+              aria-label={`Edit ${row.original.name}`}
+            >
+              <Pencil className="size-3.5" />
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => actions.onDelete(row.original.id)}
+            aria-label={`Remove ${row.original.name}`}
+          >
+            <Trash2 className="size-3.5" />
+          </Button>
+        </div>
       ),
     },
   ];

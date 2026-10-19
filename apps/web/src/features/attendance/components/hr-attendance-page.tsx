@@ -14,6 +14,7 @@ import type {
 } from '@laam/types';
 import { RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
+import type { ReportBrand, TableExportFormat } from '@/lib/export-csv';
 
 import { Can } from '@/components/auth/can';
 import { clampCrmPageSize } from '@/components/data-table';
@@ -35,6 +36,7 @@ import {
   monthRange,
   todayInTimeZone,
   toApiAttendanceDailyStatus,
+  exportAttendanceTable,
 } from '@/features/attendance/components/attendance-shared';
 import {
   deleteManualPunchSafe,
@@ -97,6 +99,9 @@ export function HrAttendancePage() {
   const [todayTotal, setTodayTotal] = React.useState(0);
   const [todayPage, setTodayPage] = React.useState(1);
   const [todayPageSize, setTodayPageSize] = React.useState(25);
+  const [todayStatus, setTodayStatus] = React.useState<AttendanceStatusFilter>(
+    (queryParam(searchParams, 'ds') as AttendanceStatusFilter) || '',
+  );
   const [todaySearch, setTodaySearch] = React.useState(queryParam(searchParams, 'tq'));
   const [debouncedTodaySearch, setDebouncedTodaySearch] = React.useState(
     queryParam(searchParams, 'tq'),
@@ -113,6 +118,9 @@ export function HrAttendancePage() {
     searchParams.get('log') === 'month' ? 'month' : 'today',
   );
   const [manualOpen, setManualOpen] = React.useState(false);
+  const [editingPunch, setEditingPunch] = React.useState<AttendancePunch | null>(
+    null,
+  );
   const [corrections, setCorrections] = React.useState<
     AttendanceCorrectionRequest[]
   >([]);
@@ -177,6 +185,7 @@ export function HrAttendancePage() {
       { key: 'status', value: monthStatus },
       { key: 'sort', value: monthSortDir, omit: 'desc' },
       { key: 'tq', value: debouncedTodaySearch },
+      { key: 'ds', value: todayStatus },
       { key: 'date', value: boardDate, omit: todayInTimeZone(ATTENDANCE_TIMEZONE) },
       { key: 'log', value: logView, omit: 'today' },
     ],
@@ -193,6 +202,7 @@ export function HrAttendancePage() {
       setMonthSortDir(next.sort === 'asc' ? 'asc' : 'desc');
       setTodaySearch(next.tq || '');
       setDebouncedTodaySearch(next.tq || '');
+      setTodayStatus((next.ds || '') as AttendanceStatusFilter);
       setBoardDate(next.date || todayInTimeZone(ATTENDANCE_TIMEZONE));
       setLogView(next.log === 'month' ? 'month' : 'today');
     },
@@ -200,7 +210,7 @@ export function HrAttendancePage() {
 
   React.useEffect(() => {
     setTodayPage(1);
-  }, [employeeId, teamId, customRoleId, debouncedTodaySearch, boardDate]);
+  }, [employeeId, teamId, customRoleId, debouncedTodaySearch, boardDate, todayStatus]);
 
   React.useEffect(() => {
     if (!organizationId) return;
@@ -300,6 +310,7 @@ export function HrAttendancePage() {
           to: boardDate,
           ...scopeFilters,
           q: debouncedTodaySearch || undefined,
+          status: toApiAttendanceDailyStatus(todayStatus),
           page: todayPage,
           pageSize: todayPageSize,
           sortDir: 'asc',
@@ -317,7 +328,14 @@ export function HrAttendancePage() {
     } finally {
       setTodayLoading(false);
     }
-  }, [boardDate, scopeFilters, debouncedTodaySearch, todayPage, todayPageSize]);
+  }, [
+    boardDate,
+    scopeFilters,
+    debouncedTodaySearch,
+    todayStatus,
+    todayPage,
+    todayPageSize,
+  ]);
 
   const refresh = React.useCallback(async () => {
     await Promise.all([refreshCore(), refreshMonthRows(), refreshTodayRows()]);
@@ -334,6 +352,44 @@ export function HrAttendancePage() {
   React.useEffect(() => {
     void refreshTodayRows();
   }, [refreshTodayRows]);
+
+  async function handleExportToday(
+    format: TableExportFormat,
+    brand: ReportBrand,
+  ) {
+    try {
+      const pageSize = 500;
+      const items: AttendanceDailyRow[] = [];
+      let page = 1;
+      let total = Number.POSITIVE_INFINITY;
+      while (items.length < total) {
+        const paged = await attendanceApi.listDailyPaged({
+          from: boardDate,
+          to: boardDate,
+          ...scopeFilters,
+          q: debouncedTodaySearch || undefined,
+          status: toApiAttendanceDailyStatus(todayStatus),
+          page,
+          pageSize,
+          sortDir: 'asc',
+        });
+        total = paged.total;
+        items.push(...paged.items);
+        if (!paged.items.length) break;
+        page += 1;
+      }
+      exportAttendanceTable(
+        items,
+        `attendance-${boardDate}${todayStatus ? `-${todayStatus}` : ''}`,
+        format,
+        brand,
+      );
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Failed to export attendance',
+      );
+    }
+  }
 
   async function handleUndoManualPunch(id: string) {
     setDeletingPunchId(id);
@@ -467,7 +523,10 @@ export function HrAttendancePage() {
                 <Button
                   type="button"
                   size="sm"
-                  onClick={() => setManualOpen(true)}
+                  onClick={() => {
+                    setEditingPunch(null);
+                    setManualOpen(true);
+                  }}
                 >
                   Add punch
                 </Button>
@@ -542,6 +601,10 @@ export function HrAttendancePage() {
                 <HrManualPunchesCard
                   punches={manualPunches}
                   deletingId={deletingPunchId}
+                  onEdit={(punch) => {
+                    setEditingPunch(punch);
+                    setManualOpen(true);
+                  }}
                   onDelete={handleUndoManualPunch}
                   className="lg:col-span-2 xl:col-span-1"
                 />
@@ -605,6 +668,9 @@ export function HrAttendancePage() {
                     summaryCounts={daySummaryCounts}
                     date={boardDate}
                     onDateChange={setBoardDate}
+                    status={todayStatus}
+                    onStatusChange={setTodayStatus}
+                    onExport={handleExportToday}
                   />
                 ) : (
                   <AttendanceDailyTable
@@ -637,8 +703,12 @@ export function HrAttendancePage() {
 
       <ManualAttendancePunchDialog
         open={manualOpen}
-        onOpenChange={setManualOpen}
+        onOpenChange={(open) => {
+          setManualOpen(open);
+          if (!open) setEditingPunch(null);
+        }}
         defaultEmployeeId={employeeId || undefined}
+        editingPunch={editingPunch}
         onSaved={refresh}
       />
     </PageShell>

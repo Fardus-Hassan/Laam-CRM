@@ -101,6 +101,9 @@ export function HrLeavePage() {
   const [loading, setLoading] = React.useState(true);
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [showCreate, setShowCreate] = React.useState(false);
+  const [editingRequestId, setEditingRequestId] = React.useState<string | null>(
+    null,
+  );
   const [employeeId, setEmployeeId] = React.useState('');
   const [leaveTypeId, setLeaveTypeId] = React.useState('');
   const [fromDate, setFromDate] = React.useState('');
@@ -259,22 +262,51 @@ export function HrLeavePage() {
     }
   }
 
+  function resetCreateForm() {
+    setEditingRequestId(null);
+    setReason('');
+    setFromDate('');
+    setToDate('');
+    setDayPart('full');
+    setShowCreate(false);
+  }
+
+  function startEdit(r: LeaveRequest) {
+    setEditingRequestId(r.id);
+    setEmployeeId(r.employeeId);
+    setLeaveTypeId(r.leaveTypeId);
+    setFromDate(r.fromDate);
+    setToDate(r.toDate);
+    setDayPart(r.dayPart === 'am' || r.dayPart === 'pm' ? r.dayPart : 'full');
+    setReason(r.reason);
+    setShowCreate(true);
+  }
+
   async function createOnBehalf() {
     setSubmitting(true);
     try {
-      await leaveApi.createForEmployee({
-        employeeId,
+      const payload = {
         leaveTypeId,
         fromDate,
         toDate: dayPart === 'full' ? toDate || fromDate : fromDate,
         dayPart,
         reason,
-      });
-      toast.success('Leave request created');
+      };
+      if (editingRequestId) {
+        await leaveApi.updateForEmployee(editingRequestId, payload);
+        toast.success('Leave request updated');
+      } else {
+        await leaveApi.createForEmployee({
+          employeeId,
+          ...payload,
+        });
+        toast.success('Leave request created');
+      }
       setReason('');
       setFromDate('');
       setToDate('');
       setDayPart('full');
+      setEditingRequestId(null);
       setShowCreate(false);
       setTab('inbox');
       await refresh();
@@ -370,7 +402,13 @@ export function HrLeavePage() {
                 type="button"
                 size="sm"
                 variant={showCreate ? 'secondary' : 'default'}
-                onClick={() => setShowCreate((v) => !v)}
+                onClick={() => {
+                  if (showCreate) {
+                    resetCreateForm();
+                    return;
+                  }
+                  setShowCreate(true);
+                }}
               >
                 {showCreate ? 'Close form' : 'Create for employee'}
               </Button>
@@ -392,7 +430,11 @@ export function HrLeavePage() {
               {showCreate ? (
                 <Card className={ORDER_CARD_CLASS}>
                   <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-                    <CardTitle className="text-sm">Create leave for employee</CardTitle>
+                    <CardTitle className="text-sm">
+                      {editingRequestId
+                        ? 'Edit pending leave'
+                        : 'Create leave for employee'}
+                    </CardTitle>
                   </CardHeader>
                   <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
                     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
@@ -401,6 +443,7 @@ export function HrLeavePage() {
                           value={employeeId}
                           onChange={setEmployeeId}
                           placeholder="Select employee"
+                          disabled={Boolean(editingRequestId)}
                         />
                       </FormField>
                       <FormField label="Type">
@@ -465,7 +508,11 @@ export function HrLeavePage() {
                         }
                         onClick={() => void createOnBehalf()}
                       >
-                        {submitting ? 'Saving…' : 'Submit request'}
+                        {submitting
+                          ? 'Saving…'
+                          : editingRequestId
+                            ? 'Save changes'
+                            : 'Submit request'}
                       </Button>
                     </div>
                   </CardContent>
@@ -590,35 +637,57 @@ export function HrLeavePage() {
                             </div>
                             <LeaveStatusBadge status={r.status} />
                           </div>
-                          {canActOnRow ? (
+                          {canActOnRow || canManageLeave ? (
                             <div className="mt-2 flex flex-wrap gap-2">
-                              <Button
-                                type="button"
-                                size="sm"
-                                disabled={busyId === r.id}
-                                onClick={() => {
-                                  setReviewTarget({ id: r.id, decision: 'approve' });
-                                  setReviewNote('');
-                                }}
-                              >
-                                {r.status === 'pending_manager' && canManageLeave
-                                  ? 'Approve (final)'
-                                  : r.status === 'pending_manager'
-                                    ? 'Approve → HR'
-                                    : 'Approve'}
-                              </Button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                disabled={busyId === r.id}
-                                onClick={() => {
-                                  setReviewTarget({ id: r.id, decision: 'reject' });
-                                  setReviewNote('');
-                                }}
-                              >
-                                Reject
-                              </Button>
+                              {canManageLeave ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={busyId === r.id}
+                                  onClick={() => startEdit(r)}
+                                >
+                                  Edit
+                                </Button>
+                              ) : null}
+                              {canActOnRow ? (
+                                <>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={busyId === r.id}
+                                    onClick={() => {
+                                      setReviewTarget({
+                                        id: r.id,
+                                        decision: 'approve',
+                                      });
+                                      setReviewNote('');
+                                    }}
+                                  >
+                                    {r.status === 'pending_manager' &&
+                                    canManageLeave
+                                      ? 'Approve (final)'
+                                      : r.status === 'pending_manager'
+                                        ? 'Approve → HR'
+                                        : 'Approve'}
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={busyId === r.id}
+                                    onClick={() => {
+                                      setReviewTarget({
+                                        id: r.id,
+                                        decision: 'reject',
+                                      });
+                                      setReviewNote('');
+                                    }}
+                                  >
+                                    Reject
+                                  </Button>
+                                </>
+                              ) : null}
                             </div>
                           ) : null}
                           {r.status === 'pending_manager' ? (

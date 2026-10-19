@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import type {
   CreateIncentiveSpecialBonusPayload,
+  UpdateIncentiveSpecialBonusPayload,
   CreateIncentiveAssignmentPayload,
   CreateIncentivePlanPayload,
   CreateIncentiveTeamPayload,
@@ -783,6 +784,24 @@ export class IncentiveService {
     });
     if (!row) throw new NotFoundException('Special bonus not found');
     await this.prisma.incentiveSpecialBonus.delete({ where: { id: row.id } });
+  }
+
+  async updateSpecialBonus(
+    organizationId: string,
+    id: string,
+    payload: UpdateIncentiveSpecialBonusPayload,
+  ) {
+    const row = await this.prisma.incentiveSpecialBonus.findFirst({
+      where: { id, organizationId },
+    });
+    if (!row) throw new NotFoundException('Special bonus not found');
+    return this.prisma.incentiveSpecialBonus.update({
+      where: { id: row.id },
+      data: {
+        amountBdt: payload.amountBdt,
+        reason: payload.reason.trim(),
+      },
+    });
   }
 
   /** Attach PDF KPI structure to matching Users-page teams. Does not create teams. */
