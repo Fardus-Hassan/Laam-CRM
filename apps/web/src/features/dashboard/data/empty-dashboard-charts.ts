@@ -5,6 +5,7 @@ import type {
   AgentTeamRank,
   AttendanceCorrectionQueue,
   AttendanceTodayAlerts,
+  CourierFloor,
   EmployeeCareerDueQueue,
   EmployeeProfileChangeQueue,
   IncompleteReport,
@@ -239,6 +240,14 @@ export const EMPTY_SETUP_GAPS: OrgSetupGaps = {
   checked: 0,
   gapCount: 0,
   items: [],
+};
+
+export const EMPTY_COURIER_FLOOR: CourierFloor = {
+  readyCount: 0,
+  submittedToday: 0,
+  inTransit: 0,
+  deliveredToday: 0,
+  failedToday: 0,
 };
 
 export const EMPTY_INCOMPLETE_REPORT: IncompleteReport = {

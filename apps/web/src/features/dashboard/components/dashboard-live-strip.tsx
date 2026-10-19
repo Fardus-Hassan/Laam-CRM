@@ -25,6 +25,7 @@ import { TodayOutcomeCard } from '@/features/dashboard/components/today-outcome-
 import { PendingAgingCard } from '@/features/dashboard/components/pending-aging-card';
 import { HoldLeftoverCard } from '@/features/dashboard/components/hold-leftover-card';
 import { BookFailRetryCard } from '@/features/dashboard/components/book-fail-retry-card';
+import { CourierFloorCard } from '@/features/dashboard/components/courier-floor-card';
 import { IncompleteOrdersCard } from '@/features/dashboard/components/incomplete-orders-card';
 import { LowStockCard } from '@/features/dashboard/components/low-stock-card';
 import { OrderAgentChart } from '@/features/dashboard/components/order-agent-chart';
@@ -80,6 +81,7 @@ export function DashboardLiveStrip() {
     'order-agents': <OrderAgentChart />,
     'district-top': <DistrictTopTable />,
     'district-map': <DistrictSalesMap />,
+    'courier-floor': <CourierFloorCard />,
     'org-setup-gaps': <OrgSetupGapsCard />,
     'hr-today-floor': <HrTodayFloorCard />,
     'hr-leave-queue': <HrLeaveQueueCard />,

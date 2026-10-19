@@ -1,4 +1,5 @@
 import type {
+  CourierFloor,
   CourierOverview,
   CourierReadyListQuery,
   CourierReadyListResponse,
@@ -21,6 +22,7 @@ export type CourierSubmitResult = {
 
 export type CourierApi = {
   getOverview: () => Promise<CourierOverview>;
+  getFloor: (init?: RequestInit) => Promise<CourierFloor>;
   listReady: (query?: CourierReadyListQuery) => Promise<CourierReadyListResponse>;
   submitOrders: (orderIds: string[], provider: string) => Promise<CourierSubmitResult>;
   markInboxRead: (eventId: string) => Promise<void>;
@@ -36,6 +38,17 @@ export function createMockCourierApi(): CourierApi {
     async getOverview() {
       await delay(100);
       return getCourierOverview();
+    },
+    async getFloor() {
+      await delay(80);
+      const overview = getCourierOverview();
+      return {
+        readyCount: overview.stats.readyCount ?? 0,
+        submittedToday: overview.stats.submittedToday,
+        inTransit: overview.stats.inTransit,
+        deliveredToday: overview.stats.deliveredToday,
+        failedToday: overview.stats.failedToday,
+      };
     },
     async listReady(query) {
       await delay(80);
@@ -76,6 +89,7 @@ export function createMockCourierApi(): CourierApi {
 export function createHttpCourierApi(): CourierApi {
   return {
     getOverview: () => apiRequest<CourierOverview>('/crm/courier/overview'),
+    getFloor: (init) => apiRequest<CourierFloor>('/crm/courier/floor', init),
     listReady: (query = {}) => {
       const params = new URLSearchParams();
       if (query.page) params.set('page', String(query.page));

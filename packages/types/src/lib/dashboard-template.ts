@@ -55,4 +55,5 @@ export const DASHBOARD_WIDGET_PERMISSIONS = {
   leave: 'leave.view',
   payroll: 'payroll.view',
   setup: 'settings.manage',
+  courier: 'courier.view',
 } as const satisfies Record<string, Permission>;
