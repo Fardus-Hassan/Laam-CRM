@@ -12,6 +12,7 @@ import { PreviewSafeLink } from '@/features/dashboard/components/preview-safe-li
 import { EMPTY_ROSTER_TODAY } from '@/features/dashboard/data/empty-dashboard-charts';
 import { env } from '@/config/env';
 import { rosterApi } from '@/features/roster/api/roster-api';
+import { previewRows } from '@/features/dashboard/lib/dashboard-preview';
 
 const SAMPLE: RosterTodayCoverage = {
   date: '2026-10-18',
@@ -97,7 +98,7 @@ export function HrRosterTodayCard() {
         </p>
       ) : (
         <ul className="space-y-2">
-          {data.mismatches.map((row) => (
+          {previewRows(data.mismatches).map((row) => (
             <li
               key={`${row.employeeId}-${row.kind}-${row.date}`}
               className="flex items-start justify-between gap-2 border-b border-border/60 pb-2 last:border-0 last:pb-0"

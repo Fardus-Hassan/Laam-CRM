@@ -17,6 +17,10 @@ import { apiRequest } from '@/lib/api/client';
 import { crmEndpoints } from '@/lib/api/endpoints';
 import { formatCurrency } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import {
+  dashboardMoreLabel,
+  previewRows,
+} from '@/features/dashboard/lib/dashboard-preview';
 
 const SAMPLE: HoldLeftoverChart = {
   sample: true,
@@ -83,17 +87,15 @@ export function HoldLeftoverCard() {
       showSample={showSample}
     >
       {!data.rows.length ? (
-        <p className="py-8 text-center text-sm text-muted-foreground">
-          No leftover holds
-        </p>
+        <p className="text-xs text-muted-foreground">No leftover holds</p>
       ) : (
         <ul className="space-y-2">
-          {data.rows.map((row) => {
+          {previewRows(data.rows).map((row) => {
             const call = telHref(row.phone);
             return (
               <li
                 key={row.orderId}
-                className="flex items-center gap-3 rounded-lg border border-border/60 p-2.5"
+                className="flex items-start justify-between gap-2 border-b border-border/60 pb-2 last:border-0 last:pb-0"
               >
                 <PreviewSafeLink
                   href={
@@ -116,13 +118,13 @@ export function HoldLeftoverCard() {
                     <a
                       href={call}
                       className={cn(
-                        'mt-1 block text-xs font-medium text-primary hover:underline',
+                        'mt-0.5 block text-[11px] font-medium text-primary hover:underline',
                       )}
                     >
                       {row.phone}
                     </a>
                   ) : (
-                    <p className="mt-1 text-xs text-muted-foreground">{row.phone}</p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">{row.phone}</p>
                   )}
                 </div>
               </li>
@@ -130,6 +132,18 @@ export function HoldLeftoverCard() {
           })}
         </ul>
       )}
+      {data.count > 0 ? (
+        <PreviewSafeLink
+          href={queueHref}
+          className="mt-3 block text-center text-xs font-medium text-primary hover:underline"
+        >
+          {dashboardMoreLabel(
+            data.count,
+            previewRows(data.rows).length,
+            'Open Follow-ups',
+          )}
+        </PreviewSafeLink>
+      ) : null}
     </DashboardChartFrame>
   );
 }

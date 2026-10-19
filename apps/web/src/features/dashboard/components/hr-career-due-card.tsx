@@ -11,6 +11,7 @@ import { PreviewSafeLink } from '@/features/dashboard/components/preview-safe-li
 import { EMPTY_CAREER_DUE } from '@/features/dashboard/data/empty-dashboard-charts';
 import { env } from '@/config/env';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
+import { previewRows } from '@/features/dashboard/lib/dashboard-preview';
 
 const SAMPLE: EmployeeCareerDueQueue = {
   count: 2,
@@ -78,7 +79,7 @@ export function HrCareerDueCard() {
         <p className="text-xs text-muted-foreground">No probation or promotion due</p>
       ) : (
         <ul className="space-y-2">
-          {data.items.map((row) => (
+          {previewRows(data.items).map((row) => (
             <li
               key={`${row.employeeId}-${row.kind}-${row.dueOn}`}
               className="border-b border-border/60 pb-2 last:border-0 last:pb-0"

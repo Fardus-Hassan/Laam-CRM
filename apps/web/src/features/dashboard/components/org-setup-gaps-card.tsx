@@ -8,6 +8,7 @@ import { PreviewSafeLink } from '@/features/dashboard/components/preview-safe-li
 import { EMPTY_SETUP_GAPS } from '@/features/dashboard/data/empty-dashboard-charts';
 import { env } from '@/config/env';
 import { apiRequest } from '@/lib/api/client';
+import { previewRows } from '@/features/dashboard/lib/dashboard-preview';
 
 const SAMPLE: OrgSetupGaps = {
   checked: 6,
@@ -75,7 +76,7 @@ export function OrgSetupGapsCard() {
         <p className="text-xs text-muted-foreground">No setup gaps</p>
       ) : (
         <ul className="space-y-2">
-          {data.items.map((row) => (
+          {previewRows(data.items).map((row) => (
             <li
               key={row.id}
               className="border-b border-border/60 pb-2 last:border-0 last:pb-0"

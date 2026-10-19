@@ -14,6 +14,10 @@ import { env } from '@/config/env';
 import { apiRequest } from '@/lib/api/client';
 import { crmEndpoints } from '@/lib/api/endpoints';
 import { formatCurrency } from '@/lib/format';
+import {
+  dashboardMoreLabel,
+  previewRows,
+} from '@/features/dashboard/lib/dashboard-preview';
 
 const SAMPLE: BookFailRetryChart = {
   sample: true,
@@ -77,15 +81,13 @@ export function BookFailRetryCard() {
       showSample={showSample}
     >
       {!data.rows.length ? (
-        <p className="py-8 text-center text-sm text-muted-foreground">
-          Queue is clear
-        </p>
+        <p className="text-xs text-muted-foreground">Queue is clear</p>
       ) : (
         <ul className="space-y-2">
-          {data.rows.map((row) => (
+          {previewRows(data.rows).map((row) => (
             <li
               key={row.orderId}
-              className="rounded-lg border border-border/60 p-2.5"
+              className="border-b border-border/60 pb-2 last:border-0 last:pb-0"
             >
               <PreviewSafeLink
                 href={
@@ -97,14 +99,14 @@ export function BookFailRetryCard() {
               >
                 <div className="flex items-center justify-between gap-2">
                   <p className="truncate text-sm font-medium">{row.name}</p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="shrink-0 text-xs text-muted-foreground">
                     {formatCurrency(row.amount, { compact: true })}
                   </p>
                 </div>
                 <p className="truncate text-xs text-muted-foreground">
                   {row.orderNumber} · {row.courier}
                 </p>
-                <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-destructive">
+                <p className="mt-0.5 truncate text-[11px] text-destructive">
                   {row.error}
                 </p>
               </PreviewSafeLink>
@@ -117,7 +119,11 @@ export function BookFailRetryCard() {
           href={failedHref}
           className="mt-3 block text-center text-xs font-medium text-primary hover:underline"
         >
-          Open failed orders
+          {dashboardMoreLabel(
+            data.count,
+            previewRows(data.rows).length,
+            'Open failed orders',
+          )}
         </PreviewSafeLink>
       ) : null}
     </DashboardChartFrame>

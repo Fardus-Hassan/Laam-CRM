@@ -52,8 +52,8 @@ const HOLD_LABELS: Record<(typeof HOLD_SLUGS)[number], string> = {
 };
 
 const HOUR_MS = 60 * 60 * 1000;
-const NEXT_CALLS_LIMIT = 15;
-const QUEUE_LIST_LIMIT = 8;
+const NEXT_CALLS_LIMIT = 5;
+const QUEUE_LIST_LIMIT = 5;
 const DAY_MS = 24 * HOUR_MS;
 
 type DueCallOrder = {

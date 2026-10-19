@@ -12,6 +12,7 @@ import { EMPTY_STAFF_PURCHASES } from '@/features/dashboard/data/empty-dashboard
 import { env } from '@/config/env';
 import { staffPurchasesApi } from '@/features/payroll/api/staff-purchases-api';
 import { formatCurrency } from '@/lib/format';
+import { previewRows } from '@/features/dashboard/lib/dashboard-preview';
 
 const SAMPLE: StaffPurchaseQueue = {
   pendingCount: 2,
@@ -78,7 +79,7 @@ export function HrStaffPurchasesCard() {
         <p className="text-xs text-muted-foreground">No draft purchases</p>
       ) : (
         <ul className="space-y-2">
-          {data.items.map((row) => (
+          {previewRows(data.items).map((row) => (
             <li
               key={row.id}
               className="flex items-start justify-between gap-2 border-b border-border/60 pb-2 last:border-0 last:pb-0"

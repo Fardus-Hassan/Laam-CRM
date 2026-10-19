@@ -81,7 +81,7 @@ export function DistrictTopTable() {
   const ranked = [...sales.districts]
     .filter((row) => row.orders > 0)
     .sort((a, b) => b.amount - a.amount || b.orders - a.orders)
-    .slice(0, 8);
+    .slice(0, 5);
   function openDistrict(name: string) {
     if (preview || sample || !from || !to) return;
     const params = new URLSearchParams();

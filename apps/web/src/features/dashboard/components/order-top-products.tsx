@@ -81,7 +81,7 @@ export function OrderTopProductsCard() {
         <p className="py-6 text-center text-sm text-muted-foreground">No products</p>
       ) : (
         <SimpleBarChart
-          data={chart.rows.slice(0, 8).map((row) => ({
+          data={chart.rows.slice(0, 5).map((row) => ({
             label: row.name.length > 14 ? `${row.name.slice(0, 12)}…` : row.name,
             value: row.quantity,
           }))}

@@ -12,6 +12,7 @@ import { EMPTY_LEAVE_QUEUE } from '@/features/dashboard/data/empty-dashboard-cha
 import { env } from '@/config/env';
 import { leaveApi } from '@/features/leave/api/leave-api';
 import { cn } from '@/lib/utils';
+import { previewRows } from '@/features/dashboard/lib/dashboard-preview';
 
 const SAMPLE: LeaveInboxQueue = {
   pendingManagerCount: 2,
@@ -94,7 +95,7 @@ export function HrLeaveQueueCard() {
         <p className="text-xs text-muted-foreground">No pending requests</p>
       ) : (
         <ul className="space-y-2">
-          {data.items.map((row) => (
+          {previewRows(data.items).map((row) => (
             <li
               key={row.id}
               className="flex items-start justify-between gap-2 border-b border-border/60 pb-2 last:border-0 last:pb-0"

@@ -11,6 +11,7 @@ import { PreviewSafeLink } from '@/features/dashboard/components/preview-safe-li
 import { EMPTY_PROFILE_QUEUE } from '@/features/dashboard/data/empty-dashboard-charts';
 import { env } from '@/config/env';
 import { selfServiceApi } from '@/features/self-service/api/self-service-api';
+import { previewRows } from '@/features/dashboard/lib/dashboard-preview';
 
 const SAMPLE: EmployeeProfileChangeQueue = {
   pendingCount: 2,
@@ -75,7 +76,7 @@ export function HrProfileQueueCard() {
         <p className="text-xs text-muted-foreground">No pending profile changes</p>
       ) : (
         <ul className="space-y-2">
-          {data.items.map((row) => (
+          {previewRows(data.items).map((row) => (
             <li
               key={row.id}
               className="flex items-start justify-between gap-2 border-b border-border/60 pb-2 last:border-0 last:pb-0"

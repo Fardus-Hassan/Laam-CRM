@@ -7,7 +7,6 @@ import {
 } from '@laam/types';
 
 import { Badge } from '@/components/ui/badge';
-import { MetricRowList } from '@/components/dashboard/metric-row-list';
 import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-chart-frame';
 import { PreviewSafeLink } from '@/features/dashboard/components/preview-safe-link';
 import { EMPTY_PENDING_AGING } from '@/features/dashboard/data/empty-dashboard-charts';
@@ -17,6 +16,10 @@ import { env } from '@/config/env';
 import { apiRequest } from '@/lib/api/client';
 import { crmEndpoints } from '@/lib/api/endpoints';
 import { formatCurrency } from '@/lib/format';
+import {
+  dashboardMoreLabel,
+  previewRows,
+} from '@/features/dashboard/lib/dashboard-preview';
 
 const SAMPLE: PendingAgingChart = {
   sample: true,
@@ -83,29 +86,37 @@ export function PendingAgingCard() {
     storeIds,
     path: '/dashboard/orders/queues/pendings',
   });
+  const shown = previewRows(data.rows);
+  const totalWaiting = data.waiting + data.stale + data.old;
 
   return (
     <DashboardChartFrame
       title="Pending aging"
-      description="Confirm queue · 2h+ needs a call"
+      description={`${data.stale + data.old} need a call · 2h+`}
       compact
       className="h-full"
       showSample={showSample}
     >
-      <MetricRowList
-        className="space-y-3"
-        metrics={[
+      <div className="mb-3 grid grid-cols-3 gap-2 border-b border-border/60 pb-3">
+        {[
           { id: 'waiting', label: 'Under 2h', value: data.waiting },
           { id: 'stale', label: '2h+', value: data.stale },
           { id: 'old', label: '8h+', value: data.old },
-        ]}
-      />
-      {data.rows.length ? (
-        <ul className="mt-4 space-y-2">
-          {data.rows.map((row) => (
+        ].map((stat) => (
+          <div key={stat.id} className="min-w-0">
+            <p className="truncate text-[11px] text-muted-foreground">{stat.label}</p>
+            <p className="text-sm font-semibold tabular-nums">
+              {stat.value.toLocaleString('en-BD')}
+            </p>
+          </div>
+        ))}
+      </div>
+      {shown.length ? (
+        <ul className="space-y-2">
+          {shown.map((row) => (
             <li
               key={row.orderId}
-              className="flex items-center gap-3 rounded-lg border border-border/60 p-2.5"
+              className="flex items-start justify-between gap-2 border-b border-border/60 pb-2 last:border-0 last:pb-0"
             >
               <PreviewSafeLink
                 href={
@@ -130,15 +141,13 @@ export function PendingAgingCard() {
           ))}
         </ul>
       ) : (
-        <p className="pt-4 text-center text-sm text-muted-foreground">
-          No stale pending orders
-        </p>
+        <p className="text-xs text-muted-foreground">No stale pending orders</p>
       )}
       <PreviewSafeLink
         href={queueHref}
         className="mt-3 block text-center text-xs font-medium text-primary hover:underline"
       >
-        Open confirm queue
+        {dashboardMoreLabel(totalWaiting, shown.length, 'Open confirm queue')}
       </PreviewSafeLink>
     </DashboardChartFrame>
   );
