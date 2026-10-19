@@ -46,6 +46,7 @@ export const dashboardWidgetPermissionKeySchema = z.enum([
   'leave',
   'payroll',
   'setup',
+  'courier',
 ]);
 export type DashboardWidgetPermissionKey = z.infer<
   typeof dashboardWidgetPermissionKeySchema

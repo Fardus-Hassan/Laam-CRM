@@ -107,6 +107,16 @@ export const courierOverviewSchema = z.object({
 });
 export type CourierOverview = z.infer<typeof courierOverviewSchema>;
 
+/** Compact courier hub counts for the dashboard — same rules as GET /crm/courier/overview stats. */
+export const courierFloorSchema = z.object({
+  readyCount: z.number().int().nonnegative(),
+  submittedToday: z.number().int().nonnegative(),
+  inTransit: z.number().int().nonnegative(),
+  deliveredToday: z.number().int().nonnegative(),
+  failedToday: z.number().int().nonnegative(),
+});
+export type CourierFloor = z.infer<typeof courierFloorSchema>;
+
 export const courierReadyListQuerySchema = z.object({
   page: z.number().int().positive().optional(),
   pageSize: z.number().int().positive().optional(),

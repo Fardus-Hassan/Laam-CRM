@@ -34,6 +34,16 @@ export class CourierHubController {
     return actorFromUser(user);
   }
 
+  @Get('floor')
+  @RequirePermissions('courier.view', 'courier.manage', 'orders.view')
+  @ApiOperation({
+    summary: 'Dashboard courier floor counts (same stats as hub overview)',
+  })
+  floor(@CurrentUser() user: AuthUserPayload) {
+    this.hub.requireOrg(user.organizationId);
+    return this.hub.getFloorSnapshot(user.organizationId!);
+  }
+
   @Get('overview')
   @RequirePermissions('courier.view', 'courier.manage', 'orders.view')
   @ApiOperation({ summary: 'Courier hub overview (accounts, inbox, stats)' })

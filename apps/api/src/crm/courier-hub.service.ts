@@ -8,6 +8,7 @@ import {
 import type {
   CourierAccount,
   CourierInboxEvent,
+  CourierFloor,
   CourierOverview,
   CourierProvider,
   CourierSubmitItem,
@@ -161,59 +162,65 @@ export class CourierHubService {
     };
   }
 
+  async getFloorSnapshot(organizationId: string): Promise<CourierFloor> {
+    const today = startOfTodayUtc();
+    const [readyCount, bookedToday, inTransit, deliveredToday, failedToday] =
+      await Promise.all([
+        this.readyCount(organizationId),
+        this.prisma.order.count({
+          where: {
+            organizationId,
+            deletedAt: null,
+            courierBookedAt: { gte: today },
+          },
+        }),
+        this.prisma.order.count({
+          where: {
+            organizationId,
+            deletedAt: null,
+            courierConsignmentId: { not: null },
+            status: { in: [...IN_TRANSIT_STATUSES] },
+          },
+        }),
+        this.prisma.order.count({
+          where: {
+            organizationId,
+            deletedAt: null,
+            status: { in: [...DELIVERED_STATUSES] },
+            OR: [
+              { courierStatusSyncedAt: { gte: today } },
+              { updatedAt: { gte: today }, courierConsignmentId: { not: null } },
+            ],
+          },
+        }),
+        this.prisma.order.count({
+          where: {
+            organizationId,
+            deletedAt: null,
+            status: { in: [...FAILED_STATUSES] },
+            courierConsignmentId: { not: null },
+            updatedAt: { gte: today },
+          },
+        }),
+      ]);
+    return {
+      readyCount,
+      submittedToday: bookedToday,
+      inTransit,
+      deliveredToday,
+      failedToday,
+    };
+  }
+
   async getOverview(
     organizationId: string,
     userId?: string | null,
   ): Promise<CourierOverview> {
     const today = startOfTodayUtc();
-    const [
-      pathao,
-      carrybee,
-      readyCount,
-      bookedToday,
-      inTransit,
-      deliveredToday,
-      failedToday,
-      recentBooked,
-    ] = await Promise.all([
+    const [pathao, carrybee, floor, recentBooked] = await Promise.all([
       this.integrations.getPathaoPublic(organizationId),
       this.integrations.getCarrybeePublic(organizationId),
-      this.readyCount(organizationId),
-      this.prisma.order.count({
-        where: {
-          organizationId,
-          deletedAt: null,
-          courierBookedAt: { gte: today },
-        },
-      }),
-      this.prisma.order.count({
-        where: {
-          organizationId,
-          deletedAt: null,
-          courierConsignmentId: { not: null },
-          status: { in: [...IN_TRANSIT_STATUSES] },
-        },
-      }),
-      this.prisma.order.count({
-        where: {
-          organizationId,
-          deletedAt: null,
-          status: { in: [...DELIVERED_STATUSES] },
-          OR: [
-            { courierStatusSyncedAt: { gte: today } },
-            { updatedAt: { gte: today }, courierConsignmentId: { not: null } },
-          ],
-        },
-      }),
-      this.prisma.order.count({
-        where: {
-          organizationId,
-          deletedAt: null,
-          status: { in: [...FAILED_STATUSES] },
-          courierConsignmentId: { not: null },
-          updatedAt: { gte: today },
-        },
-      }),
+      this.getFloorSnapshot(organizationId),
       this.prisma.order.findMany({
         where: {
           organizationId,
@@ -334,11 +341,11 @@ export class CourierHubService {
       inbox,
       readyToSubmit: [],
       stats: {
-        submittedToday: bookedToday,
-        inTransit,
-        deliveredToday,
-        failedToday,
-        readyCount,
+        submittedToday: floor.submittedToday,
+        inTransit: floor.inTransit,
+        deliveredToday: floor.deliveredToday,
+        failedToday: floor.failedToday,
+        readyCount: floor.readyCount,
       },
     };
   }

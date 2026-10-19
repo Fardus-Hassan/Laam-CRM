@@ -157,7 +157,7 @@ export const LIVE_DASHBOARD_WIDGETS = [
     description: 'Who to call now — overdue first',
     kind: 'list' as const,
     defaultW: 12,
-    templates: ['agent', 'team_leader', 'sales_head'] as const,
+    templates: ['executive', 'agent', 'team_leader', 'sales_head'] as const,
   },
   {
     id: 'today-outcome',
@@ -165,7 +165,7 @@ export const LIVE_DASHBOARD_WIDGETS = [
     description: 'Confirmed, cancelled, hold today',
     kind: 'card' as const,
     defaultW: 5,
-    templates: ['agent', 'team_leader', 'sales_head'] as const,
+    templates: ['executive', 'agent', 'team_leader', 'sales_head'] as const,
   },
   {
     id: 'pending-aging',
@@ -173,7 +173,7 @@ export const LIVE_DASHBOARD_WIDGETS = [
     description: 'Confirm queue sitting too long',
     kind: 'list' as const,
     defaultW: 7,
-    templates: ['agent', 'team_leader', 'sales_head'] as const,
+    templates: ['executive', 'agent', 'team_leader', 'sales_head'] as const,
   },
   {
     id: 'hold-leftover',
@@ -181,7 +181,7 @@ export const LIVE_DASHBOARD_WIDGETS = [
     description: 'Hold callback missed 1+ day',
     kind: 'list' as const,
     defaultW: 5,
-    templates: ['agent', 'team_leader', 'sales_head'] as const,
+    templates: ['executive', 'agent', 'team_leader', 'sales_head'] as const,
   },
   {
     id: 'book-fail-retry',
@@ -189,7 +189,7 @@ export const LIVE_DASHBOARD_WIDGETS = [
     description: 'Failed courier book — open and retry',
     kind: 'list' as const,
     defaultW: 7,
-    templates: ['agent', 'team_leader', 'sales_head'] as const,
+    templates: ['executive', 'agent', 'team_leader', 'sales_head'] as const,
   },
   {
     id: 'order-hold',
@@ -232,6 +232,15 @@ export const LIVE_DASHBOARD_WIDGETS = [
     description: 'Orders by Bangladesh district',
     kind: 'chart' as const,
     defaultW: 12,
+  },
+  {
+    id: 'courier-floor',
+    label: 'Courier floor',
+    description: 'Ready to book, in transit, delivered and failed today',
+    kind: 'card' as const,
+    defaultW: 12,
+    templates: ['executive', 'team_leader', 'sales_head'] as const,
+    permissionKey: 'courier' as const,
   },
   {
     id: 'org-setup-gaps',

@@ -1,0 +1,38 @@
+---
+description: Work update copy-paste format — use whenever the user asks for a work update
+alwaysApply: true
+---
+
+# Work update format
+
+When the user asks for a work update / আজকের আপডেট / report (including “work update likhe deo”), answer **only** in this copy-paste block. Do not invent a parallel structure.
+
+Write in **Bangla**, product-owner language (what people can do), not file names or internal jargon. Date = `DD/MM/YYYY` for **today**. Status: ✅ Completed / ⏳ In progress / ❌ Blocked.
+
+```
+**তারিখ:**
+DD/MM/YYYY
+
+**আজকের প্রধান পরিকল্পনা (Today's Main Plan):**
+• …
+
+**আজকের সম্পন্ন কাজ (Completed Today):**
+• …
+
+**আউটপুট (Output):**
+• …
+
+**কাজের স্ট্যাটাস (Work Status):**
+• … — ✅/⏳/❌
+
+**প্রমাণ / লিংক (Proof / Links):**
+• …
+
+**গতকালের তুলনায় উন্নতি (Improvement vs Yesterday):**
+• …
+
+**আগামীকালের পরিকল্পনা (Tomorrow's Plan):**
+• …
+```
+
+Do **not** use this layout for normal coding replies. Only for work-update requests.
