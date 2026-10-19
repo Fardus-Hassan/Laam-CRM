@@ -42,6 +42,8 @@ export function LeaveSetupPage() {
   const [editDays, setEditDays] = React.useState<Record<string, string>>({});
   const [editCarry, setEditCarry] = React.useState<Record<string, string>>({});
   const [editNames, setEditNames] = React.useState<Record<string, string>>({});
+  const [holidayNames, setHolidayNames] = React.useState<Record<string, string>>({});
+  const [holidayDates, setHolidayDates] = React.useState<Record<string, string>>({});
   const [carryForward, setCarryForward] = React.useState('0');
 
   const refresh = React.useCallback(async () => {
@@ -64,6 +66,14 @@ export function LeaveSetupPage() {
       setEditDays(days);
       setEditNames(names);
       setEditCarry(carry);
+      const hNames: Record<string, string> = {};
+      const hDates: Record<string, string> = {};
+      for (const row of h) {
+        hNames[row.id] = row.name;
+        hDates[row.id] = row.date;
+      }
+      setHolidayNames(hNames);
+      setHolidayDates(hDates);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to load');
     } finally {
@@ -176,6 +186,28 @@ export function LeaveSetupPage() {
       await refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Delete failed');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function saveHoliday(h: OrgHoliday) {
+    const nextName = (holidayNames[h.id] ?? h.name).trim();
+    const nextDate = holidayDates[h.id] ?? h.date;
+    if (!nextName || !nextDate) {
+      toast.error('Date and name are required');
+      return;
+    }
+    if (nextName === h.name && nextDate === h.date) return;
+    setBusyId(h.id);
+    try {
+      await leaveApi.updateHoliday(h.id, { name: nextName, date: nextDate });
+      toast.success('Holiday updated');
+      await refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Update failed');
+      setHolidayNames((prev) => ({ ...prev, [h.id]: h.name }));
+      setHolidayDates((prev) => ({ ...prev, [h.id]: h.date }));
     } finally {
       setBusyId(null);
     }
@@ -427,18 +459,44 @@ export function LeaveSetupPage() {
                   sortedHolidays.map((h) => (
                     <div
                       key={h.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2.5"
+                      className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2.5"
                     >
-                      <div>
-                        <p className="text-sm font-medium">{h.name}</p>
-                        <p className="text-xs tabular-nums text-muted-foreground">
-                          {h.date}
-                        </p>
-                      </div>
+                      <Input
+                        type="date"
+                        className="h-8 w-[10.5rem]"
+                        value={holidayDates[h.id] ?? h.date}
+                        disabled={busyId === h.id}
+                        onChange={(e) =>
+                          setHolidayDates((prev) => ({
+                            ...prev,
+                            [h.id]: e.target.value,
+                          }))
+                        }
+                        onBlur={() => void saveHoliday(h)}
+                      />
+                      <Input
+                        className="h-8 min-w-0 flex-1"
+                        value={holidayNames[h.id] ?? h.name}
+                        disabled={busyId === h.id}
+                        onChange={(e) =>
+                          setHolidayNames((prev) => ({
+                            ...prev,
+                            [h.id]: e.target.value,
+                          }))
+                        }
+                        onBlur={() => void saveHoliday(h)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            (e.target as HTMLInputElement).blur();
+                          }
+                        }}
+                      />
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
+                        disabled={busyId === h.id}
                         onClick={() =>
                           void leaveApi
                             .deleteHoliday(h.id)

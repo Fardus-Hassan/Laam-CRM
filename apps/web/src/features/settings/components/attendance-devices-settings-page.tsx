@@ -60,6 +60,9 @@ export function AttendanceDevicesSettingsPage() {
   const [serialNumber, setSerialNumber] = React.useState('');
   const [deviceModel, setDeviceModel] = React.useState('');
   const [locationName, setLocationName] = React.useState('');
+  const [editingDevice, setEditingDevice] = React.useState<AttendanceDevice | null>(
+    null,
+  );
 
   const [simDeviceId, setSimDeviceId] = React.useState('');
   const [simPin, setSimPin] = React.useState('');
@@ -119,11 +122,20 @@ export function AttendanceDevicesSettingsPage() {
     void refreshPins();
   }, [refreshPins]);
 
-  async function handleAddDevice(event: React.FormEvent) {
+  function fillDeviceForm(device: AttendanceDevice | null) {
+    setEditingDevice(device);
+    setName(device?.name ?? '');
+    setShortName(device?.shortName ?? '');
+    setSerialNumber(device?.serialNumber ?? '');
+    setDeviceModel(device?.deviceModel ?? '');
+    setLocationName(device?.locationName ?? '');
+  }
+
+  async function handleSaveDevice(event: React.FormEvent) {
     event.preventDefault();
     setSavingDevice(true);
     try {
-      await attendanceApi.createDevice({
+      const payload = {
         name: name.trim(),
         shortName: shortName.trim() || null,
         serialNumber: serialNumber.trim(),
@@ -131,16 +143,24 @@ export function AttendanceDevicesSettingsPage() {
         locationName: locationName.trim() || null,
         brandName: 'ZKTeco',
         enabled: true,
-      });
-      toast.success('Device added');
-      setName('');
-      setShortName('');
-      setSerialNumber('');
-      setDeviceModel('');
-      setLocationName('');
+      };
+      if (editingDevice) {
+        await attendanceApi.updateDevice(editingDevice.id, payload);
+        toast.success('Device updated');
+      } else {
+        await attendanceApi.createDevice(payload);
+        toast.success('Device added');
+      }
+      fillDeviceForm(null);
       await refresh();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to add device');
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : editingDevice
+            ? 'Failed to update device'
+            : 'Failed to add device',
+      );
     } finally {
       setSavingDevice(false);
     }
@@ -216,6 +236,7 @@ export function AttendanceDevicesSettingsPage() {
   const deviceColumns = React.useMemo(
     () =>
       buildDeviceTableColumns({
+        onEdit: (device) => fillDeviceForm(device),
         onDelete: (id) => void handleDeleteDevice(id),
         formatWhen,
       }),
@@ -291,11 +312,13 @@ export function AttendanceDevicesSettingsPage() {
             <div className="grid gap-4 lg:grid-cols-2">
               <Card className={ORDER_CARD_CLASS}>
                 <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-                  <CardTitle className="text-sm">Add device</CardTitle>
+                  <CardTitle className="text-sm">
+                    {editingDevice ? 'Edit device' : 'Add device'}
+                  </CardTitle>
                 </CardHeader>
                 <CardContent className={ORDER_SECTION_BODY_CLASS}>
                   <Can permission="settings.manage">
-                    <form className="space-y-3" onSubmit={(e) => void handleAddDevice(e)}>
+                    <form className="space-y-3" onSubmit={(e) => void handleSaveDevice(e)}>
                       <FormField label="Name" required>
                         <FormInput
                           value={name}
@@ -333,10 +356,27 @@ export function AttendanceDevicesSettingsPage() {
                           placeholder="HQ / Factory / Corporate Sales"
                         />
                       </FormField>
-                      <Button type="submit" size="sm" disabled={savingDevice}>
-                        <Plus className="size-3.5" />
-                        {savingDevice ? 'Saving…' : 'Add device'}
-                      </Button>
+                      <div className="flex flex-wrap gap-2">
+                        <Button type="submit" size="sm" disabled={savingDevice}>
+                          <Plus className="size-3.5" />
+                          {savingDevice
+                            ? 'Saving…'
+                            : editingDevice
+                              ? 'Save changes'
+                              : 'Add device'}
+                        </Button>
+                        {editingDevice ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={savingDevice}
+                            onClick={() => fillDeviceForm(null)}
+                          >
+                            Cancel
+                          </Button>
+                        ) : null}
+                      </div>
                     </form>
                   </Can>
                 </CardContent>

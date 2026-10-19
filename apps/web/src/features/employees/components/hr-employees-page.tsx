@@ -6,6 +6,7 @@ import type {
   AttendanceEmployee,
   AttendanceEmployeeCounts,
   HrOrgOption,
+  HrOrgOptionKind,
   ListAttendanceEmployeesQuery,
   TenantUser,
 } from '@laam/types';
@@ -24,18 +25,12 @@ import { FormSelect } from '@/components/form/form-select';
 import { PageShell } from '@/components/layout/page-shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { EmployeeDataTable } from '@/features/employees/components/employee-data-table';
 import { EmployeeFormDialog } from '@/features/employees/components/employee-form-dialog';
+import { HrOrgOptionsDialog } from '@/features/employees/components/hr-org-options-panel';
 import { formatJobDuration } from '@/features/employees/lib/job-duration';
 import { LeaveEmptyState } from '@/features/leave/components/leave-ui';
 import {
@@ -117,11 +112,9 @@ export function HrEmployeesPage() {
   });
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [formOpen, setFormOpen] = React.useState(false);
+  const [orgDialogKind, setOrgDialogKind] =
+    React.useState<HrOrgOptionKind | null>(null);
   const [editing, setEditing] = React.useState<AttendanceEmployee | null>(null);
-  const [optionDialog, setOptionDialog] = React.useState<{
-    kind: 'department' | 'designation';
-  } | null>(null);
-  const [optionLabel, setOptionLabel] = React.useState('');
 
   React.useEffect(() => {
     const t = window.setTimeout(() => setDebouncedQuery(query.trim()), 300);
@@ -279,6 +272,27 @@ export function HrEmployeesPage() {
     }
   }
 
+  async function handleDelete(row: AttendanceEmployee) {
+    const ok = await confirm({
+      title: `Permanently delete ${row.name}?`,
+      description:
+        'Only works for a duplicate or empty record with no attendance, leave, payroll, roster, or assets. If they have history, we’ll show what is blocking — use Deactivate if they left.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await attendanceApi.purgeEmployee(row.id);
+      toast.success('Employee deleted');
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Delete failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleReactivate(row: AttendanceEmployee) {
     const ok = await confirm({
       title: `Reactivate ${row.name}?`,
@@ -347,36 +361,6 @@ export function HrEmployeesPage() {
       await refresh();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Repair failed');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleCreateOption() {
-    if (!optionDialog || !optionLabel.trim()) {
-      toast.error('Enter a name');
-      return;
-    }
-    setBusy(true);
-    try {
-      const kind = optionDialog.kind;
-      const created = await attendanceApi.createHrOption({
-        kind,
-        label: optionLabel.trim(),
-      });
-      toast.success(
-        kind === 'department' ? 'Department added' : 'Designation added',
-      );
-      setOptionDialog(null);
-      setOptionLabel('');
-      await refreshOptions();
-      if (kind === 'department') {
-        setDepartment(created.label);
-      } else {
-        setDesignation(created.label);
-      }
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not add option');
     } finally {
       setBusy(false);
     }
@@ -530,12 +514,9 @@ export function HrEmployeesPage() {
                   <button
                     type="button"
                     className="text-xs text-primary hover:underline"
-                    onClick={() => {
-                      setOptionDialog({ kind: 'department' });
-                      setOptionLabel('');
-                    }}
+                    onClick={() => setOrgDialogKind('department')}
                   >
-                    Add
+                    Manage
                   </button>
                 ) : undefined
               }
@@ -560,12 +541,9 @@ export function HrEmployeesPage() {
                   <button
                     type="button"
                     className="text-xs text-primary hover:underline"
-                    onClick={() => {
-                      setOptionDialog({ kind: 'designation' });
-                      setOptionLabel('');
-                    }}
+                    onClick={() => setOrgDialogKind('designation')}
                   >
-                    Add
+                    Manage
                   </button>
                 ) : undefined
               }
@@ -663,11 +641,31 @@ export function HrEmployeesPage() {
                 onEdit={openEdit}
                 onDeactivate={(row) => void handleDeactivate(row)}
                 onReactivate={(row) => void handleReactivate(row)}
+                onDelete={(row) => void handleDelete(row)}
               />
             )}
           </CardContent>
         </Card>
       </div>
+
+      <HrOrgOptionsDialog
+        open={orgDialogKind != null}
+        initialKind={orgDialogKind ?? 'department'}
+        departments={departments}
+        designations={designations}
+        onOpenChange={(next) => {
+          if (!next) setOrgDialogKind(null);
+        }}
+        onChanged={() => void refreshOptions()}
+        onRenamed={(kind, from, to) => {
+          if (kind === 'department' && department === from) setDepartment(to);
+          if (kind === 'designation' && designation === from) setDesignation(to);
+        }}
+        onHidden={(kind, label) => {
+          if (kind === 'department' && department === label) setDepartment('all');
+          if (kind === 'designation' && designation === label) setDesignation('all');
+        }}
+      />
 
       <EmployeeFormDialog
         open={formOpen}
@@ -682,67 +680,6 @@ export function HrEmployeesPage() {
         designations={designations}
         onOptionsChanged={() => void refreshOptions()}
       />
-
-      <Dialog
-        open={Boolean(optionDialog)}
-        onOpenChange={(next) => {
-          if (!next) {
-            setOptionDialog(null);
-            setOptionLabel('');
-          }
-        }}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>
-              {optionDialog?.kind === 'department'
-                ? 'Add department'
-                : 'Add designation'}
-            </DialogTitle>
-          </DialogHeader>
-          <FormField
-            label={
-              optionDialog?.kind === 'department' ? 'Department name' : 'Job title'
-            }
-            required
-          >
-            <Input
-              value={optionLabel}
-              onChange={(e) => setOptionLabel(e.target.value)}
-              placeholder={
-                optionDialog?.kind === 'department'
-                  ? 'e.g. Sales'
-                  : 'e.g. Sales Executive'
-              }
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void handleCreateOption();
-                }
-              }}
-            />
-          </FormField>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setOptionDialog(null);
-                setOptionLabel('');
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleCreateOption()}
-            >
-              Save
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {confirmDialog}
     </PageShell>

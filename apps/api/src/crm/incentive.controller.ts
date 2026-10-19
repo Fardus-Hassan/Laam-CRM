@@ -28,6 +28,7 @@ import type {
   CreateIncentiveAssignmentPayload,
   CreateIncentivePlanPayload,
   CreateIncentiveSpecialBonusPayload,
+  UpdateIncentiveSpecialBonusPayload,
   CreateIncentiveTeamPayload,
   IncentiveMetricType,
   UpdateIncentiveAssignmentPayload,
@@ -540,6 +541,17 @@ class SpecialBonusDto {
   reason!: string;
 }
 
+class UpdateSpecialBonusDto {
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  amountBdt!: number;
+
+  @IsString()
+  @MinLength(1)
+  reason!: string;
+}
+
 @ApiTags('CRM — Incentive')
 @Controller('crm/incentive')
 export class IncentiveController {
@@ -708,6 +720,21 @@ export class IncentiveController {
       user.organizationId!,
       body as CreateIncentiveSpecialBonusPayload,
       user,
+    );
+  }
+
+  @Patch('special-bonuses/:id')
+  @RequirePermissions('incentive.manage')
+  updateSpecialBonus(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: UpdateSpecialBonusDto,
+  ) {
+    this.incentive.requireOrg(user.organizationId);
+    return this.incentive.updateSpecialBonus(
+      user.organizationId!,
+      id,
+      body as UpdateIncentiveSpecialBonusPayload,
     );
   }
 

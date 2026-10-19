@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import type { AttendancePunch } from '@laam/types';
 import { toast } from 'sonner';
 
 import { FormField } from '@/components/form/form-field';
@@ -17,6 +18,7 @@ import {
 import {
   ATTENDANCE_TIMEZONE,
   formatHmAmPm,
+  punchedAtToBdDateTime,
   todayInTimeZone,
 } from '@/features/attendance/components/attendance-shared';
 import { EmployeePicker } from '@/features/employees/components/employee-picker';
@@ -26,11 +28,13 @@ export function ManualAttendancePunchDialog({
   open,
   onOpenChange,
   defaultEmployeeId,
+  editingPunch,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   defaultEmployeeId?: string;
+  editingPunch?: AttendancePunch | null;
   onSaved?: () => void | Promise<void>;
 }) {
   const today = todayInTimeZone(ATTENDANCE_TIMEZONE);
@@ -39,14 +43,23 @@ export function ManualAttendancePunchDialog({
   const [time, setTime] = React.useState('10:00');
   const [note, setNote] = React.useState('');
   const [saving, setSaving] = React.useState(false);
+  const isEdit = Boolean(editingPunch);
 
   React.useEffect(() => {
     if (!open) return;
+    if (editingPunch) {
+      const parts = punchedAtToBdDateTime(editingPunch.punchedAt);
+      setEmployeeId(editingPunch.employeeId ?? defaultEmployeeId ?? '');
+      setDate(parts.date);
+      setTime(parts.time);
+      setNote('');
+      return;
+    }
     setEmployeeId(defaultEmployeeId ?? '');
     setDate(today);
     setTime('10:00');
     setNote('');
-  }, [open, defaultEmployeeId, today]);
+  }, [open, defaultEmployeeId, today, editingPunch]);
 
   async function submit() {
     if (!employeeId) {
@@ -59,17 +72,32 @@ export function ManualAttendancePunchDialog({
     }
     setSaving(true);
     try {
-      await attendanceApi.createManualPunch({
-        employeeId,
-        date,
-        time,
-        note: note.trim(),
-      });
-      toast.success(`Punch added · ${formatHmAmPm(time)}`);
+      if (editingPunch) {
+        await attendanceApi.updateManualPunch(editingPunch.id, {
+          date,
+          time,
+          note: note.trim(),
+        });
+        toast.success(`Punch updated · ${formatHmAmPm(time)}`);
+      } else {
+        await attendanceApi.createManualPunch({
+          employeeId,
+          date,
+          time,
+          note: note.trim(),
+        });
+        toast.success(`Punch added · ${formatHmAmPm(time)}`);
+      }
       onOpenChange(false);
       await onSaved?.();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to add punch');
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : isEdit
+            ? 'Failed to update punch'
+            : 'Failed to add punch',
+      );
     } finally {
       setSaving(false);
     }
@@ -79,7 +107,9 @@ export function ManualAttendancePunchDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Add manual punch</DialogTitle>
+          <DialogTitle>
+            {isEdit ? 'Edit manual punch' : 'Add manual punch'}
+          </DialogTitle>
         </DialogHeader>
         <div className="space-y-3 py-1">
           <FormField label="Employee">
@@ -87,6 +117,7 @@ export function ManualAttendancePunchDialog({
               value={employeeId}
               onChange={setEmployeeId}
               placeholder="Select employee"
+              disabled={isEdit}
             />
           </FormField>
           <FormField label="Date">

@@ -22,6 +22,7 @@ import type {
   OrgHoliday,
   ReviewLeaveRequestPayload,
   UpdateLeaveTypePayload,
+  UpdateOrgHolidayPayload,
 } from '@laam/types';
 
 import { PrismaService } from '../prisma/prisma.service';
@@ -1094,6 +1095,177 @@ export class LeaveService {
     return this.mapRequest(row);
   }
 
+  async updateMyRequest(
+    organizationId: string,
+    userId: string,
+    requestId: string,
+    payload: CreateLeaveRequestPayload,
+  ): Promise<LeaveRequest> {
+    if (!userId?.trim()) {
+      throw new BadRequestException('Authenticated user required');
+    }
+    const employee = await this.prisma.attendanceEmployee.findFirst({
+      where: { organizationId, userId, isActive: true },
+    });
+    if (!employee) {
+      throw new BadRequestException(
+        'Your CRM login is not linked to an attendance employee',
+      );
+    }
+    return this.updatePendingRequest(
+      organizationId,
+      userId,
+      requestId,
+      payload,
+      employee.id,
+    );
+  }
+
+  async updatePendingRequest(
+    organizationId: string,
+    actorUserId: string,
+    requestId: string,
+    payload: CreateLeaveRequestPayload,
+    employeeId?: string,
+  ): Promise<LeaveRequest> {
+    const current = await this.prisma.leaveRequest.findFirst({
+      where: {
+        id: requestId,
+        organizationId,
+        ...(employeeId ? { employeeId } : {}),
+      },
+      include: {
+        employee: { select: { name: true, devicePin: true } },
+        leaveType: { select: { name: true, code: true } },
+      },
+    });
+    if (!current) throw new NotFoundException('Leave request not found');
+    if (current.status !== 'pending' && current.status !== 'pending_manager') {
+      throw new BadRequestException('Only pending leave can be edited');
+    }
+
+    const leaveType = await this.prisma.leaveType.findFirst({
+      where: { id: payload.leaveTypeId, organizationId, isActive: true },
+    });
+    if (!leaveType) throw new NotFoundException('Leave type not found');
+
+    const today = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
+    if (payload.fromDate > payload.toDate) {
+      throw new BadRequestException('fromDate must be on or before toDate');
+    }
+    const maxDate = `${Number(today.slice(0, 4)) + 1}${today.slice(4)}`;
+    if (payload.fromDate > maxDate) {
+      throw new BadRequestException(
+        'Leave start date is too far in the future',
+      );
+    }
+
+    const dayPart = payload.dayPart ?? 'full';
+    if (dayPart !== 'full' && payload.fromDate !== payload.toDate) {
+      throw new BadRequestException('Half-day leave must be a single date');
+    }
+    let byYear = await this.workingDaysByYear(
+      organizationId,
+      current.employeeId,
+      payload.fromDate,
+      payload.toDate,
+    );
+    byYear = applyLeaveDayPart(byYear, dayPart);
+    const days = quantizeLeaveDays(sumDaysByYear(byYear));
+    if (days <= 0) {
+      throw new BadRequestException(
+        'Selected range has no working days for this employee (off day / weekend / holiday only)',
+      );
+    }
+
+    const attachmentNames = payload.attachmentNames ?? current.attachmentNames;
+    const attachmentUrls = payload.attachmentUrls ?? current.attachmentUrls;
+    if (attachmentNames.length !== attachmentUrls.length) {
+      throw new BadRequestException(
+        'attachmentNames and attachmentUrls must match',
+      );
+    }
+
+    for (const year of byYear.keys()) {
+      await this.ensureBalancesForEmployee(
+        organizationId,
+        current.employeeId,
+        year,
+      );
+    }
+
+    const reserved =
+      daysByYearFromJson(current.daysByYear) ??
+      (await this.resolveRequestDaysByYear(organizationId, current));
+
+    const mapped = await this.prisma.$transaction(async (tx) => {
+      const candidates = await tx.leaveRequest.findMany({
+        where: {
+          organizationId,
+          employeeId: current.employeeId,
+          id: { not: current.id },
+          status: { in: [...OPEN_LEAVE_STATUSES] },
+          fromDate: { lte: payload.toDate },
+          toDate: { gte: payload.fromDate },
+        },
+        select: { id: true, dayPart: true },
+      });
+      const overlap = candidates.find((c) =>
+        leaveDayPartsConflict(dayPart, this.normalizeDayPart(c.dayPart)),
+      );
+      if (overlap) {
+        throw new ConflictException(
+          'Overlapping pending or approved leave already exists for these dates',
+        );
+      }
+      await this.adjustPendingDays(
+        tx,
+        organizationId,
+        current.employeeId,
+        current.leaveTypeId,
+        reserved,
+        -1,
+      );
+      await this.reservePendingDays(
+        tx,
+        organizationId,
+        current.employeeId,
+        leaveType.id,
+        byYear,
+      );
+      await tx.leaveRequest.update({
+        where: { id: current.id },
+        data: {
+          leaveTypeId: leaveType.id,
+          fromDate: payload.fromDate,
+          toDate: payload.toDate,
+          dayPart,
+          days,
+          daysByYear: daysByYearToJson(byYear),
+          reason: payload.reason.trim(),
+          attachmentNames,
+          attachmentUrls,
+        },
+      });
+      return this.loadRequestMapped(tx, organizationId, current.id);
+    });
+
+    await this.recordActivity({
+      organizationId,
+      entityType: 'leave_request',
+      entityId: current.id,
+      leaveRequestId: current.id,
+      action: 'updated',
+      label: `Leave updated — ${current.employee.name}`,
+      description: `${leaveType.name}: ${payload.fromDate} → ${payload.toDate} (${days}d${
+        dayPart !== 'full' ? ` ${dayPart.toUpperCase()}` : ''
+      })`,
+      actorUserId,
+    });
+
+    return mapped;
+  }
+
   async listRequests(
     organizationId: string,
     options: {
@@ -1889,6 +2061,45 @@ export class LeaveService {
         entityId: row.id,
         action: 'created',
         label: `Holiday added — ${row.name}`,
+        description: row.date,
+        actorUserId,
+      });
+      return {
+        id: row.id,
+        date: row.date,
+        name: row.name,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      };
+    } catch {
+      throw new ConflictException('A holiday already exists on this date');
+    }
+  }
+
+  async updateHoliday(
+    organizationId: string,
+    holidayId: string,
+    payload: UpdateOrgHolidayPayload,
+    actorUserId?: string,
+  ): Promise<OrgHoliday> {
+    const current = await this.prisma.orgHoliday.findFirst({
+      where: { id: holidayId, organizationId },
+    });
+    if (!current) throw new NotFoundException('Holiday not found');
+    const nextDate = payload.date ?? current.date;
+    const nextName = payload.name !== undefined ? payload.name.trim() : current.name;
+    if (!nextName) throw new BadRequestException('Name is required');
+    try {
+      const row = await this.prisma.orgHoliday.update({
+        where: { id: holidayId },
+        data: { date: nextDate, name: nextName },
+      });
+      await this.recordActivity({
+        organizationId,
+        entityType: 'holiday',
+        entityId: row.id,
+        action: 'updated',
+        label: `Holiday updated — ${row.name}`,
         description: row.date,
         actorUserId,
       });

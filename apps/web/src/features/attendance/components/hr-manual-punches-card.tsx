@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import type { AttendancePunch } from '@laam/types';
-import { Trash2 } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Can } from '@/components/auth/can';
@@ -25,6 +25,7 @@ import { cn } from '@/lib/utils';
 
 function buildManualPunchColumns(actions: {
   deletingId: string | null;
+  onEdit: (punch: AttendancePunch) => void;
   onDelete: (id: string) => void;
 }): CrmColumnDef<AttendancePunch>[] {
   return [
@@ -66,19 +67,30 @@ function buildManualPunchColumns(actions: {
       header: '',
       enableSorting: false,
       meta: { priority: 'primary', label: 'Actions', align: 'middle' },
-      size: 48,
+      size: 72,
       cell: ({ row }) => (
         <Can permission={['attendance.manage', 'settings.manage']}>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={actions.deletingId === row.original.id}
-            onClick={() => void actions.onDelete(row.original.id)}
-            aria-label="Undo manual punch"
-          >
-            <Trash2 className="size-3.5" />
-          </Button>
+          <div className="flex justify-end gap-0.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => actions.onEdit(row.original)}
+              aria-label="Edit manual punch"
+            >
+              <Pencil className="size-3.5" />
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={actions.deletingId === row.original.id}
+              onClick={() => void actions.onDelete(row.original.id)}
+              aria-label="Undo manual punch"
+            >
+              <Trash2 className="size-3.5" />
+            </Button>
+          </div>
         </Can>
       ),
     },
@@ -89,11 +101,13 @@ function buildManualPunchColumns(actions: {
 export function HrManualPunchesCard({
   punches,
   deletingId,
+  onEdit,
   onDelete,
   className,
 }: {
   punches: AttendancePunch[];
   deletingId: string | null;
+  onEdit: (punch: AttendancePunch) => void;
   onDelete: (id: string) => void | Promise<void>;
   className?: string;
 }) {
@@ -115,9 +129,10 @@ export function HrManualPunchesCard({
     () =>
       buildManualPunchColumns({
         deletingId,
+        onEdit,
         onDelete: (id) => void onDelete(id),
       }),
-    [deletingId, onDelete],
+    [deletingId, onDelete, onEdit],
   );
 
   return (

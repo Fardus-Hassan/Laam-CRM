@@ -14,7 +14,7 @@ import type {
   RosterAssignment,
   StaffProductPurchase,
 } from '@laam/types';
-import { Plus, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Can } from '@/components/auth/can';
@@ -598,6 +598,7 @@ export function EmployeeAssetsTab({ employeeId }: { employeeId: string }) {
     React.useState<EmployeeAssetCategory>('laptop');
   const [serial, setSerial] = React.useState('');
   const [assignedOn, setAssignedOn] = React.useState(todayYmd());
+  const [editingAsset, setEditingAsset] = React.useState<EmployeeAsset | null>(null);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -614,6 +615,14 @@ export function EmployeeAssetsTab({ employeeId }: { employeeId: string }) {
     void load();
   }, [load]);
 
+  function fillAssetForm(asset: EmployeeAsset | null) {
+    setEditingAsset(asset);
+    setName(asset?.name ?? '');
+    setCategory(asset?.category ?? 'laptop');
+    setSerial(asset?.serialNumber ?? '');
+    setAssignedOn(asset?.assignedOn ?? todayYmd());
+  }
+
   async function handleAdd() {
     if (!name.trim()) {
       toast.error('Enter asset name');
@@ -621,18 +630,29 @@ export function EmployeeAssetsTab({ employeeId }: { employeeId: string }) {
     }
     setSaving(true);
     try {
-      await attendanceApi.createAsset(employeeId, {
+      const payload = {
         name: name.trim(),
         category,
         serialNumber: serial.trim() || null,
         assignedOn,
-      });
-      setName('');
-      setSerial('');
-      toast.success('Asset added');
+      };
+      if (editingAsset) {
+        await attendanceApi.updateAsset(employeeId, editingAsset.id, payload);
+        toast.success('Asset updated');
+      } else {
+        await attendanceApi.createAsset(employeeId, payload);
+        toast.success('Asset added');
+      }
+      fillAssetForm(null);
       await load();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not add asset');
+      toast.error(
+        e instanceof Error
+          ? e.message
+          : editingAsset
+            ? 'Could not update asset'
+            : 'Could not add asset',
+      );
     } finally {
       setSaving(false);
     }
@@ -670,7 +690,7 @@ export function EmployeeAssetsTab({ employeeId }: { employeeId: string }) {
   return (
     <div className="space-y-3">
       <Can permission="attendance.manage">
-        <DensePanel title="Assign asset">
+        <DensePanel title={editingAsset ? 'Edit asset' : 'Assign asset'}>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             <FormField label="Name">
               <Input
@@ -702,15 +722,29 @@ export function EmployeeAssetsTab({ employeeId }: { employeeId: string }) {
                 onChange={(e) => setAssignedOn(e.target.value)}
               />
             </FormField>
-            <Button
-              size="sm"
-              className="h-8 w-fit text-xs sm:col-span-2 lg:col-span-4"
-              disabled={saving}
-              onClick={() => void handleAdd()}
-            >
-              <Plus className="mr-1 size-3.5" />
-              Add asset
-            </Button>
+            <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-4">
+              <Button
+                size="sm"
+                className="h-8 w-fit text-xs"
+                disabled={saving}
+                onClick={() => void handleAdd()}
+              >
+                <Plus className="mr-1 size-3.5" />
+                {editingAsset ? 'Save asset' : 'Add asset'}
+              </Button>
+              {editingAsset ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 text-xs"
+                  disabled={saving}
+                  onClick={() => fillAssetForm(null)}
+                >
+                  Cancel
+                </Button>
+              ) : null}
+            </div>
           </div>
         </DensePanel>
       </Can>
@@ -741,6 +775,16 @@ export function EmployeeAssetsTab({ employeeId }: { employeeId: string }) {
                     {a.status}
                   </Badge>
                   <Can permission="attendance.manage">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 w-7 px-0"
+                      disabled={saving}
+                      onClick={() => fillAssetForm(a)}
+                      aria-label={`Edit ${a.name}`}
+                    >
+                      <Pencil className="size-3.5" />
+                    </Button>
                     {a.status === 'assigned' ? (
                       <Button
                         size="sm"

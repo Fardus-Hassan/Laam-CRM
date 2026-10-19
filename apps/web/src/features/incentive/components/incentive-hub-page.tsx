@@ -4,6 +4,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import type {
+  IncentiveAssignment,
   IncentiveDailyPoint,
   IncentiveMetricType,
   IncentiveOverview,
@@ -41,6 +42,7 @@ import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { useAuth } from '@/features/auth/hooks/use-auth';
 import { incentiveApi } from '@/features/incentive/api/incentive-api';
 import { FormSearchSelect } from '@/components/form/form-search-select';
+import { AssignmentFormDialog } from '@/features/incentive/components/assignment-form-dialog';
 import { PlanFormDialog } from '@/features/incentive/components/plan-form-dialog';
 import { IncentiveOpsPanel } from '@/features/incentive/components/incentive-ops-panel';
 import { SalaryFormDialog } from '@/features/incentive/components/salary-form-dialog';
@@ -161,6 +163,9 @@ export function IncentiveHubPage() {
   const [lockedTeamId, setLockedTeamId] = React.useState<string | undefined>();
   const [planOpen, setPlanOpen] = React.useState(false);
   const [editingPlan, setEditingPlan] = React.useState<IncentivePlan | null>(null);
+  const [assignmentOpen, setAssignmentOpen] = React.useState(false);
+  const [editingAssignment, setEditingAssignment] =
+    React.useState<IncentiveAssignment | null>(null);
   const [salaryOpen, setSalaryOpen] = React.useState(false);
   const [manualDrafts, setManualDrafts] = React.useState<Record<string, string>>({});
 
@@ -818,6 +823,7 @@ export function IncentiveHubPage() {
                         <TableHead>Month actual</TableHead>
                         <TableHead>Slab</TableHead>
                         <TableHead className="text-right">Incentive</TableHead>
+                        {canManage ? <TableHead /> : null}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -881,6 +887,28 @@ export function IncentiveHubPage() {
                           <TableCell className="text-right font-medium tabular-nums">
                             {formatCurrency(line.incentiveBdt)}
                           </TableCell>
+                          {canManage ? (
+                            <TableCell className="text-right">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  const assignment = (data?.assignments ?? []).find(
+                                    (row) => row.id === line.assignmentId,
+                                  );
+                                  if (!assignment) {
+                                    toast.error('Assignment not found');
+                                    return;
+                                  }
+                                  setEditingAssignment(assignment);
+                                  setAssignmentOpen(true);
+                                }}
+                              >
+                                Edit
+                              </Button>
+                            </TableCell>
+                          ) : null}
                         </TableRow>
                       ))}
                     </TableBody>
@@ -1040,6 +1068,17 @@ export function IncentiveHubPage() {
         ) : null}
       </div>
 
+      <AssignmentFormDialog
+        open={assignmentOpen}
+        initial={editingAssignment}
+        plans={data?.plans ?? []}
+        shiftTemplates={data?.shiftTemplates ?? []}
+        onClose={() => {
+          setAssignmentOpen(false);
+          setEditingAssignment(null);
+        }}
+        onSaved={() => void load()}
+      />
       <PlanFormDialog
         open={planOpen}
         initial={editingPlan}

@@ -5,11 +5,13 @@ import type {
   IncentiveAssignment,
   IncentiveHrStatus,
   IncentivePlan,
+  IncentiveShiftTemplate,
   TenantUser,
 } from '@laam/types';
 import { toast } from 'sonner';
 
 import { FormField } from '@/components/form/form-field';
+import { FormInput } from '@/components/form/form-input';
 import { FormSearchSelect } from '@/components/form/form-search-select';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,12 +29,14 @@ export function AssignmentFormDialog({
   onClose,
   onSaved,
   plans,
+  shiftTemplates = [],
   initial,
 }: {
   open: boolean;
   onClose: () => void;
   onSaved: () => void;
   plans: IncentivePlan[];
+  shiftTemplates?: IncentiveShiftTemplate[];
   initial?: IncentiveAssignment | null;
 }) {
   const [users, setUsers] = React.useState<TenantUser[]>([]);
@@ -121,7 +125,7 @@ export function AssignmentFormDialog({
                 label: user.email ? `${user.name} · ${user.email}` : user.name,
               }))}
               placeholder={loadingUsers ? 'Loading…' : 'Search active team member'}
-              disabled={loadingUsers}
+              disabled={loadingUsers || Boolean(initial)}
             />
           </FormField>
           <FormField label="Plan" required>
@@ -134,6 +138,30 @@ export function AssignmentFormDialog({
               }))}
               placeholder="Select plan"
             />
+          </FormField>
+          <FormField label="Shift">
+            {shiftTemplates.length ? (
+              <FormSearchSelect
+                value={shift || '__none__'}
+                onChange={(value) => setShift(value === '__none__' ? '' : value)}
+                options={[
+                  { value: '__none__', label: 'No shift' },
+                  ...shiftTemplates.map((item) => ({
+                    value: item.name,
+                    label: item.startTime
+                      ? `${item.name} · ${item.startTime}–${item.endTime}`
+                      : item.name,
+                  })),
+                ]}
+                placeholder="Select shift"
+              />
+            ) : (
+              <FormInput
+                value={shift}
+                onChange={(e) => setShift(e.target.value)}
+                placeholder="e.g. Day / Night"
+              />
+            )}
           </FormField>
           {initial ? (
             <FormField label="HR status">

@@ -47,7 +47,12 @@ import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
-import { downloadCsvAndExcel, type ReportBrand } from '@/lib/export-csv';
+import {
+  downloadCsvAndExcel,
+  downloadTable,
+  type ReportBrand,
+  type TableExportFormat,
+} from '@/lib/export-csv';
 import { cn } from '@/lib/utils';
 
 /** YYYY-MM-DD in an IANA timezone (matches API attendance policy). */
@@ -111,6 +116,24 @@ function formatClock(iso: string | null) {
   } catch {
     return '—';
   }
+}
+
+/** Bangladesh local YYYY-MM-DD + HH:mm from a punch ISO timestamp. */
+export function punchedAtToBdDateTime(iso: string): { date: string; time: string } {
+  const d = new Date(iso);
+  const date = new Intl.DateTimeFormat('en-CA', {
+    timeZone: ATTENDANCE_TIMEZONE,
+  }).format(d);
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: ATTENDANCE_TIMEZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+  const hourRaw = Number(parts.find((p) => p.type === 'hour')?.value ?? '0');
+  const minute = parts.find((p) => p.type === 'minute')?.value ?? '00';
+  const hour = String(hourRaw === 24 ? 0 : hourRaw).padStart(2, '0');
+  return { date, time: `${hour}:${minute}` };
 }
 
 /** Date + time in Bangladesh AM/PM (devices, audits). */
@@ -316,6 +339,38 @@ export function filterAttendanceRows(
   });
 }
 
+export const ATTENDANCE_EXPORT_HEADERS = [
+  'Date',
+  'Employee',
+  'PIN',
+  'Status',
+  'Schedule',
+  'Check-in',
+  'Check-out',
+  'Worked (min)',
+  'Late (min)',
+  'Early (min)',
+] as const;
+
+export function mapAttendanceExportRows(rows: AttendanceDailyRow[]) {
+  return rows.map((row) => [
+    row.date,
+    row.employeeName,
+    row.devicePin,
+    row.isLate
+      ? 'late'
+      : row.isEarlyLeave && row.status === 'present'
+        ? 'early_leave'
+        : row.displayStatus || row.status,
+    formatScheduleLabel(row.scheduleLabel),
+    row.checkInAt ? formatClock(row.checkInAt) : '',
+    row.checkOutAt ? formatClock(row.checkOutAt) : '',
+    row.workedMinutes,
+    row.lateMinutes,
+    row.earlyLeaveMinutes,
+  ]);
+}
+
 export function exportAttendanceRows(
   rows: AttendanceDailyRow[],
   filename: string,
@@ -323,34 +378,23 @@ export function exportAttendanceRows(
 ) {
   downloadCsvAndExcel(
     filename,
-    [
-      'Date',
-      'Employee',
-      'PIN',
-      'Status',
-      'Schedule',
-      'Check-in',
-      'Check-out',
-      'Worked (min)',
-      'Late (min)',
-      'Early (min)',
-    ],
-    rows.map((row) => [
-      row.date,
-      row.employeeName,
-      row.devicePin,
-      row.isLate
-        ? 'late'
-        : row.isEarlyLeave && row.status === 'present'
-          ? 'early_leave'
-          : row.displayStatus || row.status,
-      formatScheduleLabel(row.scheduleLabel),
-      row.checkInAt ? formatClock(row.checkInAt) : '',
-      row.checkOutAt ? formatClock(row.checkOutAt) : '',
-      row.workedMinutes,
-      row.lateMinutes,
-      row.earlyLeaveMinutes,
-    ]),
+    [...ATTENDANCE_EXPORT_HEADERS],
+    mapAttendanceExportRows(rows),
+    brand,
+  );
+}
+
+export function exportAttendanceTable(
+  rows: AttendanceDailyRow[],
+  filename: string,
+  format: TableExportFormat,
+  brand?: ReportBrand,
+) {
+  downloadTable(
+    filename,
+    [...ATTENDANCE_EXPORT_HEADERS],
+    mapAttendanceExportRows(rows),
+    format,
     brand,
   );
 }
@@ -922,6 +966,9 @@ type AttendanceTodayBoardBaseProps = {
   /** Server mode: day being shown (YYYY-MM-DD); defaults to today. */
   date?: string;
   onDateChange?: (date: string) => void;
+  /** Chip / table status filter. Click a chip again to clear. */
+  status?: AttendanceStatusFilter;
+  onStatusChange?: (status: AttendanceStatusFilter) => void;
   /** Summary chips when server mode (full-day counts, not just current page). */
   summaryCounts?: {
     present: number;
@@ -944,6 +991,10 @@ type AttendanceTodayBoardServerProps = AttendanceTodayBoardBaseProps & {
   onSearchChange: (value: string) => void;
   onPageChange: (page: number) => void;
   onPageSizeChange: (pageSize: number) => void;
+  onExport?: (
+    format: import('@/lib/export-csv').TableExportFormat,
+    brand: import('@/lib/export-csv').ReportBrand,
+  ) => void | Promise<void>;
 };
 
 export function AttendanceTodayBoard(
@@ -966,12 +1017,14 @@ export function AttendanceTodayBoard(
   const dayLabel = day === today ? 'today' : 'this day';
   const search = isServer ? props.search : clientSearch;
 
+  const status: AttendanceStatusFilter = props.status ?? '';
   const todayRows = isServer
     ? rows
     : filterAttendanceRows(rows, {
         today,
         onlyDate: today,
         search,
+        status,
         hideFuture: true,
       }).sort((a, b) =>
         a.employeeName.localeCompare(b.employeeName, undefined, {
@@ -981,7 +1034,7 @@ export function AttendanceTodayBoard(
 
   const clientPaged = useClientPagedRows(isServer ? [] : todayRows, {
     initialPageSize: 25,
-    resetKey: `${search}|${today}|${showEmployee ? 1 : 0}`,
+    resetKey: `${search}|${status}|${today}|${showEmployee ? 1 : 0}`,
   });
 
   const tableRows = isServer ? rows : clientPaged.pageRows;
@@ -1057,23 +1110,94 @@ export function AttendanceTodayBoard(
     summaryCounts?.weekend ??
     allToday.filter((r) => r.status === 'weekend').length;
 
+  function toggleStatus(next: AttendanceStatusFilter) {
+    const value = status === next ? '' : next;
+    props.onStatusChange?.(value);
+  }
+
+  const chipClass = (active: boolean, tone: string) =>
+    cn(
+      'rounded-full px-2 py-0.5 text-[11px] font-medium transition-shadow',
+      tone,
+      props.onStatusChange && 'cursor-pointer hover:opacity-90',
+      active && 'ring-2 ring-offset-1 ring-foreground/40',
+    );
+
   const chips = (
-    <div className="flex flex-wrap gap-2 text-[11px]">
-      <span className="rounded-full bg-[color-mix(in_oklab,var(--brand-primary,#127a3b)_14%,white)] px-2 py-0.5 text-[var(--brand-primary-dark,#0b4d2a)]">
+    <div className="flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        className={chipClass(
+          status === 'present',
+          'bg-[color-mix(in_oklab,var(--brand-primary,#127a3b)_14%,white)] text-[var(--brand-primary-dark,#0b4d2a)]',
+        )}
+        aria-pressed={status === 'present'}
+        disabled={!props.onStatusChange}
+        onClick={() => toggleStatus('present')}
+      >
         {present} present
-      </span>
-      <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-amber-700">
+      </button>
+      <button
+        type="button"
+        className={chipClass(status === 'late', 'bg-amber-500/15 text-amber-700')}
+        aria-pressed={status === 'late'}
+        disabled={!props.onStatusChange}
+        onClick={() => toggleStatus('late')}
+      >
         {late} late
-      </span>
-      <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-destructive">
+      </button>
+      <button
+        type="button"
+        className={chipClass(
+          status === 'absent',
+          'bg-destructive/10 text-destructive',
+        )}
+        aria-pressed={status === 'absent'}
+        disabled={!props.onStatusChange}
+        onClick={() => toggleStatus('absent')}
+      >
         {absent} absent
-      </span>
+      </button>
       {weekend > 0 ? (
-        <span className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
+        <button
+          type="button"
+          className={chipClass(
+            status === 'weekend',
+            'bg-muted text-muted-foreground',
+          )}
+          aria-pressed={status === 'weekend'}
+          disabled={!props.onStatusChange}
+          onClick={() => toggleStatus('weekend')}
+        >
           {weekend} weekend
-        </span>
+        </button>
       ) : null}
     </div>
+  );
+
+  const exportControl = (
+    <ExportMenu
+      filename={`attendance-${day}${status ? `-${status}` : ''}`}
+      title="Attendance"
+      subtitle={status ? `${day} · ${status}` : day}
+      disabled={isServer ? tableTotal === 0 : todayRows.length === 0}
+      headers={[...ATTENDANCE_EXPORT_HEADERS]}
+      rows={isServer ? [] : mapAttendanceExportRows(todayRows)}
+      onExport={
+        isServer && props.onExport
+          ? (format, brand) => void props.onExport?.(format, brand)
+          : isServer
+            ? undefined
+            : (format, brand) => {
+                exportAttendanceTable(
+                  todayRows,
+                  `attendance-${day}${status ? `-${status}` : ''}`,
+                  format,
+                  brand,
+                );
+              }
+      }
+    />
   );
 
   const searchField = (
@@ -1097,8 +1221,8 @@ export function AttendanceTodayBoard(
   const body =
     !tableTotal && !isLoading ? (
       <p className="text-sm text-muted-foreground">
-        {search.trim()
-          ? `No employees match this search for ${dayLabel}.`
+        {search.trim() || status
+          ? `No employees match this filter for ${dayLabel}.`
           : `No employees in this filter for ${dayLabel}.`}
       </p>
     ) : (
@@ -1184,7 +1308,10 @@ export function AttendanceTodayBoard(
             {dayNav}
             {chips}
           </div>
-          {searchField}
+          <div className="flex flex-wrap items-end gap-2">
+            {searchField}
+            {exportControl}
+          </div>
         </div>
         {body}
       </div>
@@ -1206,7 +1333,10 @@ export function AttendanceTodayBoard(
         {chips}
       </CardHeader>
       <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
-        {searchField}
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          {searchField}
+          {exportControl}
+        </div>
         {body}
       </CardContent>
     </Card>

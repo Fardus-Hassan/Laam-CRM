@@ -116,6 +116,9 @@ export function MyLeavePage() {
     Array<{ name: string; url: string }>
   >([]);
   const [uploading, setUploading] = React.useState(false);
+  const [editingRequestId, setEditingRequestId] = React.useState<string | null>(
+    null,
+  );
 
   const todayYmd = React.useMemo(
     () =>
@@ -167,11 +170,20 @@ export function MyLeavePage() {
     void refresh();
   }, [refresh]);
 
+  function resetRequestForm() {
+    setEditingRequestId(null);
+    setReason('');
+    setFromDate('');
+    setToDate('');
+    setDayPart('full');
+    setAttachments([]);
+  }
+
   async function submit() {
     setSubmitting(true);
     try {
       const effectiveTo = dayPart === 'full' ? toDate || fromDate : fromDate;
-      await leaveApi.createMyRequest({
+      const payload = {
         leaveTypeId,
         fromDate,
         toDate: effectiveTo,
@@ -179,13 +191,15 @@ export function MyLeavePage() {
         reason,
         attachmentNames: attachments.map((a) => a.name),
         attachmentUrls: attachments.map((a) => a.url),
-      });
-      toast.success('Leave request submitted');
-      setReason('');
-      setFromDate('');
-      setToDate('');
-      setDayPart('full');
-      setAttachments([]);
+      };
+      if (editingRequestId) {
+        await leaveApi.updateMyRequest(editingRequestId, payload);
+        toast.success('Leave request updated');
+      } else {
+        await leaveApi.createMyRequest(payload);
+        toast.success('Leave request submitted');
+      }
+      resetRequestForm();
       setFilter('pending');
       await refresh();
     } catch (error) {
@@ -256,7 +270,9 @@ export function MyLeavePage() {
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]">
               <Card className={ORDER_CARD_CLASS}>
                 <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-                  <CardTitle className="text-sm">Request leave</CardTitle>
+                  <CardTitle className="text-sm">
+                    {editingRequestId ? 'Edit pending leave' : 'Request leave'}
+                  </CardTitle>
                 </CardHeader>
                 <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
                   <div className="grid gap-2 sm:grid-cols-2">
@@ -356,19 +372,36 @@ export function MyLeavePage() {
                     <p className="text-[11px] text-muted-foreground">
                       Weekends and holidays are excluded automatically.
                     </p>
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={
-                        submitting ||
-                        !leaveTypeId ||
-                        !fromDate ||
-                        reason.trim().length < 3
-                      }
-                      onClick={() => void submit()}
-                    >
-                      {submitting ? 'Submitting…' : 'Submit request'}
-                    </Button>
+                    <div className="flex flex-wrap gap-2">
+                      {editingRequestId ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={submitting}
+                          onClick={() => resetRequestForm()}
+                        >
+                          Cancel edit
+                        </Button>
+                      ) : null}
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={
+                          submitting ||
+                          !leaveTypeId ||
+                          !fromDate ||
+                          reason.trim().length < 3
+                        }
+                        onClick={() => void submit()}
+                      >
+                        {submitting
+                          ? 'Saving…'
+                          : editingRequestId
+                            ? 'Save changes'
+                            : 'Submit request'}
+                      </Button>
+                    </div>
                   </div>
                 </CardContent>
               </Card>
@@ -435,9 +468,10 @@ export function MyLeavePage() {
                   />
                 ) : (
                   requests.map((r) => {
+                    const canEdit =
+                      r.status === 'pending' || r.status === 'pending_manager';
                     const canCancel =
-                      r.status === 'pending' ||
-                      r.status === 'pending_manager' ||
+                      canEdit ||
                       (r.status === 'approved' && r.fromDate >= todayYmd);
                     return (
                       <div
@@ -461,31 +495,67 @@ export function MyLeavePage() {
                           </p>
                           <LeaveReasonText text={r.reason} />
                         </div>
-                        {canCancel ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() =>
-                              void leaveApi
-                                .cancelMyRequest(r.id)
-                                .then(() => {
-                                  toast.success(
-                                    r.status === 'approved'
-                                      ? 'Leave cancelled — balance restored'
-                                      : 'Request cancelled',
+                        {canEdit || canCancel ? (
+                          <div className="flex flex-wrap gap-2">
+                            {canEdit ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  setEditingRequestId(r.id);
+                                  setLeaveTypeId(r.leaveTypeId);
+                                  setFromDate(r.fromDate);
+                                  setToDate(r.toDate);
+                                  setDayPart(
+                                    r.dayPart === 'am' || r.dayPart === 'pm'
+                                      ? r.dayPart
+                                      : 'full',
                                   );
-                                  return refresh();
-                                })
-                                .catch((e) =>
-                                  toast.error(
-                                    e instanceof Error ? e.message : 'Cancel failed',
-                                  ),
-                                )
-                            }
-                          >
-                            Cancel
-                          </Button>
+                                  setReason(r.reason);
+                                  setAttachments(
+                                    r.attachmentUrls.map((url, i) => ({
+                                      url,
+                                      name: r.attachmentNames[i] ?? url,
+                                    })),
+                                  );
+                                }}
+                              >
+                                Edit
+                              </Button>
+                            ) : null}
+                            {canCancel ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  void leaveApi
+                                    .cancelMyRequest(r.id)
+                                    .then(() => {
+                                      toast.success(
+                                        r.status === 'approved'
+                                          ? 'Leave cancelled — balance restored'
+                                          : 'Request cancelled',
+                                      );
+                                      if (editingRequestId === r.id) {
+                                        resetRequestForm();
+                                      }
+                                      return refresh();
+                                    })
+                                    .catch((e) =>
+                                      toast.error(
+                                        e instanceof Error
+                                          ? e.message
+                                          : 'Cancel failed',
+                                      ),
+                                    )
+                                }
+                              >
+                                Cancel
+                              </Button>
+                            ) : null}
+                          </div>
                         ) : null}
                       </div>
                     );

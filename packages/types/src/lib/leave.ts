@@ -231,6 +231,9 @@ export type CreateLeaveRequestPayload = z.infer<
   typeof createLeaveRequestPayloadSchema
 >;
 
+export const updateLeaveRequestPayloadSchema = createLeaveRequestPayloadSchema;
+export type UpdateLeaveRequestPayload = CreateLeaveRequestPayload;
+
 export const createLeaveRequestForEmployeePayloadSchema = z
   .object({
     employeeId: z.string().min(1),
@@ -295,6 +298,9 @@ export const createOrgHolidayPayloadSchema = z.object({
   name: z.string().trim().min(1).max(120),
 });
 export type CreateOrgHolidayPayload = z.infer<typeof createOrgHolidayPayloadSchema>;
+
+export const updateOrgHolidayPayloadSchema = createOrgHolidayPayloadSchema.partial();
+export type UpdateOrgHolidayPayload = z.infer<typeof updateOrgHolidayPayloadSchema>;
 
 export const leaveCalendarItemSchema = z.object({
   date: ymd,

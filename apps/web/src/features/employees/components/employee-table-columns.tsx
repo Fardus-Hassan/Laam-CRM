@@ -5,6 +5,7 @@ import {
   Eye,
   MoreHorizontal,
   Pencil,
+  Trash2,
   UserMinus,
   UserPlus,
 } from 'lucide-react';
@@ -48,6 +49,7 @@ export type EmployeeTableActions = {
   onEdit: (row: AttendanceEmployee) => void;
   onDeactivate: (row: AttendanceEmployee) => void;
   onReactivate: (row: AttendanceEmployee) => void;
+  onDelete: (row: AttendanceEmployee) => void;
 };
 
 function CrmAccessBadge({ emp }: { emp: AttendanceEmployee }) {
@@ -164,7 +166,7 @@ function EmployeeActionsMenu({
           <MoreHorizontal className="size-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-44">
+      <DropdownMenuContent align="end" className="w-52">
         <DropdownMenuItem onClick={() => actions.onView(emp)}>
           <Eye className="size-4" />
           View
@@ -178,7 +180,6 @@ function EmployeeActionsMenu({
             <DropdownMenuSeparator />
             {emp.isActive ? (
               <DropdownMenuItem
-                className="text-destructive focus:text-destructive"
                 onClick={() => actions.onDeactivate(emp)}
               >
                 <UserMinus className="size-4" />
@@ -190,6 +191,13 @@ function EmployeeActionsMenu({
                 Reactivate
               </DropdownMenuItem>
             )}
+            <DropdownMenuItem
+              className="text-destructive focus:text-destructive"
+              onClick={() => actions.onDelete(emp)}
+            >
+              <Trash2 className="size-4" />
+              Delete
+            </DropdownMenuItem>
           </>
         ) : null}
       </DropdownMenuContent>

@@ -21,6 +21,8 @@ import {
   createLeaveRequestPayloadSchema,
   createLeaveTypePayloadSchema,
   createOrgHolidayPayloadSchema,
+  updateLeaveRequestPayloadSchema,
+  updateOrgHolidayPayloadSchema,
   listLeaveBalancesQuerySchema,
   listLeaveRequestsQuerySchema,
   reviewLeaveRequestPayloadSchema,
@@ -229,6 +231,22 @@ export class LeaveController {
     );
   }
 
+  @Put('requests/:id')
+  @RequirePermissions('leave.manage')
+  updateForEmployee(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.leave.requireOrg(user.organizationId);
+    return this.leave.updatePendingRequest(
+      user.organizationId!,
+      user.userId,
+      id,
+      parseBody(updateLeaveRequestPayloadSchema, body),
+    );
+  }
+
   @Post('requests/bulk-review')
   @RequirePermissions('leave.manage')
   bulkReview(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
@@ -286,6 +304,22 @@ export class LeaveController {
       user.organizationId!,
       user.userId,
       parseBody(createLeaveRequestPayloadSchema, body),
+    );
+  }
+
+  @Put('me/requests/:id')
+  @RequirePermissions('leave.self')
+  updateMyRequest(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.leave.requireOrg(user.organizationId);
+    return this.leave.updateMyRequest(
+      user.organizationId!,
+      user.userId,
+      id,
+      parseBody(updateLeaveRequestPayloadSchema, body),
     );
   }
 
@@ -377,6 +411,22 @@ export class LeaveController {
     return this.leave.createHoliday(
       user.organizationId!,
       parseBody(createOrgHolidayPayloadSchema, body),
+      user.userId,
+    );
+  }
+
+  @Put('holidays/:id')
+  @RequirePermissions('leave.manage')
+  updateHoliday(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.leave.requireOrg(user.organizationId);
+    return this.leave.updateHoliday(
+      user.organizationId!,
+      id,
+      parseBody(updateOrgHolidayPayloadSchema, body),
       user.userId,
     );
   }

@@ -13,11 +13,13 @@ import type {
   AttendanceTodayAlerts,
   CompleteEmployeePromotionPayload,
   CreateAttendanceCorrectionRequestPayload,
+  UpdateAttendanceCorrectionRequestPayload,
   CreateAttendanceDevicePayload,
   CreateAttendanceEmployeePayload,
   CreateEmployeeAssetPayload,
   CreateHrOrgOptionPayload,
   CreateManualAttendancePunchPayload,
+  UpdateManualAttendancePunchPayload,
   EmployeeAsset,
   EmployeeCareerDueItem,
   EmployeeCareerDueQueue,
@@ -156,6 +158,11 @@ export const attendanceApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  updateManualPunch: (id: string, payload: UpdateManualAttendancePunchPayload) =>
+    apiRequest<AttendancePunch>(`${base}/punches/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
   deletePunch: (id: string) =>
     apiRequest<{ ok: boolean }>(`${base}/punches/${id}`, { method: 'DELETE' }),
   myCorrectionRequests: () =>
@@ -167,6 +174,19 @@ export const attendanceApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  updateCorrectionRequest: (
+    id: string,
+    payload: UpdateAttendanceCorrectionRequestPayload,
+  ) =>
+    apiRequest<AttendanceCorrectionRequest>(
+      `${base}/me/correction-requests/${id}`,
+      { method: 'PUT', body: JSON.stringify(payload) },
+    ),
+  cancelCorrectionRequest: (id: string) =>
+    apiRequest<AttendanceCorrectionRequest>(
+      `${base}/me/correction-requests/${id}/cancel`,
+      { method: 'POST', body: JSON.stringify({}) },
+    ),
   correctionQueue: (init?: RequestInit) =>
     apiRequest<AttendanceCorrectionQueue>(
       `${base}/correction-requests/queue`,
@@ -260,6 +280,10 @@ export const attendanceApi = {
     }),
   deleteEmployee: (id: string) =>
     apiRequest<{ ok: boolean }>(`${base}/employees/${id}`, { method: 'DELETE' }),
+  purgeEmployee: (id: string) =>
+    apiRequest<{ ok: boolean }>(`${base}/employees/${id}/purge`, {
+      method: 'DELETE',
+    }),
   uploadEmployeePhoto: (id: string, file: File) => {
     const body = new FormData();
     body.append('file', file);

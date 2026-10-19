@@ -454,6 +454,14 @@ export type CreateIncentiveSpecialBonusPayload = z.infer<
   typeof createIncentiveSpecialBonusPayloadSchema
 >;
 
+export const updateIncentiveSpecialBonusPayloadSchema = z.object({
+  amountBdt: z.number().min(0),
+  reason: z.string().min(1),
+});
+export type UpdateIncentiveSpecialBonusPayload = z.infer<
+  typeof updateIncentiveSpecialBonusPayloadSchema
+>;
+
 export const incentiveOpsMonthSchema = z.object({
   yearMonth: z.string(),
   attendance: z.array(incentiveAttendanceSchema),

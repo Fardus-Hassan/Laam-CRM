@@ -49,6 +49,13 @@ function statusBadge(status: AttendanceCorrectionRequest['status']) {
       </Badge>
     );
   }
+  if (status === 'cancelled') {
+    return (
+      <Badge variant="secondary" className="text-[10px]">
+        Withdrawn
+      </Badge>
+    );
+  }
   return (
     <Badge variant="secondary" className="text-[10px]">
       Pending
@@ -59,10 +66,12 @@ function statusBadge(status: AttendanceCorrectionRequest['status']) {
 export function CorrectionRequestDialog({
   open,
   onOpenChange,
+  editing,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  editing?: AttendanceCorrectionRequest | null;
   onSaved?: () => void | Promise<void>;
 }) {
   const today = todayInTimeZone(ATTENDANCE_TIMEZONE);
@@ -76,13 +85,22 @@ export function CorrectionRequestDialog({
 
   React.useEffect(() => {
     if (!open) return;
+    if (editing) {
+      setDate(editing.date);
+      setCheckInTime(editing.checkInTime || '10:00');
+      setCheckOutTime(editing.checkOutTime || '19:00');
+      setIncludeIn(Boolean(editing.checkInTime));
+      setIncludeOut(Boolean(editing.checkOutTime));
+      setReason(editing.reason);
+      return;
+    }
     setDate(today);
     setCheckInTime('10:00');
     setCheckOutTime('19:00');
     setIncludeIn(true);
     setIncludeOut(true);
     setReason('');
-  }, [open, today]);
+  }, [open, today, editing]);
 
   async function handleSave() {
     if (!includeIn && !includeOut) {
@@ -95,13 +113,19 @@ export function CorrectionRequestDialog({
     }
     setSaving(true);
     try {
-      await attendanceApi.createCorrectionRequest({
+      const payload = {
         date,
         checkInTime: includeIn ? checkInTime : null,
         checkOutTime: includeOut ? checkOutTime : null,
         reason: reason.trim(),
-      });
-      toast.success('Correction request submitted');
+      };
+      if (editing) {
+        await attendanceApi.updateCorrectionRequest(editing.id, payload);
+        toast.success('Correction request updated');
+      } else {
+        await attendanceApi.createCorrectionRequest(payload);
+        toast.success('Correction request submitted');
+      }
       onOpenChange(false);
       await onSaved?.();
     } catch (error) {
@@ -115,7 +139,9 @@ export function CorrectionRequestDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Request correction</DialogTitle>
+          <DialogTitle>
+            {editing ? 'Edit correction request' : 'Request correction'}
+          </DialogTitle>
         </DialogHeader>
         <div className="space-y-3 py-1">
           <p className="text-xs text-muted-foreground">
@@ -192,7 +218,11 @@ export function CorrectionRequestDialog({
             Cancel
           </Button>
           <Button type="button" disabled={saving} onClick={() => void handleSave()}>
-            {saving ? 'Submitting…' : 'Submit request'}
+            {saving
+              ? 'Saving…'
+              : editing
+                ? 'Save changes'
+                : 'Submit request'}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -203,9 +233,15 @@ export function CorrectionRequestDialog({
 export function MyCorrectionRequestsCard({
   requests,
   onRequest,
+  onEdit,
+  onCancel,
+  busyId,
 }: {
   requests: AttendanceCorrectionRequest[];
   onRequest: () => void;
+  onEdit: (req: AttendanceCorrectionRequest) => void;
+  onCancel: (id: string) => void | Promise<void>;
+  busyId?: string | null;
 }) {
   return (
     <Card className={ORDER_CARD_CLASS}>
@@ -253,6 +289,28 @@ export function MyCorrectionRequestsCard({
                     </p>
                   ) : null}
                 </div>
+                {req.status === 'pending' ? (
+                  <div className="flex shrink-0 gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busyId === req.id}
+                      onClick={() => onEdit(req)}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={busyId === req.id}
+                      onClick={() => void onCancel(req.id)}
+                    >
+                      Withdraw
+                    </Button>
+                  </div>
+                ) : null}
               </div>
             ))}
           </div>

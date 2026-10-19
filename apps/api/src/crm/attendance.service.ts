@@ -22,10 +22,12 @@ import type {
   AttendancePunch,
   AttendanceTodayAlerts,
   CreateAttendanceCorrectionRequestPayload,
+  UpdateAttendanceCorrectionRequestPayload,
   CreateAttendanceDevicePayload,
   CreateAttendanceEmployeePayload,
   CreateHrOrgOptionPayload,
   CreateManualAttendancePunchPayload,
+  UpdateManualAttendancePunchPayload,
   HrOrgOption,
   HrOrgOptionKind,
   ListAttendanceEmployeesQuery,
@@ -73,6 +75,15 @@ const employeeIdCollator = new Intl.Collator('en', {
   numeric: true,
   sensitivity: 'base',
 });
+
+function countLabel(
+  count: number,
+  one: string,
+  many: string,
+): string | null {
+  if (count <= 0) return null;
+  return `${count} ${count === 1 ? one : many}`;
+}
 
 /** Natural order by Employee ID ("EMP-2" before "EMP-10"); rows without an ID go last. */
 export function compareEmployeeIds(
@@ -564,22 +575,43 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     const nextSlug =
       payload.label !== undefined ? this.slugifyLabel(nextLabel) : current.slug;
     if (!nextSlug) throw new BadRequestException('Label is required');
+    const employeeField =
+      current.kind === 'designation' ? 'designation' : 'department';
+    const renamed = nextLabel !== current.label;
     try {
-      const row = await this.prisma.hrOrgOption.update({
-        where: { id },
-        data: {
-          label: nextLabel,
-          slug: nextSlug,
-          ...(payload.sortOrder !== undefined
-            ? { sortOrder: payload.sortOrder }
-            : {}),
-          ...(payload.isActive !== undefined
-            ? { isActive: payload.isActive }
-            : {}),
-        },
+      const row = await this.prisma.$transaction(async (tx) => {
+        const updated = await tx.hrOrgOption.update({
+          where: { id },
+          data: {
+            label: nextLabel,
+            slug: nextSlug,
+            ...(payload.sortOrder !== undefined
+              ? { sortOrder: payload.sortOrder }
+              : {}),
+            ...(payload.isActive !== undefined
+              ? { isActive: payload.isActive }
+              : {}),
+          },
+        });
+        if (renamed) {
+          await tx.attendanceEmployee.updateMany({
+            where: {
+              organizationId,
+              [employeeField]: current.label,
+            },
+            data: { [employeeField]: nextLabel },
+          });
+        }
+        return updated;
       });
       return this.mapHrOption(row);
-    } catch {
+    } catch (error) {
+      if (
+        error instanceof ConflictException ||
+        error instanceof BadRequestException
+      ) {
+        throw error;
+      }
       throw new ConflictException('Another option already uses this name');
     }
   }
@@ -1168,6 +1200,78 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /**
+   * Hard-delete a mistaken / duplicate employee. Blocked when HR history exists.
+   */
+  async purgeEmployee(organizationId: string, id: string): Promise<void> {
+    const current = await this.prisma.attendanceEmployee.findFirst({
+      where: { id, organizationId },
+    });
+    if (!current) throw new NotFoundException('Employee not found');
+
+    const empWhere = { organizationId, employeeId: id };
+    const [
+      punches,
+      corrections,
+      leaveRequests,
+      usedBalances,
+      rosterAssignments,
+      salaryProfiles,
+      payrollLines,
+      purchases,
+      careerEvents,
+      assets,
+      profileChanges,
+    ] = await Promise.all([
+      this.prisma.attendancePunch.count({ where: empWhere }),
+      this.prisma.attendanceCorrectionRequest.count({ where: empWhere }),
+      this.prisma.leaveRequest.count({ where: empWhere }),
+      this.prisma.leaveBalance.count({
+        where: {
+          ...empWhere,
+          OR: [{ usedDays: { gt: 0 } }, { pendingDays: { gt: 0 } }],
+        },
+      }),
+      this.prisma.rosterAssignment.count({ where: empWhere }),
+      this.prisma.employeeSalaryProfile.count({ where: empWhere }),
+      this.prisma.payrollLine.count({ where: empWhere }),
+      this.prisma.staffProductPurchase.count({ where: empWhere }),
+      this.prisma.employeeCareerEvent.count({ where: empWhere }),
+      this.prisma.employeeAsset.count({ where: empWhere }),
+      this.prisma.employeeProfileChangeRequest.count({ where: empWhere }),
+    ]);
+
+    const blockers = [
+      countLabel(punches, 'attendance punch', 'attendance punches'),
+      countLabel(corrections, 'correction request', 'correction requests'),
+      countLabel(leaveRequests, 'leave request', 'leave requests'),
+      countLabel(usedBalances, 'leave balance in use', 'leave balances in use'),
+      countLabel(rosterAssignments, 'roster assignment', 'roster assignments'),
+      countLabel(salaryProfiles, 'salary profile', 'salary profiles'),
+      countLabel(payrollLines, 'payroll record', 'payroll records'),
+      countLabel(purchases, 'staff purchase', 'staff purchases'),
+      countLabel(careerEvents, 'career event', 'career events'),
+      countLabel(assets, 'asset', 'assets'),
+      countLabel(
+        profileChanges,
+        'profile change request',
+        'profile change requests',
+      ),
+    ].filter((item): item is string => Boolean(item));
+
+    if (blockers.length > 0) {
+      throw new ConflictException(
+        `Cannot delete “${current.name}”. They already have ${blockers.join(', ')}. Deactivate instead if they left. For a duplicate, delete the copy that has no history.`,
+      );
+    }
+
+    const imageKey = current.imageKey;
+    await this.prisma.attendanceEmployee.delete({ where: { id: current.id } });
+    if (imageKey) {
+      await this.storage.deleteObject(imageKey).catch(() => undefined);
+    }
+  }
+
   async uploadEmployeePhoto(
     organizationId: string,
     id: string,
@@ -1446,6 +1550,69 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  async updateManualPunch(
+    organizationId: string,
+    punchId: string,
+    actorUserId: string,
+    payload: UpdateManualAttendancePunchPayload,
+  ): Promise<AttendancePunch> {
+    const row = await this.prisma.attendancePunch.findFirst({
+      where: { id: punchId, organizationId, deletedAt: null },
+      include: {
+        device: { select: { name: true, locationName: true } },
+        employee: { select: { name: true } },
+      },
+    });
+    if (!row) throw new NotFoundException('Punch not found');
+    if (row.serialNumber !== 'MANUAL') {
+      throw new BadRequestException(
+        'Only manual correction punches can be edited. Device punches stay for audit.',
+      );
+    }
+
+    const punchedAt = new Date(`${payload.date}T${payload.time}:00+06:00`);
+    if (Number.isNaN(punchedAt.getTime())) {
+      throw new BadRequestException('Invalid date/time');
+    }
+    const todayBd = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
+    if (payload.date > todayBd) {
+      throw new BadRequestException('Cannot set a punch in the future');
+    }
+
+    const note = payload.note.trim();
+    try {
+      const updated = await this.prisma.attendancePunch.update({
+        where: { id: row.id },
+        data: {
+          punchedAt,
+          rawLine: `manual|${actorUserId}|${note}|edited`.slice(0, 500),
+        },
+        include: {
+          device: { select: { name: true, locationName: true } },
+          employee: { select: { name: true } },
+        },
+      });
+      return {
+        id: updated.id,
+        serialNumber: updated.serialNumber,
+        devicePin: updated.devicePin,
+        deviceId: updated.deviceId,
+        deviceName: updated.device?.name ?? 'Manual',
+        locationName: updated.device?.locationName ?? null,
+        employeeId: updated.employeeId,
+        employeeName: updated.employee?.name ?? row.employee?.name ?? null,
+        punchedAt: updated.punchedAt.toISOString(),
+        statusCode: updated.statusCode,
+        verifyType: updated.verifyType,
+        createdAt: updated.createdAt.toISOString(),
+      };
+    } catch {
+      throw new ConflictException(
+        'A punch already exists for this employee at that exact time',
+      );
+    }
+  }
+
   async deletePunch(
     organizationId: string,
     punchId: string,
@@ -1539,7 +1706,9 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     employee: { name: string; devicePin: string };
   }): AttendanceCorrectionRequest {
     const status =
-      row.status === 'approved' || row.status === 'rejected'
+      row.status === 'approved' ||
+      row.status === 'rejected' ||
+      row.status === 'cancelled'
         ? row.status
         : 'pending';
     return {
@@ -1619,6 +1788,93 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       excludeUserId: userId,
     });
 
+    return this.mapCorrectionRequest(row);
+  }
+
+  async updateMyCorrectionRequest(
+    organizationId: string,
+    userId: string,
+    requestId: string,
+    payload: UpdateAttendanceCorrectionRequestPayload,
+  ): Promise<AttendanceCorrectionRequest> {
+    const employee = await this.prisma.attendanceEmployee.findFirst({
+      where: { organizationId, userId, isActive: true },
+    });
+    if (!employee) {
+      throw new BadRequestException(
+        'Your CRM login is not linked to an attendance employee',
+      );
+    }
+    const current = await this.prisma.attendanceCorrectionRequest.findFirst({
+      where: { id: requestId, organizationId, employeeId: employee.id },
+      include: { employee: { select: { name: true, devicePin: true } } },
+    });
+    if (!current) throw new NotFoundException('Correction request not found');
+    if (current.status !== 'pending') {
+      throw new BadRequestException('Only pending requests can be edited');
+    }
+
+    const todayBd = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
+    if (payload.date > todayBd) {
+      throw new BadRequestException(
+        'Cannot request correction for a future date',
+      );
+    }
+
+    const clash = await this.prisma.attendanceCorrectionRequest.findFirst({
+      where: {
+        organizationId,
+        employeeId: employee.id,
+        date: payload.date,
+        status: 'pending',
+        id: { not: current.id },
+      },
+    });
+    if (clash) {
+      throw new ConflictException(
+        'A pending correction request already exists for this date',
+      );
+    }
+
+    const row = await this.prisma.attendanceCorrectionRequest.update({
+      where: { id: current.id },
+      data: {
+        date: payload.date,
+        checkInTime: payload.checkInTime?.trim() || null,
+        checkOutTime: payload.checkOutTime?.trim() || null,
+        reason: payload.reason.trim(),
+      },
+      include: { employee: { select: { name: true, devicePin: true } } },
+    });
+    return this.mapCorrectionRequest(row);
+  }
+
+  async cancelMyCorrectionRequest(
+    organizationId: string,
+    userId: string,
+    requestId: string,
+  ): Promise<AttendanceCorrectionRequest> {
+    const employee = await this.prisma.attendanceEmployee.findFirst({
+      where: { organizationId, userId, isActive: true },
+    });
+    if (!employee) {
+      throw new BadRequestException(
+        'Your CRM login is not linked to an attendance employee',
+      );
+    }
+    const current = await this.prisma.attendanceCorrectionRequest.findFirst({
+      where: { id: requestId, organizationId, employeeId: employee.id },
+      include: { employee: { select: { name: true, devicePin: true } } },
+    });
+    if (!current) throw new NotFoundException('Correction request not found');
+    if (current.status !== 'pending') {
+      throw new BadRequestException('Only pending requests can be withdrawn');
+    }
+    const row = await this.prisma.attendanceCorrectionRequest.update({
+      where: { id: current.id },
+      data: { status: 'cancelled' },
+      include: { employee: { select: { name: true, devicePin: true } } },
+    });
     return this.mapCorrectionRequest(row);
   }
 
