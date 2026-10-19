@@ -17,7 +17,7 @@ export function OrderAgentChart() {
     sampleFor: sampleOrderAgentChart,
     colorFor: agentColor,
   });
-  const rows = data.rows.slice(0, 8).map((row, index) => ({
+  const rows = data.rows.slice(0, 5).map((row, index) => ({
     id: row.slug,
     rank: index + 1,
     name: row.label,

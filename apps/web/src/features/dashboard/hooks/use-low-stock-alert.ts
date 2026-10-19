@@ -50,7 +50,7 @@ function mergeItems(
   }
   return rows
     .sort((a, b) => a.stock - b.stock || a.name.localeCompare(b.name))
-    .slice(0, 8);
+    .slice(0, 5);
 }
 
 function sampleSkus(): LowStockSku[] {

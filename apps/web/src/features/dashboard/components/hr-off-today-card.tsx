@@ -8,6 +8,7 @@ import { PreviewSafeLink } from '@/features/dashboard/components/preview-safe-li
 import { EMPTY_OFF_TODAY } from '@/features/dashboard/data/empty-dashboard-charts';
 import { env } from '@/config/env';
 import { leaveApi } from '@/features/leave/api/leave-api';
+import { previewRows } from '@/features/dashboard/lib/dashboard-preview';
 
 const SAMPLE: LeaveOffToday = {
   date: '2026-10-18',
@@ -75,7 +76,7 @@ export function HrOffTodayCard() {
         <p className="text-xs text-muted-foreground">No approved leave today</p>
       ) : (
         <ul className="space-y-2">
-          {data.items.map((row) => (
+          {previewRows(data.items).map((row) => (
             <li
               key={row.leaveRequestId ?? row.employeeId}
               className="flex items-start justify-between gap-2 border-b border-border/60 pb-2 last:border-0 last:pb-0"
