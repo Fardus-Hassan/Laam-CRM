@@ -23,7 +23,7 @@ export function OrderSourceChart() {
 
   return (
     <DashboardChartFrame
-      title="How orders arrive"
+      title="Order Sources"
       description="Share of each source in this period"
       compact
       className="h-full"

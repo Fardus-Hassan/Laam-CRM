@@ -6,6 +6,7 @@ import { followupsDueChartSchema, type FollowupsDueChart } from '@laam/types';
 
 import { MetricRowList } from '@/components/dashboard/metric-row-list';
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
+import { DashboardWidgetFilters } from '@/features/dashboard/components/dashboard-widget-filters';
 import { PreviewSafeLink } from '@/features/dashboard/components/preview-safe-link';
 import { ordersListHref } from '@/features/dashboard/hooks/use-dashboard-breakdown';
 import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
@@ -62,6 +63,7 @@ export function FollowupDueCard() {
       description="Open callbacks · overdue vs due today"
       compact
       className="h-full"
+      action={<DashboardWidgetFilters />}
     >
       <PreviewSafeLink href={href}>
         <MetricRowList

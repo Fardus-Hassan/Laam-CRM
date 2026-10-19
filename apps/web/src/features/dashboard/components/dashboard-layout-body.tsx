@@ -4,6 +4,7 @@ import type { DashboardTemplate } from '@laam/types';
 
 import { DashboardSkeleton } from '@/features/dashboard/components/dashboard-skeleton';
 import { spanClassForWidget } from '@/features/dashboard/config/dashboard-widget-spans';
+import { DashboardWidgetScope } from '@/features/dashboard/providers/dashboard-date-provider';
 import {
   useDashboardLayoutGate,
   useDashboardLayoutOrder,
@@ -50,7 +51,9 @@ export function DashboardLayoutBody({
               spanClassForWidget(template, item.id, item.w),
             )}
           >
-            {node}
+            <DashboardWidgetScope widgetId={item.id}>
+              {node}
+            </DashboardWidgetScope>
           </div>
         );
       })}

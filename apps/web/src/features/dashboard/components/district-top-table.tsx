@@ -7,6 +7,7 @@ import { SimpleBarChart } from '@/components/charts/simple-bar-chart';
 import { CHART_COLORS } from '@/components/charts/chart-theme';
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
 import { Badge } from '@/components/ui/badge';
+import { WidgetFilterAction } from '@/features/dashboard/components/dashboard-widget-filters';
 import { env } from '@/config/env';
 import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
 import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
@@ -100,11 +101,15 @@ export function DistrictTopTable() {
       compact
       className="h-full min-w-0"
       action={
-        sample ? (
-          <Badge variant="outline" className="font-normal text-muted-foreground">
-            Sample
-          </Badge>
-        ) : null
+        <WidgetFilterAction
+          extra={
+            sample ? (
+              <Badge variant="outline" className="font-normal text-muted-foreground">
+                Sample
+              </Badge>
+            ) : null
+          }
+        />
       }
     >
       {!ranked.length ? (

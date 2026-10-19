@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
 import { Badge } from '@/components/ui/badge';
+import { WidgetFilterAction } from '@/features/dashboard/components/dashboard-widget-filters';
 
 export function DashboardChartFrame({
   title,
@@ -27,11 +28,15 @@ export function DashboardChartFrame({
       compact={compact}
       className={className}
       action={
-        showSample ? (
-          <Badge variant="outline" className="font-normal text-muted-foreground">
-            Sample
-          </Badge>
-        ) : null
+        <WidgetFilterAction
+          extra={
+            showSample ? (
+              <Badge variant="outline" className="font-normal text-muted-foreground">
+                Sample
+              </Badge>
+            ) : null
+          }
+        />
       }
     >
       {children}

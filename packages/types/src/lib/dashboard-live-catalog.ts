@@ -55,14 +55,14 @@ export const LIVE_DASHBOARD_WIDGETS = [
   },
   {
     id: 'order-status',
-    label: 'Pipeline mix',
+    label: 'Order Status',
     description: 'Where orders sit right now',
     kind: 'chart' as const,
     defaultW: 7,
   },
   {
     id: 'order-source',
-    label: 'How orders arrive',
+    label: 'Order Sources',
     description: 'Share of each source',
     kind: 'chart' as const,
     defaultW: 5,
