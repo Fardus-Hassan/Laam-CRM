@@ -127,15 +127,19 @@ export function OrderTrendChart() {
             </p>
             <p className="mt-0.5 text-xs text-muted-foreground">
               orders over time · {formatCurrency(chart.amount, { compact: true })}
+              {' · '}
+              courier submitted {formatNumber(chart.submitted)}
             </p>
           </div>
           <DualAxisComboChart
             data={chart.points.map((point) => ({
               label: point.label,
               bar: point.orders,
+              bar2: point.submitted,
               line: point.amount,
             }))}
             barLabel="Orders"
+            bar2Label="Courier submitted"
             lineLabel="Amount"
             barFormatter={(value) => formatNumber(value)}
             lineFormatter={(value) =>

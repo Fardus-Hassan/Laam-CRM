@@ -298,33 +298,6 @@ export function DistrictSalesMap() {
               />
             </StatTile>
           </div>
-          <div className="border-b border-border/60 px-3 py-2.5">
-            <div className="flex items-baseline justify-between gap-2">
-              <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                Orders with no district
-              </p>
-              <p className="text-sm font-semibold tabular-nums">
-                {formatNumber(sales.unassigned.orders)}
-                <span className="ml-1 text-xs font-normal text-muted-foreground">
-                  · {formatCurrency(sales.unassigned.amount)}
-                </span>
-              </p>
-            </div>
-            <ShareBar
-              label={
-                sales.unassigned.orders > 0
-                  ? 'These orders are in the range, but the address did not match'
-                  : 'Nothing missing in this date range'
-              }
-              percent={
-                sales.totals.orders
-                  ? Math.round((sales.unassigned.orders / sales.totals.orders) * 100)
-                  : 0
-              }
-              tone="accent"
-              invertEmpty
-            />
-          </div>
           {activeRow ? (
             <div className="border-b border-border/60 px-3 py-2.5">
               <div className="flex items-baseline justify-between gap-2">

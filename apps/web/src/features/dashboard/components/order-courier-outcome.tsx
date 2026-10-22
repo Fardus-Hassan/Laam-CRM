@@ -16,8 +16,19 @@ import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-
 import { env } from '@/config/env';
 import { apiRequest } from '@/lib/api/client';
 import { crmEndpoints } from '@/lib/api/endpoints';
-import { SimpleBarChart } from '@/components/charts/simple-bar-chart';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+
+import { ChartTooltipContent } from '@/components/charts/chart-tooltip';
 import { CHART_COLORS } from '@/components/charts/chart-theme';
+import { useChartTheme } from '@/components/charts/use-chart-theme';
 
 export function OrderCourierOutcomeCard() {
   const router = useRouter();
@@ -63,7 +74,7 @@ export function OrderCourierOutcomeCard() {
 
   const showSample = Boolean(chart.sample);
 
-  function open(courier: string, outcome: 'success' | 'returned') {
+  function open(courier: string, outcome: 'success' | 'returned' | 'cancelled') {
     if (preview || showSample || !from || !to) return;
     router.push(
       ordersListHref({
@@ -77,11 +88,20 @@ export function OrderCourierOutcomeCard() {
     );
   }
 
+  const theme = useChartTheme();
+  const bars = chart.rows.map((row) => ({
+    slug: row.slug,
+    label: row.label,
+    Success: row.successPercent,
+    Return: row.returnPercent,
+    Cancel: row.cancelPercent,
+  }));
+
   return (
     <DashboardChartFrame
       loading={loading}
       title="Courier success"
-      description="Delivered vs returned after book"
+      description="Delivered, returned, and cancelled after book"
       compact
       className="h-full"
       showSample={showSample}
@@ -91,19 +111,84 @@ export function OrderCourierOutcomeCard() {
           No booked parcels
         </p>
       ) : (
-        <SimpleBarChart
-          data={chart.rows.map((row) => ({
-            label: row.label,
-            value: row.successPercent,
-          }))}
-          size="sm"
-          color={CHART_COLORS.primary}
-          valueFormatter={(value) => `${value}%`}
-          onBarClick={(point) => {
-            const row = chart.rows.find((item) => item.label === point.label);
-            if (row) open(row.slug, 'success');
-          }}
-        />
+        <div className="space-y-2">
+          <div className="h-[150px] w-full min-w-0">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={bars} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke={theme.grid} vertical={false} />
+                <XAxis
+                  dataKey="label"
+                  tick={{ fontSize: 11, fill: theme.tick }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  width={36}
+                  domain={[0, 100]}
+                  tick={{ fontSize: 11, fill: theme.tick }}
+                  axisLine={false}
+                  tickLine={false}
+                  tickFormatter={(value) => `${value}%`}
+                />
+                <Tooltip
+                  cursor={{ fill: theme.cursor }}
+                  content={
+                    <ChartTooltipContent
+                      valueFormatter={(value) => `${value}%`}
+                    />
+                  }
+                />
+                <Bar
+                  dataKey="Success"
+                  fill={CHART_COLORS.primary}
+                  radius={[4, 4, 0, 0]}
+                  maxBarSize={28}
+                  className="cursor-pointer"
+                  onClick={(entry) => {
+                    const slug = (entry as { payload?: { slug?: string } }).payload?.slug;
+                    if (slug) open(slug, 'success');
+                  }}
+                />
+                <Bar
+                  dataKey="Return"
+                  fill={CHART_COLORS.accent}
+                  radius={[4, 4, 0, 0]}
+                  maxBarSize={28}
+                  className="cursor-pointer"
+                  onClick={(entry) => {
+                    const slug = (entry as { payload?: { slug?: string } }).payload?.slug;
+                    if (slug) open(slug, 'returned');
+                  }}
+                />
+                <Bar
+                  dataKey="Cancel"
+                  fill={CHART_COLORS.red}
+                  radius={[4, 4, 0, 0]}
+                  maxBarSize={28}
+                  className="cursor-pointer"
+                  onClick={(entry) => {
+                    const slug = (entry as { payload?: { slug?: string } }).payload?.slug;
+                    if (slug) open(slug, 'cancelled');
+                  }}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+          <ul className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+            <li className="flex items-center gap-1">
+              <span className="size-2 rounded-full" style={{ backgroundColor: CHART_COLORS.primary }} />
+              Success
+            </li>
+            <li className="flex items-center gap-1">
+              <span className="size-2 rounded-full" style={{ backgroundColor: CHART_COLORS.accent }} />
+              Return
+            </li>
+            <li className="flex items-center gap-1">
+              <span className="size-2 rounded-full" style={{ backgroundColor: CHART_COLORS.red }} />
+              Cancel
+            </li>
+          </ul>
+        </div>
       )}
     </DashboardChartFrame>
   );

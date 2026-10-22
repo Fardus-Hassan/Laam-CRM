@@ -192,8 +192,10 @@ export function sampleCourierOutcome(): OrderCourierOutcome {
         booked: 82,
         success: 61,
         returned: 11,
+        cancelled: 6,
         successPercent: 74.4,
         returnPercent: 13.4,
+        cancelPercent: 7.3,
       },
       {
         slug: 'carrybee',
@@ -201,8 +203,10 @@ export function sampleCourierOutcome(): OrderCourierOutcome {
         booked: 61,
         success: 44,
         returned: 9,
+        cancelled: 4,
         successPercent: 72.1,
         returnPercent: 14.8,
+        cancelPercent: 6.6,
       },
     ],
   };

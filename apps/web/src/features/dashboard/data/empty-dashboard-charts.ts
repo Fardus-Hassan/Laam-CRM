@@ -42,6 +42,7 @@ export const EMPTY_TREND_CHART: OrderTrendChart = {
   grain: 'day',
   total: 0,
   amount: 0,
+  submitted: 0,
   points: [],
 };
 

@@ -29,7 +29,7 @@ export function OrderAgentChart() {
   return (
     <DashboardChartFrame
       loading={data.status === 'loading'}
-      title="Agent rank"
+      title="Agent Leader Board"
       description="Who booked the most"
       compact
       className="h-full"

@@ -164,6 +164,8 @@ export const orderTrendPointSchema = z.object({
   label: z.string(),
   orders: z.number().int().nonnegative(),
   amount: z.number().nonnegative(),
+  /** Booked with a courier consignment that day. */
+  submitted: z.number().int().nonnegative().default(0),
 });
 export type OrderTrendPoint = z.infer<typeof orderTrendPointSchema>;
 
@@ -171,6 +173,7 @@ export const orderTrendChartSchema = z.object({
   grain: z.enum(['day', 'week']),
   total: z.number().int().nonnegative(),
   amount: z.number().nonnegative(),
+  submitted: z.number().int().nonnegative().default(0),
   points: z.array(orderTrendPointSchema),
   sample: z.boolean().optional(),
 });
@@ -343,8 +346,10 @@ export const orderCourierOutcomeRowSchema = z.object({
   booked: z.number().int().nonnegative(),
   success: z.number().int().nonnegative(),
   returned: z.number().int().nonnegative(),
+  cancelled: z.number().int().nonnegative().default(0),
   successPercent: z.number().nonnegative(),
   returnPercent: z.number().nonnegative(),
+  cancelPercent: z.number().nonnegative().default(0),
 });
 export type OrderCourierOutcomeRow = z.infer<typeof orderCourierOutcomeRowSchema>;
 
