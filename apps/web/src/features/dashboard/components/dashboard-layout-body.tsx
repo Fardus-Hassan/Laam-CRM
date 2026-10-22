@@ -3,7 +3,7 @@
 import type { DashboardTemplate } from '@laam/types';
 
 import { DashboardSkeleton } from '@/features/dashboard/components/dashboard-skeleton';
-import { spanClassForWidget } from '@/features/dashboard/config/dashboard-widget-spans';
+import { spanClassForWidget, filledRowSpans } from '@/features/dashboard/config/dashboard-widget-spans';
 import { DashboardWidgetScope } from '@/features/dashboard/providers/dashboard-date-provider';
 import {
   useDashboardLayoutGate,
@@ -38,17 +38,19 @@ export function DashboardLayoutBody({
     return <DashboardSkeleton />;
   }
 
+  const placed = widgets.filter((item) => slots[item.id] != null);
+  const spans = filledRowSpans(placed);
+
   return (
     <div className={cn(gridClassName, className)}>
-      {widgets.map((item) => {
+      {placed.map((item) => {
         const node = slots[item.id];
-        if (node == null) return null;
         return (
           <div
             key={item.id}
             className={cn(
               'min-w-0',
-              spanClassForWidget(template, item.id, item.w),
+              spanClassForWidget(template, item.id, spans.get(item.id)),
             )}
           >
             <DashboardWidgetScope widgetId={item.id}>

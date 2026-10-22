@@ -214,7 +214,7 @@ export const LIVE_DASHBOARD_WIDGETS = [
   },
   {
     id: 'order-agents',
-    label: 'Agent rank',
+    label: 'Agent Leader Board',
     description: 'Who booked the most',
     kind: 'list' as const,
     defaultW: 12,

@@ -19,24 +19,30 @@ import { ChartTooltipContent } from '@/components/charts/chart-tooltip';
 import { useChartTheme } from '@/components/charts/use-chart-theme';
 import { useIsMobile } from '@/hooks/use-mobile';
 
+type ComboPoint = DualAxisPoint & { bar2?: number };
+
 type DualAxisComboChartProps = {
-  data: DualAxisPoint[];
+  data: ComboPoint[];
   barLabel: string;
   lineLabel: string;
+  bar2Label?: string;
   barFormatter?: (value: number) => string;
   lineFormatter?: (value: number) => string;
+  bar2Formatter?: (value: number) => string;
   className?: string;
   heightClassName?: string;
   showLegend?: boolean;
-  onPointClick?: (point: DualAxisPoint) => void;
+  onPointClick?: (point: ComboPoint) => void;
 };
 
 export function DualAxisComboChart({
   data,
   barLabel,
   lineLabel,
+  bar2Label,
   barFormatter = (value) => formatCompactNumber(value),
   lineFormatter = (value) => formatCompactNumber(value),
+  bar2Formatter = (value) => formatCompactNumber(value),
   className,
   heightClassName = 'h-[220px] w-full sm:h-[240px]',
   showLegend = true,
@@ -99,9 +105,8 @@ export function DualAxisComboChart({
               content={
                 <ChartTooltipContent
                   valueFormatter={(value, name) => {
-                    if (name === lineLabel) {
-                      return lineFormatter(value);
-                    }
+                    if (name === lineLabel) return lineFormatter(value);
+                    if (bar2Label && name === bar2Label) return bar2Formatter(value);
                     return barFormatter(value);
                   }}
                 />
@@ -113,8 +118,18 @@ export function DualAxisComboChart({
               name={barLabel}
               fill={CHART_COLORS.primary}
               radius={[4, 4, 0, 0]}
-              maxBarSize={isMobile ? 22 : 32}
+              maxBarSize={isMobile ? 18 : 28}
             />
+            {bar2Label ? (
+              <Bar
+                yAxisId="left"
+                dataKey="bar2"
+                name={bar2Label}
+                fill={CHART_COLORS.blue}
+                radius={[4, 4, 0, 0]}
+                maxBarSize={isMobile ? 18 : 28}
+              />
+            ) : null}
             <Line
               yAxisId="right"
               type="monotone"
@@ -144,6 +159,15 @@ export function DualAxisComboChart({
             />
             <span className="text-muted-foreground">{lineLabel}</span>
           </li>
+          {bar2Label ? (
+            <li className="flex items-center gap-1.5">
+              <span
+                className="size-2.5 rounded-full"
+                style={{ backgroundColor: CHART_COLORS.blue }}
+              />
+              <span className="text-muted-foreground">{bar2Label}</span>
+            </li>
+          ) : null}
         </ul>
       ) : null}
     </div>

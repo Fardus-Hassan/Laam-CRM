@@ -87,8 +87,8 @@ describe('OrderStatusChartService', () => {
 
   it('fills every day in the range for the trend', async () => {
     const findMany = jest.fn(async () => [
-      { createdAt: new Date('2026-10-02T10:00:00+06:00'), amount: 100 },
-      { createdAt: new Date('2026-10-02T18:00:00+06:00'), amount: 50 },
+      { createdAt: new Date('2026-10-02T10:00:00+06:00'), amount: 100, courierConsignmentId: 'CN-1' },
+      { createdAt: new Date('2026-10-02T18:00:00+06:00'), amount: 50, courierConsignmentId: null },
     ]);
     const prisma = { order: { groupBy: jest.fn(), findMany } };
     const service = new OrderStatusChartService(prisma as never, {
@@ -102,8 +102,10 @@ describe('OrderStatusChartService', () => {
       '2026-10-03',
     ]);
     expect(result.points[1]?.orders).toBe(2);
+    expect(result.points[1]?.submitted).toBe(1);
     expect(result.points[0]?.orders).toBe(0);
     expect(result.total).toBe(2);
+    expect(result.submitted).toBe(1);
     expect(findMany).toHaveBeenCalled();
   });
 
@@ -229,6 +231,7 @@ describe('OrderStatusChartService', () => {
     const findMany = jest.fn(async () => [
       { courierProvider: 'pathao', status: 'delivered' },
       { courierProvider: 'pathao', status: 'returned' },
+      { courierProvider: 'pathao', status: 'cancelled' },
       { courierProvider: 'carrybee', status: 'completed' },
     ]);
     const prisma = { order: { groupBy: jest.fn(), findMany } };
@@ -248,6 +251,8 @@ describe('OrderStatusChartService', () => {
     expect(result.rows[0]?.slug).toBe('pathao');
     expect(result.rows[0]?.success).toBe(1);
     expect(result.rows[0]?.returned).toBe(1);
+    expect(result.rows[0]?.cancelled).toBe(1);
+    expect(result.rows[0]?.cancelPercent).toBe(33.3);
     expect(result.rows[1]?.slug).toBe('carrybee');
     expect(result.rows[1]?.success).toBe(1);
   });

@@ -37,12 +37,14 @@ export function sampleOrderTrendChart(storeIds: string[]): OrderTrendChart {
   const points = counts.map((count, index) => {
     const day = addDays(endIso, index - (counts.length - 1));
     const orders = Math.max(1, Math.round(count * factor));
+    const submitted = Math.max(0, Math.round(orders * 0.7));
     return {
       from: day,
       to: day,
       label: labelFor(day),
       orders,
       amount: orders * 4200,
+      submitted,
     };
   });
   return {
@@ -50,6 +52,7 @@ export function sampleOrderTrendChart(storeIds: string[]): OrderTrendChart {
     grain: 'day',
     total: points.reduce((sum, row) => sum + row.orders, 0),
     amount: points.reduce((sum, row) => sum + row.amount, 0),
+    submitted: points.reduce((sum, row) => sum + row.submitted, 0),
     points,
   };
 }

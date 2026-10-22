@@ -300,16 +300,20 @@ export class OrderStatusChartService {
     const grain: OrderTrendChart['grain'] = days.length > 31 ? 'week' : 'day';
     const orders = await this.prisma.order.findMany({
       where,
-      select: { createdAt: true, amount: true },
+      select: { createdAt: true, amount: true, courierConsignmentId: true },
     });
 
-    const buckets = new Map<string, { orders: number; amount: number }>();
+    const buckets = new Map<
+      string,
+      { orders: number; amount: number; submitted: number }
+    >();
     for (const order of orders) {
       const day = dhakaIsoDate(order.createdAt);
       const key = grain === 'week' ? mondayOf(day) : day;
-      const hit = buckets.get(key) ?? { orders: 0, amount: 0 };
+      const hit = buckets.get(key) ?? { orders: 0, amount: 0, submitted: 0 };
       hit.orders += 1;
       hit.amount += Number(order.amount ?? 0);
+      if (order.courierConsignmentId?.trim()) hit.submitted += 1;
       buckets.set(key, hit);
     }
 
@@ -317,7 +321,7 @@ export class OrderStatusChartService {
       grain === 'week' ? weekStartsInRange(from, to) : days;
     const points = keys.map((start) => {
       const end = grain === 'week' ? minIso(addIsoDays(start, 6), to) : start;
-      const hit = buckets.get(start) ?? { orders: 0, amount: 0 };
+      const hit = buckets.get(start) ?? { orders: 0, amount: 0, submitted: 0 };
       return {
         from: grain === 'week' && start < from ? from : start,
         to: end,
@@ -327,6 +331,7 @@ export class OrderStatusChartService {
             : formatDayLabel(start),
         orders: hit.orders,
         amount: Math.round(hit.amount),
+        submitted: hit.submitted,
       };
     });
 
@@ -334,6 +339,7 @@ export class OrderStatusChartService {
       grain,
       total: points.reduce((sum, row) => sum + row.orders, 0),
       amount: points.reduce((sum, row) => sum + row.amount, 0),
+      submitted: points.reduce((sum, row) => sum + row.submitted, 0),
       points,
     };
   }
@@ -1024,6 +1030,7 @@ export class OrderStatusChartService {
       booked: 0,
       success: 0,
       returned: 0,
+      cancelled: 0,
     };
     const byProvider: Record<string, typeof empty> = {
       pathao: { ...empty },
@@ -1036,6 +1043,7 @@ export class OrderStatusChartService {
       bucket.booked += 1;
       const outcome = outcomeBucket(row.status);
       if (outcome === 'returned') bucket.returned += 1;
+      else if (outcome === 'cancelled') bucket.cancelled += 1;
       else if (isSuccessStatus(row.status, bySlug.get(row.status) === true)) {
         bucket.success += 1;
       }
@@ -1055,12 +1063,10 @@ export class OrderStatusChartService {
             booked: hit.booked,
             success: hit.success,
             returned: hit.returned,
-            successPercent: hit.booked
-              ? Math.round((hit.success / hit.booked) * 1000) / 10
-              : 0,
-            returnPercent: hit.booked
-              ? Math.round((hit.returned / hit.booked) * 1000) / 10
-              : 0,
+            cancelled: hit.cancelled,
+            successPercent: sharePercent(hit.success, hit.booked),
+            returnPercent: sharePercent(hit.returned, hit.booked),
+            cancelPercent: sharePercent(hit.cancelled, hit.booked),
           };
         }),
     };
@@ -1827,6 +1833,11 @@ export function outcomeBucket(status: string): 'cancelled' | 'returned' | 'other
   if (key.includes('cancel')) return 'cancelled';
   if (/(return|rts|refund)/.test(key)) return 'returned';
   return 'other';
+}
+
+function sharePercent(part: number, whole: number): number {
+  if (!whole) return 0;
+  return Math.round((part / whole) * 1000) / 10;
 }
 
 const MONTHS = [
