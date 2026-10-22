@@ -4,6 +4,7 @@ import {
   wooAutoSyncConfig,
   wooAutoSyncProgress,
   wooFastWindowStart,
+  wooReconcileHourStart,
   wooReconcileWindowStart,
 } from './woo-auto-sync.util';
 import { wooModifiedGmt } from './incomplete-orders.service';
@@ -58,6 +59,12 @@ describe('woo sync windows', () => {
 
   it('reconcile covers the same 3 days as the manual button', () => {
     expect(wooReconcileWindowStart(now).getTime()).toBe(now - WOO_SYNC_LOOKBACK_MS);
+  });
+
+  it('treats the first success of each hour as the reconcile slot', () => {
+    const hour = Date.UTC(2026, 8, 29, 12, 0, 0);
+    expect(wooReconcileHourStart(hour).getTime()).toBe(hour);
+    expect(wooReconcileHourStart(hour + 59 * 60_000).getTime()).toBe(hour);
   });
 });
 

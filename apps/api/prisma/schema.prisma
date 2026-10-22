@@ -728,10 +728,9 @@ model WebsiteStore {
   credentialsEnc   String?
   lastIngestAt     DateTime?
   lastError        String?
-  /// Background Woo REST sync (missed-webhook safety net): last successful quick run.
+  /// Background Woo REST sync (missed-webhook safety net): last successful run.
+  /// The first success in each hour is the 3-day reconcile; later ones are the short pull.
   lastAutoSyncAt     DateTime?
-  /// Last successful 3-day reconcile. Separate from the 5-minute pull.
-  lastAutoReconcileAt DateTime?
   /// Cross-instance claim — only one API replica syncs a store at a time.
   autoSyncLeaseUntil DateTime?
   lastAutoSyncError  String?
