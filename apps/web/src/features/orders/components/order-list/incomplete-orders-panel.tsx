@@ -279,7 +279,7 @@ export function IncompleteOrdersPanel({
                   ? 'Auto-sync off'
                   : autoSync.lastError
                     ? `Auto-sync failing: ${autoSync.lastError}`
-                    : `Auto-sync every ${autoSync.intervalMinutes} min${
+                    : `Auto-sync every ${autoSync.intervalMinutes} min · full check hourly${
                         autoSync.lastRunAt
                           ? ` · last ${minutesAgo(autoSync.lastRunAt)}`
                           : ''

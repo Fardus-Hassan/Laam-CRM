@@ -1,11 +1,10 @@
 import {
-  WOO_AUTO_SYNC_FIRST_LOOKBACK_MS,
-  WOO_AUTO_SYNC_MAX_LOOKBACK_MS,
-  WOO_AUTO_SYNC_MIN_LOOKBACK_MS,
-  WOO_AUTO_SYNC_OVERLAP_MS,
+  WOO_FAST_SYNC_LOOKBACK_MS,
+  WOO_SYNC_LOOKBACK_MS,
   wooAutoSyncConfig,
   wooAutoSyncProgress,
-  wooAutoSyncWindowStart,
+  wooFastWindowStart,
+  wooReconcileWindowStart,
 } from './woo-auto-sync.util';
 import { wooModifiedGmt } from './incomplete-orders.service';
 
@@ -50,28 +49,15 @@ describe('wooModifiedGmt', () => {
   });
 });
 
-describe('wooAutoSyncWindowStart', () => {
+describe('woo sync windows', () => {
   const now = Date.UTC(2026, 8, 29, 12, 0, 0);
 
-  it('looks back a full day for a store that never synced', () => {
-    expect(wooAutoSyncWindowStart(null, now).getTime()).toBe(now - WOO_AUTO_SYNC_FIRST_LOOKBACK_MS);
+  it('quick pull covers the last 2 hours so one miss is retried', () => {
+    expect(wooFastWindowStart(now).getTime()).toBe(now - WOO_FAST_SYNC_LOOKBACK_MS);
   });
 
-  it('never looks back less than the minimum window', () => {
-    const last = new Date(now - 5 * 60_000);
-    expect(wooAutoSyncWindowStart(last, now).getTime()).toBe(now - WOO_AUTO_SYNC_MIN_LOOKBACK_MS);
-  });
-
-  it('covers an outage since the last success, with overlap', () => {
-    const last = new Date(now - 6 * 60 * 60_000);
-    expect(wooAutoSyncWindowStart(last, now).getTime()).toBe(
-      last.getTime() - WOO_AUTO_SYNC_OVERLAP_MS,
-    );
-  });
-
-  it('caps very old gaps at the maximum window', () => {
-    const last = new Date(now - 30 * 24 * 60 * 60_000);
-    expect(wooAutoSyncWindowStart(last, now).getTime()).toBe(now - WOO_AUTO_SYNC_MAX_LOOKBACK_MS);
+  it('reconcile covers the same 3 days as the manual button', () => {
+    expect(wooReconcileWindowStart(now).getTime()).toBe(now - WOO_SYNC_LOOKBACK_MS);
   });
 });
 
