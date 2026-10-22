@@ -58,3 +58,11 @@ export function wooFastWindowStart(now = Date.now()): Date {
 export function wooReconcileWindowStart(now = Date.now()): Date {
   return new Date(now - WOO_SYNC_LOOKBACK_MS);
 }
+
+/**
+ * Start of the current clock hour. The first successful auto run in this hour
+ * is the 3-day reconcile. Stored on `lastAutoSyncAt`, so no extra column.
+ */
+export function wooReconcileHourStart(now = Date.now()): Date {
+  return new Date(Math.floor(now / WOO_RECONCILE_INTERVAL_MS) * WOO_RECONCILE_INTERVAL_MS);
+}

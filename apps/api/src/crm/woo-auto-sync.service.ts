@@ -8,9 +8,9 @@ import {
   WOO_AUTO_SYNC_MAX_PAGES,
   WOO_AUTO_SYNC_TICK_MS,
   WOO_FAST_SYNC_MAX_PAGES,
-  WOO_RECONCILE_INTERVAL_MS,
   wooAutoSyncConfig,
   wooFastWindowStart,
+  wooReconcileHourStart,
   wooReconcileWindowStart,
 } from './woo-auto-sync.util';
 
@@ -66,7 +66,7 @@ export class WooAutoSyncService implements OnModuleInit, OnModuleDestroy {
         try {
           const reconciled = await this.runStore(target, {
             kind: 'reconcile',
-            dueBefore: new Date(Date.now() - WOO_RECONCILE_INTERVAL_MS + 5_000),
+            dueBefore: wooReconcileHourStart(),
             modifiedAfter: wooReconcileWindowStart(),
             maxPages: WOO_AUTO_SYNC_MAX_PAGES,
             backoffMs: intervalMs,
@@ -106,7 +106,7 @@ export class WooAutoSyncService implements OnModuleInit, OnModuleDestroy {
     const startedAt = new Date();
     const due =
       pass.kind === 'reconcile'
-        ? [{ lastAutoReconcileAt: null }, { lastAutoReconcileAt: { lte: pass.dueBefore } }]
+        ? [{ lastAutoSyncAt: null }, { lastAutoSyncAt: { lt: pass.dueBefore } }]
         : [{ lastAutoSyncAt: null }, { lastAutoSyncAt: { lte: pass.dueBefore } }];
 
     const claimed = await this.prisma.websiteStore.updateMany({
@@ -153,7 +153,6 @@ export class WooAutoSyncService implements OnModuleInit, OnModuleDestroy {
         autoSyncLeaseUntil: null,
         lastAutoSyncAt: startedAt,
         lastAutoSyncError: null,
-        ...(pass.kind === 'reconcile' ? { lastAutoReconcileAt: startedAt } : {}),
       },
     });
     if (summary.created || summary.failed || pass.kind === 'reconcile') {
