@@ -72,6 +72,9 @@ export function IncompleteOrdersPanel({
   const [reportError, setReportError] = React.useState<string | null>(null);
   const [syncStatus, setSyncStatus] =
     React.useState<IncompleteSyncStatus | null>(null);
+  const [syncStatusError, setSyncStatusError] = React.useState<string | null>(
+    null,
+  );
   const [syncing, setSyncing] = React.useState(false);
   const { can } = usePermissions();
 
@@ -104,8 +107,14 @@ export function IncompleteOrdersPanel({
     if (!useHttpApi) return;
     incompleteOrdersApi
       .getSyncStatus()
-      .then(setSyncStatus)
-      .catch(() => setSyncStatus(null));
+      .then((next) => {
+        setSyncStatus(next);
+        setSyncStatusError(null);
+      })
+      .catch((error: unknown) => {
+        setSyncStatus(null);
+        setSyncStatusError(errorMessage(error, 'Could not check Woo sync.'));
+      });
   }, []);
 
   React.useEffect(() => {
@@ -166,15 +175,17 @@ export function IncompleteOrdersPanel({
   }
 
   const allowed = can('orders.create');
-  const canSync =
-    allowed && useHttpApi && (syncStatus?.syncableStores ?? 0) > 0;
+  const keysMissing = syncStatus !== null && syncStatus.syncableStores === 0;
+  const canSync = allowed && useHttpApi && !keysMissing;
   const syncHint = !useHttpApi
     ? 'Sync needs the live API.'
     : !allowed
       ? 'You need order create permission to sync.'
-      : syncStatus && syncStatus.syncableStores === 0
+      : keysMissing
         ? 'Woo REST API keys not set yet.'
-        : undefined;
+        : syncStatusError
+          ? syncStatusError
+          : undefined;
   const showSetupLink =
     useHttpApi &&
     allowed &&
