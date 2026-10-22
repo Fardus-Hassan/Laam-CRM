@@ -27,6 +27,8 @@ import { PrismaService } from '../prisma/prisma.service';
 type SavedLayout = {
   widgets: DashboardLayout['widgets'];
   updatedAt?: string;
+  /** 2 = saved after the default-visible change. Missing means an older default. */
+  layoutVersion?: number;
 };
 
 type OrgSettingsJson = Record<string, unknown> & {
@@ -81,6 +83,7 @@ export class DashboardLayoutService {
 
     const layout = mergeDashboardLayout(scope.template, saved?.widgets, {
       updatedAt: saved?.updatedAt,
+      migrateLegacy: (saved?.layoutVersion ?? 0) < 2,
     });
 
     if (!saved?.widgets?.length) {
@@ -130,6 +133,7 @@ export class DashboardLayoutService {
       nextByRoleId[scope.layoutKey] = {
         widgets: merged.widgets,
         updatedAt,
+        layoutVersion: 2,
       };
     }
 
@@ -142,6 +146,7 @@ export class DashboardLayoutService {
         [scope.template]: {
           widgets: merged.widgets,
           updatedAt,
+          layoutVersion: 2,
         },
       },
     };

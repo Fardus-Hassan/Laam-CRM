@@ -26,13 +26,17 @@ export function CourierFloorCard() {
   const [data, setData] = React.useState<CourierFloor>(EMPTY_COURIER_FLOOR);
   const [showSample, setShowSample] = React.useState(false);
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!env.useApi) {
+      setLoading(false);
       setData(SAMPLE);
       setShowSample(true);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     courierApi
       .getFloor({ signal: controller.signal })
       .then((payload) => {
@@ -46,7 +50,10 @@ export function CourierFloorCard() {
           setData(EMPTY_COURIER_FLOOR);
           setShowSample(false);
         }
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, []);
 
@@ -59,6 +66,7 @@ export function CourierFloorCard() {
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="Courier floor"
       description={
         data.readyCount

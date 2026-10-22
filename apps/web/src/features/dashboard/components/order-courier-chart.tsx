@@ -19,6 +19,7 @@ export function OrderCourierChart() {
 
   return (
     <DashboardChartFrame
+      loading={data.status === 'loading'}
       title="Courier coverage"
       description="Who is carrying these orders"
       compact

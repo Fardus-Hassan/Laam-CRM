@@ -99,16 +99,21 @@ export function useLowStockAlert() {
   const [state, setState] = React.useState<Snapshot>(
     snapshot ?? { count: 0, items: [], showSample: false },
   );
+  const [loading, setLoading] = React.useState(env.useApi && !snapshot);
 
   React.useEffect(() => {
     let cancelled = false;
+    if (!snapshot) setLoading(true);
     loadSnapshot().then((next) => {
-      if (!cancelled) setState(next);
+      if (!cancelled) {
+        setState(next);
+        setLoading(false);
+      }
     });
     return () => {
       cancelled = true;
     };
   }, []);
 
-  return state;
+  return { ...state, loading };
 }

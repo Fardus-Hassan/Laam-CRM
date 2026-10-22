@@ -76,12 +76,16 @@ export function NextCallsCard() {
   const [data, setData] = React.useState<NextCallsList>(EMPTY_NEXT_CALLS);
   const storeKey = storeIds.join(',');
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!env.useApi) {
+      setLoading(false);
       setData(SAMPLE);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     const params = new URLSearchParams();
     if (storeKey) params.set('websiteStoreIds', storeKey);
     const q = params.toString();
@@ -96,7 +100,10 @@ export function NextCallsCard() {
       })
       .catch(() => {
         if (!controller.signal.aborted) setData(EMPTY_NEXT_CALLS);
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, [storeKey]);
 
@@ -109,6 +116,7 @@ export function NextCallsCard() {
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="Next calls"
       description={
         total

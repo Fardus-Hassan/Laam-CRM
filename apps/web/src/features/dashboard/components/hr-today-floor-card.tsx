@@ -36,13 +36,17 @@ export function HrTodayFloorCard() {
   const [data, setData] = React.useState<AttendanceTodayAlerts>(EMPTY_TODAY_FLOOR);
   const [showSample, setShowSample] = React.useState(false);
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!env.useApi) {
+      setLoading(false);
       setData(SAMPLE);
       setShowSample(true);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     attendanceApi
       .todayAlerts({ signal: controller.signal })
       .then((payload) => {
@@ -57,6 +61,9 @@ export function HrTodayFloorCard() {
           setData(EMPTY_TODAY_FLOOR);
           setShowSample(false);
         }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
       });
     return () => {
       controller.abort();
@@ -79,6 +86,7 @@ export function HrTodayFloorCard() {
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="Today floor"
       description={
         expected

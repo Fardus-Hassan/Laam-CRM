@@ -30,14 +30,18 @@ export function IncompleteOrdersCard() {
   const to = isoRange?.to;
   const storeKey = storeIds.join(',');
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!from || !to) return;
     if (!env.useApi) {
+      setLoading(false);
       setReport({ ...sampleIncompleteReport(), from, to });
       setSample(true);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     const params = new URLSearchParams({ from, to });
     if (storeKey) params.set('websiteStoreIds', storeKey);
     apiRequest<unknown>(
@@ -54,7 +58,10 @@ export function IncompleteOrdersCard() {
         if (controller.signal.aborted) return;
         setReport(EMPTY_INCOMPLETE_REPORT);
         setSample(false);
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, [from, to, storeKey]);
 
@@ -73,6 +80,7 @@ export function IncompleteOrdersCard() {
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="Incomplete checkout"
       description="Never became a real order"
       compact

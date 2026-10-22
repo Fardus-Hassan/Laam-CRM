@@ -27,13 +27,17 @@ export function HrPayrollPeriodCard() {
     React.useState<PayrollPeriodSnapshot>(EMPTY_PAYROLL_PERIOD);
   const [showSample, setShowSample] = React.useState(false);
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!env.useApi) {
+      setLoading(false);
       setData(SAMPLE);
       setShowSample(true);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     payrollApi
       .currentPeriod({ signal: controller.signal })
       .then((payload) => {
@@ -47,7 +51,10 @@ export function HrPayrollPeriodCard() {
           setData(EMPTY_PAYROLL_PERIOD);
           setShowSample(false);
         }
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, []);
 
@@ -61,6 +68,7 @@ export function HrPayrollPeriodCard() {
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="Payroll period"
       description={data.yearMonth || 'This month'}
       compact

@@ -34,13 +34,17 @@ export function HrOffTodayCard() {
   const [data, setData] = React.useState<LeaveOffToday>(EMPTY_OFF_TODAY);
   const [showSample, setShowSample] = React.useState(false);
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!env.useApi) {
+      setLoading(false);
       setData(SAMPLE);
       setShowSample(true);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     leaveApi
       .offToday({ signal: controller.signal })
       .then((payload) => {
@@ -54,12 +58,16 @@ export function HrOffTodayCard() {
           setData(EMPTY_OFF_TODAY);
           setShowSample(false);
         }
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, []);
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="Off today"
       description={
         data.holidayName

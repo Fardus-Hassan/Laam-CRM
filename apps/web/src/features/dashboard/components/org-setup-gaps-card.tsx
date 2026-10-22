@@ -33,13 +33,17 @@ export function OrgSetupGapsCard() {
   const [data, setData] = React.useState<OrgSetupGaps>(EMPTY_SETUP_GAPS);
   const [showSample, setShowSample] = React.useState(false);
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!env.useApi) {
+      setLoading(false);
       setData(SAMPLE);
       setShowSample(true);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     apiRequest<unknown>('/crm/settings/setup-gaps', {
       signal: controller.signal,
     })
@@ -54,12 +58,16 @@ export function OrgSetupGapsCard() {
           setData(EMPTY_SETUP_GAPS);
           setShowSample(false);
         }
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, []);
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="Setup gaps"
       description={
         data.gapCount

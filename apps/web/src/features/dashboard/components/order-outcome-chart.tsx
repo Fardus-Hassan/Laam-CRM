@@ -19,6 +19,7 @@ export function OrderOutcomeChart() {
 
   return (
     <DashboardChartFrame
+      loading={data.status === 'loading'}
       title="Cancel & return"
       description="Leak from the pipeline"
       compact

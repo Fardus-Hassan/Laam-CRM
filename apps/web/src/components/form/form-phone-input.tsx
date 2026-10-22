@@ -12,6 +12,8 @@ import { FormInput, type FormInputProps } from './form-input';
 type FormPhoneInputProps = Omit<FormInputProps, 'type'> & {
   showWhatsapp?: boolean;
   showSms?: boolean;
+  /** CRM gateway send. Without this, the SMS button is hidden (no device SMS app). */
+  onSms?: () => void;
   showCall?: boolean;
   showCopy?: boolean;
   dialPrefix?: string;
@@ -50,6 +52,7 @@ export function FormPhoneInput({
   value,
   showWhatsapp = true,
   showSms = true,
+  onSms,
   showCall = true,
   showCopy = true,
   dialPrefix = '88',
@@ -70,14 +73,6 @@ export function FormPhoneInput({
     }
 
     window.open(`https://wa.me/${normalized}`, '_blank', 'noopener,noreferrer');
-  }
-
-  function openSms() {
-    if (!hasPhone) {
-      return;
-    }
-
-    window.open(`sms:${phone}`, '_self');
   }
 
   function openCall() {
@@ -114,13 +109,13 @@ export function FormPhoneInput({
           <Copy className="size-3" />
         </Button>
       ) : null}
-      {showSms ? (
+      {showSms && onSms ? (
         <Button
           type="button"
           variant="outline"
           className={actionBtnClass}
           disabled={actionsDisabled}
-          onClick={openSms}
+          onClick={onSms}
           aria-label="SMS"
         >
           <MessageSquare className="size-3" />
@@ -153,7 +148,7 @@ export function FormPhoneInput({
     </>
   );
 
-  const hasActions = showCopy || showSms || showCall || showWhatsapp;
+  const hasActions = showCopy || (showSms && Boolean(onSms)) || showCall || showWhatsapp;
 
   // Read-only display: size-to-content text (inputs clip and ignore value width).
   const phoneField = readOnly ? (

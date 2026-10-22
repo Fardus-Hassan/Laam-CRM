@@ -47,13 +47,17 @@ export function HrCorrectionQueueCard() {
     React.useState<AttendanceCorrectionQueue>(EMPTY_CORRECTION_QUEUE);
   const [showSample, setShowSample] = React.useState(false);
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!env.useApi) {
+      setLoading(false);
       setData(SAMPLE);
       setShowSample(true);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     attendanceApi
       .correctionQueue({ signal: controller.signal })
       .then((payload) => {
@@ -67,7 +71,10 @@ export function HrCorrectionQueueCard() {
           setData(EMPTY_CORRECTION_QUEUE);
           setShowSample(false);
         }
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, []);
 
@@ -75,6 +82,7 @@ export function HrCorrectionQueueCard() {
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="Correction queue"
       description={
         data.pendingCount

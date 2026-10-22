@@ -32,12 +32,16 @@ export function TodayOutcomeCard() {
   const [data, setData] = React.useState<TodayOutcomeChart>(EMPTY_TODAY_OUTCOME);
   const storeKey = storeIds.join(',');
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!env.useApi) {
+      setLoading(false);
       setData(SAMPLE);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     const params = new URLSearchParams();
     if (storeKey) params.set('websiteStoreIds', storeKey);
     const q = params.toString();
@@ -52,7 +56,10 @@ export function TodayOutcomeCard() {
       })
       .catch(() => {
         if (!controller.signal.aborted) setData(EMPTY_TODAY_OUTCOME);
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, [storeKey]);
 
@@ -78,6 +85,7 @@ export function TodayOutcomeCard() {
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="Today outcome"
       description="Confirmed · cancelled · hold"
       compact

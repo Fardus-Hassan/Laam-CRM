@@ -35,13 +35,17 @@ export function OrderAgingChart() {
   const to = isoRange?.to;
   const storeKey = storeIds.join(',');
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!from || !to) return;
     if (!env.useApi) {
+      setLoading(false);
       setChart(sampleOrderAgingChart());
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     const params = new URLSearchParams({ from, to });
     if (storeKey) params.set('websiteStoreIds', storeKey);
     apiRequest<unknown>(
@@ -55,7 +59,10 @@ export function OrderAgingChart() {
       })
       .catch(() => {
         if (!controller.signal.aborted) setChart(EMPTY_AGING_CHART);
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, [from, to, storeKey]);
 
@@ -77,6 +84,7 @@ export function OrderAgingChart() {
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="Stuck in pipeline"
       description="No update on the order"
       compact

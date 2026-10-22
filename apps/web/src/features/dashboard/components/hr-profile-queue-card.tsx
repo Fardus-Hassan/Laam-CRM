@@ -36,13 +36,17 @@ export function HrProfileQueueCard() {
     React.useState<EmployeeProfileChangeQueue>(EMPTY_PROFILE_QUEUE);
   const [showSample, setShowSample] = React.useState(false);
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!env.useApi) {
+      setLoading(false);
       setData(SAMPLE);
       setShowSample(true);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     selfServiceApi
       .profileQueue({ signal: controller.signal })
       .then((payload) => {
@@ -56,12 +60,16 @@ export function HrProfileQueueCard() {
           setData(EMPTY_PROFILE_QUEUE);
           setShowSample(false);
         }
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, []);
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="Profile requests"
       description={
         data.pendingCount

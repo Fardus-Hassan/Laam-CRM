@@ -60,7 +60,11 @@ import { CourierIntegrationsService } from './courier-integrations.service';
 import { CourierPhoneHistoryController } from './courier-phone-history.controller';
 import { CourierPhoneHistoryService } from './courier-phone-history.service';
 import { NavBadgesController } from './nav-badges.controller';
-import { SmsSettingsController, OrderSmsController } from './sms.controller';
+import {
+  SmsSettingsController,
+  OrderSmsController,
+  CustomerSmsController,
+} from './sms.controller';
 import { SmsService } from './sms.service';
 import { OrderPaymentsService } from './order-payments.service';
 import { FailedOrdersService } from './failed-orders.service';
@@ -135,6 +139,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     PipelineController,
     OrdersController,
     OrderSmsController,
+    CustomerSmsController,
     PathaoCourierController,
     CarrybeeCourierController,
     CourierIntegrationsController,

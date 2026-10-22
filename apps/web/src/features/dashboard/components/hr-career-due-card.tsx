@@ -41,13 +41,17 @@ export function HrCareerDueCard() {
   const [data, setData] = React.useState<EmployeeCareerDueQueue>(EMPTY_CAREER_DUE);
   const [showSample, setShowSample] = React.useState(false);
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!env.useApi) {
+      setLoading(false);
       setData(SAMPLE);
       setShowSample(true);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     attendanceApi
       .careerDueQueue({ signal: controller.signal })
       .then((payload) => {
@@ -61,12 +65,16 @@ export function HrCareerDueCard() {
           setData(EMPTY_CAREER_DUE);
           setShowSample(false);
         }
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, []);
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="Career due"
       description={
         data.count ? `${data.count} review${data.count === 1 ? '' : 's'} in window` : 'Nothing due'

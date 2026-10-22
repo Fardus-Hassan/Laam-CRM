@@ -41,12 +41,16 @@ export function BookFailRetryCard() {
   );
   const storeKey = storeIds.join(',');
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!env.useApi) {
+      setLoading(false);
       setData(SAMPLE);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     const params = new URLSearchParams();
     if (storeKey) params.set('websiteStoreIds', storeKey);
     const q = params.toString();
@@ -61,7 +65,10 @@ export function BookFailRetryCard() {
       })
       .catch(() => {
         if (!controller.signal.aborted) setData(EMPTY_BOOK_FAIL_RETRY);
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, [storeKey]);
 
@@ -72,6 +79,7 @@ export function BookFailRetryCard() {
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="Retry book"
       description={
         data.count ? `${data.count} still unbooked` : 'No book failures'

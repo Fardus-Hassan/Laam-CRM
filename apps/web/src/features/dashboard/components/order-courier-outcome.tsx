@@ -30,13 +30,17 @@ export function OrderCourierOutcomeCard() {
   const to = isoRange?.to;
   const storeKey = storeIds.join(',');
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!from || !to) return;
     if (!env.useApi) {
+      setLoading(false);
       setChart(sampleCourierOutcome());
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     const params = new URLSearchParams({ from, to });
     if (storeKey) params.set('websiteStoreIds', storeKey);
     apiRequest<unknown>(
@@ -50,7 +54,10 @@ export function OrderCourierOutcomeCard() {
       })
       .catch(() => {
         if (!controller.signal.aborted) setChart(EMPTY_COURIER_OUTCOME);
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, [from, to, storeKey]);
 
@@ -72,6 +79,7 @@ export function OrderCourierOutcomeCard() {
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="Courier success"
       description="Delivered vs returned after book"
       compact

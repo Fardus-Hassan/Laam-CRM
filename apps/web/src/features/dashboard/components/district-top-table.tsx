@@ -53,14 +53,18 @@ export function DistrictTopTable() {
   const to = isoRange?.to;
   const storeKey = storeIds.join(',');
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!from || !to) return;
     if (!env.useApi) {
+      setLoading(false);
       setSales(SAMPLE);
       setSample(true);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     const params = new URLSearchParams({ from, to });
     if (storeKey) params.set('websiteStoreIds', storeKey);
     apiRequest<DistrictSales>(
@@ -75,7 +79,10 @@ export function DistrictTopTable() {
         if (controller.signal.aborted) return;
         setSales(EMPTY);
         setSample(false);
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, [from, to, storeKey]);
 
@@ -96,6 +103,7 @@ export function DistrictTopTable() {
 
   return (
     <DashboardCard
+      loading={loading}
       title="Top districts"
       description="Highest order value"
       compact

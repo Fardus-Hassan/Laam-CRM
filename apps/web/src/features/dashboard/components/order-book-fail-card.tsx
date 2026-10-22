@@ -30,13 +30,17 @@ export function OrderBookFailCard() {
   const to = isoRange?.to;
   const storeKey = storeIds.join(',');
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!from || !to) return;
     if (!env.useApi) {
+      setLoading(false);
       setChart(sampleBookFailChart());
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     const params = new URLSearchParams({ from, to });
     if (storeKey) params.set('websiteStoreIds', storeKey);
     apiRequest<unknown>(
@@ -50,7 +54,10 @@ export function OrderBookFailCard() {
       })
       .catch(() => {
         if (!controller.signal.aborted) setChart(EMPTY_BOOK_FAIL_CHART);
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, [from, to, storeKey]);
 
@@ -73,6 +80,7 @@ export function OrderBookFailCard() {
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="Book fail"
       description="Courier submit failed — retry"
       compact

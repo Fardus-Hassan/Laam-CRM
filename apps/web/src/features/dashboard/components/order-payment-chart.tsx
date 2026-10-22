@@ -19,6 +19,7 @@ export function OrderPaymentChart() {
 
   return (
     <DashboardChartFrame
+      loading={data.status === 'loading'}
       title="How they pay"
       description="COD vs collected money"
       compact

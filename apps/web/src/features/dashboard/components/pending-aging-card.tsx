@@ -57,12 +57,16 @@ export function PendingAgingCard() {
   const [data, setData] = React.useState<PendingAgingChart>(EMPTY_PENDING_AGING);
   const storeKey = storeIds.join(',');
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!env.useApi) {
+      setLoading(false);
       setData(SAMPLE);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     const params = new URLSearchParams();
     if (storeKey) params.set('websiteStoreIds', storeKey);
     const q = params.toString();
@@ -77,7 +81,10 @@ export function PendingAgingCard() {
       })
       .catch(() => {
         if (!controller.signal.aborted) setData(EMPTY_PENDING_AGING);
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, [storeKey]);
 
@@ -91,6 +98,7 @@ export function PendingAgingCard() {
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="Pending aging"
       description={`${data.stale + data.old} need a call · 2h+`}
       compact
