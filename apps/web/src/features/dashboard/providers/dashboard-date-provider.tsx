@@ -3,6 +3,7 @@
 import * as React from 'react';
 import type { DateRange } from 'react-day-picker';
 
+import { widgetDefaultDateRange } from '@/features/dashboard/lib/widget-default-dates';
 import {
   getDefaultDateRange,
   toISODateRange,
@@ -109,7 +110,11 @@ export function useDashboardDate() {
   }
   const widgetId = React.useContext(DashboardWidgetIdContext);
   const override = widgetId ? store.widgetOverrides[widgetId] : undefined;
-  const range = override?.range ?? store.range;
+  const presetRange = React.useMemo(
+    () => (widgetId ? widgetDefaultDateRange(widgetId) : null),
+    [widgetId],
+  );
+  const range = override?.range ?? presetRange ?? store.range;
   const websiteStoreIds = override?.websiteStoreIds ?? store.websiteStoreIds;
   const isoRange = React.useMemo(() => toISODateRange(range), [range]);
 

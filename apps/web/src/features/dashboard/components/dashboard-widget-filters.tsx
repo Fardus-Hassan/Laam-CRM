@@ -6,6 +6,7 @@ import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import { FormMultiSelect } from '@/components/form/form-multi-select';
 import { SAMPLE_WEBSITE_STORES } from '@/features/dashboard/data/sample-order-status-chart';
 import { widgetFilterCaps } from '@/features/dashboard/lib/dashboard-widget-filters';
+import { widgetDefaultDatePreset } from '@/features/dashboard/lib/widget-default-dates';
 import {
   useDashboardDate,
   useDashboardWidgetId,
@@ -44,6 +45,7 @@ export function DashboardWidgetFilters() {
   if (!caps) return null;
 
   const custom = dateOverridden || websiteOverridden;
+  const ownDateDefault = Boolean(widgetDefaultDatePreset(widgetId));
 
   return (
     <div className="flex flex-col items-end gap-1">
@@ -81,7 +83,7 @@ export function DashboardWidgetFilters() {
           className="text-[10px] font-medium text-primary hover:underline"
           onClick={clearWidgetFilters}
         >
-          Use dashboard filter
+          {ownDateDefault ? 'Reset' : 'Use dashboard filter'}
         </button>
       ) : null}
     </div>

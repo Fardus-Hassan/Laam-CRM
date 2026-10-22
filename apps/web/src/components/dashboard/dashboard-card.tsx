@@ -1,3 +1,5 @@
+import { Loader2 } from 'lucide-react';
+
 import { cn } from '@/lib/utils';
 import { Card, CardContent, CardDescription, CardTitle } from '@/components/ui/card';
 
@@ -10,6 +12,8 @@ type DashboardCardProps = {
   className?: string;
   contentClassName?: string;
   compact?: boolean;
+  /** Dims the body and shows a spinner. Header actions (filters) stay usable. */
+  loading?: boolean;
 };
 
 export function DashboardCard({
@@ -21,9 +25,13 @@ export function DashboardCard({
   className,
   contentClassName,
   compact,
+  loading = false,
 }: DashboardCardProps) {
   return (
-    <Card className={cn('@container h-fit w-full gap-0 py-0 shadow-none', className)}>
+    <Card
+      aria-busy={loading || undefined}
+      className={cn('@container h-fit w-full gap-0 py-0 shadow-none', className)}
+    >
       <div
         className={cn(
           'flex items-start justify-between gap-3 border-b',
@@ -46,11 +54,21 @@ export function DashboardCard({
       </div>
       <CardContent
         className={cn(
+          'relative',
           compact ? 'px-3 py-2 sm:px-4 sm:py-2.5' : 'px-3 py-3 sm:px-5 sm:py-3',
           contentClassName,
         )}
       >
-        {children}
+        <div className={cn(loading && 'pointer-events-none opacity-40')}>{children}</div>
+        {loading ? (
+          <div
+            role="status"
+            className="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-card/75"
+          >
+            <Loader2 className="size-4 animate-spin text-muted-foreground" />
+            <span className="text-xs font-medium text-muted-foreground">Loading</span>
+          </div>
+        ) : null}
         {footer}
       </CardContent>
     </Card>

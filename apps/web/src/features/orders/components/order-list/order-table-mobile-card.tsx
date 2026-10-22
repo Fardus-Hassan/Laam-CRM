@@ -47,6 +47,7 @@ type OrderTableMobileCardProps = {
   ctx: CrmRowContext<OrderListRow>;
   onNoteClick?: (row: OrderListRow) => void;
   onFollowUpSaved?: (orderId: string, followUpDueAt: string) => void;
+  onSmsClick?: (row: OrderListRow) => void;
 };
 
 export function OrderTableMobileCard({
@@ -54,6 +55,7 @@ export function OrderTableMobileCard({
   ctx,
   onNoteClick,
   onFollowUpSaved,
+  onSmsClick,
 }: OrderTableMobileCardProps) {
   const displayId = row.orderNumber.replace(/^ORD-/, '');
   const phoneDigits = row.customerPhone.replace(/\D/g, '');
@@ -211,6 +213,11 @@ export function OrderTableMobileCard({
                   value={row.customerPhone}
                   readOnly
                   layout="inline"
+                  showCopy
+                  showSms
+                  onSms={onSmsClick ? () => onSmsClick(row) : undefined}
+                  showCall
+                  showWhatsapp
                   className="pointer-events-auto h-8"
                 />
                 <OrderFollowUpControl

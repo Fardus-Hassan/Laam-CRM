@@ -21,6 +21,7 @@ export function OrderStatusChart() {
 
   return (
     <DashboardChartFrame
+      loading={data.status === 'loading'}
       title="Order Status"
       description="Where orders sit right now"
       compact

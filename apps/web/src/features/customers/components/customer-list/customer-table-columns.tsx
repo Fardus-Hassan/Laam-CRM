@@ -47,11 +47,13 @@ export function formatCustomerDateTime(value: string) {
 export function buildCustomerTableColumns(options?: {
   onNoteClick?: (row: CustomerListItem) => void;
   onFollowUpSaved?: (row: CustomerListItem, followUpDue: string) => void;
+  onSmsClick?: (row: CustomerListItem) => void;
   statusOptions?: CustomerSegmentCount[];
   onStatusChange?: (row: CustomerListItem, status: CustomerStatus) => void | Promise<void>;
 }): CrmColumnDef<CustomerListItem>[] {
   const onNoteClick = options?.onNoteClick;
   const onFollowUpSaved = options?.onFollowUpSaved;
+  const onSmsClick = options?.onSmsClick;
   const statusOptions = options?.statusOptions ?? [];
   const onStatusChange = options?.onStatusChange;
 
@@ -137,6 +139,7 @@ export function buildCustomerTableColumns(options?: {
                 layout="inline"
                 showCopy
                 showSms
+                onSms={onSmsClick ? () => onSmsClick(row.original) : undefined}
                 showCall
                 showWhatsapp
                 className="pointer-events-auto h-8"

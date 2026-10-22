@@ -9,6 +9,7 @@ import {
   CUSTOMER_TABLE_PINNED,
 } from '@/features/customers/components/customer-list/customer-table-columns';
 import { CustomerTableMobileCard } from '@/features/customers/components/customer-list/customer-table-mobile-card';
+import { CustomerSmsDialog } from '@/features/customers/components/shared/customer-sms-dialog';
 
 type CustomerDataTableProps = {
   rows: CustomerListItem[];
@@ -45,11 +46,13 @@ export function CustomerDataTable({
   statusOptions = [],
   onStatusChange,
 }: CustomerDataTableProps) {
+  const [smsCustomer, setSmsCustomer] = React.useState<CustomerListItem | null>(null);
   const columns = React.useMemo(
     () =>
       buildCustomerTableColumns({
         onNoteClick,
         onFollowUpSaved,
+        onSmsClick: setSmsCustomer,
         statusOptions,
         onStatusChange,
       }),
@@ -76,6 +79,7 @@ export function CustomerDataTable({
   );
 
   return (
+    <>
     <CrmDataTable
       columns={columns}
       data={rows}
@@ -97,5 +101,15 @@ export function CustomerDataTable({
       showPagination={showPagination}
       showToolbar={false}
     />
+    {smsCustomer ? (
+      <CustomerSmsDialog
+        open
+        onOpenChange={(open) => {
+          if (!open) setSmsCustomer(null);
+        }}
+        customer={smsCustomer}
+      />
+    ) : null}
+    </>
   );
 }

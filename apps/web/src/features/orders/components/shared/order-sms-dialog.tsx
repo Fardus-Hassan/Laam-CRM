@@ -17,33 +17,36 @@ import {
 } from '@/components/ui/dialog';
 import { orderSmsApi, smsSettingsApi } from '@/features/settings/api/sms-settings-api';
 
-type OrderSmsDialogProps = {
+type GatewaySmsDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  order: Pick<
-    OrderDetail,
-    'id' | 'orderNumber' | 'customerPhone' | 'customerName' | 'courierConsignmentId'
-  >;
+  title: string;
+  toPhone: string;
+  placeholders: Record<string, string>;
+  fallbackMessage: string;
+  onSend: (
+    message: string,
+    templateId?: string,
+  ) => Promise<{ message?: string; toPhone: string }>;
 };
 
-function applyPlaceholders(
-  template: string,
-  order: OrderSmsDialogProps['order'],
-  businessName = 'Laam',
-): string {
-  return template
-    .replaceAll('{customer_name}', order.customerName)
-    .replaceAll('{invoice_id}', order.orderNumber)
-    .replaceAll('{order_number}', order.orderNumber)
-    .replaceAll('{phone}', order.customerPhone)
-    .replaceAll('{business_name}', businessName)
-    .replaceAll('{courier_invoice}', order.courierConsignmentId ?? '')
-    .replaceAll('[customer_name]', order.customerName)
-    .replaceAll('[invoice_id]', order.orderNumber)
-    .replaceAll('[business_name]', businessName);
+function applyPlaceholders(template: string, placeholders: Record<string, string>) {
+  let out = template;
+  for (const [key, value] of Object.entries(placeholders)) {
+    out = out.replaceAll(`{${key}}`, value).replaceAll(`[${key}]`, value);
+  }
+  return out;
 }
 
-export function OrderSmsDialog({ open, onOpenChange, order }: OrderSmsDialogProps) {
+export function GatewaySmsDialog({
+  open,
+  onOpenChange,
+  title,
+  toPhone,
+  placeholders,
+  fallbackMessage,
+  onSend,
+}: GatewaySmsDialogProps) {
   const [templates, setTemplates] = React.useState<
     Array<{ id: string; label: string; message: string }>
   >([]);
@@ -63,26 +66,30 @@ export function OrderSmsDialog({ open, onOpenChange, order }: OrderSmsDialogProp
         const first = enabled[0];
         if (first) {
           setTemplateId(first.id);
-          setMessage(applyPlaceholders(first.message || '', order));
+          setMessage(applyPlaceholders(first.message || '', placeholders));
+        } else {
+          setTemplateId('');
+          setMessage(fallbackMessage);
         }
       })
       .catch(() => {
         if (!cancelled) {
           setTemplates([]);
-          setMessage(`Hi ${order.customerName}, regarding order ${order.orderNumber}.`);
+          setTemplateId('');
+          setMessage(fallbackMessage);
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [open, order]);
+  }, [open, placeholders, fallbackMessage]);
 
   React.useEffect(() => {
     if (!open || !templateId) return;
     const template = templates.find((t) => t.id === templateId);
     if (!template) return;
-    setMessage(applyPlaceholders(template.message || '', order));
-  }, [templateId, templates, open, order]);
+    setMessage(applyPlaceholders(template.message || '', placeholders));
+  }, [templateId, templates, open, placeholders]);
 
   async function handleSend() {
     if (!message.trim()) {
@@ -91,10 +98,7 @@ export function OrderSmsDialog({ open, onOpenChange, order }: OrderSmsDialogProp
     }
     setSending(true);
     try {
-      const result = await orderSmsApi.send(order.id, {
-        message: message.trim(),
-        templateId: templateId || undefined,
-      });
+      const result = await onSend(message.trim(), templateId || undefined);
       toast.success(result.message || `SMS sent to ${result.toPhone}`);
       onOpenChange(false);
     } catch (error) {
@@ -108,7 +112,7 @@ export function OrderSmsDialog({ open, onOpenChange, order }: OrderSmsDialogProp
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Send SMS — {order.orderNumber}</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <div className="space-y-3">
           {templates.length > 0 ? (
@@ -128,7 +132,7 @@ export function OrderSmsDialog({ open, onOpenChange, order }: OrderSmsDialogProp
             />
             <p className="mt-1 text-xs text-muted-foreground">Count: {message.length}</p>
           </FormField>
-          <p className="text-xs text-muted-foreground">To: {order.customerPhone}</p>
+          <p className="text-xs text-muted-foreground">To: {toPhone}</p>
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
@@ -144,5 +148,54 @@ export function OrderSmsDialog({ open, onOpenChange, order }: OrderSmsDialogProp
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+type OrderSmsTarget = Pick<
+  OrderDetail,
+  'id' | 'orderNumber' | 'customerPhone' | 'customerName' | 'courierConsignmentId'
+>;
+
+export function OrderSmsDialog({
+  open,
+  onOpenChange,
+  order,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  order: OrderSmsTarget;
+}) {
+  const placeholders = React.useMemo(
+    () => ({
+      customer_name: order.customerName,
+      invoice_id: order.orderNumber,
+      order_number: order.orderNumber,
+      phone: order.customerPhone,
+      business_name: 'Laam',
+      courier_invoice: order.courierConsignmentId ?? '',
+    }),
+    [
+      order.customerName,
+      order.orderNumber,
+      order.customerPhone,
+      order.courierConsignmentId,
+    ],
+  );
+
+  return (
+    <GatewaySmsDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={`Send SMS — ${order.orderNumber}`}
+      toPhone={order.customerPhone}
+      placeholders={placeholders}
+      fallbackMessage={`Hi ${order.customerName}, regarding order ${order.orderNumber}.`}
+      onSend={(message, templateId) =>
+        orderSmsApi.send(order.id, {
+          message,
+          templateId,
+        })
+      }
+    />
   );
 }

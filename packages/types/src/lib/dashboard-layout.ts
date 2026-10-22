@@ -8,12 +8,14 @@ import { userRoleSchema } from './roles.js';
 import {
   ALL_DASHBOARD_TEMPLATES,
   AGENT_DEFAULT_VISIBLE_IDS,
+  DEFAULT_DASHBOARD_VISIBLE_IDS,
   LIVE_DASHBOARD_WIDGETS,
   LIVE_DASHBOARD_WIDGET_ORDER,
 } from './dashboard-live-catalog.js';
 
 export {
   AGENT_DEFAULT_VISIBLE_IDS,
+  DEFAULT_DASHBOARD_VISIBLE_IDS,
   ALL_DASHBOARD_TEMPLATES,
   LIVE_DASHBOARD_WIDGETS,
   LIVE_DASHBOARD_WIDGET_ORDER,
@@ -120,6 +122,7 @@ export const orgDashboardLayoutsSettingsSchema = z.record(
   z.object({
     widgets: z.array(dashboardLayoutItemSchema),
     updatedAt: z.string().datetime().optional(),
+    layoutVersion: z.number().int().optional(),
   }),
 );
 export type OrgDashboardLayoutsSettings = z.infer<
@@ -132,6 +135,7 @@ export const orgDashboardLayoutsByRoleSchema = z.record(
   z.object({
     widgets: z.array(dashboardLayoutItemSchema),
     updatedAt: z.string().datetime().optional(),
+    layoutVersion: z.number().int().optional(),
   }),
 );
 export type OrgDashboardLayoutsByRole = z.infer<
@@ -144,6 +148,7 @@ export const orgDashboardLayoutsByRoleIdSchema = z.record(
   z.object({
     widgets: z.array(dashboardLayoutItemSchema),
     updatedAt: z.string().datetime().optional(),
+    layoutVersion: z.number().int().optional(),
   }),
 );
 export type OrgDashboardLayoutsByRoleId = z.infer<
@@ -176,7 +181,7 @@ export const DASHBOARD_WIDGET_CATALOG: readonly DashboardWidgetDef[] =
           ? item.templates
           : ALL_DASHBOARD_TEMPLATES),
       ],
-      defaultVisible: true,
+      defaultVisible: DEFAULT_DASHBOARD_VISIBLE_IDS.has(item.id),
       defaultW: item.defaultW,
     }),
   );
@@ -227,10 +232,7 @@ export function defaultLayoutForTemplate(
     seen.add(id);
     widgets.push({
       id: item.id,
-      visible:
-        template === 'agent'
-          ? AGENT_DEFAULT_VISIBLE_IDS.has(item.id)
-          : item.defaultVisible,
+      visible: item.defaultVisible,
       w: item.defaultW,
     });
   }
@@ -240,10 +242,7 @@ export function defaultLayoutForTemplate(
     if (seen.has(item.id)) continue;
     widgets.push({
       id: item.id,
-      visible:
-        template === 'agent'
-          ? AGENT_DEFAULT_VISIBLE_IDS.has(item.id)
-          : item.defaultVisible,
+      visible: item.defaultVisible,
       w: item.defaultW,
     });
   }
@@ -265,7 +264,7 @@ export function defaultLayoutForTemplate(
 export function mergeDashboardLayout(
   template: DashboardTemplate,
   saved: DashboardLayoutItem[] | null | undefined,
-  options?: { updatedAt?: string },
+  options?: { updatedAt?: string; migrateLegacy?: boolean },
 ): DashboardLayout {
   const catalog = catalogForTemplate(template);
   const byId = new Map(catalog.map((item) => [item.id, item]));
@@ -303,17 +302,22 @@ export function mergeDashboardLayout(
     };
   }
 
-  // Agent layouts that still have every live widget on are the old default.
-  if (
-    template === 'agent' &&
-    merged.length === catalog.length &&
-    merged.every((item) => item.visible)
-  ) {
-    return {
-      ...defaults,
-      source: 'default',
-      updatedAt: options?.updatedAt,
-    };
+  // Unversioned saves that still match an old default (every card on, or the
+  // previous agent set) pick up the new default. Versioned saves are kept.
+  if (options?.migrateLegacy) {
+    const visibleIds = merged.filter((item) => item.visible).map((item) => item.id);
+    const noneHidden = merged.every((item) => item.visible);
+    const legacyAgent =
+      template === 'agent' &&
+      visibleIds.length === AGENT_DEFAULT_VISIBLE_IDS.size &&
+      visibleIds.every((id) => AGENT_DEFAULT_VISIBLE_IDS.has(id));
+    if (noneHidden || legacyAgent) {
+      return {
+        ...defaults,
+        source: 'default',
+        updatedAt: options.updatedAt,
+      };
+    }
   }
 
   for (const item of defaults.widgets) {

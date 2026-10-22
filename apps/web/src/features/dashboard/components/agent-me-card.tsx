@@ -37,12 +37,16 @@ export function AgentMeCard() {
   const [data, setData] = React.useState<AgentMeSnapshot>(EMPTY_AGENT_ME);
   const storeKey = storeIds.join(',');
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!env.useApi) {
+      setLoading(false);
       setData(SAMPLE);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     const params = new URLSearchParams();
     if (storeKey) params.set('websiteStoreIds', storeKey);
     const q = params.toString();
@@ -57,7 +61,10 @@ export function AgentMeCard() {
       })
       .catch(() => {
         if (!controller.signal.aborted) setData(EMPTY_AGENT_ME);
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, [storeKey]);
 
@@ -83,6 +90,7 @@ export function AgentMeCard() {
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="My today"
       description="Orders vs yesterday · Calls due is overdue + due today"
       compact

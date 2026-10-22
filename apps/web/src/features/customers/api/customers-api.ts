@@ -6,6 +6,8 @@ import type {
   CustomerListResponse,
   CustomerStatus,
   MergeCustomersPayload,
+  SendCustomerSmsPayload,
+  SendSmsResult,
 } from '@laam/types';
 
 import {
@@ -59,6 +61,7 @@ export type CustomersApi = {
   backfillFromOrders: () => Promise<{ created: number; linked: number }>;
   findDuplicates: () => Promise<CustomerDuplicatesResponse>;
   mergeCustomers: (payload: MergeCustomersPayload) => Promise<CustomerDetail>;
+  sendSms: (id: string, payload: SendCustomerSmsPayload) => Promise<SendSmsResult>;
 };
 
 function buildCustomerQueryParams(query: CustomerListQuery): URLSearchParams {
@@ -185,6 +188,9 @@ export function createMockCustomersApi(): CustomersApi {
       if (!result) throw new Error('Merge failed');
       return result;
     },
+    async sendSms() {
+      throw new Error('SMS sends through the gateway when the API is on');
+    },
   };
 }
 
@@ -280,6 +286,14 @@ export function createHttpCustomersApi(): CustomersApi {
       const { apiRequest } = await import('@/lib/api/client');
       const { crmEndpoints } = await import('@/lib/api/endpoints');
       return apiRequest<CustomerDetail>(`${crmEndpoints.customers}/merge`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+    async sendSms(id, payload) {
+      const { apiRequest } = await import('@/lib/api/client');
+      const { crmEndpoints } = await import('@/lib/api/endpoints');
+      return apiRequest<SendSmsResult>(`${crmEndpoints.customers}/${encodeURIComponent(id)}/sms`, {
         method: 'POST',
         body: JSON.stringify(payload),
       });

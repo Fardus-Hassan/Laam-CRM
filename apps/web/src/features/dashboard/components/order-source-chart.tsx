@@ -23,6 +23,7 @@ export function OrderSourceChart() {
 
   return (
     <DashboardChartFrame
+      loading={data.status === 'loading'}
       title="Order Sources"
       description="Share of each source in this period"
       compact

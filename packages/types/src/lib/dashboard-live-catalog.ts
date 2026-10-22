@@ -337,7 +337,27 @@ export const LIVE_DASHBOARD_WIDGETS = [
 export const LIVE_DASHBOARD_WIDGET_ORDER: readonly string[] =
   LIVE_DASHBOARD_WIDGETS.map((item) => item.id);
 
-/** Agent default: own pipeline. Rest stay in catalog, hidden until layout on. */
+/**
+ * Cards on for a brand-new dashboard. Everything else stays in the catalog,
+ * hidden until someone turns it on in layout settings.
+ */
+export const DEFAULT_DASHBOARD_VISIBLE_IDS: ReadonlySet<string> = new Set([
+  'order-trend',
+  'order-status',
+  'order-source',
+  'order-courier',
+  'order-courier-outcome',
+  'order-outcome',
+  'incomplete-orders',
+  'order-repeat',
+  'order-agents',
+  'district-map',
+]);
+
+/**
+ * Previous agent default. Kept so a saved layout that is exactly this set
+ * is treated as "never customized" and picks up DEFAULT_DASHBOARD_VISIBLE_IDS.
+ */
 export const AGENT_DEFAULT_VISIBLE_IDS: ReadonlySet<string> = new Set([
   'agent-me',
   'agent-compare',

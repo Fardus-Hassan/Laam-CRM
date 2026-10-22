@@ -9,6 +9,7 @@ import {
   ORDER_TABLE_PINNED,
 } from '@/features/orders/components/order-list/order-table-columns';
 import { OrderTableMobileCard } from '@/features/orders/components/order-list/order-table-mobile-card';
+import { OrderSmsDialog } from '@/features/orders/components/shared/order-sms-dialog';
 
 type OrderDataTableProps = {
   rows: OrderListRow[];
@@ -51,8 +52,15 @@ export function OrderDataTable({
   onNoteClick,
   onFollowUpSaved,
 }: OrderDataTableProps) {
+  const [smsOrder, setSmsOrder] = React.useState<OrderListRow | null>(null);
+
   const columns = React.useMemo(
-    () => buildOrderTableColumns({ onNoteClick, onFollowUpSaved }),
+    () =>
+      buildOrderTableColumns({
+        onNoteClick,
+        onFollowUpSaved,
+        onSmsClick: setSmsOrder,
+      }),
     [onNoteClick, onFollowUpSaved],
   );
 
@@ -63,6 +71,7 @@ export function OrderDataTable({
         ctx={ctx}
         onNoteClick={onNoteClick}
         onFollowUpSaved={onFollowUpSaved}
+        onSmsClick={setSmsOrder}
       />
     ),
     [onNoteClick, onFollowUpSaved],
@@ -74,6 +83,7 @@ export function OrderDataTable({
   );
 
   return (
+    <>
     <CrmDataTable
       columns={columns}
       data={rows}
@@ -124,5 +134,15 @@ export function OrderDataTable({
         </div>
       )}
     />
+    {smsOrder ? (
+      <OrderSmsDialog
+        open
+        onOpenChange={(open) => {
+          if (!open) setSmsOrder(null);
+        }}
+        order={smsOrder}
+      />
+    ) : null}
+    </>
   );
 }

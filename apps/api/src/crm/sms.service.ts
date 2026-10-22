@@ -325,6 +325,42 @@ export class SmsService {
     });
   }
 
+  async sendToCustomer(
+    organizationId: string,
+    customerId: string,
+    message: string,
+    actor?: ActorLabel,
+  ): Promise<SendSmsResult> {
+    const customer = await this.prisma.customer.findFirst({
+      where: { id: customerId, organizationId },
+      select: { name: true, phone: true },
+    });
+    if (!customer) throw new NotFoundException('Customer not found');
+
+    const org = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { name: true },
+    });
+
+    const rendered = renderMessageTemplate(message, {
+      customer_name: customer.name,
+      phone: customer.phone,
+      business_name: org?.name ?? 'Laam',
+      invoice_id: '',
+      order_number: '',
+      courier_invoice: '',
+      courier_tracking: '',
+      reference_no: '',
+    });
+
+    return this.dispatch(organizationId, {
+      phone: customer.phone,
+      message: rendered,
+      orderId: null,
+      actor,
+    });
+  }
+
   async sendToOrder(
     organizationId: string,
     orderId: string,

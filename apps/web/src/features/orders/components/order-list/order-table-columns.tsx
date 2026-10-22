@@ -34,9 +34,11 @@ export { formatOrderDateTime } from '@/features/orders/components/order-list/ord
 export function buildOrderTableColumns(options?: {
   onNoteClick?: (row: OrderListRow) => void;
   onFollowUpSaved?: (orderId: string, followUpDueAt: string) => void;
+  onSmsClick?: (row: OrderListRow) => void;
 }): CrmColumnDef<OrderListRow>[] {
   const onNoteClick = options?.onNoteClick;
   const onFollowUpSaved = options?.onFollowUpSaved;
+  const onSmsClick = options?.onSmsClick;
   return [
     {
       id: 'status',
@@ -190,6 +192,7 @@ export function buildOrderTableColumns(options?: {
                 layout="inline"
                 showCopy
                 showSms
+                onSms={onSmsClick ? () => onSmsClick(row.original) : undefined}
                 showCall
                 showWhatsapp
                 className="pointer-events-auto h-8"

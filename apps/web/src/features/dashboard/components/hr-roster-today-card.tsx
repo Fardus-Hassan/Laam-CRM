@@ -52,13 +52,17 @@ export function HrRosterTodayCard() {
   const [data, setData] = React.useState<RosterTodayCoverage>(EMPTY_ROSTER_TODAY);
   const [showSample, setShowSample] = React.useState(false);
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!env.useApi) {
+      setLoading(false);
       setData(SAMPLE);
       setShowSample(true);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     rosterApi
       .todayCoverage(undefined, { signal: controller.signal })
       .then((payload) => {
@@ -72,7 +76,10 @@ export function HrRosterTodayCard() {
           setData(EMPTY_ROSTER_TODAY);
           setShowSample(false);
         }
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, []);
 
@@ -80,6 +87,7 @@ export function HrRosterTodayCard() {
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="Roster today"
       description={
         data.date

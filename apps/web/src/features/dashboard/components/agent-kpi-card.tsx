@@ -42,12 +42,16 @@ const METRIC_LABEL: Record<string, string> = {
 export function AgentKpiCard() {
   const [data, setData] = React.useState<AgentKpiSnapshot>(EMPTY_AGENT_KPI);
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!env.useApi) {
+      setLoading(false);
       setData(SAMPLE);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     apiRequest<unknown>(`${crmEndpoints.dashboard}/agent-kpi`, {
       signal: controller.signal,
     })
@@ -58,7 +62,10 @@ export function AgentKpiCard() {
       })
       .catch(() => {
         if (!controller.signal.aborted) setData(EMPTY_AGENT_KPI);
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, []);
 
@@ -69,6 +76,7 @@ export function AgentKpiCard() {
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="My KPI"
       description={data.planName ?? 'No incentive plan assigned'}
       compact

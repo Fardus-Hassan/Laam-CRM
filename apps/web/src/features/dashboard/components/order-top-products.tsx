@@ -29,13 +29,17 @@ export function OrderTopProductsCard() {
   const to = isoRange?.to;
   const storeKey = storeIds.join(',');
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!from || !to) return;
     if (!env.useApi) {
+      setLoading(false);
       setChart(sampleTopProducts());
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     const params = new URLSearchParams({ from, to });
     if (storeKey) params.set('websiteStoreIds', storeKey);
     apiRequest<unknown>(
@@ -49,7 +53,10 @@ export function OrderTopProductsCard() {
       })
       .catch(() => {
         if (!controller.signal.aborted) setChart(EMPTY_TOP_PRODUCTS);
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, [from, to, storeKey]);
 
@@ -71,6 +78,7 @@ export function OrderTopProductsCard() {
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="Top products"
       description="Units sold in this period"
       compact

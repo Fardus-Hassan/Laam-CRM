@@ -3,6 +3,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsObject, IsOptional } from 'class-validator';
 import {
   sendBulkOrderSmsPayloadSchema,
+  sendCustomerSmsPayloadSchema,
   sendOrderSmsPayloadSchema,
   sendSmsTestPayloadSchema,
   upsertSmsIntegrationPayloadSchema,
@@ -86,7 +87,7 @@ export class SmsSettingsController {
   }
 
   @Get('templates')
-  @RequirePermissions('settings.manage', 'orders.view')
+  @RequirePermissions('settings.manage', 'orders.view', 'companies.view')
   @ApiOperation({ summary: 'List SMS templates' })
   listTemplates(@CurrentUser() user: AuthUserPayload) {
     this.sms.requireOrg(user.organizationId);
@@ -135,6 +136,30 @@ export class OrderSmsController {
     this.sms.requireOrg(user.organizationId);
     const parsed = parseBody(sendOrderSmsPayloadSchema, body);
     return this.sms.sendToOrder(
+      user.organizationId!,
+      id,
+      parsed.message,
+      actorFromUser(user),
+    );
+  }
+}
+
+@ApiTags('CRM — Customer SMS')
+@Controller('crm/customers')
+export class CustomerSmsController {
+  constructor(private readonly sms: SmsService) {}
+
+  @Post(':id/sms')
+  @RequirePermissions('companies.view', 'companies.edit')
+  @ApiOperation({ summary: 'Send SMS to a customer phone via the org gateway' })
+  sendCustomerSms(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.sms.requireOrg(user.organizationId);
+    const parsed = parseBody(sendCustomerSmsPayloadSchema, body);
+    return this.sms.sendToCustomer(
       user.organizationId!,
       id,
       parsed.message,

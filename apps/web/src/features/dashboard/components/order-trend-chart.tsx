@@ -91,6 +91,7 @@ export function OrderTrendChart() {
 
   return (
     <DashboardCard
+      loading={status === 'loading'}
       title="Order trend"
       compact
       description={

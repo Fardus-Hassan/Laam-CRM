@@ -11,6 +11,7 @@ export function DashboardChartFrame({
   description,
   showSample,
   compact,
+  loading,
   children,
   className,
 }: {
@@ -18,6 +19,7 @@ export function DashboardChartFrame({
   description?: string;
   showSample?: boolean;
   compact?: boolean;
+  loading?: boolean;
   children: ReactNode;
   className?: string;
 }) {
@@ -26,6 +28,7 @@ export function DashboardChartFrame({
       title={title}
       description={description}
       compact={compact}
+      loading={loading}
       className={className}
       action={
         <WidgetFilterAction

@@ -26,13 +26,17 @@ export function OrderHoldChartWidget() {
   const to = isoRange?.to;
   const storeKey = storeIds.join(',');
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!from || !to) return;
     if (!env.useApi) {
+      setLoading(false);
       setChart(sampleOrderHoldChart());
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     const params = new URLSearchParams({ from, to });
     if (storeKey) params.set('websiteStoreIds', storeKey);
     apiRequest<unknown>(
@@ -46,7 +50,10 @@ export function OrderHoldChartWidget() {
       })
       .catch(() => {
         if (!controller.signal.aborted) setChart(EMPTY_HOLD_CHART);
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, [from, to, storeKey]);
 
@@ -71,6 +78,7 @@ export function OrderHoldChartWidget() {
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="On hold"
       description={`${formatNumber(chart.due)} due · ${formatCurrency(chart.amount, { compact: true })}`}
       compact

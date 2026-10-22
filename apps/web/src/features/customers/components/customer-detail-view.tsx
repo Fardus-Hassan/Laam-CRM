@@ -37,6 +37,7 @@ import { ordersApi } from '@/features/orders/api/orders-api';
 import { CustomerTimeline } from '@/features/customers/components/customer-timeline';
 import { CustomerFollowUpControl } from '@/features/customers/components/shared/customer-follow-up-control';
 import { CustomerStatusBadge } from '@/features/customers/components/shared/customer-status-badge';
+import { CustomerSmsDialog } from '@/features/customers/components/shared/customer-sms-dialog';
 import { CustomerStatusDialog } from '@/features/customers/components/shared/customer-status-dialog';
 import { formatCustomerDate } from '@/features/customers/components/customer-list/customer-table-columns';
 import { useCustomerDetailMutations } from '@/features/customers/hooks/use-customer-mutations';
@@ -64,6 +65,7 @@ export function CustomerDetailView({
   const [customer, setCustomer] = React.useState(initial);
   const [notesDraft, setNotesDraft] = React.useState(initial.notes ?? '');
   const [statusOpen, setStatusOpen] = React.useState(false);
+  const [smsOpen, setSmsOpen] = React.useState(false);
 
   const handleUpdated = React.useCallback(
     (updated: CustomerDetail) => {
@@ -123,7 +125,7 @@ export function CustomerDetailView({
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => window.open(`sms:${customer.phone}`, '_self')}
+            onClick={() => setSmsOpen(true)}
           >
             <MessageSquare className="size-4" />
             SMS
@@ -349,6 +351,11 @@ export function CustomerDetailView({
         </div>
       </div>
 
+      <CustomerSmsDialog
+        open={smsOpen}
+        onOpenChange={setSmsOpen}
+        customer={customer}
+      />
       <CustomerStatusDialog
         open={statusOpen}
         onOpenChange={setStatusOpen}

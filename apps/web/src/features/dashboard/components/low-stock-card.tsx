@@ -13,7 +13,7 @@ import { formatNumber } from '@/lib/format';
 export function LowStockCard() {
   const router = useRouter();
   const preview = useIsDashboardPreview();
-  const { count, items, showSample } = useLowStockAlert();
+  const { count, items, showSample, loading } = useLowStockAlert();
 
   function openList() {
     if (preview || showSample) return;
@@ -29,6 +29,7 @@ export function LowStockCard() {
   return (
     <Can permission="inventory.view">
       <DashboardChartFrame
+        loading={loading}
         title="Low stock"
         description={`${formatNumber(count)} SKU at or below reorder`}
         compact

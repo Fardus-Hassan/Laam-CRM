@@ -39,13 +39,17 @@ export function HrStaffPurchasesCard() {
     React.useState<StaffPurchaseQueue>(EMPTY_STAFF_PURCHASES);
   const [showSample, setShowSample] = React.useState(false);
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!env.useApi) {
+      setLoading(false);
       setData(SAMPLE);
       setShowSample(true);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     staffPurchasesApi
       .queue({ signal: controller.signal })
       .then((payload) => {
@@ -59,12 +63,16 @@ export function HrStaffPurchasesCard() {
           setData(EMPTY_STAFF_PURCHASES);
           setShowSample(false);
         }
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, []);
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="Staff purchases"
       description={
         data.pendingCount

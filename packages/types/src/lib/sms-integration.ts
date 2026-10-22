@@ -74,6 +74,10 @@ export const sendOrderSmsPayloadSchema = z.object({
 
 export type SendOrderSmsPayload = z.infer<typeof sendOrderSmsPayloadSchema>;
 
+export const sendCustomerSmsPayloadSchema = sendOrderSmsPayloadSchema;
+
+export type SendCustomerSmsPayload = z.infer<typeof sendCustomerSmsPayloadSchema>;
+
 export const sendBulkOrderSmsPayloadSchema = z.object({
   orderIds: z.array(z.string()).min(1),
   message: z.string().min(1).max(1000),

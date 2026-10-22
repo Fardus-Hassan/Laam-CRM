@@ -53,13 +53,17 @@ export function HrLeaveQueueCard() {
   const [data, setData] = React.useState<LeaveInboxQueue>(EMPTY_LEAVE_QUEUE);
   const [showSample, setShowSample] = React.useState(false);
 
+  const [loading, setLoading] = React.useState(env.useApi);
+
   React.useEffect(() => {
     if (!env.useApi) {
+      setLoading(false);
       setData(SAMPLE);
       setShowSample(true);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     leaveApi
       .inboxQueue({ signal: controller.signal })
       .then((payload) => {
@@ -73,7 +77,10 @@ export function HrLeaveQueueCard() {
           setData(EMPTY_LEAVE_QUEUE);
           setShowSample(false);
         }
-      });
+      })
+    .finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, []);
 
@@ -81,6 +88,7 @@ export function HrLeaveQueueCard() {
 
   return (
     <DashboardChartFrame
+      loading={loading}
       title="Leave queue"
       description={
         data.total
