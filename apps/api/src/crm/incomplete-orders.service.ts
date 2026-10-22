@@ -18,12 +18,11 @@ import { OrderRealtimeService } from './order-realtime.service';
 import { classifyWooStatus } from './website-order-mapper';
 import { WebsiteIntegrationsService, type WooSyncTarget } from './website-integrations.service';
 import { WebsiteOrdersIngestService } from './website-orders-ingest.service';
-import { wooAutoSyncConfig } from './woo-auto-sync.util';
+import { WOO_SYNC_LOOKBACK_MS, wooAutoSyncConfig } from './woo-auto-sync.util';
 
 const DHAKA_OFFSET = '+06:00';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_REPORT_DAYS = 366;
-const SYNC_LOOKBACK_DAYS = 3;
 const SYNC_PAGE_SIZE = 50;
 const SYNC_MAX_PAGES = 6;
 const SYNC_TIMEOUT_MS = 15_000;
@@ -237,7 +236,7 @@ export class IncompleteOrdersService {
     this.lastSyncAt.set(organizationId, Date.now());
     await this.ensureLegacyMigrated(organizationId);
 
-    const modifiedAfter = new Date(Date.now() - SYNC_LOOKBACK_DAYS * DAY_MS);
+    const modifiedAfter = new Date(Date.now() - WOO_SYNC_LOOKBACK_MS);
     const stores: IncompleteSyncResult['stores'] = [];
     for (const target of targets.ready) {
       const { summary } = await this.syncStore(target, modifiedAfter, {
@@ -258,9 +257,10 @@ export class IncompleteOrdersService {
    * webhook ingest path. Never throws — store-level failure is `summary.error`.
    * Shared by the manual button and the background auto-sync.
    *
-   * `order: 'asc'` (auto-sync) reads oldest-first so a run that hits the page cap
-   * returns `resumeFrom` — the next run continues there instead of skipping the gap.
-   * `order: 'desc'` (manual button) reads newest-first and only flags `truncated`.
+   * Newest-first (`desc`) so a new order is on the first page. The 5-minute
+   * job asks for the last 2 hours; the hourly reconcile and the manual button
+   * ask for 3 days. `order: 'asc'` still returns `resumeFrom` when a caller
+   * needs to walk a backlog oldest-first.
    */
   async syncStore(
     target: WooSyncTarget,

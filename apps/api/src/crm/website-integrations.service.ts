@@ -42,6 +42,7 @@ export type WooSyncTarget = {
   consumerKey: string;
   consumerSecret: string;
   lastAutoSyncAt: Date | null;
+  lastAutoReconcileAt: Date | null;
   lastAutoSyncError: string | null;
 };
 
@@ -293,6 +294,7 @@ export class WebsiteIntegrationsService {
       storeUrl: string | null;
       credentialsEnc: string | null;
       lastAutoSyncAt: Date | null;
+      lastAutoReconcileAt: Date | null;
       lastAutoSyncError: string | null;
     }>,
   ): { ready: WooSyncTarget[]; missingKeys: number } {
@@ -320,6 +322,7 @@ export class WebsiteIntegrationsService {
         consumerKey,
         consumerSecret,
         lastAutoSyncAt: row.lastAutoSyncAt,
+        lastAutoReconcileAt: row.lastAutoReconcileAt,
         lastAutoSyncError: row.lastAutoSyncError,
       });
     }

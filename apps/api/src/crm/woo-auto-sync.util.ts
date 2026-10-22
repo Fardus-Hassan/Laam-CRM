@@ -6,13 +6,14 @@ const DAY_MS = 24 * 60 * MINUTE_MS;
 export const WOO_AUTO_SYNC_TICK_MS = MINUTE_MS;
 /** A crashed replica's claim expires after this; longer than any healthy run. */
 export const WOO_AUTO_SYNC_LEASE_MS = 15 * MINUTE_MS;
-/** Re-read this much before the last successful run (clock skew, slow Woo saves). */
-export const WOO_AUTO_SYNC_OVERLAP_MS = 10 * MINUTE_MS;
-export const WOO_AUTO_SYNC_MIN_LOOKBACK_MS = 30 * MINUTE_MS;
-/** First run for a store (never synced): covers a deploy / outage window. */
-export const WOO_AUTO_SYNC_FIRST_LOOKBACK_MS = DAY_MS;
-export const WOO_AUTO_SYNC_MAX_LOOKBACK_MS = 3 * DAY_MS;
-/** Background runs may page deeper than the manual button (bigger catch-up windows). */
+/** Quick pull: recent changes, retried for two hours so one miss is not final. */
+export const WOO_FAST_SYNC_LOOKBACK_MS = 2 * 60 * MINUTE_MS;
+/** A busy two hours still fits; newest orders stay on the first pages. */
+export const WOO_FAST_SYNC_MAX_PAGES = 6;
+/** Full reconcile of the same span as the manual Sync button. */
+export const WOO_SYNC_LOOKBACK_MS = 3 * DAY_MS;
+export const WOO_RECONCILE_INTERVAL_MS = 60 * MINUTE_MS;
+/** Background reconcile may page deeper than the 5-minute pull. */
 export const WOO_AUTO_SYNC_MAX_PAGES = 20;
 
 export type WooAutoSyncConfig = { enabled: boolean; intervalMinutes: number };
@@ -48,13 +49,12 @@ export function wooAutoSyncProgress(input: {
   return resumeFrom;
 }
 
-/** `modified_after` for the next run: since last success (with overlap), bounded. */
-export function wooAutoSyncWindowStart(lastSuccess: Date | null, now = Date.now()): Date {
-  if (!lastSuccess) return new Date(now - WOO_AUTO_SYNC_FIRST_LOOKBACK_MS);
-  const start = lastSuccess.getTime() - WOO_AUTO_SYNC_OVERLAP_MS;
-  const bounded = Math.min(
-    now - WOO_AUTO_SYNC_MIN_LOOKBACK_MS,
-    Math.max(now - WOO_AUTO_SYNC_MAX_LOOKBACK_MS, start),
-  );
-  return new Date(bounded);
+/** Recent-change window for the 5-minute pull. */
+export function wooFastWindowStart(now = Date.now()): Date {
+  return new Date(now - WOO_FAST_SYNC_LOOKBACK_MS);
+}
+
+/** 3-day window for the hourly reconcile and the manual button. */
+export function wooReconcileWindowStart(now = Date.now()): Date {
+  return new Date(now - WOO_SYNC_LOOKBACK_MS);
 }
