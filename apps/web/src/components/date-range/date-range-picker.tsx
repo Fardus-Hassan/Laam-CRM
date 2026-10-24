@@ -80,7 +80,16 @@ export function DateRangePicker({
     setActivePreset(presetProp ?? detectDateRangePreset(value));
   }, [open, value, presetProp]);
 
-  const label = value?.from ? formatDateRangeLabel(value) : placeholder;
+  const appliedPreset = presetProp ?? detectDateRangePreset(value);
+  const presetLabel =
+    DATE_RANGE_PRESETS.find((preset) => preset.id === appliedPreset)?.label ??
+    placeholder;
+  const label =
+    appliedPreset === 'custom'
+      ? value?.from
+        ? formatDateRangeLabel(value)
+        : placeholder
+      : presetLabel;
   const footerLabel = formatDateRangeLabelLong(
     draft?.from && draft?.to
       ? draft
