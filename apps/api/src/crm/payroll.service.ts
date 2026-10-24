@@ -22,7 +22,7 @@ import type {
   UpdatePayrollOrgSettingsPayload,
   UpsertEmployeeSalaryProfilePayload,
 } from '@laam/types';
-import { PAYROLL_MAX_ALLOWANCE_TYPES } from '@laam/types';
+import { PAYROLL_MAX_ALLOWANCE_TYPES, DEFAULT_LATE_SMS_MESSAGE } from '@laam/types';
 
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -35,6 +35,7 @@ import {
   employedDuringRangeWhere,
 } from './attendance.service';
 import { LeaveService } from './leave.service';
+import { lateCutAmounts } from './late-sms.util';
 import {
   applySalaryStructure,
   calcPayrollLineAmounts,
@@ -165,6 +166,8 @@ const DEFAULT_PAYROLL_SETTINGS: PayrollOrgSettings = {
   overtimeHoursPerDay: 8,
   overtimeMultiplier: 1.5,
   ppcRequireSeparateApprover: true,
+  lateSmsEnabled: false,
+  lateSmsMessage: DEFAULT_LATE_SMS_MESSAGE,
 };
 
 @Injectable()
@@ -192,6 +195,8 @@ export class PayrollService {
     overtimeHoursPerDay: number;
     overtimeMultiplier: number;
     ppcRequireSeparateApprover: boolean;
+    lateSmsEnabled?: boolean;
+    lateSmsMessage?: string | null;
     updatedAt?: Date;
   }): PayrollOrgSettings {
     return {
@@ -209,7 +214,69 @@ export class PayrollService {
       overtimeHoursPerDay: row.overtimeHoursPerDay,
       overtimeMultiplier: row.overtimeMultiplier,
       ppcRequireSeparateApprover: row.ppcRequireSeparateApprover,
+      lateSmsEnabled: row.lateSmsEnabled ?? false,
+      lateSmsMessage: row.lateSmsMessage?.trim() || DEFAULT_LATE_SMS_MESSAGE,
       updatedAt: row.updatedAt?.toISOString(),
+    };
+  }
+
+  /**
+   * Late-salary cut for one employee this month. Same profile and rule as payroll.
+   * Payroll still applies the cut when the month is generated.
+   */
+  async lateSalaryCut(
+    organizationId: string,
+    employeeId: string,
+    yearMonth: string,
+    lateCount: number,
+  ): Promise<{
+    totalBdt: number;
+    thisLateBdt: number;
+    flatPerLateBdt: number;
+    hasSalary: boolean;
+  }> {
+    const settings = await this.getSettings(organizationId);
+    const { daysInMonth } = monthBounds(yearMonth);
+    const orgDays =
+      settings.workingDaysMode === 'calendar'
+        ? daysInMonth
+        : settings.fixedWorkingDays || 26;
+    const profile = await this.resolveProfileForMonth(
+      organizationId,
+      employeeId,
+      yearMonth,
+    );
+    if (!profile) {
+      return {
+        totalBdt: 0,
+        thisLateBdt: 0,
+        flatPerLateBdt: 0,
+        hasSalary: false,
+      };
+    }
+    const [allowanceTypes, salaryStructure] = await Promise.all([
+      this.ensureAllowanceTypes(organizationId),
+      this.activeSalaryStructure(organizationId),
+    ]);
+    const resolved = this.computeBreakdown(
+      profile,
+      allowanceTypes,
+      salaryStructure,
+    );
+    const expectedWorkingDays =
+      profile.expectedWorkingDays >= 1 ? profile.expectedWorkingDays : orgDays;
+    const amounts = lateCutAmounts({
+      lateCount,
+      basicBdt: resolved.basicBdt,
+      allowancesBdt: resolved.total,
+      expectedWorkingDays,
+      latePenaltyFlatBdt: profile.latePenaltyBdt,
+      settings,
+    });
+    return {
+      ...amounts,
+      flatPerLateBdt: profile.latePenaltyBdt,
+      hasSalary: true,
     };
   }
 
@@ -244,6 +311,8 @@ export class PayrollService {
         overtimeHoursPerDay: payload.overtimeHoursPerDay,
         overtimeMultiplier: payload.overtimeMultiplier,
         ppcRequireSeparateApprover: payload.ppcRequireSeparateApprover,
+        lateSmsEnabled: payload.lateSmsEnabled,
+        lateSmsMessage: payload.lateSmsMessage.trim() || DEFAULT_LATE_SMS_MESSAGE,
       },
       update: {
         deductionBase: payload.deductionBase,
@@ -258,6 +327,8 @@ export class PayrollService {
         overtimeHoursPerDay: payload.overtimeHoursPerDay,
         overtimeMultiplier: payload.overtimeMultiplier,
         ppcRequireSeparateApprover: payload.ppcRequireSeparateApprover,
+        lateSmsEnabled: payload.lateSmsEnabled,
+        lateSmsMessage: payload.lateSmsMessage.trim() || DEFAULT_LATE_SMS_MESSAGE,
       },
     });
     return this.mapSettings(row);

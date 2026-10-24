@@ -12,7 +12,7 @@ import type {
   PayrollPeriodStatus,
   SalaryStructure,
 } from '@laam/types';
-import { applySalaryStructure, PAYROLL_MAX_ALLOWANCE_TYPES } from '@laam/types';
+import { applySalaryStructure, DEFAULT_LATE_SMS_MESSAGE, PAYROLL_MAX_ALLOWANCE_TYPES } from '@laam/types';
 import {
   Banknote,
   CheckCircle2,
@@ -33,6 +33,7 @@ import { ExportMenu } from '@/components/export-menu';
 import { PageShell } from '@/components/layout/page-shell';
 import { FormField } from '@/components/form/form-field';
 import { FormSelect } from '@/components/form/form-select';
+import { FormTextarea } from '@/components/form/form-textarea';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -181,6 +182,8 @@ export function HrPayrollPage() {
     overtimeHoursPerDay: 8,
     overtimeMultiplier: 1.5,
     ppcRequireSeparateApprover: true,
+    lateSmsEnabled: false,
+    lateSmsMessage: DEFAULT_LATE_SMS_MESSAGE,
   });
   const [allowanceTypes, setAllowanceTypes] = React.useState<
     PayrollAllowanceType[]
@@ -412,6 +415,8 @@ export function HrPayrollPage() {
         overtimeHoursPerDay: settings.overtimeHoursPerDay,
         overtimeMultiplier: settings.overtimeMultiplier,
         ppcRequireSeparateApprover: settings.ppcRequireSeparateApprover,
+        lateSmsEnabled: settings.lateSmsEnabled,
+        lateSmsMessage: settings.lateSmsMessage,
       });
       setSettings(next);
       toast.success('Payroll rules saved — regenerate draft to apply');
@@ -1462,6 +1467,41 @@ export function HrPayrollPage() {
                   late → cut{' '}
                   <strong>{settings.lateDeductDays || 0}</strong> day(s) of{' '}
                   {settings.deductionBase}. 0 late-every = no late pay cut.
+                  A flat late penalty on the employee replaces this rule.
+                  Payroll uses this same rule when the month is generated.
+                  The SMS only tells the employee that amount. It does not cut twice.
+                </p>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={settings.lateSmsEnabled}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        lateSmsEnabled: e.target.checked,
+                      }))
+                    }
+                  />
+                  SMS the employee when they are late
+                </label>
+                <FormField
+                  label="Late SMS"
+                  hint="Write this in Bangla or English. Tokens: {employee_name} {date} {late_minutes} {late_count} {policy_line} {deducted_amount} {this_deduction}. One text per late day. Needs Settings → SMS turned on, and a mobile on the employee."
+                >
+                  <FormTextarea
+                    rows={4}
+                    maxLength={500}
+                    value={settings.lateSmsMessage}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        lateSmsMessage: e.target.value,
+                      }))
+                    }
+                  />
+                </FormField>
+                <p className="text-xs text-muted-foreground">
+                  Preview: {previewLateSms(settings)}
                 </p>
 
                 <div className="space-y-3 border-t border-border/60 pt-4">
@@ -1778,4 +1818,25 @@ export function HrPayrollPage() {
       </div>
     </PageShell>
   );
+}
+
+function previewLateSms(settings: PayrollOrgSettings): string {
+  const policyLine =
+    settings.lateEveryDays > 0 && settings.lateDeductDays > 0
+      ? `Every ${settings.lateEveryDays} late days, ${settings.lateDeductDays} day(s) of ${settings.deductionBase} salary is cut.`
+      : 'Late days do not cut salary under the current policy.';
+  const sample: Record<string, string> = {
+    employee_name: 'Rina',
+    date: '2026-10-24',
+    late_minutes: '25',
+    late_count: '3',
+    policy_line: policyLine,
+    deducted_amount: '1000',
+    this_deduction: '1000',
+  };
+  let text = settings.lateSmsMessage.trim() || DEFAULT_LATE_SMS_MESSAGE;
+  for (const [key, value] of Object.entries(sample)) {
+    text = text.replaceAll(`{${key}}`, value);
+  }
+  return text;
 }
