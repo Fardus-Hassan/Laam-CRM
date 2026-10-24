@@ -7,8 +7,10 @@ import {
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
   forwardRef,
 } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import type {
   AttendanceConnectionInfo,
   AttendanceCorrectionQueue,
@@ -118,6 +120,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     @Inject(forwardRef(() => RbacService))
     private readonly rbac: RbacService,
     private readonly selfService: EmployeeSelfServiceService,
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
   onModuleInit() {
@@ -1387,9 +1390,10 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     const employeeByPin = new Map(employees.map((e) => [e.devicePin, e]));
 
     let accepted = 0;
+    const lateSmsEvents: Array<{ employeeId: string; workDate: string }> = [];
     for (const punch of parsed) {
       try {
-        await this.prisma.attendancePunch.create({
+        const row = await this.prisma.attendancePunch.create({
           data: {
             organizationId: device.organizationId,
             deviceId: device.id,
@@ -1403,10 +1407,17 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           },
         });
         accepted += 1;
+        if (row.employeeId) {
+          lateSmsEvents.push({
+            employeeId: row.employeeId,
+            workDate: formatDateInTimeZone(row.punchedAt, ATTENDANCE_TIMEZONE),
+          });
+        }
       } catch {
         // duplicate unique → ignore (idempotent)
       }
     }
+    this.queueLateSms(device.organizationId, lateSmsEvents);
     return { accepted };
   }
 
@@ -1529,6 +1540,9 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           employee: { select: { name: true } },
         },
       });
+      this.queueLateSms(organizationId, [
+        { employeeId: employee.id, workDate: payload.date },
+      ]);
       return {
         id: row.id,
         serialNumber: row.serialNumber,
@@ -1592,6 +1606,15 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           employee: { select: { name: true } },
         },
       });
+      if (updated.employeeId) {
+        this.queueLateSms(organizationId, [
+          {
+            employeeId: updated.employeeId,
+            workDate: formatDateInTimeZone(row.punchedAt, ATTENDANCE_TIMEZONE),
+          },
+          { employeeId: updated.employeeId, workDate: payload.date },
+        ]);
+      }
       return {
         id: updated.id,
         serialNumber: updated.serialNumber,
@@ -1609,6 +1632,40 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     } catch {
       throw new ConflictException(
         'A punch already exists for this employee at that exact time',
+      );
+    }
+  }
+
+  private queueLateSms(
+    organizationId: string,
+    events: Array<{ employeeId: string; workDate: string }>,
+  ) {
+    const unique: Array<{ employeeId: string; workDate: string }> = [];
+    const seen = new Set<string>();
+    for (const event of events) {
+      if (!event.employeeId || !event.workDate) continue;
+      const key = `${event.employeeId}:${event.workDate}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      unique.push(event);
+    }
+    if (!unique.length || !this.moduleRef) return;
+    try {
+      // Loaded lazily so punch saving does not depend on the SMS service at startup.
+      const { LateSmsService } = require('./late-sms.service') as {
+        LateSmsService: new (...args: never[]) => {
+          noteEmployees: (
+            organizationId: string,
+            events: Array<{ employeeId: string; workDate: string }>,
+          ) => void;
+        };
+      };
+      this.moduleRef
+        .get(LateSmsService, { strict: false })
+        .noteEmployees(organizationId, unique);
+    } catch (error) {
+      this.logger.warn(
+        `Late SMS not queued: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }
@@ -1635,6 +1692,14 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         rawLine: `${row.rawLine ?? 'manual'}|deleted_by:${deletedByUserId}`,
       },
     });
+    if (row.employeeId) {
+      this.queueLateSms(organizationId, [
+        {
+          employeeId: row.employeeId,
+          workDate: formatDateInTimeZone(row.punchedAt, ATTENDANCE_TIMEZONE),
+        },
+      ]);
+    }
   }
 
   /**

@@ -94,6 +94,7 @@ model Organization {
   attendanceDevices        AttendanceDevice[]
   attendanceEmployees      AttendanceEmployee[]
   attendancePunches        AttendancePunch[]
+  attendanceLateSms        AttendanceLateSms[]
   attendancePolicy         AttendancePolicy?
   attendanceCorrectionRequests AttendanceCorrectionRequest[]
   hrOrgOptions             HrOrgOption[]
@@ -2152,6 +2153,7 @@ model AttendanceEmployee {
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   punches        AttendancePunch[]
+  lateSms        AttendanceLateSms[]
   correctionRequests AttendanceCorrectionRequest[]
   leaveBalances  LeaveBalance[]
   leaveRequests  LeaveRequest[]
@@ -2398,6 +2400,9 @@ model PayrollOrgSettings {
   overtimeMultiplier   Float     @default(1.5)
   /// Staff purchase approve must be a different user than creator
   ppcRequireSeparateApprover Boolean @default(true)
+  /// SMS the employee on a late day. The amount uses the late rule and their salary.
+  lateSmsEnabled    Boolean      @default(false)
+  lateSmsMessage    String       @default("") @db.Text
   /// Org salary structure: { enabled, basicPercent, items[], remainderAllowanceTypeId }.
   /// When enabled every profile's basic/allowances are derived from its gross.
   salaryStructureJson          Json?
@@ -2407,6 +2412,29 @@ model PayrollOrgSettings {
   updatedAt         DateTime     @updatedAt
 
   @@map("PayrollOrgSettings")
+}
+
+/// One late-day SMS per employee. Stops a second punch or a second API process from texting twice.
+model AttendanceLateSms {
+  id             String   @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employeeId     String
+  employee       AttendanceEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  /// YYYY-MM-DD in Asia/Dhaka
+  workDate       String
+  lateCount      Int
+  deductedBdt    Float    @default(0)
+  /// sending | sent | failed | skipped
+  status         String
+  error          String?
+  sentAt         DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([organizationId, employeeId, workDate], name: "attendance_late_sms_once")
+  @@index([organizationId, workDate])
+  @@map("AttendanceLateSms")
 }
 
 /// Org-defined salary allowance labels (Mobile, House rent, …). Max ~20 active.

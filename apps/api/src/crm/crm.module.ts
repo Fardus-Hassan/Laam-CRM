@@ -111,6 +111,7 @@ import { SecurityBlocksController } from './security-blocks.controller';
 import { SecurityBlocksService } from './security-blocks.service';
 import { AttendanceController } from './attendance.controller';
 import { AttendanceService } from './attendance.service';
+import { LateSmsService } from './late-sms.service';
 import { HrPeopleService } from './hr-people.service';
 import { LeaveController } from './leave.controller';
 import { LeaveKioskController } from './leave-kiosk.controller';
@@ -222,6 +223,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     EmployeeAssetService,
     EmployeeSelfServiceService,
     AttendanceService,
+    LateSmsService,
     HrPeopleService,
     OrdersService,
     OrderRealtimeService,

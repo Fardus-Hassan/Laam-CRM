@@ -397,6 +397,21 @@ export class SmsService {
     );
   }
 
+  /** Employee or other non-order SMS. Same gateway as an order text. */
+  async sendPlain(
+    organizationId: string,
+    phone: string,
+    message: string,
+    actor?: ActorLabel,
+  ): Promise<void> {
+    await this.dispatch(organizationId, {
+      phone,
+      message,
+      orderId: null,
+      actor,
+    });
+  }
+
   private async renderAndSendToOrder(
     organizationId: string,
     orderId: string,

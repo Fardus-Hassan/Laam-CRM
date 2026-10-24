@@ -35,8 +35,14 @@ export const payrollOrgSettingsSchema = z.object({
   overtimeHoursPerDay: z.number().finite().min(1).max(24),
   overtimeMultiplier: z.number().finite().min(1).max(5),
   ppcRequireSeparateApprover: z.boolean(),
+  /** Text the employee when a day counts as late. Amount follows the late rule above. */
+  lateSmsEnabled: z.boolean(),
+  lateSmsMessage: z.string().max(500),
   updatedAt: z.string().optional(),
 });
+
+export const DEFAULT_LATE_SMS_MESSAGE =
+  '{employee_name}, you were late on {date} ({late_minutes} min). Late this month: {late_count}. {policy_line} Salary cut for late so far this month: Tk {deducted_amount}. Cut added for this late: Tk {this_deduction}.';
 export type PayrollOrgSettings = z.infer<typeof payrollOrgSettingsSchema>;
 
 export const updatePayrollOrgSettingsPayloadSchema = z.object({
@@ -52,6 +58,8 @@ export const updatePayrollOrgSettingsPayloadSchema = z.object({
   overtimeHoursPerDay: z.number().finite().min(1).max(24),
   overtimeMultiplier: z.number().finite().min(1).max(5),
   ppcRequireSeparateApprover: z.boolean(),
+  lateSmsEnabled: z.boolean().optional().default(false),
+  lateSmsMessage: z.string().trim().max(500).optional().default(''),
 });
 export type UpdatePayrollOrgSettingsPayload = z.infer<
   typeof updatePayrollOrgSettingsPayloadSchema
