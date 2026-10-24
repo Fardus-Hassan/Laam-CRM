@@ -85,6 +85,56 @@ export const sendBulkOrderSmsPayloadSchema = z.object({
 
 export type SendBulkOrderSmsPayload = z.infer<typeof sendBulkOrderSmsPayloadSchema>;
 
+export const smsFollowupRuleInputSchema = z.object({
+  id: z.string().min(1).optional(),
+  statusSlug: z
+    .string()
+    .regex(/^[a-z][a-z0-9_]*$/, 'Use a status slug like delivered'),
+  daysAfter: z.number().int().min(0).max(365),
+  message: z.string().trim().min(1).max(1000),
+  enabled: z.boolean(),
+});
+
+export type SmsFollowupRuleInput = z.infer<typeof smsFollowupRuleInputSchema>;
+
+export const upsertSmsFollowupPayloadSchema = z
+  .object({
+    enabled: z.boolean(),
+    /** Hour of day in Bangladesh time, 0–23. */
+    sendHour: z.number().int().min(0).max(23),
+    rules: z.array(smsFollowupRuleInputSchema).max(30),
+  })
+  .superRefine((value, ctx) => {
+    const seen = new Set<string>();
+    value.rules.forEach((rule, index) => {
+      const key = `${rule.statusSlug}:${rule.daysAfter}`;
+      if (seen.has(key)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Two rules cannot use the same status and day count',
+          path: ['rules', index, 'daysAfter'],
+        });
+      }
+      seen.add(key);
+    });
+  });
+
+export type UpsertSmsFollowupPayload = z.infer<typeof upsertSmsFollowupPayloadSchema>;
+
+export const smsFollowupRuleSchema = smsFollowupRuleInputSchema.extend({
+  id: z.string(),
+});
+
+export type SmsFollowupRule = z.infer<typeof smsFollowupRuleSchema>;
+
+export const smsFollowupSettingsSchema = z.object({
+  enabled: z.boolean(),
+  sendHour: z.number().int().min(0).max(23),
+  rules: z.array(smsFollowupRuleSchema),
+});
+
+export type SmsFollowupSettings = z.infer<typeof smsFollowupSettingsSchema>;
+
 export const sendSmsResultSchema = z.object({
   ok: z.boolean(),
   toPhone: z.string(),

@@ -3,8 +3,10 @@ import type {
   SendOrderSmsPayload,
   SendSmsResult,
   SendSmsTestPayload,
+  SmsFollowupSettings,
   SmsIntegrationSettings,
   SmsTemplate,
+  UpsertSmsFollowupPayload,
   UpsertSmsIntegrationPayload,
   UpsertSmsTemplatePayload,
 } from '@laam/types';
@@ -28,6 +30,17 @@ export const smsSettingsApi = {
     statusSmsMap?: Record<string, string>;
   }): Promise<SmsIntegrationSettings> {
     return apiRequest<SmsIntegrationSettings>('/crm/settings/sms/automation', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getFollowups(): Promise<SmsFollowupSettings> {
+    return apiRequest<SmsFollowupSettings>('/crm/settings/sms/followups');
+  },
+
+  saveFollowups(payload: UpsertSmsFollowupPayload): Promise<SmsFollowupSettings> {
+    return apiRequest<SmsFollowupSettings>('/crm/settings/sms/followups', {
       method: 'PUT',
       body: JSON.stringify(payload),
     });

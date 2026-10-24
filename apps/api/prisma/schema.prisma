@@ -57,6 +57,7 @@ model Organization {
   smsIntegration           SmsIntegration?
   smsTemplates             SmsTemplate[]
   smsLogs                  SmsLog[]
+  smsFollowupConfig        SmsFollowupConfig?
   orderPayments            OrderPayment[]
   failedOrders             FailedOrder[]
   orgOrderStatuses          OrgOrderStatus[]
@@ -190,6 +191,60 @@ model SmsLog {
 
   @@index([organizationId, createdAt])
   @@index([organizationId, orderId])
+}
+
+/// Delayed SMS: send once, N days after an order enters a chosen status.
+model SmsFollowupConfig {
+  id             String   @id @default(cuid())
+  organizationId String   @unique
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  enabled        Boolean  @default(false)
+  /// 0–23, Asia/Dhaka. Messages go out at this hour, with a one-day catch-up.
+  sendHour       Int      @default(10)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  rules          SmsFollowupRule[]
+}
+
+model SmsFollowupRule {
+  id             String   @id @default(cuid())
+  organizationId String
+  configId       String
+  config         SmsFollowupConfig @relation(fields: [configId], references: [id], onDelete: Cascade)
+  statusSlug     String
+  daysAfter      Int
+  message        String   @db.Text
+  enabled        Boolean  @default(true)
+  sortOrder      Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  sends          SmsFollowupSend[]
+
+  @@index([organizationId, enabled])
+  @@index([configId])
+}
+
+/// One row per status + day count + order + the moment it entered the status.
+/// Kept after a rule is deleted so recreating the same rule cannot text twice.
+model SmsFollowupSend {
+  id              String   @id @default(cuid())
+  organizationId  String
+  ruleId          String?
+  rule            SmsFollowupRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  statusSlug      String
+  daysAfter       Int
+  orderId         String
+  statusEnteredAt DateTime
+  /// sending | sent | failed | skipped
+  status          String
+  error           String?
+  sentAt          DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([organizationId, statusSlug, daysAfter, orderId, statusEnteredAt], name: "sms_followup_send_once")
+  @@index([organizationId, createdAt])
+  @@index([ruleId, status])
 }
 
 /// Cached phone → courier network delivery history (Pathao / Carrybee APIs).
@@ -962,6 +1017,7 @@ model OrderActivity {
 
   @@index([orderId])
   @@index([organizationId])
+  @@index([organizationId, label, createdAt])
 }
 
 /// Per-user read state for derived Courier Hub inbox events (`${orderId}:${type}`).
