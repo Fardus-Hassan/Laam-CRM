@@ -377,12 +377,33 @@ export class SmsService {
     return result!;
   }
 
+  /**
+   * Delayed follow-up. A retry passes the claim time so a text that already
+   * reached the gateway is not sent again after a crash.
+   */
+  async sendFollowupToOrder(
+    organizationId: string,
+    orderId: string,
+    message: string,
+    alreadySentSince?: Date,
+  ): Promise<void> {
+    await this.renderAndSendToOrder(
+      organizationId,
+      orderId,
+      message,
+      { name: 'SMS follow-up' },
+      false,
+      alreadySentSince,
+    );
+  }
+
   private async renderAndSendToOrder(
     organizationId: string,
     orderId: string,
     message: string,
     actor: ActorLabel | undefined,
     skipIfAlreadySent: boolean,
+    alreadySentSince?: Date,
   ): Promise<SendSmsResult | null> {
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, organizationId },
@@ -405,14 +426,16 @@ export class SmsService {
       reference_no: order.referenceNo ?? '',
     });
 
-    if (skipIfAlreadySent) {
+    if (skipIfAlreadySent || alreadySentSince) {
       // Status can bounce (e.g. In courier → Hold → In courier); the customer gets each text once.
+      // Follow-up retries only look at logs written after this attempt was claimed.
       const already = await this.prisma.smsLog.findFirst({
         where: {
           organizationId,
           orderId: order.id,
           status: 'sent',
           message: rendered.trim(),
+          ...(alreadySentSince ? { createdAt: { gte: alreadySentSince } } : {}),
         },
         select: { id: true },
       });

@@ -15,6 +15,7 @@ import { PageShell } from '@/components/layout/page-shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { smsSettingsApi } from '@/features/settings/api/sms-settings-api';
+import { SmsFollowupSettingsCard } from '@/features/settings/components/sms-followup-settings-card';
 import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
@@ -337,6 +338,8 @@ export function SmsIntegrationSettingsPage() {
             </Can>
           </CardContent>
         </Card>
+
+        <SmsFollowupSettingsCard gatewayEnabled={settings?.enabled !== false} />
 
         <Card className={ORDER_CARD_CLASS}>
           <CardHeader className={ORDER_SECTION_HEADER_CLASS}>

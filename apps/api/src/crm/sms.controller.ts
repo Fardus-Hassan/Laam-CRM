@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Post, Put } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, Post, Put } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsObject, IsOptional } from 'class-validator';
 import {
@@ -6,6 +6,7 @@ import {
   sendCustomerSmsPayloadSchema,
   sendOrderSmsPayloadSchema,
   sendSmsTestPayloadSchema,
+  upsertSmsFollowupPayloadSchema,
   upsertSmsIntegrationPayloadSchema,
   upsertSmsTemplatePayloadSchema,
 } from '@laam/types';
@@ -16,6 +17,7 @@ import {
   type AuthUserPayload,
 } from '../common/decorators';
 import { actorFromUser } from '../common/actor.util';
+import { SmsFollowupService } from './sms-followup.service';
 import { SmsService } from './sms.service';
 
 function parseBody<T>(schema: { parse: (data: unknown) => T }, body: unknown): T {
@@ -35,7 +37,10 @@ class SmsAutomationDto {
 @ApiTags('CRM — SMS')
 @Controller('crm/settings/sms')
 export class SmsSettingsController {
-  constructor(private readonly sms: SmsService) {}
+  constructor(
+    private readonly sms: SmsService,
+    private readonly followups: SmsFollowupService,
+  ) {}
 
   @Get()
   @RequirePermissions('settings.manage', 'orders.view')
@@ -103,6 +108,26 @@ export class SmsSettingsController {
       user.organizationId!,
       parseBody(upsertSmsTemplatePayloadSchema, body),
     );
+  }
+
+  @Get('followups')
+  @RequirePermissions('settings.manage')
+  @ApiOperation({ summary: 'Delayed SMS rules (any status, N days later)' })
+  getFollowups(@CurrentUser() user: AuthUserPayload) {
+    this.sms.requireOrg(user.organizationId);
+    return this.followups.getSettings(user.organizationId!);
+  }
+
+  @Put('followups')
+  @RequirePermissions('settings.manage')
+  @ApiOperation({ summary: 'Replace delayed SMS rules' })
+  saveFollowups(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+    this.sms.requireOrg(user.organizationId);
+    const parsed = upsertSmsFollowupPayloadSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.issues[0]?.message ?? 'Invalid follow-up rules');
+    }
+    return this.followups.saveSettings(user.organizationId!, parsed.data);
   }
 }
 
