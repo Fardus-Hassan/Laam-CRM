@@ -12,7 +12,14 @@ import type {
   PayrollPeriodStatus,
   SalaryStructure,
 } from '@laam/types';
-import { applySalaryStructure, DEFAULT_LATE_SMS_MESSAGE, PAYROLL_MAX_ALLOWANCE_TYPES } from '@laam/types';
+import {
+  applySalaryStructure,
+  DEFAULT_LATE_SMS_MESSAGE,
+  PAYROLL_MAX_ALLOWANCE_TYPES,
+  PAYROLL_MAX_CYCLE_START_DAY,
+  payrollPeriodBounds,
+  payrollYearMonthForDate,
+} from '@laam/types';
 import {
   Banknote,
   CheckCircle2,
@@ -112,6 +119,8 @@ export function HrPayrollPage() {
   const [yearMonth, setYearMonth] = React.useState(
     queryParam(searchParams, 'month', currentYearMonth()),
   );
+  /** Open on the pay period running today unless the link chose a month. */
+  const monthPickedRef = React.useRef(Boolean(searchParams.get('month')));
   const [periods, setPeriods] = React.useState<PayrollPeriod[]>([]);
   const [period, setPeriod] = React.useState<PayrollPeriod | null>(null);
   const [lines, setLines] = React.useState<PayrollLine[]>([]);
@@ -161,7 +170,7 @@ export function HrPayrollPage() {
   const [allowancePercents, setAllowancePercents] = React.useState<
     Record<string, string>
   >({});
-  const [expectedWorkingDays, setExpectedWorkingDays] = React.useState('26');
+  const [expectedWorkingDays, setExpectedWorkingDays] = React.useState('');
   const [latePenaltyBdt, setLatePenaltyBdt] = React.useState('0');
   const [effectiveFrom, setEffectiveFrom] = React.useState(
     `${new Date().getUTCFullYear()}-01-01`,
@@ -184,6 +193,7 @@ export function HrPayrollPage() {
     ppcRequireSeparateApprover: true,
     lateSmsEnabled: false,
     lateSmsMessage: DEFAULT_LATE_SMS_MESSAGE,
+    payCycleStartDay: 1,
   });
   const [allowanceTypes, setAllowanceTypes] = React.useState<
     PayrollAllowanceType[]
@@ -249,6 +259,17 @@ export function HrPayrollPage() {
       ]);
       setPeriods(periodList);
       setSettings(orgSettings);
+      if (!monthPickedRef.current) {
+        monthPickedRef.current = true;
+        const cycleMonth = payrollYearMonthForDate(
+          todayInDhaka(),
+          orgSettings.payCycleStartDay,
+        );
+        if (cycleMonth !== yearMonth) {
+          setYearMonth(cycleMonth);
+          return;
+        }
+      }
       setAllowanceTypes(types);
       setSalaryStructure(structure);
       try {
@@ -361,7 +382,7 @@ export function HrPayrollPage() {
         setBasicBdt('5600');
         setGrossBdt('0');
         setBasicPercent('');
-        setExpectedWorkingDays('26');
+        setExpectedWorkingDays('');
         setLatePenaltyBdt('0');
         return;
       }
@@ -372,7 +393,9 @@ export function HrPayrollPage() {
           ? String(p.basicPercent)
           : '',
       );
-      setExpectedWorkingDays(String(p.expectedWorkingDays));
+      setExpectedWorkingDays(
+        p.expectedWorkingDays != null ? String(p.expectedWorkingDays) : '',
+      );
       setLatePenaltyBdt(String(p.latePenaltyBdt));
       setEffectiveFrom(p.effectiveFrom);
     },
@@ -399,6 +422,11 @@ export function HrPayrollPage() {
     [canManage, loadProfileIntoForm],
   );
 
+  const runRange =
+    period && period.yearMonth === yearMonth
+      ? { from: period.periodFrom, to: period.periodTo }
+      : payrollPeriodBounds(yearMonth, settings.payCycleStartDay);
+
   async function handleSaveSettings() {
     setBusy(true);
     try {
@@ -417,6 +445,7 @@ export function HrPayrollPage() {
         ppcRequireSeparateApprover: settings.ppcRequireSeparateApprover,
         lateSmsEnabled: settings.lateSmsEnabled,
         lateSmsMessage: settings.lateSmsMessage,
+        payCycleStartDay: settings.payCycleStartDay,
       });
       setSettings(next);
       toast.success('Payroll rules saved — regenerate draft to apply');
@@ -499,7 +528,7 @@ export function HrPayrollPage() {
           grossBdt: structurePreview.grossBdt,
           basicBdt: structurePreview.basicBdt,
           basicPercent: null,
-          expectedWorkingDays: Number(expectedWorkingDays) || 26,
+          expectedWorkingDays: profileDaysOverride(expectedWorkingDays),
           latePenaltyBdt: Number(latePenaltyBdt) || 0,
           effectiveFrom,
         });
@@ -531,7 +560,7 @@ export function HrPayrollPage() {
             mode: 'fixed' as const,
           };
         }),
-        expectedWorkingDays: Number(expectedWorkingDays) || 26,
+        expectedWorkingDays: profileDaysOverride(expectedWorkingDays),
         latePenaltyBdt: Number(latePenaltyBdt) || 0,
         effectiveFrom,
       });
@@ -639,10 +668,15 @@ export function HrPayrollPage() {
         {tab === 'run' ? (
           <>
             <div className="flex flex-wrap items-end gap-3">
-              <AttendanceMonthPicker
-                value={yearMonth}
-                onChange={setYearMonth}
-              />
+              <div className="space-y-1">
+                <AttendanceMonthPicker
+                  value={yearMonth}
+                  onChange={setYearMonth}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Covers {formatPeriodRange(runRange.from, runRange.to)}
+                </p>
+              </div>
               <Can permission={['payroll.manage', 'attendance.manage']}>
                 <Button
                   size="sm"
@@ -1118,18 +1152,20 @@ export function HrPayrollPage() {
                         onChange={(e) => setEffectiveFrom(e.target.value)}
                       />
                     </FormField>
-                    <FormField label="Expected working days (used for this employee's day-rate)">
+                    <FormField
+                      label="Own working days (optional)"
+                      hint={`Leave empty to follow Rules (${orgDaysLabel(settings)}). Fill only if this employee needs a different day-rate.`}
+                    >
                       <Input
                         type="number"
+                        min={1}
+                        max={31}
+                        placeholder="Follows Rules"
                         value={expectedWorkingDays}
                         onChange={(e) =>
                           setExpectedWorkingDays(e.target.value)
                         }
                       />
-                      <p className="text-[11px] text-muted-foreground">
-                        Overrides org fixed working days when set on this
-                        profile.
-                      </p>
                     </FormField>
                     <FormField label="Gross (BDT)">
                       <Input
@@ -1397,6 +1433,26 @@ export function HrPayrollPage() {
                       placeholder="Select base"
                     />
                   </FormField>
+                  <FormField
+                    label="Pay period starts on day (1–28)"
+                    hint={payCycleHint(settings.payCycleStartDay)}
+                  >
+                    <Input
+                      type="number"
+                      min={1}
+                      max={PAYROLL_MAX_CYCLE_START_DAY}
+                      value={settings.payCycleStartDay}
+                      onChange={(e) =>
+                        setSettings((s) => ({
+                          ...s,
+                          payCycleStartDay: Math.min(
+                            PAYROLL_MAX_CYCLE_START_DAY,
+                            Math.max(1, Math.trunc(Number(e.target.value)) || 1),
+                          ),
+                        }))
+                      }
+                    />
+                  </FormField>
                   <FormField label="Working days for day-rate">
                     <FormSelect
                       value={settings.workingDaysMode}
@@ -1410,7 +1466,7 @@ export function HrPayrollPage() {
                         { value: 'fixed', label: 'Fixed number (set below)' },
                         {
                           value: 'calendar',
-                          label: 'Days in that month (28–31)',
+                          label: 'Days in the pay period (28–31)',
                         },
                       ]}
                       placeholder="Select mode"
@@ -1818,6 +1874,42 @@ export function HrPayrollPage() {
       </div>
     </PageShell>
   );
+}
+
+function profileDaysOverride(value: string): number | null {
+  const n = Math.trunc(Number(value));
+  return value.trim() !== '' && n >= 1 && n <= 31 ? n : null;
+}
+
+function orgDaysLabel(settings: PayrollOrgSettings): string {
+  return settings.workingDaysMode === 'calendar'
+    ? 'days in the pay period'
+    : `${settings.fixedWorkingDays || 26} days`;
+}
+
+function todayInDhaka(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Dhaka',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function formatPeriodRange(from: string, to: string): string {
+  const fmt = (ymd: string) =>
+    new Date(`${ymd}T00:00:00Z`).toLocaleDateString('en-GB', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+  return `${fmt(from)} – ${fmt(to)}`;
+}
+
+function payCycleHint(startDay: number): string {
+  if (startDay <= 1) return 'Day 1 = calendar month (1st to last day).';
+  return `Example: October payroll = ${startDay} Sep – ${startDay - 1} Oct. Each pay month is named after the month it ends in.`;
 }
 
 function previewLateSms(settings: PayrollOrgSettings): string {

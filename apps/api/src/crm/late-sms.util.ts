@@ -9,14 +9,6 @@ import { renderMessageTemplate } from './sms.service';
 
 export { DEFAULT_LATE_SMS_MESSAGE };
 
-export function monthToDateRange(todayYmd: string): {
-  from: string;
-  yearMonth: string;
-} {
-  const [year, month] = todayYmd.split('-');
-  return { from: `${year}-${month}-01`, yearMonth: `${year}-${month}` };
-}
-
 export function formatTaka(amount: number): string {
   const rounded = roundMoney(amount);
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2);

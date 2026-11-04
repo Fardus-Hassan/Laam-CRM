@@ -2403,6 +2403,8 @@ model PayrollOrgSettings {
   /// SMS the employee on a late day. The amount uses the late rule and their salary.
   lateSmsEnabled    Boolean      @default(false)
   lateSmsMessage    String       @default("") @db.Text
+  /// Pay period start day (1–28). 1 = calendar month; 26 = 26th of last month → 25th, named by the end month.
+  payCycleStartDay  Int          @default(1)
   /// Org salary structure: { enabled, basicPercent, items[], remainderAllowanceTypeId }.
   /// When enabled every profile's basic/allowances are derived from its gross.
   salaryStructureJson          Json?
@@ -2475,7 +2477,8 @@ model EmployeeSalaryProfile {
   otherAllowanceBdt    Float              @default(0)
   /// { [allowanceTypeId]: amountBdt | { mode, amountBdt?, percent? } }
   allowancesJson       Json?
-  expectedWorkingDays  Int                @default(26)
+  /// Null = follow the org working-days rule.
+  expectedWorkingDays  Int?
   latePenaltyBdt       Float              @default(0)
   /// YYYY-MM-DD inclusive
   effectiveFrom        String
@@ -2496,6 +2499,9 @@ model PayrollPeriod {
   organization       Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   /// YYYY-MM
   yearMonth          String
+  /// YYYY-MM-DD inclusive dates this run covered. Null on runs made before pay cycles (calendar month).
+  periodFrom         String?
+  periodTo           String?
   /// draft | approved | paid
   status             String        @default("draft")
   totalGrossBdt      Float         @default(0)
