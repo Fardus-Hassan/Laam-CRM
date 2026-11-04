@@ -13,7 +13,10 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import {
   createPayrollAllowanceTypePayloadSchema,
+  createPayrollPayItemTypePayloadSchema,
   generatePayrollPeriodPayloadSchema,
+  savePayrollPayItemEntriesPayloadSchema,
+  updatePayrollPayItemTypePayloadSchema,
   listPayrollLinesQuerySchema,
   listPayrollProfilesQuerySchema,
   salaryStructurePayloadSchema,
@@ -118,6 +121,61 @@ export class PayrollController {
     return this.payroll.deleteAllowanceType(user.organizationId!, id).then(() => ({
       ok: true,
     }));
+  }
+
+  @Get('pay-item-types')
+  @RequirePermissions('payroll.view', 'payroll.manage', 'attendance.manage')
+  listPayItemTypes(@CurrentUser() user: AuthUserPayload) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.listPayItemTypes(user.organizationId!, {
+      includeInactive: true,
+    });
+  }
+
+  @Post('pay-item-types')
+  @RequirePermissions('payroll.manage', 'attendance.manage')
+  createPayItemType(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.createPayItemType(
+      user.organizationId!,
+      parseBody(createPayrollPayItemTypePayloadSchema, body),
+    );
+  }
+
+  @Patch('pay-item-types/:id')
+  @RequirePermissions('payroll.manage', 'attendance.manage')
+  updatePayItemType(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.updatePayItemType(
+      user.organizationId!,
+      id,
+      parseBody(updatePayrollPayItemTypePayloadSchema, body),
+    );
+  }
+
+  @Get('pay-items/entries')
+  @RequirePermissions('payroll.view', 'payroll.manage', 'attendance.manage')
+  listPayItemEntries(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('yearMonth') yearMonth: string,
+  ) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.listPayItemEntries(user.organizationId!, yearMonth ?? '');
+  }
+
+  @Put('pay-items/entries')
+  @RequirePermissions('payroll.manage', 'attendance.manage')
+  savePayItemEntries(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.savePayItemEntries(
+      user.organizationId!,
+      user.userId ?? null,
+      parseBody(savePayrollPayItemEntriesPayloadSchema, body),
+    );
   }
 
   @Get('profiles')
@@ -258,6 +316,26 @@ export class PayrollController {
       `attachment; filename="payroll-${yearMonth}.csv"`,
     );
     res.send(csv);
+  }
+
+  @Get('periods/:yearMonth/salary-sheet.xlsx')
+  @RequirePermissions('payroll.view', 'payroll.manage', 'attendance.manage')
+  async exportSalarySheet(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('yearMonth') yearMonth: string,
+    @Res() res: Response,
+  ) {
+    this.payroll.requireOrg(user.organizationId);
+    const file = await this.payroll.exportSalarySheet(user.organizationId!, yearMonth);
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="salary-sheet-${yearMonth}.xlsx"`,
+    );
+    res.send(file);
   }
 
   @Get('me/payslips')

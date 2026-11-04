@@ -15,6 +15,7 @@ import type {
 import {
   applySalaryStructure,
   DEFAULT_LATE_SMS_MESSAGE,
+  DEFAULT_SALARY_SHEET_SIGNATURES,
   PAYROLL_MAX_ALLOWANCE_TYPES,
   PAYROLL_MAX_CYCLE_START_DAY,
   payrollPeriodBounds,
@@ -23,6 +24,7 @@ import {
 import {
   Banknote,
   CheckCircle2,
+  FileSpreadsheet,
   Plus,
   RefreshCw,
   Sparkles,
@@ -66,6 +68,9 @@ import {
 import { payrollApi } from '@/features/payroll/api/payroll-api';
 import { PayrollAllowanceDetailsBlock } from '@/features/payroll/components/payroll-allowance-details';
 import { PayrollIncentiveDetailsBlock } from '@/features/payroll/components/payroll-incentive-details';
+import { PayrollPayItemEntriesCard } from '@/features/payroll/components/payroll-pay-item-entries-card';
+import { PayrollPayItemsCard } from '@/features/payroll/components/payroll-pay-items-card';
+import { SalarySheetSignaturesEditor } from '@/features/payroll/components/salary-sheet-signatures-editor';
 import {
   SalaryStructureCard,
   SalaryStructurePreview,
@@ -194,6 +199,7 @@ export function HrPayrollPage() {
     lateSmsEnabled: false,
     lateSmsMessage: DEFAULT_LATE_SMS_MESSAGE,
     payCycleStartDay: 1,
+    salarySheetSignatures: DEFAULT_SALARY_SHEET_SIGNATURES,
   });
   const [allowanceTypes, setAllowanceTypes] = React.useState<
     PayrollAllowanceType[]
@@ -446,6 +452,9 @@ export function HrPayrollPage() {
         lateSmsEnabled: settings.lateSmsEnabled,
         lateSmsMessage: settings.lateSmsMessage,
         payCycleStartDay: settings.payCycleStartDay,
+        salarySheetSignatures: settings.salarySheetSignatures
+          .map((s) => ({ label: s.label.trim(), name: s.name.trim(), title: s.title.trim() }))
+          .filter((s) => s.label),
       });
       setSettings(next);
       toast.success('Payroll rules saved — regenerate draft to apply');
@@ -710,6 +719,26 @@ export function HrPayrollPage() {
                 ) : null}
               </Can>
               {period ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() =>
+                    void payrollApi
+                      .downloadSalarySheet(yearMonth)
+                      .then(() => toast.success('Salary sheet downloaded'))
+                      .catch((e) =>
+                        toast.error(
+                          e instanceof Error ? e.message : 'Download failed',
+                        ),
+                      )
+                  }
+                >
+                  <FileSpreadsheet className="size-4" />
+                  Excel salary sheet
+                </Button>
+              ) : null}
+              {period ? (
                 <ExportMenu
                   filename={`payroll-${yearMonth}`}
                   title={`Payroll ${yearMonth}`}
@@ -874,6 +903,14 @@ export function HrPayrollPage() {
               </div>
             ) : null}
 
+            <PayrollPayItemEntriesCard
+              yearMonth={yearMonth}
+              canManage={canManage}
+              periodStatus={
+                period && period.yearMonth === yearMonth ? period.status : null
+              }
+            />
+
             <Card className={ORDER_CARD_CLASS}>
               <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1011,6 +1048,15 @@ export function HrPayrollPage() {
                                     selectedLine.productPurchaseDeductionBdt ??
                                       0,
                                   ],
+                                  ...(selectedLine.payItems ?? []).map(
+                                    (p) =>
+                                      [
+                                        p.kind === 'deduction'
+                                          ? `${p.name} (deduction)`
+                                          : p.name,
+                                        p.amountBdt,
+                                      ] as [string, number],
+                                  ),
                                   ['Gross', selectedLine.grossBdt],
                                   ['Net', selectedLine.netBdt],
                                 ],
@@ -1704,6 +1750,20 @@ export function HrPayrollPage() {
                   </p>
                 </div>
 
+                <div className="space-y-3 border-t border-border/60 pt-4">
+                  <p className="text-sm font-medium">Salary sheet sign-off</p>
+                  <p className="text-xs text-muted-foreground">
+                    Boxes printed under the Excel salary sheet, left to right.
+                  </p>
+                  <SalarySheetSignaturesEditor
+                    value={settings.salarySheetSignatures}
+                    disabled={!canManage || busy}
+                    onChange={(next) =>
+                      setSettings((s) => ({ ...s, salarySheetSignatures: next }))
+                    }
+                  />
+                </div>
+
                 <Can permission={['payroll.manage', 'attendance.manage']}>
                   <Button
                     size="sm"
@@ -1833,6 +1893,8 @@ export function HrPayrollPage() {
                 </Can>
               </CardContent>
             </Card>
+
+            <PayrollPayItemsCard canManage={canManage} />
           </div>
         ) : null}
 

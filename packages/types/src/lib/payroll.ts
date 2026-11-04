@@ -43,8 +43,26 @@ export const payrollOrgSettingsSchema = z.object({
    * 26 = the 26th of the previous month to the 25th, named after the month it ends in.
    */
   payCycleStartDay: z.number().int().min(1).max(28),
+  /** Sign-off boxes printed under the salary sheet. */
+  salarySheetSignatures: z.array(z.lazy(() => salarySheetSignatureSchema)).default([]),
   updatedAt: z.string().optional(),
 });
+
+export const salarySheetSignatureSchema = z.object({
+  /** e.g. Prepared By */
+  label: z.string().trim().min(1).max(40),
+  name: z.string().trim().max(80).default(''),
+  /** Designation / department under the name */
+  title: z.string().trim().max(120).default(''),
+});
+export type SalarySheetSignature = z.infer<typeof salarySheetSignatureSchema>;
+
+export const DEFAULT_SALARY_SHEET_SIGNATURES: SalarySheetSignature[] = [
+  { label: 'Prepared By', name: '', title: '' },
+  { label: 'Checked By', name: '', title: '' },
+  { label: 'Verified By', name: '', title: '' },
+  { label: 'Approved By', name: '', title: '' },
+];
 
 export const PAYROLL_MAX_CYCLE_START_DAY = 28;
 
@@ -110,6 +128,8 @@ export const updatePayrollOrgSettingsPayloadSchema = z.object({
   lateSmsMessage: z.string().trim().max(500).optional().default(''),
   /** Omit to keep the saved start day. */
   payCycleStartDay: z.number().int().min(1).max(28).optional(),
+  /** Omit to keep the saved sign-off boxes. */
+  salarySheetSignatures: z.array(salarySheetSignatureSchema).max(6).optional(),
 });
 export type UpdatePayrollOrgSettingsPayload = z.infer<
   typeof updatePayrollOrgSettingsPayloadSchema
@@ -346,12 +366,129 @@ export const payrollLineSchema = z.object({
   overtimeMinutes: z.number().int().nonnegative().optional().default(0),
   overtimePayBdt: money.optional().default(0),
   productPurchaseDeductionBdt: money.optional().default(0),
+  otherEarningsBdt: money.optional().default(0),
+  otherDeductionsBdt: money.optional().default(0),
+  payItems: z.array(z.lazy(() => payrollLinePayItemSchema)).optional().default([]),
   grossBdt: money,
   deductionsBdt: money,
   netBdt: z.number().finite(),
   breakdown: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 export type PayrollLine = z.infer<typeof payrollLineSchema>;
+
+// ── Pay items: extra earnings / deductions on the salary sheet ───────────────
+
+export const PAYROLL_MAX_PAY_ITEM_TYPES = 30;
+
+export const payrollPayItemKindSchema = z.enum(['earning', 'deduction']);
+export type PayrollPayItemKind = z.infer<typeof payrollPayItemKindSchema>;
+
+/** manual = HR types the amount each month; the rest are worked out on generate. */
+export const payrollPayItemCalcModeSchema = z.enum([
+  'manual',
+  'percent_basic',
+  'percent_gross',
+  'fixed',
+]);
+export type PayrollPayItemCalcMode = z.infer<typeof payrollPayItemCalcModeSchema>;
+
+export const payrollPayItemTypeSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: payrollPayItemKindSchema,
+  calcMode: payrollPayItemCalcModeSchema,
+  /** Percent (0–100) for percent modes, BDT for fixed. */
+  value: z.number(),
+  /** fixed only: applies when total earnings reach this (0 = always). */
+  minEarningsBdt: z.number(),
+  code: z.string().nullable().optional(),
+  sortOrder: z.number().int(),
+  isActive: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type PayrollPayItemType = z.infer<typeof payrollPayItemTypeSchema>;
+
+const payItemRuleFields = {
+  calcMode: payrollPayItemCalcModeSchema,
+  value: z.number().finite().min(0).max(10_000_000),
+  minEarningsBdt: money,
+};
+
+function percentWithinRange(
+  v: { calcMode?: PayrollPayItemCalcMode; value?: number },
+  ctx: z.RefinementCtx,
+) {
+  if (v.calcMode && v.calcMode.startsWith('percent') && (v.value ?? 0) > 100) {
+    ctx.addIssue({ code: 'custom', message: 'Percent must be 0–100', path: ['value'] });
+  }
+}
+
+export const createPayrollPayItemTypePayloadSchema = z
+  .object({
+    name: z.string().trim().min(1).max(60),
+    kind: payrollPayItemKindSchema,
+    calcMode: payItemRuleFields.calcMode.default('manual'),
+    value: payItemRuleFields.value.default(0),
+    minEarningsBdt: payItemRuleFields.minEarningsBdt.default(0),
+    sortOrder: z.number().int().min(0).max(1000).optional(),
+  })
+  .superRefine(percentWithinRange);
+export type CreatePayrollPayItemTypePayload = z.infer<
+  typeof createPayrollPayItemTypePayloadSchema
+>;
+
+/** Kind is fixed once created so past salary sheets keep their meaning. */
+export const updatePayrollPayItemTypePayloadSchema = z
+  .object({
+    name: z.string().trim().min(1).max(60).optional(),
+    calcMode: payItemRuleFields.calcMode.optional(),
+    value: payItemRuleFields.value.optional(),
+    minEarningsBdt: payItemRuleFields.minEarningsBdt.optional(),
+    sortOrder: z.number().int().min(0).max(1000).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .superRefine(percentWithinRange);
+export type UpdatePayrollPayItemTypePayload = z.infer<
+  typeof updatePayrollPayItemTypePayloadSchema
+>;
+
+/** What one pay item added to (or took from) one payroll line. */
+export const payrollLinePayItemSchema = z.object({
+  typeId: z.string(),
+  name: z.string(),
+  kind: payrollPayItemKindSchema,
+  amountBdt: z.number(),
+});
+export type PayrollLinePayItem = z.infer<typeof payrollLinePayItemSchema>;
+
+export const payrollPayItemEntrySchema = z.object({
+  employeeId: z.string(),
+  typeId: z.string(),
+  yearMonth: yearMonth,
+  amountBdt: money,
+  note: z.string().nullable().optional(),
+  updatedAt: z.string(),
+});
+export type PayrollPayItemEntry = z.infer<typeof payrollPayItemEntrySchema>;
+
+/** Amount 0 removes the entry. */
+export const savePayrollPayItemEntriesPayloadSchema = z.object({
+  yearMonth: yearMonth,
+  entries: z
+    .array(
+      z.object({
+        employeeId: z.string().min(1),
+        typeId: z.string().min(1),
+        amountBdt: money,
+        note: z.string().trim().max(200).optional().nullable(),
+      }),
+    )
+    .max(5000),
+});
+export type SavePayrollPayItemEntriesPayload = z.infer<
+  typeof savePayrollPayItemEntriesPayloadSchema
+>;
 
 export const listPayrollLinesQuerySchema = z.object({
   yearMonth: yearMonth,

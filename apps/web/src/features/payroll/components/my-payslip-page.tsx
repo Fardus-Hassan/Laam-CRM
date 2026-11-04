@@ -83,6 +83,9 @@ const SAMPLE_PAYSLIPS: PayrollLine[] = [
     overtimeMinutes: 180,
     overtimePayBdt: 1200,
     productPurchaseDeductionBdt: 800,
+    otherEarningsBdt: 0,
+    otherDeductionsBdt: 0,
+    payItems: [],
     absentDeductionBdt: 1077,
     notEmployedDays: 0,
     notEmployedDeductionBdt: 0,
@@ -121,6 +124,9 @@ const SAMPLE_PAYSLIPS: PayrollLine[] = [
     overtimeMinutes: 0,
     overtimePayBdt: 0,
     productPurchaseDeductionBdt: 0,
+    otherEarningsBdt: 0,
+    otherDeductionsBdt: 0,
+    payItems: [],
     absentDeductionBdt: 0,
     notEmployedDays: 0,
     notEmployedDeductionBdt: 0,
@@ -345,6 +351,13 @@ export function MyPayslipPage() {
             ['Early leave deduction', line.earlyLeaveDeductionBdt ?? 0],
             ['Overtime pay', line.overtimePayBdt ?? 0],
             ['PPC deduction', line.productPurchaseDeductionBdt ?? 0],
+            ...(line.payItems ?? []).map(
+              (p) =>
+                [
+                  p.kind === 'deduction' ? `${p.name} (deduction)` : p.name,
+                  p.amountBdt,
+                ] as [string, number],
+            ),
             ['Deductions', line.deductionsBdt],
             ['Gross', line.grossBdt],
             ['Net', line.netBdt],

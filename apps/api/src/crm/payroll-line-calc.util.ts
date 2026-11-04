@@ -128,6 +128,83 @@ export function countNotEmployedDays(input: {
   return count;
 }
 
+export type PayItemRule = {
+  typeId: string;
+  name: string;
+  kind: 'earning' | 'deduction';
+  calcMode: 'manual' | 'percent_basic' | 'percent_gross' | 'fixed';
+  value: number;
+  minEarningsBdt: number;
+};
+
+export type PayItemAmount = {
+  typeId: string;
+  name: string;
+  kind: 'earning' | 'deduction';
+  amountBdt: number;
+};
+
+/**
+ * Org pay items for one line. Earnings go first so a deduction gated on total
+ * earnings (revenue stamp at Tk 400) sees them. Zero amounts are dropped.
+ */
+export function calcPayItems(input: {
+  rules: PayItemRule[];
+  /** HR-entered amounts for manual items, by type id */
+  manualBdt: Record<string, number>;
+  basicBdt: number;
+  allowancesBdt: number;
+  /** Line gross before any pay item (salary + incentive + bonuses + OT) */
+  earningsBeforeItemsBdt: number;
+}): PayItemAmount[] {
+  const amountFor = (rule: PayItemRule, earningsBdt: number): number => {
+    switch (rule.calcMode) {
+      case 'manual':
+        return input.manualBdt[rule.typeId] ?? 0;
+      case 'percent_basic':
+        return (input.basicBdt * rule.value) / 100;
+      case 'percent_gross':
+        return ((input.basicBdt + input.allowancesBdt) * rule.value) / 100;
+      case 'fixed':
+        return rule.minEarningsBdt <= 0 || earningsBdt >= rule.minEarningsBdt
+          ? rule.value
+          : 0;
+    }
+  };
+  const out: PayItemAmount[] = [];
+  let earningsBdt = input.earningsBeforeItemsBdt;
+  for (const kind of ['earning', 'deduction'] as const) {
+    for (const rule of input.rules.filter((r) => r.kind === kind)) {
+      const amountBdt = roundMoney(Math.max(0, amountFor(rule, earningsBdt)));
+      if (amountBdt <= 0) continue;
+      out.push({ typeId: rule.typeId, name: rule.name, kind, amountBdt });
+      if (kind === 'earning') earningsBdt += amountBdt;
+    }
+  }
+  return out;
+}
+
+/** Folds pay items into a calculated line. */
+export function withPayItems(
+  base: PayrollLineCalcResult,
+  items: PayItemAmount[],
+): PayrollLineCalcResult & { otherEarningsBdt: number; otherDeductionsBdt: number } {
+  const sum = (kind: PayItemAmount['kind']) =>
+    roundMoney(items.filter((i) => i.kind === kind).reduce((s, i) => s + i.amountBdt, 0));
+  const otherEarningsBdt = sum('earning');
+  const otherDeductionsBdt = sum('deduction');
+  const grossBdt = roundMoney(base.grossBdt + otherEarningsBdt);
+  const deductionsBdt = roundMoney(base.deductionsBdt + otherDeductionsBdt);
+  return {
+    ...base,
+    otherEarningsBdt,
+    otherDeductionsBdt,
+    grossBdt,
+    deductionsBdt,
+    netBdt: roundMoney(grossBdt - deductionsBdt),
+  };
+}
+
 export function calcPayrollLineAmounts(
   input: PayrollLineCalcInput,
   settings: PayrollLineCalcSettings,
