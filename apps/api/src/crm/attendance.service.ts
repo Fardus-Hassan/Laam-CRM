@@ -40,6 +40,7 @@ import type {
   UpdateAttendancePolicyPayload,
   UpdateHrOrgOptionPayload,
 } from '@laam/types';
+import { salaryPaymentMethodSchema } from '@laam/types';
 
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -62,13 +63,22 @@ import {
   diffProfileSnapshots,
   EmployeeSelfServiceService,
 } from './employee-self-service.service';
+import {
+  describeSalaryAccountChange,
+  salaryAccountChanges,
+  type SalaryAccountRow,
+} from './employee-salary-account.util';
 import { HrPeopleService } from './hr-people.service';
 import { LeaveService } from './leave.service';
 import { NotificationsService } from './notifications.service';
 import { ObjectStorageService } from './object-storage.service';
+import { maskAccount, PayrollActivityService } from './payroll-activity.service';
 import { RbacService } from './rbac.service';
 import { RosterService } from './roster.service';
 import { parseAttLogBody } from './zkteco-adms.util';
+
+/** payrollAccess: the viewer may see and change full salary account numbers. */
+export type EmployeeViewOptions = { payrollAccess?: boolean };
 
 const ALERT_SCAN_MS = 15 * 60 * 1000;
 const ALERT_NOTIFY_COOLDOWN_MS = 12 * 60 * 60 * 1000;
@@ -120,6 +130,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     @Inject(forwardRef(() => RbacService))
     private readonly rbac: RbacService,
     private readonly selfService: EmployeeSelfServiceService,
+    private readonly payrollActivity: PayrollActivityService,
     @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
@@ -225,7 +236,27 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  private mapEmployee(row: {
+  private async recordSalaryAccountChange(
+    organizationId: string,
+    row: { id: string; name: string },
+    before: SalaryAccountRow | null,
+    changes: Partial<SalaryAccountRow>,
+    actorUserId: string | null | undefined,
+  ): Promise<void> {
+    if (Object.keys(changes).length === 0) return;
+    await this.payrollActivity.record({
+      organizationId,
+      entityType: 'employee',
+      entityId: row.id,
+      action: 'salary_account_changed',
+      label: `Salary account changed: ${row.name}`,
+      description: describeSalaryAccountChange(before, changes),
+      actorUserId,
+    });
+  }
+
+  private mapEmployee(
+    row: {
     id: string;
     devicePin: string;
     name: string;
@@ -243,6 +274,10 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     address?: string | null;
     emergencyContactName?: string | null;
     emergencyContactPhone?: string | null;
+    paymentMethod?: string | null;
+    bankName?: string | null;
+    bankBranch?: string | null;
+    bankRoutingNumber?: string | null;
     bankAccount?: string | null;
     imageUrl?: string | null;
     userId: string | null;
@@ -259,7 +294,11 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     updatedAt: Date;
     user?: { name: string; email: string; status?: string } | null;
     manager?: { name: string; email: string } | null;
-  }): AttendanceEmployee {
+    },
+    view?: EmployeeViewOptions,
+  ): AttendanceEmployee {
+    const paymentMethod = salaryPaymentMethodSchema.safeParse(row.paymentMethod);
+    const revealAccount = view?.payrollAccess === true;
     const employmentType =
       row.employmentType === 'full_time' ||
       row.employmentType === 'part_time' ||
@@ -301,7 +340,12 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       address: row.address ?? null,
       emergencyContactName: row.emergencyContactName ?? null,
       emergencyContactPhone: row.emergencyContactPhone ?? null,
-      bankAccount: row.bankAccount ?? null,
+      paymentMethod: paymentMethod.success ? paymentMethod.data : null,
+      bankName: row.bankName ?? null,
+      bankBranch: row.bankBranch ?? null,
+      bankRoutingNumber: row.bankRoutingNumber ?? null,
+      bankAccount: revealAccount ? (row.bankAccount ?? null) : maskAccount(row.bankAccount),
+      bankAccountMasked: !revealAccount && Boolean(row.bankAccount),
       imageUrl: row.imageUrl ?? null,
       userId: row.userId,
       userName: row.user?.name ?? null,
@@ -670,6 +714,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
   async listEmployeesPage(
     organizationId: string,
     filters?: ListAttendanceEmployeesQuery,
+    view?: EmployeeViewOptions,
   ): Promise<{
     items: AttendanceEmployee[];
     total: number;
@@ -736,7 +781,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         items: pageIds
           .map((id) => byId.get(id))
           .filter((r): r is NonNullable<typeof r> => Boolean(r))
-          .map((row) => this.mapEmployee(row)),
+          .map((row) => this.mapEmployee(row, view)),
         total: keys.length,
         page,
         pageSize,
@@ -778,7 +823,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     ]);
 
     return {
-      items: rows.map((row) => this.mapEmployee(row)),
+      items: rows.map((row) => this.mapEmployee(row, view)),
       total,
       page,
       pageSize,
@@ -788,21 +833,24 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
   async getEmployee(
     organizationId: string,
     employeeId: string,
+    view?: EmployeeViewOptions,
   ): Promise<AttendanceEmployee | null> {
     const row = await this.prisma.attendanceEmployee.findFirst({
       where: { id: employeeId, organizationId },
       include: this.employeeInclude,
     });
-    return row ? this.mapEmployee(row) : null;
+    return row ? this.mapEmployee(row, view) : null;
   }
 
   async createEmployee(
     organizationId: string,
     payload: CreateAttendanceEmployeePayload,
     invitedByUserId?: string | null,
+    view?: EmployeeViewOptions,
   ): Promise<AttendanceEmployee> {
     let linkedUserId = payload.userId ?? null;
     assertEmploymentWindow(payload.joiningDate, payload.lastWorkingDate);
+    const salaryAccount = salaryAccountChanges(payload, null, view?.payrollAccess === true);
 
     if (payload.inviteCrmLogin) {
       if (linkedUserId) {
@@ -872,7 +920,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           address: payload.address?.trim() || null,
           emergencyContactName: payload.emergencyContactName?.trim() || null,
           emergencyContactPhone: payload.emergencyContactPhone?.trim() || null,
-          bankAccount: payload.bankAccount?.trim() || null,
+          ...salaryAccount,
           managerUserId: managerUser?.id ?? null,
           isActive: payload.isActive ?? true,
         },
@@ -882,7 +930,14 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         this.ensureHrOption(organizationId, 'department', row.department),
         this.ensureHrOption(organizationId, 'designation', row.designation),
       ]);
-      return this.mapEmployee(row);
+      await this.recordSalaryAccountChange(
+        organizationId,
+        row,
+        null,
+        salaryAccount,
+        invitedByUserId,
+      );
+      return this.mapEmployee(row, view);
     }
 
     const devicePin =
@@ -930,7 +985,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           address: payload.address?.trim() || null,
           emergencyContactName: payload.emergencyContactName?.trim() || null,
           emergencyContactPhone: payload.emergencyContactPhone?.trim() || null,
-          bankAccount: payload.bankAccount?.trim() || null,
+          ...salaryAccount,
           userId: linkedUser?.id ?? null,
           managerUserId: managerUser?.id ?? null,
           isActive: payload.isActive ?? true,
@@ -941,7 +996,14 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         this.ensureHrOption(organizationId, 'department', row.department),
         this.ensureHrOption(organizationId, 'designation', row.designation),
       ]);
-      return this.mapEmployee(row);
+      await this.recordSalaryAccountChange(
+        organizationId,
+        row,
+        null,
+        salaryAccount,
+        invitedByUserId,
+      );
+      return this.mapEmployee(row, view);
     } catch {
       throw new ConflictException(
         'Device PIN or CRM user is already linked to another attendance employee',
@@ -958,11 +1020,17 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     id: string,
     payload: UpdateAttendanceEmployeePayload,
     invitedByUserId?: string | null,
+    view?: EmployeeViewOptions,
   ): Promise<AttendanceEmployee> {
     const current = await this.prisma.attendanceEmployee.findFirst({
       where: { id, organizationId },
     });
     if (!current) throw new NotFoundException('Employee not found');
+    const salaryAccount = salaryAccountChanges(
+      payload,
+      current,
+      view?.payrollAccess === true,
+    );
 
     if (payload.inviteCrmLogin) {
       if (current.userId) {
@@ -1120,9 +1188,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
                   payload.emergencyContactPhone?.trim() || null,
               }
             : {}),
-          ...(payload.bankAccount !== undefined
-            ? { bankAccount: payload.bankAccount?.trim() || null }
-            : {}),
+          ...salaryAccount,
           ...(payload.userId !== undefined
             ? { userId: linkedUser?.id ?? null }
             : {}),
@@ -1164,12 +1230,20 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           actorUserId: invitedByUserId,
           changes: diffProfileSnapshots(current, row),
         }),
+        this.recordSalaryAccountChange(
+          organizationId,
+          row,
+          current,
+          salaryAccount,
+          invitedByUserId,
+        ),
       ]);
       return this.mapEmployee(
         await this.prisma.attendanceEmployee.findFirstOrThrow({
           where: { id: row.id },
           include: this.employeeInclude,
         }),
+        view,
       );
     } catch (error) {
       if (error instanceof BadRequestException) throw error;
@@ -1292,6 +1366,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       originalname: string;
     },
     actorUserId?: string | null,
+    view?: EmployeeViewOptions,
   ): Promise<AttendanceEmployee> {
     const current = await this.prisma.attendanceEmployee.findFirst({
       where: { id, organizationId },
@@ -1319,7 +1394,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       actorUserId,
       changes: diffProfileSnapshots(current, row),
     });
-    return this.mapEmployee(row);
+    return this.mapEmployee(row, view);
   }
 
   async listPunches(

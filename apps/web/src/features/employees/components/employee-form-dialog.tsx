@@ -8,8 +8,13 @@ import type {
   EmployeeGender,
   EmploymentType,
   HrOrgOption,
+  SalaryPaymentMethod,
   TenantUser,
   UpdateAttendanceEmployeePayload,
+} from '@laam/types';
+import {
+  SALARY_PAYMENT_METHOD_LABEL,
+  salaryPaymentMethodSchema,
 } from '@laam/types';
 import { Camera, IdCard, Plus, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
@@ -29,6 +34,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { rbacApi } from '@/features/rbac/api/rbac-api';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
 import { formatJobDuration } from '@/features/employees/lib/job-duration';
@@ -53,6 +59,50 @@ const GENDER_OPTIONS: Array<{ value: EmployeeGender | ''; label: string }> = [
   { value: 'other', label: 'Other' },
   { value: 'prefer_not_to_say', label: 'Prefer not to say' },
 ];
+
+const PAYMENT_METHOD_OPTIONS: Array<{ value: SalaryPaymentMethod | ''; label: string }> = [
+  { value: '', label: 'Not set' },
+  ...salaryPaymentMethodSchema.options.map((value) => ({
+    value,
+    label: SALARY_PAYMENT_METHOD_LABEL[value],
+  })),
+];
+
+const WALLET_NUMBER = /^01[3-9]\d{8}\d?$/;
+
+/** Salary-account problems the server would reject or the payment file would flag. */
+function salaryAccountError(draft: Draft): string | null {
+  const account = draft.bankAccount.trim();
+  if (draft.paymentMethod === 'bank') {
+    if (
+      draft.bankRoutingNumber.trim() &&
+      !/^\d{9}$/.test(draft.bankRoutingNumber.trim())
+    ) {
+      return 'Routing number must be exactly 9 digits.';
+    }
+    if (account && !/^[0-9A-Za-z\- ]+$/.test(account)) {
+      return 'Account number can only have digits, letters, spaces and dashes.';
+    }
+  }
+  if (
+    (draft.paymentMethod === 'bkash' ||
+      draft.paymentMethod === 'nagad' ||
+      draft.paymentMethod === 'rocket') &&
+    account
+  ) {
+    const digits = account.replace(/[\s-]/g, '');
+    const ok =
+      draft.paymentMethod === 'rocket'
+        ? WALLET_NUMBER.test(digits)
+        : WALLET_NUMBER.test(digits) && digits.length === 11;
+    if (!ok) {
+      return `${SALARY_PAYMENT_METHOD_LABEL[draft.paymentMethod]} number should look like 01XXXXXXXXX${
+        draft.paymentMethod === 'rocket' ? ' (11–12 digits)' : ''
+      }.`;
+    }
+  }
+  return null;
+}
 
 const EMPLOYMENT_LABEL: Record<string, string> = {
   full_time: 'Full time',
@@ -79,6 +129,10 @@ type Draft = {
   address: string;
   emergencyContactName: string;
   emergencyContactPhone: string;
+  paymentMethod: SalaryPaymentMethod | '';
+  bankName: string;
+  bankBranch: string;
+  bankRoutingNumber: string;
   bankAccount: string;
   userId: string;
   managerUserId: string;
@@ -103,6 +157,10 @@ function emptyDraft(): Draft {
     address: '',
     emergencyContactName: '',
     emergencyContactPhone: '',
+    paymentMethod: '',
+    bankName: '',
+    bankBranch: '',
+    bankRoutingNumber: '',
     bankAccount: '',
     userId: '',
     managerUserId: '',
@@ -129,6 +187,10 @@ function toDraft(employee?: AttendanceEmployee | null): Draft {
     address: employee.address ?? '',
     emergencyContactName: employee.emergencyContactName ?? '',
     emergencyContactPhone: employee.emergencyContactPhone ?? '',
+    paymentMethod: employee.paymentMethod ?? '',
+    bankName: employee.bankName ?? '',
+    bankBranch: employee.bankBranch ?? '',
+    bankRoutingNumber: employee.bankRoutingNumber ?? '',
     bankAccount: employee.bankAccount ?? '',
     userId: employee.userId ?? '',
     managerUserId: employee.managerUserId ?? '',
@@ -187,6 +249,10 @@ export function EmployeeFormDialog({
   onOptionsChanged,
 }: EmployeeFormDialogProps) {
   const editing = Boolean(initial);
+  const { can } = usePermissions();
+  const canEditAccount =
+    !initial?.bankAccountMasked &&
+    (can('payroll.view') || can('payroll.manage') || can('attendance.manage'));
   const [draft, setDraft] = React.useState<Draft>(() => toDraft(initial));
   const [saving, setSaving] = React.useState(false);
   const [photoFile, setPhotoFile] = React.useState<File | null>(null);
@@ -380,6 +446,26 @@ export function EmployeeFormDialog({
       requestAnimationFrame(() => errorRef.current?.focus());
       return;
     }
+    const accountError = canEditAccount ? salaryAccountError(draft) : null;
+    if (accountError) {
+      setFormError(accountError);
+      requestAnimationFrame(() => errorRef.current?.focus());
+      return;
+    }
+    const isBank = draft.paymentMethod === 'bank';
+    const salaryAccount = canEditAccount
+      ? {
+          paymentMethod: draft.paymentMethod || null,
+          bankName: (isBank && draft.bankName.trim()) || null,
+          bankBranch: (isBank && draft.bankBranch.trim()) || null,
+          bankRoutingNumber: (isBank && draft.bankRoutingNumber.trim()) || null,
+          bankAccount:
+            (draft.paymentMethod &&
+              draft.paymentMethod !== 'cash' &&
+              draft.bankAccount.trim()) ||
+            null,
+        }
+      : {};
 
     const base = {
       name: draft.name.trim() || null,
@@ -397,7 +483,7 @@ export function EmployeeFormDialog({
       address: draft.address.trim() || null,
       emergencyContactName: draft.emergencyContactName.trim() || null,
       emergencyContactPhone: draft.emergencyContactPhone.trim() || null,
-      bankAccount: draft.bankAccount.trim() || null,
+      ...salaryAccount,
       managerUserId: draft.managerUserId || null,
       isActive: draft.isActive,
     };
@@ -808,7 +894,7 @@ export function EmployeeFormDialog({
                   className="grid gap-3 sm:grid-cols-2"
                 >
                   <SectionHeading id="emp-emergency">
-                    Emergency contact & salary account
+                    Emergency contact
                   </SectionHeading>
                   <FormField label="Contact name">
                     <Input
@@ -827,18 +913,100 @@ export function EmployeeFormDialog({
                       inputMode="tel"
                     />
                   </FormField>
-                  <FormField
-                    label="Salary account"
-                    hint="Bank + account number, or bKash/Nagad number. Printed on the salary sheet."
-                    className="sm:col-span-2"
-                  >
-                    <Input
-                      value={draft.bankAccount}
-                      maxLength={120}
-                      placeholder="e.g. DBBL 123-456-7890"
-                      onChange={(e) => patch('bankAccount', e.target.value)}
-                    />
-                  </FormField>
+                </section>
+
+                <section
+                  aria-labelledby="emp-salary-account"
+                  className="grid gap-3 sm:grid-cols-2"
+                >
+                  <SectionHeading id="emp-salary-account">
+                    Salary payment
+                  </SectionHeading>
+                  {!canEditAccount ? (
+                    <p className="col-span-full rounded-md border border-dashed bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                      {draft.paymentMethod
+                        ? `${SALARY_PAYMENT_METHOD_LABEL[draft.paymentMethod]}${
+                            draft.bankAccount ? ` · ${draft.bankAccount}` : ''
+                          }. `
+                        : 'Not set. '}
+                      Only payroll staff can see the full number or change it.
+                    </p>
+                  ) : (
+                    <>
+                      <FormField
+                        label="Paid by"
+                        hint="Used for the bank / mobile wallet payment file"
+                      >
+                        <FormSelect
+                          value={draft.paymentMethod}
+                          onChange={(v) =>
+                            patch('paymentMethod', v as SalaryPaymentMethod | '')
+                          }
+                          options={PAYMENT_METHOD_OPTIONS}
+                        />
+                      </FormField>
+                      {draft.paymentMethod === 'bank' ? (
+                        <>
+                          <FormField label="Bank name">
+                            <Input
+                              value={draft.bankName}
+                              maxLength={80}
+                              placeholder="e.g. Dutch-Bangla Bank"
+                              onChange={(e) => patch('bankName', e.target.value)}
+                            />
+                          </FormField>
+                          <FormField label="Branch">
+                            <Input
+                              value={draft.bankBranch}
+                              maxLength={80}
+                              placeholder="e.g. Gulshan"
+                              onChange={(e) => patch('bankBranch', e.target.value)}
+                            />
+                          </FormField>
+                          <FormField
+                            label="Routing number"
+                            hint="9 digits, needed for BEFTN transfer"
+                          >
+                            <Input
+                              value={draft.bankRoutingNumber}
+                              maxLength={9}
+                              inputMode="numeric"
+                              placeholder="090261234"
+                              onChange={(e) =>
+                                patch(
+                                  'bankRoutingNumber',
+                                  e.target.value.replace(/\D/g, ''),
+                                )
+                              }
+                            />
+                          </FormField>
+                          <FormField label="Account number" className="sm:col-span-2">
+                            <Input
+                              value={draft.bankAccount}
+                              maxLength={40}
+                              placeholder="e.g. 123-456-7890"
+                              autoComplete="off"
+                              onChange={(e) => patch('bankAccount', e.target.value)}
+                            />
+                          </FormField>
+                        </>
+                      ) : draft.paymentMethod && draft.paymentMethod !== 'cash' ? (
+                        <FormField
+                          label={`${SALARY_PAYMENT_METHOD_LABEL[draft.paymentMethod]} number`}
+                          hint="Personal account that receives the salary"
+                        >
+                          <Input
+                            value={draft.bankAccount}
+                            maxLength={14}
+                            inputMode="tel"
+                            placeholder="01XXXXXXXXX"
+                            autoComplete="off"
+                            onChange={(e) => patch('bankAccount', e.target.value)}
+                          />
+                        </FormField>
+                      ) : null}
+                    </>
+                  )}
                 </section>
 
                 <section

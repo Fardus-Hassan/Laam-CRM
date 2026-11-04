@@ -1,4 +1,11 @@
 import type {
+  AddLoanCashRepaymentPayload,
+  CreateEmployeeLoanPayload,
+  EmployeeLoan,
+  ListPayrollActivitiesQuery,
+  PayItemImportResult,
+  PayrollActivityListResult,
+  UpdateEmployeeLoanPayload,
   CreatePayrollAllowanceTypePayload,
   CreatePayrollPayItemTypePayload,
   EmployeeSalaryProfile,
@@ -31,6 +38,33 @@ import { getStoredAccessToken } from '@/lib/auth-token';
 import { getTenantSlugFromHost } from '@/lib/tenant';
 
 const base = '/crm/payroll';
+
+async function downloadFile(path: string, filename: string, label: string): Promise<void> {
+  const headers = new Headers();
+  const token = getStoredAccessToken();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  const tenant = getTenantSlugFromHost();
+  if (tenant) headers.set('X-Tenant-Slug', tenant);
+  const res = await fetch(`${env.apiUrl}${path}`, { headers, credentials: 'include' });
+  if (!res.ok) {
+    let message = `${label} download failed (${res.status})`;
+    try {
+      const body = (await res.json()) as { message?: string | string[] };
+      if (body.message) {
+        message = Array.isArray(body.message) ? body.message.join(', ') : body.message;
+      }
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new Error(message);
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 function profilesQuery(params: ListPayrollProfilesQuery = {}): string {
   const q = new URLSearchParams();
@@ -184,33 +218,59 @@ export const payrollApi = {
       `${base}/pay-items/entries`,
       { method: 'PUT', body: JSON.stringify(payload) },
     ),
-  async downloadSalarySheet(yearMonth: string): Promise<void> {
-    const headers = new Headers();
-    const token = getStoredAccessToken();
-    if (token) headers.set('Authorization', `Bearer ${token}`);
-    const tenant = getTenantSlugFromHost();
-    if (tenant) headers.set('X-Tenant-Slug', tenant);
-    const res = await fetch(
-      `${env.apiUrl}${base}/periods/${encodeURIComponent(yearMonth)}/salary-sheet.xlsx`,
-      { headers, credentials: 'include' },
-    );
-    if (!res.ok) {
-      let message = `Salary sheet download failed (${res.status})`;
-      try {
-        const body = (await res.json()) as { message?: string | string[] };
-        if (body.message) message = Array.isArray(body.message) ? body.message.join(', ') : body.message;
-      } catch {
-        /* non-JSON error body */
-      }
-      throw new Error(message);
-    }
-    const url = URL.createObjectURL(await res.blob());
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `salary-sheet-${yearMonth}.xlsx`;
-    a.click();
-    URL.revokeObjectURL(url);
+  downloadSalarySheet: (yearMonth: string) =>
+    downloadFile(
+      `${base}/periods/${encodeURIComponent(yearMonth)}/salary-sheet.xlsx`,
+      `salary-sheet-${yearMonth}.xlsx`,
+      'Salary sheet',
+    ),
+  downloadPaymentAdvice: (yearMonth: string) =>
+    downloadFile(
+      `${base}/periods/${encodeURIComponent(yearMonth)}/payment-advice.xlsx`,
+      `payment-advice-${yearMonth}.xlsx`,
+      'Payment file',
+    ),
+  downloadPayItemTemplate: (yearMonth: string) =>
+    downloadFile(
+      `${base}/pay-items/template.xlsx?yearMonth=${encodeURIComponent(yearMonth)}`,
+      `monthly-amounts-${yearMonth}.xlsx`,
+      'Template',
+    ),
+  importPayItems: (yearMonth: string, file: File, dryRun: boolean) => {
+    const body = new FormData();
+    body.append('file', file);
+    const q = new URLSearchParams({ yearMonth, dryRun: dryRun ? '1' : '0' });
+    return apiRequest<PayItemImportResult>(`${base}/pay-items/import?${q}`, {
+      method: 'POST',
+      body,
+      json: false,
+    });
   },
+  listActivities: (query: Partial<ListPayrollActivitiesQuery> = {}) => {
+    const q = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value != null && value !== '') q.set(key, String(value));
+    }
+    const s = q.toString();
+    return apiRequest<PayrollActivityListResult>(`${base}/activities${s ? `?${s}` : ''}`);
+  },
+  listLoans: (status: 'active' | 'closed' | 'cancelled' | 'all' = 'all') =>
+    apiRequest<EmployeeLoan[]>(`${base}/loans?status=${status}`),
+  createLoan: (payload: CreateEmployeeLoanPayload) =>
+    apiRequest<EmployeeLoan>(`${base}/loans`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateLoan: (id: string, payload: UpdateEmployeeLoanPayload) =>
+    apiRequest<EmployeeLoan>(`${base}/loans/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  addLoanRepayment: (id: string, payload: AddLoanCashRepaymentPayload) =>
+    apiRequest<EmployeeLoan>(`${base}/loans/${encodeURIComponent(id)}/repayments`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   async exportCsv(yearMonth: string): Promise<void> {
     const csv = await payrollApi.fetchExportCsv(yearMonth);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });

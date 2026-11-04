@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import type { PayrollPayItemType } from '@laam/types';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, FileUp } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,7 @@ import {
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { payrollApi } from '@/features/payroll/api/payroll-api';
+import { PayrollPayItemImportDialog } from '@/features/payroll/components/payroll-pay-item-import-dialog';
 import { cn } from '@/lib/utils';
 
 type EmployeeRow = { employeeId: string; name: string; code: string | null };
@@ -61,6 +62,7 @@ export function PayrollPayItemEntriesCard({
   const [saved, setSaved] = React.useState<Record<string, number>>({});
   const [values, setValues] = React.useState<Record<string, string>>({});
   const [search, setSearch] = React.useState('');
+  const [importOpen, setImportOpen] = React.useState(false);
 
   const locked = !canManage || (periodStatus != null && periodStatus !== 'draft');
 
@@ -152,18 +154,35 @@ export function PayrollPayItemEntriesCard({
       <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="text-sm">Monthly amounts: {yearMonth}</CardTitle>
-          <Button size="sm" variant="ghost" onClick={() => setOpen((o) => !o)}>
-            {open ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
-            {open ? 'Hide' : 'Enter arrear, loan, TA/DA…'}
-          </Button>
+          <div className="flex flex-wrap items-center gap-1">
+            {!locked ? (
+              <Button size="sm" variant="outline" onClick={() => setImportOpen(true)}>
+                <FileUp className="size-4" />
+                Upload Excel
+              </Button>
+            ) : null}
+            <Button size="sm" variant="ghost" onClick={() => setOpen((o) => !o)}>
+              {open ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+              {open ? 'Hide' : 'Enter arrear, TA/DA…'}
+            </Button>
+          </div>
         </div>
       </CardHeader>
+      <PayrollPayItemImportDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        yearMonth={yearMonth}
+        onImported={(needsRegenerate) => {
+          onSaved?.(needsRegenerate);
+          if (open) void load();
+        }}
+      />
       {open ? (
         <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
           <p className="text-sm text-muted-foreground">
-            Type this month&apos;s amount for each employee. Leave blank or 0 for none.
-            Items worked out automatically (PF %, revenue stamp) are not listed here.
-            Add or change items under Rules → Extra earnings & deductions.
+            Type this month&apos;s amount for each employee, or use Upload Excel for many at
+            once. Leave blank or 0 for none. Items worked out automatically (PF %, revenue
+            stamp) and loan instalments from the Loans tab are not listed here.
           </p>
           {periodStatus && periodStatus !== 'draft' ? (
             <p className="text-sm text-amber-700 dark:text-amber-400">

@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import type { AttendanceEmployee } from '@laam/types';
+import { SALARY_PAYMENT_METHOD_LABEL } from '@laam/types';
 import { Mail, MapPin, Pencil, Phone, UserRound } from 'lucide-react';
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -260,6 +261,35 @@ export function EmployeeProfileViewDialog({
                 label="Contact phone"
                 value={employee.emergencyContactPhone}
               />
+            </Section>
+            <Section title="Salary payment">
+              <Field
+                label="Paid by"
+                value={
+                  employee.paymentMethod
+                    ? SALARY_PAYMENT_METHOD_LABEL[employee.paymentMethod]
+                    : null
+                }
+              />
+              {employee.paymentMethod === 'bank' ? (
+                <>
+                  <Field
+                    label="Bank"
+                    value={
+                      [employee.bankName, employee.bankBranch]
+                        .filter(Boolean)
+                        .join(', ') || null
+                    }
+                  />
+                  <Field label="Routing number" value={employee.bankRoutingNumber} />
+                </>
+              ) : null}
+              {employee.paymentMethod && employee.paymentMethod !== 'cash' ? (
+                <Field
+                  label={employee.paymentMethod === 'bank' ? 'Account number' : 'Wallet number'}
+                  value={employee.bankAccount}
+                />
+              ) : null}
             </Section>
           </div>
         </div>

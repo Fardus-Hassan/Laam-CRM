@@ -25,6 +25,7 @@ import {
   Banknote,
   CheckCircle2,
   FileSpreadsheet,
+  Landmark,
   Plus,
   RefreshCw,
   Sparkles,
@@ -49,6 +50,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useAuth } from '@/features/auth/hooks/use-auth';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import {
   AttendanceMonthPicker,
@@ -67,7 +69,9 @@ import {
 } from '@/features/orders/components/create-order/section-layout';
 import { payrollApi } from '@/features/payroll/api/payroll-api';
 import { PayrollAllowanceDetailsBlock } from '@/features/payroll/components/payroll-allowance-details';
+import { PayrollActivityCard } from '@/features/payroll/components/payroll-activity-card';
 import { PayrollIncentiveDetailsBlock } from '@/features/payroll/components/payroll-incentive-details';
+import { PayrollLoansCard } from '@/features/payroll/components/payroll-loans-card';
 import { PayrollPayItemEntriesCard } from '@/features/payroll/components/payroll-pay-item-entries-card';
 import { PayrollPayItemsCard } from '@/features/payroll/components/payroll-pay-items-card';
 import { SalarySheetSignaturesEditor } from '@/features/payroll/components/salary-sheet-signatures-editor';
@@ -90,7 +94,7 @@ import { downloadBrandedPdfSections } from '@/lib/export-pdf';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 
-type Tab = 'run' | 'salaries' | 'settings' | 'history';
+type Tab = 'run' | 'salaries' | 'loans' | 'settings' | 'history';
 
 function money(n: number): string {
   return new Intl.NumberFormat('en-BD', {
@@ -115,6 +119,7 @@ function StatusBadge({ status }: { status: PayrollPeriodStatus }) {
 export function HrPayrollPage() {
   const searchParams = useSearchParams();
   const { can } = usePermissions();
+  const { user } = useAuth();
   const canManage =
     can('payroll.manage') || can('attendance.manage');
   const payrollBrand = useReportBrand('Payroll');
@@ -196,6 +201,7 @@ export function HrPayrollPage() {
     overtimeHoursPerDay: 8,
     overtimeMultiplier: 1.5,
     ppcRequireSeparateApprover: true,
+    payrollRequireSeparateApprover: true,
     lateSmsEnabled: false,
     lateSmsMessage: DEFAULT_LATE_SMS_MESSAGE,
     payCycleStartDay: 1,
@@ -428,6 +434,13 @@ export function HrPayrollPage() {
     [canManage, loadProfileIntoForm],
   );
 
+  const ownDraft = Boolean(
+    period?.status === 'draft' &&
+      settings.payrollRequireSeparateApprover &&
+      user?.id &&
+      period.generatedByUserId === user.id,
+  );
+
   const runRange =
     period && period.yearMonth === yearMonth
       ? { from: period.periodFrom, to: period.periodTo }
@@ -449,6 +462,7 @@ export function HrPayrollPage() {
         overtimeHoursPerDay: settings.overtimeHoursPerDay,
         overtimeMultiplier: settings.overtimeMultiplier,
         ppcRequireSeparateApprover: settings.ppcRequireSeparateApprover,
+        payrollRequireSeparateApprover: settings.payrollRequireSeparateApprover,
         lateSmsEnabled: settings.lateSmsEnabled,
         lateSmsMessage: settings.lateSmsMessage,
         payCycleStartDay: settings.payCycleStartDay,
@@ -669,6 +683,7 @@ export function HrPayrollPage() {
           options={[
             { value: 'run', label: 'Payroll run' },
             { value: 'salaries', label: 'Salaries' },
+            { value: 'loans', label: 'Loans' },
             { value: 'settings', label: 'Rules' },
             { value: 'history', label: 'History' },
           ]}
@@ -699,7 +714,12 @@ export function HrPayrollPage() {
                   <Button
                     size="sm"
                     variant="secondary"
-                    disabled={busy}
+                    disabled={busy || ownDraft}
+                    title={
+                      ownDraft
+                        ? 'You generated this payroll. Someone else must approve it.'
+                        : undefined
+                    }
                     onClick={() => void handleApprove()}
                   >
                     <CheckCircle2 className="size-4" />
@@ -736,6 +756,29 @@ export function HrPayrollPage() {
                 >
                   <FileSpreadsheet className="size-4" />
                   Excel salary sheet
+                </Button>
+              ) : null}
+              {canManage &&
+              period &&
+              (period.status === 'approved' || period.status === 'paid') ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  title="Bank (BEFTN) and bKash / Nagad / Rocket transfer list"
+                  onClick={() =>
+                    void payrollApi
+                      .downloadPaymentAdvice(yearMonth)
+                      .then(() => toast.success('Payment file downloaded'))
+                      .catch((e) =>
+                        toast.error(
+                          e instanceof Error ? e.message : 'Download failed',
+                        ),
+                      )
+                  }
+                >
+                  <Landmark className="size-4" />
+                  Payment file
                 </Button>
               ) : null}
               {period ? (
@@ -848,6 +891,23 @@ export function HrPayrollPage() {
                 />
               ) : null}
             </div>
+
+            {period ? (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                {period.generatedByName ? (
+                  <span>Generated by {period.generatedByName}</span>
+                ) : null}
+                {period.approvedByName ? (
+                  <span>Approved by {period.approvedByName}</span>
+                ) : null}
+                {ownDraft ? (
+                  <span className="text-amber-700 dark:text-amber-400">
+                    You generated this payroll, so another person must approve it
+                    (Rules → Payroll approval).
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
 
             {period ? (
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -1724,6 +1784,33 @@ export function HrPayrollPage() {
                 </div>
 
                 <div className="space-y-3 border-t border-border/60 pt-4">
+                  <p className="text-sm font-medium">Payroll approval</p>
+                  <div className="flex items-start gap-2">
+                    <Checkbox
+                      id="payroll-separate-approver"
+                      checked={settings.payrollRequireSeparateApprover}
+                      onCheckedChange={(checked) =>
+                        setSettings((s) => ({
+                          ...s,
+                          payrollRequireSeparateApprover: checked === true,
+                        }))
+                      }
+                    />
+                    <Label
+                      htmlFor="payroll-separate-approver"
+                      className="cursor-pointer text-sm font-normal leading-snug"
+                    >
+                      Payroll needs a second approver
+                    </Label>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Recommended. The person who generates a month&apos;s payroll
+                    cannot approve it, so every salary run is checked by two
+                    people. Turn off only if one person runs payroll alone.
+                  </p>
+                </div>
+
+                <div className="space-y-3 border-t border-border/60 pt-4">
                   <p className="text-sm font-medium">Staff purchases</p>
                   <div className="flex items-start gap-2">
                     <Checkbox
@@ -1898,7 +1985,10 @@ export function HrPayrollPage() {
           </div>
         ) : null}
 
+        {tab === 'loans' ? <PayrollLoansCard canManage={canManage} /> : null}
+
         {tab === 'history' ? (
+          <>
           <Card className={ORDER_CARD_CLASS}>
             <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
               <CardTitle className="text-sm">Past periods</CardTitle>
@@ -1932,6 +2022,8 @@ export function HrPayrollPage() {
               )}
             </CardContent>
           </Card>
+          <PayrollActivityCard />
+          </>
         ) : null}
       </div>
     </PageShell>

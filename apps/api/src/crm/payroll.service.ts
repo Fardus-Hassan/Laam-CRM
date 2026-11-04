@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -64,6 +65,10 @@ import {
   roundMoney,
   type SalaryStructureRule,
 } from './payroll-line-calc.util';
+import { formatSalaryAccount } from './employee-salary-account.util';
+import { describeChanges, PayrollActivityService } from './payroll-activity.service';
+import { buildBankAdviceXlsx } from './payroll-bank-file.util';
+import { PayrollLoanService } from './payroll-loan.service';
 import { buildSalarySheetXlsx } from './payroll-salary-sheet.util';
 import { loadRestDayCheck, type RestDayCheck } from './roster-schedule';
 
@@ -206,10 +211,33 @@ const DEFAULT_PAYROLL_SETTINGS: PayrollOrgSettings = {
   overtimeHoursPerDay: 8,
   overtimeMultiplier: 1.5,
   ppcRequireSeparateApprover: true,
+  payrollRequireSeparateApprover: true,
   lateSmsEnabled: false,
   lateSmsMessage: DEFAULT_LATE_SMS_MESSAGE,
   payCycleStartDay: 1,
   salarySheetSignatures: DEFAULT_SALARY_SHEET_SIGNATURES,
+};
+
+const AUDIT_MAX_LINES = 60;
+
+const SETTINGS_AUDIT_LABELS: Record<string, string> = {
+  deductionBase: 'Cut from',
+  workingDaysMode: 'Working days mode',
+  fixedWorkingDays: 'Fixed working days',
+  payCycleStartDay: 'Pay period start day',
+  lateEveryDays: 'Late: every N days',
+  lateDeductDays: 'Late: days cut',
+  earlyLeaveEveryDays: 'Early leave: every N days',
+  earlyLeaveDeductDays: 'Early leave: days cut',
+  overtimeEnabled: 'Overtime',
+  overtimeGraceMinutes: 'OT grace minutes',
+  overtimeHoursPerDay: 'OT hours per day',
+  overtimeMultiplier: 'OT multiplier',
+  ppcRequireSeparateApprover: 'Staff purchase needs a second approver',
+  payrollRequireSeparateApprover: 'Payroll needs a second approver',
+  lateSmsEnabled: 'Late SMS',
+  lateSmsMessage: 'Late SMS text',
+  salarySheetSignatures: 'Salary sheet sign-off',
 };
 
 function parseSignatures(raw: unknown): SalarySheetSignature[] {
@@ -244,6 +272,21 @@ const DEFAULT_PAY_ITEM_SEED: Array<{
   { name: 'Revenue Stamp', code: 'revenue_stamp', kind: 'deduction', calcMode: 'fixed', value: 10, minEarningsBdt: 400, isActive: false, sortOrder: 150 },
 ];
 
+function payItemRuleText(t: PayrollPayItemType): string {
+  switch (t.calcMode) {
+    case 'manual':
+      return 'Amount entered each month';
+    case 'percent_basic':
+      return `${t.value}% of basic`;
+    case 'percent_gross':
+      return `${t.value}% of gross`;
+    case 'fixed':
+      return t.minEarningsBdt > 0
+        ? `Tk ${t.value} when earnings reach Tk ${t.minEarningsBdt}`
+        : `Tk ${t.value} every month`;
+  }
+}
+
 function parseLinePayItems(raw: unknown): PayrollLinePayItem[] {
   if (!Array.isArray(raw)) return [];
   const out: PayrollLinePayItem[] = [];
@@ -260,6 +303,8 @@ export class PayrollService {
     private readonly prisma: PrismaService,
     private readonly attendance: AttendanceService,
     private readonly leave: LeaveService,
+    private readonly activity: PayrollActivityService,
+    private readonly loans: PayrollLoanService,
   ) {}
 
   requireOrg(organizationId: string | null | undefined): asserts organizationId is string {
@@ -279,6 +324,7 @@ export class PayrollService {
     overtimeHoursPerDay: number;
     overtimeMultiplier: number;
     ppcRequireSeparateApprover: boolean;
+    payrollRequireSeparateApprover?: boolean;
     lateSmsEnabled?: boolean;
     lateSmsMessage?: string | null;
     payCycleStartDay?: number | null;
@@ -300,6 +346,7 @@ export class PayrollService {
       overtimeHoursPerDay: row.overtimeHoursPerDay,
       overtimeMultiplier: row.overtimeMultiplier,
       ppcRequireSeparateApprover: row.ppcRequireSeparateApprover,
+      payrollRequireSeparateApprover: row.payrollRequireSeparateApprover ?? true,
       lateSmsEnabled: row.lateSmsEnabled ?? false,
       lateSmsMessage: row.lateSmsMessage?.trim() || DEFAULT_LATE_SMS_MESSAGE,
       payCycleStartDay: Math.min(28, Math.max(1, row.payCycleStartDay ?? 1)),
@@ -428,10 +475,12 @@ export class PayrollService {
   async updateSettings(
     organizationId: string,
     payload: UpdatePayrollOrgSettingsPayload,
+    actorUserId?: string | null,
   ): Promise<PayrollOrgSettings> {
     if (payload.workingDaysMode === 'fixed' && payload.fixedWorkingDays < 1) {
       throw new BadRequestException('fixedWorkingDays must be at least 1');
     }
+    const before = await this.getSettings(organizationId);
     const row = await this.prisma.payrollOrgSettings.upsert({
       where: { organizationId },
       create: {
@@ -451,6 +500,7 @@ export class PayrollService {
         lateSmsEnabled: payload.lateSmsEnabled,
         lateSmsMessage: payload.lateSmsMessage.trim() || DEFAULT_LATE_SMS_MESSAGE,
         payCycleStartDay: payload.payCycleStartDay ?? 1,
+        payrollRequireSeparateApprover: payload.payrollRequireSeparateApprover ?? true,
         ...(payload.salarySheetSignatures !== undefined
           ? { salarySheetSignatures: payload.salarySheetSignatures }
           : {}),
@@ -476,9 +526,24 @@ export class PayrollService {
         ...(payload.salarySheetSignatures !== undefined
           ? { salarySheetSignatures: payload.salarySheetSignatures }
           : {}),
+        ...(payload.payrollRequireSeparateApprover !== undefined
+          ? { payrollRequireSeparateApprover: payload.payrollRequireSeparateApprover }
+          : {}),
       },
     });
-    return this.mapSettings(row);
+    const after = this.mapSettings(row);
+    const description = describeChanges(before, after, SETTINGS_AUDIT_LABELS);
+    if (description) {
+      await this.activity.record({
+        organizationId,
+        entityType: 'settings',
+        action: 'updated',
+        label: 'Payroll rules changed',
+        description,
+        actorUserId,
+      });
+    }
+    return after;
   }
 
   // ── Pay items (extra earnings / deductions on the salary sheet) ────────────
@@ -563,6 +628,7 @@ export class PayrollService {
   async createPayItemType(
     organizationId: string,
     payload: CreatePayrollPayItemTypePayload,
+    actorUserId?: string | null,
   ): Promise<PayrollPayItemType> {
     await this.ensurePayItemTypes(organizationId);
     const activeCount = await this.prisma.payrollPayItemType.count({
@@ -591,13 +657,24 @@ export class PayrollService {
         isActive: true,
       },
     });
-    return this.mapPayItemType(row);
+    const created = this.mapPayItemType(row);
+    await this.activity.record({
+      organizationId,
+      entityType: 'pay_item_type',
+      entityId: created.id,
+      action: 'created',
+      label: `Pay item added: ${created.name} (${created.kind})`,
+      description: payItemRuleText(created),
+      actorUserId,
+    });
+    return created;
   }
 
   async updatePayItemType(
     organizationId: string,
     id: string,
     payload: UpdatePayrollPayItemTypePayload,
+    actorUserId?: string | null,
   ): Promise<PayrollPayItemType> {
     const existing = await this.prisma.payrollPayItemType.findFirst({
       where: { id, organizationId },
@@ -635,7 +712,32 @@ export class PayrollService {
         ...(payload.isActive !== undefined ? { isActive: payload.isActive } : {}),
       },
     });
-    return this.mapPayItemType(row);
+    const before = this.mapPayItemType(existing);
+    const after = this.mapPayItemType(row);
+    const description = describeChanges(before, after, {
+      name: 'Name',
+      calcMode: 'Worked out as',
+      value: 'Value',
+      minEarningsBdt: 'Only if earnings ≥',
+      isActive: 'Active',
+    });
+    if (description) {
+      await this.activity.record({
+        organizationId,
+        entityType: 'pay_item_type',
+        entityId: id,
+        action:
+          payload.isActive === undefined || payload.isActive === existing.isActive
+            ? 'updated'
+            : payload.isActive
+              ? 'activated'
+              : 'deactivated',
+        label: `Pay item changed: ${after.name}`,
+        description,
+        actorUserId,
+      });
+    }
+    return after;
   }
 
   async listPayItemEntries(
@@ -665,6 +767,7 @@ export class PayrollService {
     organizationId: string,
     userId: string | null,
     payload: SavePayrollPayItemEntriesPayload,
+    source: 'screen' | 'excel' = 'screen',
   ): Promise<{ saved: number; removed: number; needsRegenerate: boolean }> {
     periodBounds(payload.yearMonth, 1);
     const period = await this.prisma.payrollPeriod.findUnique({
@@ -675,7 +778,7 @@ export class PayrollService {
     });
     if (period && period.status !== 'draft') {
       throw new BadRequestException(
-        `${payload.yearMonth} payroll is ${period.status}. Reopen it before changing amounts.`,
+        `${payload.yearMonth} payroll is already ${period.status}, so its amounts are locked.`,
       );
     }
     if (payload.entries.length === 0) {
@@ -691,10 +794,11 @@ export class PayrollService {
       }),
       this.prisma.attendanceEmployee.findMany({
         where: { organizationId, id: { in: employeeIds } },
-        select: { id: true },
+        select: { id: true, name: true },
       }),
     ]);
     const typeById = new Map(types.map((t) => [t.id, t]));
+    const employeeName = new Map(employees.map((e) => [e.id, e.name]));
     if (typeById.size !== typeIds.length) {
       throw new BadRequestException('One or more pay items do not exist');
     }
@@ -708,19 +812,28 @@ export class PayrollService {
       throw new BadRequestException('One or more employees do not exist');
     }
 
+    const existing = await this.prisma.payrollPayItemEntry.findMany({
+      where: {
+        organizationId,
+        yearMonth: payload.yearMonth,
+        employeeId: { in: employeeIds },
+        typeId: { in: typeIds },
+      },
+      select: { employeeId: true, typeId: true, amountBdt: true },
+    });
+    const before = new Map(existing.map((e) => [`${e.employeeId}:${e.typeId}`, e.amountBdt]));
+
     let saved = 0;
     let removed = 0;
+    const changeLines: string[] = [];
     await this.prisma.$transaction(async (tx) => {
       for (const e of payload.entries) {
-        const key = {
-          organizationId_employeeId_yearMonth_typeId: {
-            organizationId,
-            employeeId: e.employeeId,
-            yearMonth: payload.yearMonth,
-            typeId: e.typeId,
-          },
-        };
         const amountBdt = roundMoney(e.amountBdt);
+        const previous = before.get(`${e.employeeId}:${e.typeId}`) ?? 0;
+        if (amountBdt === previous) continue;
+        changeLines.push(
+          `${employeeName.get(e.employeeId)} · ${typeById.get(e.typeId)?.name}: ${previous} → ${amountBdt}`,
+        );
         if (amountBdt <= 0) {
           const res = await tx.payrollPayItemEntry.deleteMany({
             where: {
@@ -734,7 +847,14 @@ export class PayrollService {
           continue;
         }
         await tx.payrollPayItemEntry.upsert({
-          where: key,
+          where: {
+            organizationId_employeeId_yearMonth_typeId: {
+              organizationId,
+              employeeId: e.employeeId,
+              yearMonth: payload.yearMonth,
+              typeId: e.typeId,
+            },
+          },
           create: {
             organizationId,
             employeeId: e.employeeId,
@@ -752,8 +872,31 @@ export class PayrollService {
         });
         saved += 1;
       }
+      if (changeLines.length > 0) {
+        const shown = changeLines.slice(0, AUDIT_MAX_LINES);
+        await this.activity.record(
+          {
+            organizationId,
+            entityType: 'pay_item_entry',
+            yearMonth: payload.yearMonth,
+            action: source === 'excel' ? 'imported' : 'updated',
+            label: `${payload.yearMonth} monthly amounts ${source === 'excel' ? 'imported from Excel' : 'changed'} (${changeLines.length})`,
+            description:
+              shown.join('\n') +
+              (changeLines.length > shown.length
+                ? `\n…and ${changeLines.length - shown.length} more`
+                : ''),
+            actorUserId: userId,
+          },
+          tx,
+        );
+      }
     });
-    return { saved, removed, needsRegenerate: period?.status === 'draft' };
+    return {
+      saved,
+      removed,
+      needsRegenerate: period?.status === 'draft' && changeLines.length > 0,
+    };
   }
 
   /** Active pay item rules plus this month's manual amounts, by employee. */
@@ -1491,6 +1634,8 @@ export class PayrollService {
       totalNetBdt: number;
       lineCount: number;
       calculatedAt: Date;
+      generatedByUserId?: string | null;
+      generatedByName?: string | null;
       approvedAt: Date | null;
       approvedByName: string | null;
       paidAt: Date | null;
@@ -1515,6 +1660,8 @@ export class PayrollService {
       totalNetBdt: row.totalNetBdt,
       lineCount: row.lineCount,
       calculatedAt: row.calculatedAt.toISOString(),
+      generatedByUserId: row.generatedByUserId ?? null,
+      generatedByName: row.generatedByName ?? null,
       approvedAt: row.approvedAt?.toISOString() ?? null,
       approvedByName: row.approvedByName,
       paidAt: row.paidAt?.toISOString() ?? null,
@@ -2205,6 +2352,7 @@ export class PayrollService {
   async generatePeriod(
     organizationId: string,
     payload: GeneratePayrollPeriodPayload,
+    actor?: { userId: string; name: string },
   ): Promise<PayrollPeriod> {
     const yearMonth = payload.yearMonth;
     const existing = await this.prisma.payrollPeriod.findUnique({
@@ -2264,6 +2412,8 @@ export class PayrollService {
     const allowanceTypes = await this.ensureAllowanceTypes(organizationId);
     const salaryStructure = await this.activeSalaryStructure(organizationId);
     const payItemSetup = await this.loadPayItemsForMonth(organizationId, yearMonth);
+    const loanInstalments = await this.loans.instalmentsForMonth(organizationId, yearMonth);
+    const loanTypeId = await this.loanPayItemTypeIds(organizationId);
 
     const approvedPpcRows = await this.prisma.staffProductPurchase.findMany({
       where: {
@@ -2428,13 +2578,22 @@ export class PayrollService {
           overtimeMultiplier: settings.overtimeMultiplier,
         },
       );
-      const payItems = calcPayItems({
-        rules: payItemSetup.rules,
-        manualBdt: payItemSetup.manualByEmployee.get(emp.id) ?? {},
-        basicBdt,
-        allowancesBdt,
-        earningsBeforeItemsBdt: baseCalc.grossBdt,
-      });
+      const payItems: PayrollLinePayItem[] = [
+        ...calcPayItems({
+          rules: payItemSetup.rules,
+          manualBdt: payItemSetup.manualByEmployee.get(emp.id) ?? {},
+          basicBdt,
+          allowancesBdt,
+          earningsBeforeItemsBdt: baseCalc.grossBdt,
+        }),
+        ...(loanInstalments.get(emp.id) ?? []).map((l) => ({
+          typeId: loanTypeId[l.kind],
+          name: l.kind === 'advance' ? 'Advance' : 'Loan',
+          kind: 'deduction' as const,
+          amountBdt: l.amountBdt,
+          loanId: l.loanId,
+        })),
+      ];
       const lineCalc = withPayItems(baseCalc, payItems);
 
       lineData.push({
@@ -2563,6 +2722,8 @@ export class PayrollService {
           totalNetBdt: roundMoney(totals.net),
           lineCount: lineData.length,
           calculatedAt: new Date(),
+          generatedByUserId: actor?.userId ?? null,
+          generatedByName: actor?.name ?? null,
           notes: payload.notes?.trim() || null,
           lines: { create: lineData as never },
         },
@@ -2578,10 +2739,41 @@ export class PayrollService {
           data: { status: 'deducted' },
         });
       }
+      await this.activity.record(
+        {
+          organizationId,
+          entityType: 'period',
+          entityId: created.id,
+          yearMonth,
+          action: existing ? 'regenerated' : 'generated',
+          label: `${yearMonth} payroll ${existing ? 'regenerated' : 'generated'}`,
+          description: `${lineData.length} employees · Gross Tk ${roundMoney(totals.gross)} · Net Tk ${roundMoney(totals.net)}${
+            existing ? `\nNet before: Tk ${roundMoney(existing.totalNetBdt)}` : ''
+          }`,
+          actorUserId: actor?.userId,
+        },
+        tx,
+      );
       return created;
     });
 
     return this.mapPeriod(period, true);
+  }
+
+  /** Loan instalments land in the org's "Loan" / "Advance" pay item columns. */
+  private async loanPayItemTypeIds(
+    organizationId: string,
+  ): Promise<Record<'loan' | 'advance', string>> {
+    await this.ensurePayItemTypes(organizationId);
+    const rows = await this.prisma.payrollPayItemType.findMany({
+      where: { organizationId, kind: 'deduction', code: { in: ['loan', 'advance'] } },
+      select: { id: true, code: true },
+    });
+    const byCode = new Map(rows.map((r) => [r.code, r.id]));
+    return {
+      loan: byCode.get('loan') ?? 'loan',
+      advance: byCode.get('advance') ?? 'advance',
+    };
   }
 
   async approvePeriod(
@@ -2596,15 +2788,54 @@ export class PayrollService {
     if (row.status !== 'draft') {
       throw new BadRequestException('Only draft periods can be approved');
     }
-    const updated = await this.prisma.payrollPeriod.update({
-      where: { id: row.id },
-      data: {
-        status: 'approved',
-        approvedAt: new Date(),
-        approvedByUserId: actor.userId,
-        approvedByName: actor.name,
-      },
-      include: { lines: { orderBy: { employeeName: 'asc' } } },
+    const settings = await this.getSettings(organizationId);
+    if (
+      settings.payrollRequireSeparateApprover &&
+      row.generatedByUserId &&
+      row.generatedByUserId === actor.userId
+    ) {
+      throw new ForbiddenException(
+        'You generated this payroll, so someone else must approve it. (Turn off "Payroll needs a second approver" under Payroll → Rules if your team has one HR person.)',
+      );
+    }
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.payrollPeriod.update({
+        where: { id: row.id },
+        data: {
+          status: 'approved',
+          approvedAt: new Date(),
+          approvedByUserId: actor.userId,
+          approvedByName: actor.name,
+        },
+        include: { lines: { orderBy: { employeeName: 'asc' } } },
+      });
+      const loanItems = saved.lines.flatMap((l) =>
+        parseLinePayItems(l.payItems)
+          .filter((p): p is PayrollLinePayItem & { loanId: string } => Boolean(p.loanId))
+          .map((p) => ({ loanId: p.loanId, amountBdt: p.amountBdt })),
+      );
+      await this.loans.recordPayrollRepayments(
+        tx,
+        organizationId,
+        { id: saved.id, yearMonth },
+        loanItems,
+      );
+      await this.activity.record(
+        {
+          organizationId,
+          entityType: 'period',
+          entityId: saved.id,
+          yearMonth,
+          action: 'approved',
+          label: `${yearMonth} payroll approved`,
+          description: `${saved.lineCount} employees · Net Tk ${roundMoney(saved.totalNetBdt)}${
+            row.generatedByName ? ` · Generated by ${row.generatedByName}` : ''
+          }${loanItems.length ? ` · ${loanItems.length} loan instalment(s) booked` : ''}`,
+          actorUserId: actor.userId,
+        },
+        tx,
+      );
+      return saved;
     });
     return this.mapPeriod(updated, true);
   }
@@ -2621,15 +2852,31 @@ export class PayrollService {
     if (row.status !== 'approved') {
       throw new BadRequestException('Only approved periods can be marked paid');
     }
-    const updated = await this.prisma.payrollPeriod.update({
-      where: { id: row.id },
-      data: {
-        status: 'paid',
-        paidAt: new Date(),
-        paidByUserId: actor.userId,
-        paidByName: actor.name,
-      },
-      include: { lines: { orderBy: { employeeName: 'asc' } } },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.payrollPeriod.update({
+        where: { id: row.id },
+        data: {
+          status: 'paid',
+          paidAt: new Date(),
+          paidByUserId: actor.userId,
+          paidByName: actor.name,
+        },
+        include: { lines: { orderBy: { employeeName: 'asc' } } },
+      });
+      await this.activity.record(
+        {
+          organizationId,
+          entityType: 'period',
+          entityId: saved.id,
+          yearMonth,
+          action: 'paid',
+          label: `${yearMonth} payroll marked paid`,
+          description: `Net Tk ${roundMoney(saved.totalNetBdt)}`,
+          actorUserId: actor.userId,
+        },
+        tx,
+      );
+      return saved;
     });
     return this.mapPeriod(updated, true);
   }
@@ -2669,6 +2916,7 @@ export class PayrollService {
   async exportSalarySheet(
     organizationId: string,
     yearMonth: string,
+    actorUserId?: string | null,
   ): Promise<Buffer> {
     const period = await this.getPeriod(organizationId, yearMonth);
     const lines = period.lines ?? [];
@@ -2682,13 +2930,31 @@ export class PayrollService {
       this.listPayItemTypes(organizationId, { includeInactive: true }),
       this.prisma.attendanceEmployee.findMany({
         where: { organizationId, id: { in: lines.map((l) => l.employeeId) } },
-        select: { id: true, designation: true, joiningDate: true, bankAccount: true },
+        select: {
+          id: true,
+          designation: true,
+          joiningDate: true,
+          paymentMethod: true,
+          bankName: true,
+          bankBranch: true,
+          bankRoutingNumber: true,
+          bankAccount: true,
+        },
       }),
     ]);
     const columnType = (t: { id: string; name: string; isActive: boolean }) => ({
       id: t.id,
       name: t.name,
       isActive: t.isActive,
+    });
+    await this.activity.record({
+      organizationId,
+      entityType: 'period',
+      entityId: period.id,
+      yearMonth,
+      action: 'salary_sheet_downloaded',
+      label: `${yearMonth} salary sheet downloaded`,
+      actorUserId,
     });
     return buildSalarySheetXlsx({
       organizationName: org?.name ?? 'Salary Sheet',
@@ -2700,7 +2966,7 @@ export class PayrollService {
           {
             designation: e.designation,
             joiningDate: e.joiningDate,
-            bankAccount: e.bankAccount,
+            bankAccount: formatSalaryAccount(e) || null,
           },
         ]),
       ),
@@ -2708,6 +2974,69 @@ export class PayrollService {
       earningItemTypes: payItemTypes.filter((t) => t.kind === 'earning').map(columnType),
       deductionItemTypes: payItemTypes.filter((t) => t.kind === 'deduction').map(columnType),
       signatures: settings.salarySheetSignatures,
+    });
+  }
+
+  /**
+   * Payment file: one sheet per method (bank BEFTN list, bKash, Nagad, Rocket, cash).
+   * Only after approval, so the amounts sent to the bank cannot change afterwards.
+   */
+  async exportBankAdvice(
+    organizationId: string,
+    yearMonth: string,
+    actorUserId?: string | null,
+  ): Promise<Buffer> {
+    const period = await this.getPeriod(organizationId, yearMonth);
+    if (period.status === 'draft') {
+      throw new BadRequestException(
+        'Approve this payroll first. Payment files are only made from approved amounts.',
+      );
+    }
+    const lines = (period.lines ?? []).filter((l) => l.netBdt > 0);
+    const [org, employees] = await Promise.all([
+      this.prisma.organization.findUnique({
+        where: { id: organizationId },
+        select: { name: true },
+      }),
+      this.prisma.attendanceEmployee.findMany({
+        where: { organizationId, id: { in: lines.map((l) => l.employeeId) } },
+        select: {
+          id: true,
+          paymentMethod: true,
+          bankName: true,
+          bankBranch: true,
+          bankRoutingNumber: true,
+          bankAccount: true,
+        },
+      }),
+    ]);
+    const byId = new Map(employees.map((e) => [e.id, e]));
+    await this.activity.record({
+      organizationId,
+      entityType: 'period',
+      entityId: period.id,
+      yearMonth,
+      action: 'bank_file_downloaded',
+      label: `${yearMonth} payment file downloaded`,
+      description: `${lines.length} employees · Net Tk ${roundMoney(period.totalNetBdt)}`,
+      actorUserId,
+    });
+    return buildBankAdviceXlsx({
+      organizationName: org?.name ?? 'Payroll',
+      period,
+      rows: lines.map((l) => {
+        const e = byId.get(l.employeeId);
+        return {
+          employeeCode: l.employeeCode ?? '',
+          employeeName: l.employeeName,
+          netBdt: l.netBdt,
+          paymentMethod: e?.paymentMethod ?? null,
+          bankName: e?.bankName ?? null,
+          bankBranch: e?.bankBranch ?? null,
+          bankRoutingNumber: e?.bankRoutingNumber ?? null,
+          bankAccount: e?.bankAccount ?? null,
+        };
+      }),
     });
   }
 

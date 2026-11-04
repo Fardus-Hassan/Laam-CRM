@@ -35,6 +35,8 @@ export const payrollOrgSettingsSchema = z.object({
   overtimeHoursPerDay: z.number().finite().min(1).max(24),
   overtimeMultiplier: z.number().finite().min(1).max(5),
   ppcRequireSeparateApprover: z.boolean(),
+  /** Payroll must be approved by someone other than the person who generated it. */
+  payrollRequireSeparateApprover: z.boolean().default(true),
   /** Text the employee when a day counts as late. Amount follows the late rule above. */
   lateSmsEnabled: z.boolean(),
   lateSmsMessage: z.string().max(500),
@@ -124,6 +126,8 @@ export const updatePayrollOrgSettingsPayloadSchema = z.object({
   overtimeHoursPerDay: z.number().finite().min(1).max(24),
   overtimeMultiplier: z.number().finite().min(1).max(5),
   ppcRequireSeparateApprover: z.boolean(),
+  /** Omit to keep the saved value. */
+  payrollRequireSeparateApprover: z.boolean().optional(),
   lateSmsEnabled: z.boolean().optional().default(false),
   lateSmsMessage: z.string().trim().max(500).optional().default(''),
   /** Omit to keep the saved start day. */
@@ -458,6 +462,8 @@ export const payrollLinePayItemSchema = z.object({
   typeId: z.string(),
   name: z.string(),
   kind: payrollPayItemKindSchema,
+  /** Set when the amount is a loan / advance instalment. */
+  loanId: z.string().optional(),
   amountBdt: z.number(),
 });
 export type PayrollLinePayItem = z.infer<typeof payrollLinePayItemSchema>;
@@ -522,6 +528,8 @@ export const payrollPeriodSchema = z.object({
   totalNetBdt: z.number().finite(),
   lineCount: z.number().int().nonnegative(),
   calculatedAt: z.string(),
+  generatedByUserId: z.string().nullable().optional(),
+  generatedByName: z.string().nullable().optional(),
   approvedAt: z.string().nullable().optional(),
   approvedByName: z.string().nullable().optional(),
   paidAt: z.string().nullable().optional(),
@@ -532,6 +540,128 @@ export const payrollPeriodSchema = z.object({
   updatedAt: z.string(),
 });
 export type PayrollPeriod = z.infer<typeof payrollPeriodSchema>;
+
+// ── Audit trail ───────────────────────────────────────────────────────────────
+
+export const payrollActivityEntityTypeSchema = z.enum([
+  'settings',
+  'pay_item_type',
+  'pay_item_entry',
+  'period',
+  'loan',
+  'employee',
+]);
+export type PayrollActivityEntityType = z.infer<typeof payrollActivityEntityTypeSchema>;
+
+export const payrollActivitySchema = z.object({
+  id: z.string(),
+  entityType: payrollActivityEntityTypeSchema,
+  entityId: z.string().nullable(),
+  yearMonth: z.string().nullable(),
+  action: z.string(),
+  label: z.string(),
+  description: z.string().nullable(),
+  actorName: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type PayrollActivity = z.infer<typeof payrollActivitySchema>;
+
+export const listPayrollActivitiesQuerySchema = z.object({
+  entityType: payrollActivityEntityTypeSchema.optional(),
+  yearMonth: yearMonth.optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(1).max(100).optional(),
+});
+export type ListPayrollActivitiesQuery = z.infer<typeof listPayrollActivitiesQuerySchema>;
+
+export const payrollActivityListResultSchema = z.object({
+  items: z.array(payrollActivitySchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+});
+export type PayrollActivityListResult = z.infer<typeof payrollActivityListResultSchema>;
+
+// ── Loans / advances repaid by instalment ─────────────────────────────────────
+
+export const employeeLoanKindSchema = z.enum(['loan', 'advance']);
+export type EmployeeLoanKind = z.infer<typeof employeeLoanKindSchema>;
+export const employeeLoanStatusSchema = z.enum(['active', 'closed', 'cancelled']);
+export type EmployeeLoanStatus = z.infer<typeof employeeLoanStatusSchema>;
+
+export const employeeLoanRepaymentSchema = z.object({
+  id: z.string(),
+  yearMonth: yearMonth,
+  amountBdt: money,
+  source: z.enum(['payroll', 'cash']),
+  note: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type EmployeeLoanRepayment = z.infer<typeof employeeLoanRepaymentSchema>;
+
+export const employeeLoanSchema = z.object({
+  id: z.string(),
+  employeeId: z.string(),
+  employeeName: z.string(),
+  employeeCode: z.string().nullable(),
+  kind: employeeLoanKindSchema,
+  principalBdt: money,
+  instalmentBdt: money,
+  startYearMonth: yearMonth,
+  status: employeeLoanStatusSchema,
+  repaidBdt: money,
+  outstandingBdt: money,
+  /** Months left at the current instalment. */
+  instalmentsLeft: z.number().int().nonnegative(),
+  note: z.string().nullable(),
+  createdByName: z.string().nullable(),
+  createdAt: z.string(),
+  repayments: z.array(employeeLoanRepaymentSchema),
+});
+export type EmployeeLoan = z.infer<typeof employeeLoanSchema>;
+
+export const createEmployeeLoanPayloadSchema = z
+  .object({
+    employeeId: z.string().min(1),
+    kind: employeeLoanKindSchema.default('loan'),
+    principalBdt: z.number().finite().positive().max(100_000_000),
+    instalmentBdt: z.number().finite().positive().max(100_000_000),
+    startYearMonth: yearMonth,
+    note: z.string().trim().max(300).optional().nullable(),
+  })
+  .refine((v) => v.instalmentBdt <= v.principalBdt, {
+    message: 'Instalment cannot be more than the amount',
+    path: ['instalmentBdt'],
+  });
+export type CreateEmployeeLoanPayload = z.infer<typeof createEmployeeLoanPayloadSchema>;
+
+export const updateEmployeeLoanPayloadSchema = z.object({
+  instalmentBdt: z.number().finite().positive().max(100_000_000).optional(),
+  note: z.string().trim().max(300).optional().nullable(),
+  /** closed = written off / settled; cancelled only before any repayment. */
+  status: z.enum(['active', 'closed', 'cancelled']).optional(),
+});
+export type UpdateEmployeeLoanPayload = z.infer<typeof updateEmployeeLoanPayloadSchema>;
+
+export const addLoanCashRepaymentPayloadSchema = z.object({
+  yearMonth: yearMonth,
+  amountBdt: z.number().finite().positive().max(100_000_000),
+  note: z.string().trim().max(200).optional().nullable(),
+});
+export type AddLoanCashRepaymentPayload = z.infer<typeof addLoanCashRepaymentPayloadSchema>;
+
+// ── Monthly amounts Excel import ──────────────────────────────────────────────
+
+export const payItemImportResultSchema = z.object({
+  /** True when nothing was saved (preview). */
+  dryRun: z.boolean(),
+  rows: z.number().int().nonnegative(),
+  changes: z.number().int().nonnegative(),
+  unchanged: z.number().int().nonnegative(),
+  errors: z.array(z.object({ row: z.number().int(), message: z.string() })),
+  needsRegenerate: z.boolean(),
+});
+export type PayItemImportResult = z.infer<typeof payItemImportResultSchema>;
 
 /** Current month snapshot for the dashboard — zeros if not generated. */
 export const payrollPeriodSnapshotSchema = z.object({

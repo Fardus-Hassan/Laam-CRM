@@ -1,17 +1,27 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
   Header,
+  MaxFileSizeValidator,
   Param,
+  ParseFilePipe,
   Patch,
   Post,
   Put,
   Query,
   Res,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags } from '@nestjs/swagger';
 import {
+  addLoanCashRepaymentPayloadSchema,
+  createEmployeeLoanPayloadSchema,
+  listPayrollActivitiesQuerySchema,
+  updateEmployeeLoanPayloadSchema,
   createPayrollAllowanceTypePayloadSchema,
   createPayrollPayItemTypePayloadSchema,
   generatePayrollPeriodPayloadSchema,
@@ -25,22 +35,48 @@ import {
   upsertEmployeeSalaryProfilePayloadSchema,
 } from '@laam/types';
 import type { Response } from 'express';
+import { memoryStorage } from 'multer';
 
 import {
   CurrentUser,
   RequirePermissions,
   type AuthUserPayload,
 } from '../common/decorators';
+import { PayrollActivityService } from './payroll-activity.service';
+import { PayrollLoanService } from './payroll-loan.service';
+import { PayrollPayItemImportService } from './payroll-pay-item-import.service';
 import { PayrollService } from './payroll.service';
 
 function parseBody<T>(schema: { parse: (data: unknown) => T }, body: unknown): T {
   return schema.parse(body);
 }
 
+function requireYearMonth(value: string | undefined): string {
+  if (!value || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) {
+    throw new BadRequestException('yearMonth must be YYYY-MM');
+  }
+  return value;
+}
+
+function sendXlsx(res: Response, filename: string, file: Buffer) {
+  res.setHeader(
+    'Content-Type',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  );
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(file);
+}
+
 @ApiTags('CRM — Payroll')
 @Controller('crm/payroll')
 export class PayrollController {
-  constructor(private readonly payroll: PayrollService) {}
+  constructor(
+    private readonly payroll: PayrollService,
+    private readonly activity: PayrollActivityService,
+    private readonly loans: PayrollLoanService,
+    private readonly payItemImport: PayrollPayItemImportService,
+  ) {}
 
   @Get('settings')
   @RequirePermissions('payroll.view', 'payroll.manage', 'attendance.manage')
@@ -56,6 +92,7 @@ export class PayrollController {
     return this.payroll.updateSettings(
       user.organizationId!,
       parseBody(updatePayrollOrgSettingsPayloadSchema, body),
+      user.userId,
     );
   }
 
@@ -139,6 +176,7 @@ export class PayrollController {
     return this.payroll.createPayItemType(
       user.organizationId!,
       parseBody(createPayrollPayItemTypePayloadSchema, body),
+      user.userId,
     );
   }
 
@@ -154,6 +192,7 @@ export class PayrollController {
       user.organizationId!,
       id,
       parseBody(updatePayrollPayItemTypePayloadSchema, body),
+      user.userId,
     );
   }
 
@@ -268,6 +307,7 @@ export class PayrollController {
     return this.payroll.generatePeriod(
       user.organizationId!,
       parseBody(generatePayrollPeriodPayloadSchema, body),
+      { userId: user.userId, name: user.name || user.email || user.userId },
     );
   }
 
@@ -326,16 +366,137 @@ export class PayrollController {
     @Res() res: Response,
   ) {
     this.payroll.requireOrg(user.organizationId);
-    const file = await this.payroll.exportSalarySheet(user.organizationId!, yearMonth);
-    res.setHeader(
-      'Content-Type',
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    const file = await this.payroll.exportSalarySheet(
+      user.organizationId!,
+      yearMonth,
+      user.userId,
     );
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="salary-sheet-${yearMonth}.xlsx"`,
+    sendXlsx(res, `salary-sheet-${yearMonth}.xlsx`, file);
+  }
+
+  @Get('periods/:yearMonth/payment-advice.xlsx')
+  @RequirePermissions('payroll.manage', 'attendance.manage')
+  async exportPaymentAdvice(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('yearMonth') yearMonth: string,
+    @Res() res: Response,
+  ) {
+    this.payroll.requireOrg(user.organizationId);
+    const file = await this.payroll.exportBankAdvice(
+      user.organizationId!,
+      yearMonth,
+      user.userId,
     );
-    res.send(file);
+    sendXlsx(res, `payment-advice-${yearMonth}.xlsx`, file);
+  }
+
+  @Get('activities')
+  @RequirePermissions('payroll.view', 'payroll.manage', 'attendance.manage')
+  listActivities(
+    @CurrentUser() user: AuthUserPayload,
+    @Query() query: Record<string, string | undefined>,
+  ) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.activity.list(
+      user.organizationId!,
+      parseBody(listPayrollActivitiesQuerySchema, query),
+    );
+  }
+
+  @Get('pay-items/template.xlsx')
+  @RequirePermissions('payroll.manage', 'attendance.manage')
+  async payItemTemplate(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('yearMonth') yearMonth: string,
+    @Res() res: Response,
+  ) {
+    this.payroll.requireOrg(user.organizationId);
+    const ym = requireYearMonth(yearMonth);
+    const file = await this.payItemImport.template(user.organizationId!, ym);
+    sendXlsx(res, `monthly-amounts-${ym}.xlsx`, file);
+  }
+
+  @Post('pay-items/import')
+  @RequirePermissions('payroll.manage', 'attendance.manage')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: 2 * 1024 * 1024 },
+    }),
+  )
+  importPayItems(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('yearMonth') yearMonth: string,
+    @Query('dryRun') dryRun: string | undefined,
+    @UploadedFile(
+      new ParseFilePipe({
+        validators: [new MaxFileSizeValidator({ maxSize: 2 * 1024 * 1024 })],
+      }),
+    )
+    file: { buffer: Buffer },
+  ) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payItemImport.import(
+      user.organizationId!,
+      user.userId,
+      requireYearMonth(yearMonth),
+      file.buffer,
+      dryRun === '1' || dryRun === 'true',
+    );
+  }
+
+  @Get('loans')
+  @RequirePermissions('payroll.view', 'payroll.manage', 'attendance.manage')
+  listLoans(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('status') status?: string,
+    @Query('employeeId') employeeId?: string,
+  ) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.loans.list(user.organizationId!, { status, employeeId });
+  }
+
+  @Post('loans')
+  @RequirePermissions('payroll.manage', 'attendance.manage')
+  createLoan(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.loans.create(
+      user.organizationId!,
+      user.userId,
+      parseBody(createEmployeeLoanPayloadSchema, body),
+    );
+  }
+
+  @Patch('loans/:id')
+  @RequirePermissions('payroll.manage', 'attendance.manage')
+  updateLoan(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.loans.update(
+      user.organizationId!,
+      id,
+      user.userId,
+      parseBody(updateEmployeeLoanPayloadSchema, body),
+    );
+  }
+
+  @Post('loans/:id/repayments')
+  @RequirePermissions('payroll.manage', 'attendance.manage')
+  addLoanRepayment(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.loans.addCashRepayment(
+      user.organizationId!,
+      id,
+      user.userId,
+      parseBody(addLoanCashRepaymentPayloadSchema, body),
+    );
   }
 
   @Get('me/payslips')
