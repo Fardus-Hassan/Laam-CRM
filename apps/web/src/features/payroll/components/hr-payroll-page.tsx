@@ -1542,7 +1542,7 @@ export function HrPayrollPage() {
                 </label>
                 <FormField
                   label="Late SMS"
-                  hint="Write this in Bangla or English. Tokens: {employee_name} {date} {late_minutes} {late_count} {policy_line} {deducted_amount} {this_deduction}. One text per late day. Needs Settings → SMS turned on, and a mobile on the employee."
+                  hint="Write this in Bangla or English. Tokens: {employee_name} {employee_id} {date} {late_minutes} {late_count} {policy_line} {deducted_amount} {this_deduction}. One text per late day. Needs Settings → SMS turned on, and a mobile on the employee."
                 >
                   <FormTextarea
                     rows={4}
@@ -1919,6 +1919,7 @@ function previewLateSms(settings: PayrollOrgSettings): string {
       : 'Late days do not cut salary under the current policy.';
   const sample: Record<string, string> = {
     employee_name: 'Rina',
+    employee_id: 'EMP-1007',
     date: '2026-10-24',
     late_minutes: '25',
     late_count: '3',

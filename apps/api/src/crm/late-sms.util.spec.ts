@@ -58,6 +58,7 @@ describe('late SMS text', () => {
     const text = buildLateSms({
       template: 'Late {late_count}. Cut Tk {deducted_amount}.',
       employeeName: 'Rina',
+      employeeId: 'EMP-7',
       date: '2026-10-24',
       lateMinutes: 20,
       lateCount: 3,
@@ -69,5 +70,22 @@ describe('late SMS text', () => {
     });
     expect(text).toContain('Late 3. Cut Tk 0.');
     expect(text).toContain('Salary is not set yet');
+  });
+
+  it('shows the employee id next to the name, and drops empty brackets', () => {
+    const base = {
+      template: '{employee_name} ({employee_id}), late {late_count}.',
+      employeeName: 'Rina',
+      date: '2026-10-24',
+      lateMinutes: 20,
+      lateCount: 1,
+      policyLine: '',
+      deductedBdt: 0,
+      thisLateBdt: 0,
+      hasSalary: true,
+      cutApplies: false,
+    };
+    expect(buildLateSms({ ...base, employeeId: 'EMP-7' })).toBe('Rina (EMP-7), late 1.');
+    expect(buildLateSms({ ...base, employeeId: '' })).toBe('Rina, late 1.');
   });
 });
