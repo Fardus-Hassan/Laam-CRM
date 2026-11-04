@@ -13,11 +13,7 @@ import {
   formatDateInTimeZone,
 } from './attendance-daily.util';
 import { AttendanceService } from './attendance.service';
-import {
-  buildLateSms,
-  latePolicyLine,
-  monthToDateRange,
-} from './late-sms.util';
+import { buildLateSms, latePolicyLine } from './late-sms.util';
 import { PayrollService } from './payroll.service';
 import { normalizeBdLocalMobile, SmsService } from './sms.service';
 import { dhakaDayStartUtc } from './sms-followup.util';
@@ -184,7 +180,12 @@ export class LateSmsService implements OnModuleInit, OnModuleDestroy {
     const workDate = this.resolveWorkDate(now, requestedWorkDate);
     if (!workDate) return;
 
-    const { from, yearMonth } = monthToDateRange(workDate);
+    const period = await this.payroll
+      .periodForDate(organizationId, workDate)
+      .catch(() => null);
+    // The day already sits inside an approved run, so no new cut can apply.
+    if (!period || workDate < period.from) return;
+    const { from, yearMonth } = period;
     const existing = await this.prisma.attendanceLateSms.findUnique({
       where: {
         attendance_late_sms_once: {

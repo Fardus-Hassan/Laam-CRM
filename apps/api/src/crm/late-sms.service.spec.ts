@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { payrollPeriodBounds, payrollYearMonthForDate } from '@laam/types';
 
 import { LateSmsService } from './late-sms.service';
 
@@ -40,15 +41,28 @@ function harness(overrides?: {
       })),
     },
   };
+  const settings = {
+    lateSmsEnabled: true,
+    lateSmsMessage: 'Hi {employee_name}. Late {late_count}. Cut Tk {deducted_amount}. {policy_line}',
+    lateEveryDays: 3,
+    lateDeductDays: 1,
+    deductionBase: 'basic',
+    payCycleStartDay: 1,
+    ...overrides?.settings,
+  };
   const payroll = {
-    getSettings: jest.fn(async () => ({
-      lateSmsEnabled: true,
-      lateSmsMessage: 'Hi {employee_name}. Late {late_count}. Cut Tk {deducted_amount}. {policy_line}',
-      lateEveryDays: 3,
-      lateDeductDays: 1,
-      deductionBase: 'basic',
-      ...overrides?.settings,
-    })),
+    getSettings: jest.fn(async () => settings),
+    periodForDate: jest.fn(async (_org: string, workDate: string) => {
+      const yearMonth = payrollYearMonthForDate(
+        workDate,
+        settings.payCycleStartDay as number,
+      );
+      const bounds = payrollPeriodBounds(
+        yearMonth,
+        settings.payCycleStartDay as number,
+      );
+      return { yearMonth, from: bounds.from, to: bounds.to };
+    }),
     lateSalaryCut: jest.fn(async () => ({
       totalBdt: 1000,
       thisLateBdt: 1000,
@@ -154,6 +168,40 @@ describe('LateSmsService', () => {
       expect.objectContaining({ from: '2026-10-01', to: '2026-10-23' }),
     );
     expect(sendPlain).toHaveBeenCalled();
+  });
+
+  it('counts lates from the pay cycle start, not the 1st', async () => {
+    const { service, attendance, payroll } = harness({
+      settings: { payCycleStartDay: 26 },
+    });
+    await service.consider('org-1', 'emp-1', now);
+    expect(attendance.listDaily).toHaveBeenCalledWith(
+      'org-1',
+      expect.objectContaining({ from: '2026-09-26', to: '2026-10-24' }),
+    );
+    expect(payroll.lateSalaryCut).toHaveBeenCalledWith(
+      'org-1',
+      'emp-1',
+      '2026-10',
+      1,
+    );
+  });
+
+  it('starts the next payroll month after the cycle end day', async () => {
+    const { service, attendance, payroll } = harness({
+      settings: { payCycleStartDay: 20 },
+    });
+    await service.consider('org-1', 'emp-1', now);
+    expect(attendance.listDaily).toHaveBeenCalledWith(
+      'org-1',
+      expect.objectContaining({ from: '2026-10-20', to: '2026-10-24' }),
+    );
+    expect(payroll.lateSalaryCut).toHaveBeenCalledWith(
+      'org-1',
+      'emp-1',
+      '2026-11',
+      1,
+    );
   });
 
   it('retries after the day counts as late again', async () => {

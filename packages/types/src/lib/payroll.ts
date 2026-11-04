@@ -38,8 +38,56 @@ export const payrollOrgSettingsSchema = z.object({
   /** Text the employee when a day counts as late. Amount follows the late rule above. */
   lateSmsEnabled: z.boolean(),
   lateSmsMessage: z.string().max(500),
+  /**
+   * Day the pay period starts. 1 = calendar month.
+   * 26 = the 26th of the previous month to the 25th, named after the month it ends in.
+   */
+  payCycleStartDay: z.number().int().min(1).max(28),
   updatedAt: z.string().optional(),
 });
+
+export const PAYROLL_MAX_CYCLE_START_DAY = 28;
+
+function clampCycleStartDay(day: number | null | undefined): number {
+  const n = Math.trunc(Number(day) || 1);
+  return Math.min(PAYROLL_MAX_CYCLE_START_DAY, Math.max(1, n));
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+/** Inclusive YYYY-MM-DD bounds of the pay period named `yearMonth`. */
+export function payrollPeriodBounds(
+  yearMonth: string,
+  startDay?: number | null,
+): { from: string; to: string; days: number } {
+  const [year, month] = yearMonth.split('-').map(Number) as [number, number];
+  const day = clampCycleStartDay(startDay);
+  if (day === 1) {
+    const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    return { from: `${yearMonth}-01`, to: `${yearMonth}-${pad2(last)}`, days: last };
+  }
+  const start = new Date(Date.UTC(year, month - 2, day));
+  const end = new Date(Date.UTC(year, month - 1, day - 1));
+  return {
+    from: `${start.getUTCFullYear()}-${pad2(start.getUTCMonth() + 1)}-${pad2(day)}`,
+    to: `${yearMonth}-${pad2(day - 1)}`,
+    days: Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1,
+  };
+}
+
+/** Pay period (YYYY-MM) a work date belongs to. */
+export function payrollYearMonthForDate(
+  ymd: string,
+  startDay?: number | null,
+): string {
+  const [year, month, date] = ymd.split('-').map(Number) as [number, number, number];
+  const day = clampCycleStartDay(startDay);
+  if (day === 1 || date < day) return `${year}-${pad2(month)}`;
+  const next = new Date(Date.UTC(year, month, 1));
+  return `${next.getUTCFullYear()}-${pad2(next.getUTCMonth() + 1)}`;
+}
 
 export const DEFAULT_LATE_SMS_MESSAGE =
   '{employee_name}, you were late on {date} ({late_minutes} min). Late this month: {late_count}. {policy_line} Salary cut for late so far this month: Tk {deducted_amount}. Cut added for this late: Tk {this_deduction}.';
@@ -60,6 +108,8 @@ export const updatePayrollOrgSettingsPayloadSchema = z.object({
   ppcRequireSeparateApprover: z.boolean(),
   lateSmsEnabled: z.boolean().optional().default(false),
   lateSmsMessage: z.string().trim().max(500).optional().default(''),
+  /** Omit to keep the saved start day. */
+  payCycleStartDay: z.number().int().min(1).max(28).optional(),
 });
 export type UpdatePayrollOrgSettingsPayload = z.infer<
   typeof updatePayrollOrgSettingsPayloadSchema
@@ -200,7 +250,8 @@ export const employeeSalaryProfileSchema = z.object({
    * Payroll line gross still uses basic + allowances + incentive.
    */
   grossBdt: money,
-  expectedWorkingDays: z.number().int().min(1).max(31),
+  /** Null = follow the org working-days rule. */
+  expectedWorkingDays: z.number().int().min(1).max(31).nullable(),
   latePenaltyBdt: money,
   effectiveFrom: ymd,
   effectiveTo: ymd.nullable().optional(),
@@ -258,7 +309,8 @@ export const upsertEmployeeSalaryProfilePayloadSchema = z.object({
   conveyanceBdt: money.optional(),
   lunchBdt: money.optional(),
   otherAllowanceBdt: money.optional(),
-  expectedWorkingDays: z.number().int().min(1).max(31).optional(),
+  /** Null or omitted = follow the org working-days rule. */
+  expectedWorkingDays: z.number().int().min(1).max(31).nullable().optional(),
   latePenaltyBdt: money.optional(),
   effectiveFrom: ymd,
   effectiveTo: ymd.nullable().optional(),
@@ -323,6 +375,9 @@ export type PayrollLineListResult = z.infer<
 export const payrollPeriodSchema = z.object({
   id: z.string(),
   yearMonth: yearMonth,
+  /** Inclusive dates the run covered. */
+  periodFrom: ymd,
+  periodTo: ymd,
   status: payrollPeriodStatusSchema,
   totalGrossBdt: money,
   totalDeductionsBdt: money,

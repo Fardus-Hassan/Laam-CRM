@@ -293,7 +293,7 @@ export function EmployeeSalaryTab({
             />
             <DenseField
               label="Working days"
-              value={profile.expectedWorkingDays ?? '—'}
+              value={profile.expectedWorkingDays ?? 'Follows payroll rules'}
             />
             <DenseField
               label="Late penalty / day"

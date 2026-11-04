@@ -22,7 +22,12 @@ import type {
   UpdatePayrollOrgSettingsPayload,
   UpsertEmployeeSalaryProfilePayload,
 } from '@laam/types';
-import { PAYROLL_MAX_ALLOWANCE_TYPES, DEFAULT_LATE_SMS_MESSAGE } from '@laam/types';
+import {
+  PAYROLL_MAX_ALLOWANCE_TYPES,
+  DEFAULT_LATE_SMS_MESSAGE,
+  payrollPeriodBounds,
+  payrollYearMonthForDate,
+} from '@laam/types';
 
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -96,17 +101,37 @@ function parseSalaryStructure(raw: unknown): StoredSalaryStructure | null {
   return { enabled: o.enabled === true, basicPercent, items, remainderAllowanceTypeId };
 }
 
-function monthBounds(yearMonth: string): { from: string; to: string; daysInMonth: number } {
+function periodBounds(
+  yearMonth: string,
+  startDay: number,
+): { from: string; to: string; days: number } {
   if (!/^\d{4}-\d{2}$/.test(yearMonth)) {
     throw new BadRequestException('yearMonth must be YYYY-MM');
   }
-  const [y, m] = yearMonth.split('-').map(Number);
-  const last = new Date(Date.UTC(y!, m!, 0)).getUTCDate();
-  return {
-    from: `${yearMonth}-01`,
-    to: `${yearMonth}-${String(last).padStart(2, '0')}`,
-    daysInMonth: last,
-  };
+  return payrollPeriodBounds(yearMonth, startDay);
+}
+
+function profileDaysOr(profileDays: number | null, orgDays: number): number {
+  return profileDays != null && profileDays >= 1 ? profileDays : orgDays;
+}
+
+/** Runs saved before pay cycles existed covered the calendar month. */
+function storedPeriodRange(row: {
+  yearMonth: string;
+  periodFrom?: string | null;
+  periodTo?: string | null;
+}): { from: string; to: string } {
+  if (row.periodFrom && row.periodTo) {
+    return { from: row.periodFrom, to: row.periodTo };
+  }
+  const calendar = payrollPeriodBounds(row.yearMonth, 1);
+  return { from: calendar.from, to: calendar.to };
+}
+
+function addDays(ymd: string, days: number): string {
+  const d = new Date(`${ymd}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
 }
 
 function parseAllowancesJson(
@@ -168,6 +193,7 @@ const DEFAULT_PAYROLL_SETTINGS: PayrollOrgSettings = {
   ppcRequireSeparateApprover: true,
   lateSmsEnabled: false,
   lateSmsMessage: DEFAULT_LATE_SMS_MESSAGE,
+  payCycleStartDay: 1,
 };
 
 @Injectable()
@@ -197,6 +223,7 @@ export class PayrollService {
     ppcRequireSeparateApprover: boolean;
     lateSmsEnabled?: boolean;
     lateSmsMessage?: string | null;
+    payCycleStartDay?: number | null;
     updatedAt?: Date;
   }): PayrollOrgSettings {
     return {
@@ -216,6 +243,7 @@ export class PayrollService {
       ppcRequireSeparateApprover: row.ppcRequireSeparateApprover,
       lateSmsEnabled: row.lateSmsEnabled ?? false,
       lateSmsMessage: row.lateSmsMessage?.trim() || DEFAULT_LATE_SMS_MESSAGE,
+      payCycleStartDay: Math.min(28, Math.max(1, row.payCycleStartDay ?? 1)),
       updatedAt: row.updatedAt?.toISOString(),
     };
   }
@@ -236,15 +264,15 @@ export class PayrollService {
     hasSalary: boolean;
   }> {
     const settings = await this.getSettings(organizationId);
-    const { daysInMonth } = monthBounds(yearMonth);
+    const range = await this.coveredRange(organizationId, yearMonth, settings);
     const orgDays =
       settings.workingDaysMode === 'calendar'
-        ? daysInMonth
+        ? range.days
         : settings.fixedWorkingDays || 26;
     const profile = await this.resolveProfileForMonth(
       organizationId,
       employeeId,
-      yearMonth,
+      range,
     );
     if (!profile) {
       return {
@@ -263,8 +291,7 @@ export class PayrollService {
       allowanceTypes,
       salaryStructure,
     );
-    const expectedWorkingDays =
-      profile.expectedWorkingDays >= 1 ? profile.expectedWorkingDays : orgDays;
+    const expectedWorkingDays = profileDaysOr(profile.expectedWorkingDays, orgDays);
     const amounts = lateCutAmounts({
       lateCount,
       basicBdt: resolved.basicBdt,
@@ -278,6 +305,56 @@ export class PayrollService {
       flatPerLateBdt: profile.latePenaltyBdt,
       hasSalary: true,
     };
+  }
+
+  /** Pay period a work date falls in, with the dates that period actually covers. */
+  async periodForDate(
+    organizationId: string,
+    workDate: string,
+  ): Promise<{ yearMonth: string; from: string; to: string }> {
+    const settings = await this.getSettings(organizationId);
+    const yearMonth = payrollYearMonthForDate(workDate, settings.payCycleStartDay);
+    const range = await this.coveredRange(organizationId, yearMonth, settings);
+    return { yearMonth, from: range.from, to: range.to };
+  }
+
+  /**
+   * Dates a run for `yearMonth` covers. Starts the day after the last approved or paid
+   * run, so moving the start day never counts a paid day twice.
+   * `days` stays the full cycle length for the calendar day-rate.
+   */
+  private async coveredRange(
+    organizationId: string,
+    yearMonth: string,
+    settings: PayrollOrgSettings,
+  ): Promise<{ from: string; to: string; days: number }> {
+    const bounds = periodBounds(yearMonth, settings.payCycleStartDay);
+    const locked = await this.prisma.payrollPeriod.findMany({
+      where: { organizationId, status: { not: 'draft' } },
+      select: { yearMonth: true, periodFrom: true, periodTo: true, status: true },
+      orderBy: { yearMonth: 'desc' },
+      take: 36,
+    });
+    const own = locked.find((row) => row.yearMonth === yearMonth);
+    if (own) return { ...storedPeriodRange(own), days: bounds.days };
+
+    let from = bounds.from;
+    for (const row of locked) {
+      const covered = storedPeriodRange(row);
+      if (row.yearMonth < yearMonth) {
+        if (covered.to >= from) from = addDays(covered.to, 1);
+      } else if (covered.from <= bounds.to) {
+        throw new BadRequestException(
+          `${yearMonth} (${bounds.from} to ${bounds.to}) overlaps ${row.yearMonth} payroll, already ${row.status} for ${covered.from} to ${covered.to}.`,
+        );
+      }
+    }
+    if (from > bounds.to) {
+      throw new BadRequestException(
+        `${yearMonth} has no days left: ${bounds.from} to ${bounds.to} is already covered by an approved payroll.`,
+      );
+    }
+    return { from, to: bounds.to, days: bounds.days };
   }
 
   async getSettings(organizationId: string): Promise<PayrollOrgSettings> {
@@ -313,6 +390,7 @@ export class PayrollService {
         ppcRequireSeparateApprover: payload.ppcRequireSeparateApprover,
         lateSmsEnabled: payload.lateSmsEnabled,
         lateSmsMessage: payload.lateSmsMessage.trim() || DEFAULT_LATE_SMS_MESSAGE,
+        payCycleStartDay: payload.payCycleStartDay ?? 1,
       },
       update: {
         deductionBase: payload.deductionBase,
@@ -329,6 +407,9 @@ export class PayrollService {
         ppcRequireSeparateApprover: payload.ppcRequireSeparateApprover,
         lateSmsEnabled: payload.lateSmsEnabled,
         lateSmsMessage: payload.lateSmsMessage.trim() || DEFAULT_LATE_SMS_MESSAGE,
+        ...(payload.payCycleStartDay !== undefined
+          ? { payCycleStartDay: payload.payCycleStartDay }
+          : {}),
       },
     });
     return this.mapSettings(row);
@@ -903,7 +984,7 @@ export class PayrollService {
     row: SalaryProfileRow & {
       id: string;
       employeeId: string;
-      expectedWorkingDays: number;
+      expectedWorkingDays: number | null;
       latePenaltyBdt: number;
       effectiveFrom: string;
       effectiveTo: string | null;
@@ -1018,6 +1099,8 @@ export class PayrollService {
     row: {
       id: string;
       yearMonth: string;
+      periodFrom?: string | null;
+      periodTo?: string | null;
       status: string;
       totalGrossBdt: number;
       totalDeductionsBdt: number;
@@ -1036,9 +1119,12 @@ export class PayrollService {
     },
     withLines = false,
   ): PayrollPeriod {
+    const covered = storedPeriodRange(row);
     return {
       id: row.id,
       yearMonth: row.yearMonth,
+      periodFrom: covered.from,
+      periodTo: covered.to,
       status: row.status as PayrollPeriod['status'],
       totalGrossBdt: row.totalGrossBdt,
       totalDeductionsBdt: row.totalDeductionsBdt,
@@ -1306,7 +1392,7 @@ export class PayrollService {
       lunchBdt,
       otherAllowanceBdt,
       allowancesJson,
-      expectedWorkingDays: payload.expectedWorkingDays ?? 26,
+      expectedWorkingDays: payload.expectedWorkingDays ?? null,
       latePenaltyBdt: payload.latePenaltyBdt ?? 0,
       effectiveTo: payload.effectiveTo ?? null,
       notes: payload.notes?.trim() || null,
@@ -1372,7 +1458,7 @@ export class PayrollService {
       allowancesJson: Object.fromEntries(
         split.allowances.map((a) => [a.allowanceTypeId, { mode: 'fixed', amountBdt: a.amountBdt }]),
       ),
-      expectedWorkingDays: payload.expectedWorkingDays ?? 26,
+      expectedWorkingDays: payload.expectedWorkingDays ?? null,
       latePenaltyBdt: payload.latePenaltyBdt ?? 0,
       effectiveTo: payload.effectiveTo ?? null,
       notes: payload.notes?.trim() || null,
@@ -1411,17 +1497,11 @@ export class PayrollService {
       medicalBdt?: number;
       conveyanceBdt?: number;
       lunchBdt?: number;
-      expectedWorkingDays?: number;
       attendanceBonusBdt?: number;
     } | null;
 
     const pickMoney = (v: number | undefined, fallback: number) =>
       typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : fallback;
-    const pickDays = (v: number | undefined, fallback: number) =>
-      typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= 31
-        ? Math.round(v)
-        : fallback;
-
     const employees = await this.prisma.attendanceEmployee.findMany({
       where: { organizationId, isActive: true },
       select: { id: true },
@@ -1459,7 +1539,7 @@ export class PayrollService {
       lunchBdt,
       otherAllowanceBdt,
       allowancesJson,
-      expectedWorkingDays: pickDays(tpl?.expectedWorkingDays, 26),
+      expectedWorkingDays: null,
       latePenaltyBdt: 0,
       notes: 'Seeded from org incentive salary template',
     };
@@ -1515,15 +1595,14 @@ export class PayrollService {
   private async resolveProfileForMonth(
     organizationId: string,
     employeeId: string,
-    yearMonth: string,
+    range: { from: string; to: string },
   ) {
-    const monthEnd = monthBounds(yearMonth).to;
     const rows = await this.prisma.employeeSalaryProfile.findMany({
       where: {
         organizationId,
         employeeId,
-        effectiveFrom: { lte: monthEnd },
-        OR: [{ effectiveTo: null }, { effectiveTo: { gte: `${yearMonth}-01` } }],
+        effectiveFrom: { lte: range.to },
+        OR: [{ effectiveTo: null }, { effectiveTo: { gte: range.from } }],
       },
       orderBy: { effectiveFrom: 'desc' },
       take: 1,
@@ -1697,10 +1776,11 @@ export class PayrollService {
   async getCurrentPeriodSnapshot(
     organizationId: string,
   ): Promise<PayrollPeriodSnapshot> {
-    const yearMonth = formatDateInTimeZone(
-      new Date(),
-      ATTENDANCE_TIMEZONE,
-    ).slice(0, 7);
+    const settings = await this.getSettings(organizationId);
+    const yearMonth = payrollYearMonthForDate(
+      formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE),
+      settings.payCycleStartDay,
+    );
     const row = await this.prisma.payrollPeriod.findUnique({
       where: { organizationId_yearMonth: { organizationId, yearMonth } },
     });
@@ -1758,11 +1838,12 @@ export class PayrollService {
       );
     }
 
-    const { from, to, daysInMonth } = monthBounds(yearMonth);
     const settings = await this.getSettings(organizationId);
+    const range = await this.coveredRange(organizationId, yearMonth, settings);
+    const { from, to } = range;
     const orgExpectedWorkingDays =
       settings.workingDaysMode === 'calendar'
-        ? daysInMonth
+        ? range.days
         : settings.fixedWorkingDays || 26;
 
     const [employees, off] = await Promise.all([
@@ -1813,7 +1894,7 @@ export class PayrollService {
       const profile = await this.resolveProfileForMonth(
         organizationId,
         empId,
-        yearMonth,
+        range,
       );
       if (!profile) ppcEmployeesMissingProfile.push(empId);
     }
@@ -1888,7 +1969,7 @@ export class PayrollService {
       const profile = await this.resolveProfileForMonth(
         organizationId,
         emp.id,
-        yearMonth,
+        range,
       );
       if (!profile) continue;
 
@@ -1907,10 +1988,10 @@ export class PayrollService {
       }
       const basicBdt = resolved.basicBdt;
       const allowancesBdt = resolved.total;
-      const expectedWorkingDays =
-        profile.expectedWorkingDays >= 1
-          ? profile.expectedWorkingDays
-          : orgExpectedWorkingDays;
+      const expectedWorkingDays = profileDaysOr(
+        profile.expectedWorkingDays,
+        orgExpectedWorkingDays,
+      );
       const notEmployedDays = Math.min(
         expectedWorkingDays,
         countNotEmployedDays({
@@ -2075,6 +2156,8 @@ export class PayrollService {
         data: {
           organizationId,
           yearMonth,
+          periodFrom: from,
+          periodTo: to,
           status: 'draft',
           totalGrossBdt: roundMoney(totals.gross),
           totalDeductionsBdt: roundMoney(totals.ded),
