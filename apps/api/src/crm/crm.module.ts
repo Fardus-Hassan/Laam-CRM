@@ -120,6 +120,9 @@ import { RosterController } from './roster.controller';
 import { RosterService } from './roster.service';
 import { PayrollController } from './payroll.controller';
 import { PayrollService } from './payroll.service';
+import { PayrollActivityService } from './payroll-activity.service';
+import { PayrollLoanService } from './payroll-loan.service';
+import { PayrollPayItemImportService } from './payroll-pay-item-import.service';
 import { StaffProductPurchaseController } from './staff-product-purchase.controller';
 import { StaffProductPurchaseService } from './staff-product-purchase.service';
 import { EmployeeCareerService } from './employee-career.service';
@@ -218,6 +221,9 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     LeaveService,
     RosterService,
     PayrollService,
+    PayrollActivityService,
+    PayrollLoanService,
+    PayrollPayItemImportService,
     StaffProductPurchaseService,
     EmployeeCareerService,
     EmployeeAssetService,

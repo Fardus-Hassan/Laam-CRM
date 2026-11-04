@@ -66,6 +66,17 @@ export const employeeGenderSchema = z.enum([
 ]);
 export type EmployeeGender = z.infer<typeof employeeGenderSchema>;
 
+export const salaryPaymentMethodSchema = z.enum(['bank', 'bkash', 'nagad', 'rocket', 'cash']);
+export type SalaryPaymentMethod = z.infer<typeof salaryPaymentMethodSchema>;
+
+export const SALARY_PAYMENT_METHOD_LABEL: Record<SalaryPaymentMethod, string> = {
+  bank: 'Bank transfer',
+  bkash: 'bKash',
+  nagad: 'Nagad',
+  rocket: 'Rocket',
+  cash: 'Cash',
+};
+
 export const attendanceEmployeeSchema = z.object({
   id: z.string(),
   devicePin: z.string(),
@@ -85,8 +96,14 @@ export const attendanceEmployeeSchema = z.object({
   address: z.string().nullable().optional(),
   emergencyContactName: z.string().nullable().optional(),
   emergencyContactPhone: z.string().nullable().optional(),
-  /** Salary account (bank + number, or mobile wallet) for the salary sheet */
+  paymentMethod: salaryPaymentMethodSchema.nullable().optional(),
+  bankName: z.string().nullable().optional(),
+  bankBranch: z.string().nullable().optional(),
+  bankRoutingNumber: z.string().nullable().optional(),
+  /** Account or wallet number. Masked (last 4) unless the viewer has payroll access. */
   bankAccount: z.string().nullable().optional(),
+  /** True when bankAccount is masked for this viewer. */
+  bankAccountMasked: z.boolean().optional(),
   imageUrl: z.string().nullable().optional(),
   userId: z.string().nullable().optional(),
   userName: z.string().nullable().optional(),
@@ -125,7 +142,22 @@ const employeeProfileFields = {
   address: z.string().trim().max(500).optional().nullable(),
   emergencyContactName: z.string().trim().max(120).optional().nullable(),
   emergencyContactPhone: z.string().trim().max(30).optional().nullable(),
-  bankAccount: z.string().trim().max(120).optional().nullable(),
+  paymentMethod: salaryPaymentMethodSchema.optional().nullable(),
+  bankName: z.string().trim().max(80).optional().nullable(),
+  bankBranch: z.string().trim().max(80).optional().nullable(),
+  bankRoutingNumber: z
+    .string()
+    .trim()
+    .regex(/^(\d{9})?$/, 'Routing number is 9 digits')
+    .optional()
+    .nullable(),
+  bankAccount: z
+    .string()
+    .trim()
+    .max(40)
+    .regex(/^[0-9A-Za-z\- ]*$/, 'Account number: digits, letters, dashes only')
+    .optional()
+    .nullable(),
   userId: z.string().uuid().optional().nullable(),
   managerUserId: z.string().uuid().optional().nullable(),
   careerTrack: employeeCareerTrackSchema.optional().nullable(),

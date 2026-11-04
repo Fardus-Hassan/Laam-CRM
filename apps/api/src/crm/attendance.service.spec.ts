@@ -22,6 +22,8 @@ describe('AttendanceService', () => {
       getEffectiveScheduleMap: jest.fn().mockResolvedValue(new Map()),
     } as never, {} as never, {} as never, {} as never, {
       recordHrEdit: jest.fn().mockResolvedValue(undefined),
+    } as never, {
+      record: jest.fn().mockResolvedValue(undefined),
     } as never);
   }
 

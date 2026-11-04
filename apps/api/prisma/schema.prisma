@@ -113,6 +113,9 @@ model Organization {
   payrollAllowanceTypes    PayrollAllowanceType[]
   payrollPayItemTypes      PayrollPayItemType[]
   payrollPayItemEntries    PayrollPayItemEntry[]
+  payrollActivities        PayrollActivity[]
+  employeeLoans            EmployeeLoan[]
+  employeeLoanRepayments   EmployeeLoanRepayment[]
   staffProductPurchases    StaffProductPurchase[]
   employeeCareerEvents     EmployeeCareerEvent[]
   employeeAssets           EmployeeAsset[]
@@ -2139,8 +2142,15 @@ model AttendanceEmployee {
   address        String?
   emergencyContactName  String?
   emergencyContactPhone String?
-  /// Salary account shown on the salary sheet (bank + number, or mobile wallet).
+  /// How salary is paid: bank | bkash | nagad | rocket | cash
+  paymentMethod  String?
+  bankName       String?
+  bankBranch     String?
+  /// 9-digit BEFTN routing number
+  bankRoutingNumber String?
+  /// Bank account number, or wallet number for bkash / nagad / rocket
   bankAccount    String?
+  loans          EmployeeLoan[]
   /// Passport / profile photo
   imageUrl       String?
   imageKey       String?
@@ -2405,6 +2415,8 @@ model PayrollOrgSettings {
   overtimeMultiplier   Float     @default(1.5)
   /// Staff purchase approve must be a different user than creator
   ppcRequireSeparateApprover Boolean @default(true)
+  /// Payroll approve must be a different user than the one who generated it
+  payrollRequireSeparateApprover Boolean @default(true)
   /// SMS the employee on a late day. The amount uses the late rule and their salary.
   lateSmsEnabled    Boolean      @default(false)
   lateSmsMessage    String       @default("") @db.Text
@@ -2512,6 +2524,78 @@ model PayrollPayItemEntry {
   @@map("PayrollPayItemEntries")
 }
 
+/// Immutable payroll audit trail (rules, pay items, monthly amounts, runs, loans, salary accounts).
+model PayrollActivity {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// settings | pay_item_type | pay_item_entry | period | loan | employee
+  entityType     String
+  entityId       String?
+  /// YYYY-MM when the change belongs to a pay month
+  yearMonth      String?
+  action         String
+  label          String
+  description    String?      @db.Text
+  actorUserId    String?
+  actorName      String?
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, entityType, entityId, createdAt])
+  @@map("PayrollActivities")
+}
+
+/// Salary loan or advance repaid by monthly payroll instalments.
+model EmployeeLoan {
+  id              String             @id @default(cuid())
+  organizationId  String
+  organization    Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employeeId      String
+  employee        AttendanceEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  /// loan | advance
+  kind            String             @default("loan")
+  principalBdt    Float
+  instalmentBdt   Float
+  /// YYYY-MM first pay month to deduct
+  startYearMonth  String
+  /// active | closed | cancelled
+  status          String             @default("active")
+  note            String?
+  createdByUserId String?
+  createdByName   String?
+  closedAt        DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  repayments      EmployeeLoanRepayment[]
+
+  @@index([organizationId, status])
+  @@index([organizationId, employeeId])
+  @@map("EmployeeLoans")
+}
+
+/// One repayment: from an approved payroll month, or cash paid back to HR.
+model EmployeeLoanRepayment {
+  id              String       @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  loanId          String
+  loan            EmployeeLoan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  /// YYYY-MM pay month the repayment counts for
+  yearMonth       String
+  amountBdt       Float
+  /// payroll | cash
+  source          String       @default("payroll")
+  periodId        String?
+  note            String?
+  createdByUserId String?
+  createdAt       DateTime     @default(now())
+
+  @@index([organizationId, loanId])
+  @@index([loanId, yearMonth])
+  @@map("EmployeeLoanRepayments")
+}
+
 /// Per-employee base salary (not org incentive salary template).
 model EmployeeSalaryProfile {
   id                   String             @id @default(cuid())
@@ -2565,6 +2649,8 @@ model PayrollPeriod {
   totalNetBdt        Float         @default(0)
   lineCount          Int           @default(0)
   calculatedAt       DateTime      @default(now())
+  generatedByUserId  String?
+  generatedByName    String?
   approvedAt         DateTime?
   approvedByUserId   String?
   approvedByName     String?

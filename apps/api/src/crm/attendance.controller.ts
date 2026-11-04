@@ -47,7 +47,8 @@ import {
   RequirePermissions,
   type AuthUserPayload,
 } from '../common/decorators';
-import { AttendanceService } from './attendance.service';
+import { PermissionResolverService } from '../common/permission-resolver.service';
+import { AttendanceService, type EmployeeViewOptions } from './attendance.service';
 import { EmployeeAssetService } from './employee-asset.service';
 import { EmployeeCareerService } from './employee-career.service';
 
@@ -69,7 +70,19 @@ export class AttendanceController {
     private readonly attendance: AttendanceService,
     private readonly career: EmployeeCareerService,
     private readonly assets: EmployeeAssetService,
+    private readonly permissions: PermissionResolverService,
   ) {}
+
+  /** Payroll staff see and edit full salary account numbers; others see the last 4. */
+  private async employeeView(user: AuthUserPayload): Promise<EmployeeViewOptions> {
+    return {
+      payrollAccess: await this.permissions.userHasPermission(user.userId, [
+        'payroll.view',
+        'payroll.manage',
+        'attendance.manage',
+      ]),
+    };
+  }
 
   @Get('policy')
   @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
@@ -233,6 +246,7 @@ export class AttendanceController {
     const employee = await this.attendance.getEmployee(
       user.organizationId!,
       emp.id,
+      { payrollAccess: true },
     );
     return { linked: Boolean(employee), employee };
   }
@@ -457,7 +471,7 @@ export class AttendanceController {
 
   @Get('employees')
   @RequirePermissions('settings.manage', 'attendance.view', 'attendance.manage')
-  listEmployees(
+  async listEmployees(
     @CurrentUser() user: AuthUserPayload,
     @Query('q') q?: string,
     @Query('status') status?: string,
@@ -501,11 +515,15 @@ export class AttendanceController {
           : undefined,
       sortDir: sortDir === 'asc' || sortDir === 'desc' ? sortDir : undefined,
     };
-    return this.attendance.listEmployeesPage(user.organizationId!, {
-      ...filters,
-      page: filters.page ?? 1,
-      pageSize: filters.pageSize ?? 25,
-    });
+    return this.attendance.listEmployeesPage(
+      user.organizationId!,
+      {
+        ...filters,
+        page: filters.page ?? 1,
+        pageSize: filters.pageSize ?? 25,
+      },
+      await this.employeeView(user),
+    );
   }
 
   @Get('employees/counts')
@@ -697,7 +715,11 @@ export class AttendanceController {
     @Param('id') id: string,
   ) {
     this.attendance.requireOrg(user.organizationId);
-    const row = await this.attendance.getEmployee(user.organizationId!, id);
+    const row = await this.attendance.getEmployee(
+      user.organizationId!,
+      id,
+      await this.employeeView(user),
+    );
     if (!row) throw new NotFoundException('Employee not found');
     return row;
   }
@@ -752,13 +774,14 @@ export class AttendanceController {
 
   @Post('employees')
   @RequirePermissions('settings.manage', 'attendance.manage')
-  createEmployee(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+  async createEmployee(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
     this.attendance.requireOrg(user.organizationId);
     const payload = parseBody(createAttendanceEmployeePayloadSchema, body);
     return this.attendance.createEmployee(
       user.organizationId!,
       payload,
       user.userId,
+      await this.employeeView(user),
     );
   }
 
@@ -771,7 +794,7 @@ export class AttendanceController {
 
   @Put('employees/:id')
   @RequirePermissions('settings.manage', 'attendance.manage')
-  updateEmployee(
+  async updateEmployee(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
     @Body() body: unknown,
@@ -783,6 +806,7 @@ export class AttendanceController {
       id,
       payload,
       user.userId,
+      await this.employeeView(user),
     );
   }
 
@@ -817,7 +841,7 @@ export class AttendanceController {
       limits: { fileSize: 2 * 1024 * 1024 },
     }),
   )
-  uploadEmployeePhoto(
+  async uploadEmployeePhoto(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
     @UploadedFile(
@@ -833,6 +857,7 @@ export class AttendanceController {
       id,
       file,
       user.userId,
+      await this.employeeView(user),
     );
   }
 
