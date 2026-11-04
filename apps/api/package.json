@@ -11,7 +11,9 @@
         "targets": {
             "build": {
                 "executor": "nx:run-commands",
-                "dependsOn": ["^build"],
+                "dependsOn": [
+                    "^build"
+                ],
                 "options": {
                     "command": "webpack-cli build",
                     "env": {
@@ -95,6 +97,7 @@
         "bcryptjs": "^3.0.3",
         "class-transformer": "^0.5.1",
         "class-validator": "^0.15.1",
+        "exceljs": "^4.4.0",
         "express": "^5.2.1",
         "multer": "^2.2.0",
         "nodemailer": "^6.10.1",

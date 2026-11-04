@@ -5,7 +5,14 @@ import {
 } from '@nestjs/common';
 import type {
   CreatePayrollAllowanceTypePayload,
+  CreatePayrollPayItemTypePayload,
   EmployeeSalaryProfile,
+  PayrollLinePayItem,
+  PayrollPayItemEntry,
+  PayrollPayItemType,
+  SalarySheetSignature,
+  SavePayrollPayItemEntriesPayload,
+  UpdatePayrollPayItemTypePayload,
   GeneratePayrollPeriodPayload,
   ListPayrollLinesQuery,
   ListPayrollProfilesQuery,
@@ -24,7 +31,11 @@ import type {
 } from '@laam/types';
 import {
   PAYROLL_MAX_ALLOWANCE_TYPES,
+  PAYROLL_MAX_PAY_ITEM_TYPES,
   DEFAULT_LATE_SMS_MESSAGE,
+  DEFAULT_SALARY_SHEET_SIGNATURES,
+  payrollLinePayItemSchema,
+  salarySheetSignatureSchema,
   payrollPeriodBounds,
   payrollYearMonthForDate,
 } from '@laam/types';
@@ -43,13 +54,17 @@ import { LeaveService } from './leave.service';
 import { lateCutAmounts } from './late-sms.util';
 import {
   applySalaryStructure,
+  calcPayItems,
   calcPayrollLineAmounts,
+  withPayItems,
+  type PayItemRule,
   countNotEmployedDays,
   minGrossForSalaryStructure,
   resolveBasicFromGross,
   roundMoney,
   type SalaryStructureRule,
 } from './payroll-line-calc.util';
+import { buildSalarySheetXlsx } from './payroll-salary-sheet.util';
 import { loadRestDayCheck, type RestDayCheck } from './roster-schedule';
 
 type AllowanceTypeRef = {
@@ -194,7 +209,50 @@ const DEFAULT_PAYROLL_SETTINGS: PayrollOrgSettings = {
   lateSmsEnabled: false,
   lateSmsMessage: DEFAULT_LATE_SMS_MESSAGE,
   payCycleStartDay: 1,
+  salarySheetSignatures: DEFAULT_SALARY_SHEET_SIGNATURES,
 };
+
+function parseSignatures(raw: unknown): SalarySheetSignature[] {
+  if (!Array.isArray(raw)) return DEFAULT_SALARY_SHEET_SIGNATURES;
+  const out: SalarySheetSignature[] = [];
+  for (const item of raw) {
+    const parsed = salarySheetSignatureSchema.safeParse(item);
+    if (parsed.success) out.push(parsed.data);
+  }
+  return out;
+}
+
+/** Common Bangladesh salary-sheet extras. Rule-based ones start off so nothing changes pay until HR turns them on. */
+const DEFAULT_PAY_ITEM_SEED: Array<{
+  name: string;
+  code: string;
+  kind: 'earning' | 'deduction';
+  calcMode: 'manual' | 'percent_basic' | 'fixed';
+  value: number;
+  minEarningsBdt: number;
+  isActive: boolean;
+  sortOrder: number;
+}> = [
+  { name: 'Increment', code: 'increment', kind: 'earning', calcMode: 'manual', value: 0, minEarningsBdt: 0, isActive: true, sortOrder: 10 },
+  { name: 'Arrear', code: 'arrear', kind: 'earning', calcMode: 'manual', value: 0, minEarningsBdt: 0, isActive: true, sortOrder: 20 },
+  { name: 'Mobile Bill', code: 'mobile_bill', kind: 'earning', calcMode: 'manual', value: 0, minEarningsBdt: 0, isActive: true, sortOrder: 30 },
+  { name: 'TA/DA', code: 'ta_da', kind: 'earning', calcMode: 'manual', value: 0, minEarningsBdt: 0, isActive: true, sortOrder: 40 },
+  { name: 'Tax', code: 'tax', kind: 'deduction', calcMode: 'manual', value: 0, minEarningsBdt: 0, isActive: true, sortOrder: 110 },
+  { name: 'Loan', code: 'loan', kind: 'deduction', calcMode: 'manual', value: 0, minEarningsBdt: 0, isActive: true, sortOrder: 120 },
+  { name: 'Advance', code: 'advance', kind: 'deduction', calcMode: 'manual', value: 0, minEarningsBdt: 0, isActive: true, sortOrder: 130 },
+  { name: 'Provident Fund', code: 'pf', kind: 'deduction', calcMode: 'percent_basic', value: 0, minEarningsBdt: 0, isActive: false, sortOrder: 140 },
+  { name: 'Revenue Stamp', code: 'revenue_stamp', kind: 'deduction', calcMode: 'fixed', value: 10, minEarningsBdt: 400, isActive: false, sortOrder: 150 },
+];
+
+function parseLinePayItems(raw: unknown): PayrollLinePayItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PayrollLinePayItem[] = [];
+  for (const item of raw) {
+    const parsed = payrollLinePayItemSchema.safeParse(item);
+    if (parsed.success) out.push(parsed.data);
+  }
+  return out;
+}
 
 @Injectable()
 export class PayrollService {
@@ -224,6 +282,7 @@ export class PayrollService {
     lateSmsEnabled?: boolean;
     lateSmsMessage?: string | null;
     payCycleStartDay?: number | null;
+    salarySheetSignatures?: unknown;
     updatedAt?: Date;
   }): PayrollOrgSettings {
     return {
@@ -244,6 +303,7 @@ export class PayrollService {
       lateSmsEnabled: row.lateSmsEnabled ?? false,
       lateSmsMessage: row.lateSmsMessage?.trim() || DEFAULT_LATE_SMS_MESSAGE,
       payCycleStartDay: Math.min(28, Math.max(1, row.payCycleStartDay ?? 1)),
+      salarySheetSignatures: parseSignatures(row.salarySheetSignatures),
       updatedAt: row.updatedAt?.toISOString(),
     };
   }
@@ -391,6 +451,9 @@ export class PayrollService {
         lateSmsEnabled: payload.lateSmsEnabled,
         lateSmsMessage: payload.lateSmsMessage.trim() || DEFAULT_LATE_SMS_MESSAGE,
         payCycleStartDay: payload.payCycleStartDay ?? 1,
+        ...(payload.salarySheetSignatures !== undefined
+          ? { salarySheetSignatures: payload.salarySheetSignatures }
+          : {}),
       },
       update: {
         deductionBase: payload.deductionBase,
@@ -410,9 +473,323 @@ export class PayrollService {
         ...(payload.payCycleStartDay !== undefined
           ? { payCycleStartDay: payload.payCycleStartDay }
           : {}),
+        ...(payload.salarySheetSignatures !== undefined
+          ? { salarySheetSignatures: payload.salarySheetSignatures }
+          : {}),
       },
     });
     return this.mapSettings(row);
+  }
+
+  // ── Pay items (extra earnings / deductions on the salary sheet) ────────────
+
+  private mapPayItemType(row: {
+    id: string;
+    name: string;
+    kind: string;
+    calcMode: string;
+    value: number;
+    minEarningsBdt: number;
+    code: string | null;
+    sortOrder: number;
+    isActive: boolean;
+    createdAt: Date;
+    updatedAt: Date;
+  }): PayrollPayItemType {
+    const calcMode =
+      row.calcMode === 'percent_basic' ||
+      row.calcMode === 'percent_gross' ||
+      row.calcMode === 'fixed'
+        ? row.calcMode
+        : 'manual';
+    return {
+      id: row.id,
+      name: row.name,
+      kind: row.kind === 'deduction' ? 'deduction' : 'earning',
+      calcMode,
+      value: row.value,
+      minEarningsBdt: row.minEarningsBdt,
+      code: row.code,
+      sortOrder: row.sortOrder,
+      isActive: row.isActive,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  /** Seeds the default pay items once per org. Idempotent. */
+  private async ensurePayItemTypes(organizationId: string): Promise<void> {
+    const count = await this.prisma.payrollPayItemType.count({
+      where: { organizationId },
+    });
+    if (count > 0) return;
+    await this.prisma.payrollPayItemType.createMany({
+      data: DEFAULT_PAY_ITEM_SEED.map((s) => ({ organizationId, ...s })),
+      skipDuplicates: true,
+    });
+  }
+
+  async listPayItemTypes(
+    organizationId: string,
+    opts?: { includeInactive?: boolean },
+  ): Promise<PayrollPayItemType[]> {
+    await this.ensurePayItemTypes(organizationId);
+    const rows = await this.prisma.payrollPayItemType.findMany({
+      where: {
+        organizationId,
+        ...(opts?.includeInactive ? {} : { isActive: true }),
+      },
+      orderBy: [{ kind: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }],
+    });
+    return rows.map((r) => this.mapPayItemType(r));
+  }
+
+  private async assertPayItemNameFree(
+    organizationId: string,
+    name: string,
+    exceptId?: string,
+  ): Promise<void> {
+    const dup = await this.prisma.payrollPayItemType.findFirst({
+      where: {
+        organizationId,
+        name: { equals: name, mode: 'insensitive' },
+        ...(exceptId ? { id: { not: exceptId } } : {}),
+      },
+      select: { id: true },
+    });
+    if (dup) throw new BadRequestException(`Pay item "${name}" already exists`);
+  }
+
+  async createPayItemType(
+    organizationId: string,
+    payload: CreatePayrollPayItemTypePayload,
+  ): Promise<PayrollPayItemType> {
+    await this.ensurePayItemTypes(organizationId);
+    const activeCount = await this.prisma.payrollPayItemType.count({
+      where: { organizationId, isActive: true },
+    });
+    if (activeCount >= PAYROLL_MAX_PAY_ITEM_TYPES) {
+      throw new BadRequestException(
+        `Maximum ${PAYROLL_MAX_PAY_ITEM_TYPES} active pay items. Turn one off first.`,
+      );
+    }
+    const name = payload.name.trim();
+    await this.assertPayItemNameFree(organizationId, name);
+    const maxSort = await this.prisma.payrollPayItemType.aggregate({
+      where: { organizationId, kind: payload.kind },
+      _max: { sortOrder: true },
+    });
+    const row = await this.prisma.payrollPayItemType.create({
+      data: {
+        organizationId,
+        name,
+        kind: payload.kind,
+        calcMode: payload.calcMode,
+        value: payload.value,
+        minEarningsBdt: payload.minEarningsBdt,
+        sortOrder: payload.sortOrder ?? (maxSort._max.sortOrder ?? 0) + 10,
+        isActive: true,
+      },
+    });
+    return this.mapPayItemType(row);
+  }
+
+  async updatePayItemType(
+    organizationId: string,
+    id: string,
+    payload: UpdatePayrollPayItemTypePayload,
+  ): Promise<PayrollPayItemType> {
+    const existing = await this.prisma.payrollPayItemType.findFirst({
+      where: { id, organizationId },
+    });
+    if (!existing) throw new NotFoundException('Pay item not found');
+    const calcMode = payload.calcMode ?? existing.calcMode;
+    const value = payload.value ?? existing.value;
+    if (calcMode.startsWith('percent') && value > 100) {
+      throw new BadRequestException('Percent must be 0–100');
+    }
+    const name = payload.name?.trim();
+    if (name && name.toLowerCase() !== existing.name.toLowerCase()) {
+      await this.assertPayItemNameFree(organizationId, name, id);
+    }
+    if (payload.isActive === true && !existing.isActive) {
+      const activeCount = await this.prisma.payrollPayItemType.count({
+        where: { organizationId, isActive: true },
+      });
+      if (activeCount >= PAYROLL_MAX_PAY_ITEM_TYPES) {
+        throw new BadRequestException(
+          `Maximum ${PAYROLL_MAX_PAY_ITEM_TYPES} active pay items. Turn one off first.`,
+        );
+      }
+    }
+    const row = await this.prisma.payrollPayItemType.update({
+      where: { id },
+      data: {
+        ...(name ? { name } : {}),
+        ...(payload.calcMode !== undefined ? { calcMode: payload.calcMode } : {}),
+        ...(payload.value !== undefined ? { value: payload.value } : {}),
+        ...(payload.minEarningsBdt !== undefined
+          ? { minEarningsBdt: payload.minEarningsBdt }
+          : {}),
+        ...(payload.sortOrder !== undefined ? { sortOrder: payload.sortOrder } : {}),
+        ...(payload.isActive !== undefined ? { isActive: payload.isActive } : {}),
+      },
+    });
+    return this.mapPayItemType(row);
+  }
+
+  async listPayItemEntries(
+    organizationId: string,
+    yearMonth: string,
+  ): Promise<PayrollPayItemEntry[]> {
+    periodBounds(yearMonth, 1);
+    const rows = await this.prisma.payrollPayItemEntry.findMany({
+      where: { organizationId, yearMonth },
+      orderBy: [{ employeeId: 'asc' }],
+    });
+    return rows.map((r) => ({
+      employeeId: r.employeeId,
+      typeId: r.typeId,
+      yearMonth: r.yearMonth,
+      amountBdt: r.amountBdt,
+      note: r.note,
+      updatedAt: r.updatedAt.toISOString(),
+    }));
+  }
+
+  /**
+   * Monthly amounts for manual pay items. Amount 0 removes the entry.
+   * Approved or paid months are locked; a draft must be regenerated to pick changes up.
+   */
+  async savePayItemEntries(
+    organizationId: string,
+    userId: string | null,
+    payload: SavePayrollPayItemEntriesPayload,
+  ): Promise<{ saved: number; removed: number; needsRegenerate: boolean }> {
+    periodBounds(payload.yearMonth, 1);
+    const period = await this.prisma.payrollPeriod.findUnique({
+      where: {
+        organizationId_yearMonth: { organizationId, yearMonth: payload.yearMonth },
+      },
+      select: { status: true },
+    });
+    if (period && period.status !== 'draft') {
+      throw new BadRequestException(
+        `${payload.yearMonth} payroll is ${period.status}. Reopen it before changing amounts.`,
+      );
+    }
+    if (payload.entries.length === 0) {
+      return { saved: 0, removed: 0, needsRegenerate: false };
+    }
+
+    const typeIds = [...new Set(payload.entries.map((e) => e.typeId))];
+    const employeeIds = [...new Set(payload.entries.map((e) => e.employeeId))];
+    const [types, employees] = await Promise.all([
+      this.prisma.payrollPayItemType.findMany({
+        where: { organizationId, id: { in: typeIds } },
+        select: { id: true, name: true, calcMode: true },
+      }),
+      this.prisma.attendanceEmployee.findMany({
+        where: { organizationId, id: { in: employeeIds } },
+        select: { id: true },
+      }),
+    ]);
+    const typeById = new Map(types.map((t) => [t.id, t]));
+    if (typeById.size !== typeIds.length) {
+      throw new BadRequestException('One or more pay items do not exist');
+    }
+    const notManual = types.find((t) => t.calcMode !== 'manual');
+    if (notManual) {
+      throw new BadRequestException(
+        `"${notManual.name}" is calculated automatically; it has no monthly amount to enter.`,
+      );
+    }
+    if (employees.length !== employeeIds.length) {
+      throw new BadRequestException('One or more employees do not exist');
+    }
+
+    let saved = 0;
+    let removed = 0;
+    await this.prisma.$transaction(async (tx) => {
+      for (const e of payload.entries) {
+        const key = {
+          organizationId_employeeId_yearMonth_typeId: {
+            organizationId,
+            employeeId: e.employeeId,
+            yearMonth: payload.yearMonth,
+            typeId: e.typeId,
+          },
+        };
+        const amountBdt = roundMoney(e.amountBdt);
+        if (amountBdt <= 0) {
+          const res = await tx.payrollPayItemEntry.deleteMany({
+            where: {
+              organizationId,
+              employeeId: e.employeeId,
+              yearMonth: payload.yearMonth,
+              typeId: e.typeId,
+            },
+          });
+          removed += res.count;
+          continue;
+        }
+        await tx.payrollPayItemEntry.upsert({
+          where: key,
+          create: {
+            organizationId,
+            employeeId: e.employeeId,
+            typeId: e.typeId,
+            yearMonth: payload.yearMonth,
+            amountBdt,
+            note: e.note?.trim() || null,
+            updatedByUserId: userId,
+          },
+          update: {
+            amountBdt,
+            note: e.note?.trim() || null,
+            updatedByUserId: userId,
+          },
+        });
+        saved += 1;
+      }
+    });
+    return { saved, removed, needsRegenerate: period?.status === 'draft' };
+  }
+
+  /** Active pay item rules plus this month's manual amounts, by employee. */
+  private async loadPayItemsForMonth(
+    organizationId: string,
+    yearMonth: string,
+  ): Promise<{ rules: PayItemRule[]; manualByEmployee: Map<string, Record<string, number>> }> {
+    await this.ensurePayItemTypes(organizationId);
+    const [types, entries] = await Promise.all([
+      this.prisma.payrollPayItemType.findMany({
+        where: { organizationId, isActive: true },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      }),
+      this.prisma.payrollPayItemEntry.findMany({
+        where: { organizationId, yearMonth },
+        select: { employeeId: true, typeId: true, amountBdt: true },
+      }),
+    ]);
+    const rules: PayItemRule[] = types.map((t) => {
+      const mapped = this.mapPayItemType(t);
+      return {
+        typeId: mapped.id,
+        name: mapped.name,
+        kind: mapped.kind,
+        calcMode: mapped.calcMode,
+        value: mapped.value,
+        minEarningsBdt: mapped.minEarningsBdt,
+      };
+    });
+    const manualByEmployee = new Map<string, Record<string, number>>();
+    for (const e of entries) {
+      const row = manualByEmployee.get(e.employeeId) ?? {};
+      row[e.typeId] = e.amountBdt;
+      manualByEmployee.set(e.employeeId, row);
+    }
+    return { rules, manualByEmployee };
   }
 
   private mapAllowanceType(row: {
@@ -1054,6 +1431,9 @@ export class PayrollService {
     overtimeMinutes?: number;
     overtimePayBdt?: number;
     productPurchaseDeductionBdt?: number;
+    otherEarningsBdt?: number;
+    otherDeductionsBdt?: number;
+    payItems?: unknown;
     grossBdt: number;
     deductionsBdt: number;
     netBdt: number;
@@ -1085,6 +1465,9 @@ export class PayrollService {
       overtimeMinutes: row.overtimeMinutes ?? 0,
       overtimePayBdt: row.overtimePayBdt ?? 0,
       productPurchaseDeductionBdt: row.productPurchaseDeductionBdt ?? 0,
+      otherEarningsBdt: row.otherEarningsBdt ?? 0,
+      otherDeductionsBdt: row.otherDeductionsBdt ?? 0,
+      payItems: parseLinePayItems(row.payItems),
       grossBdt: row.grossBdt,
       deductionsBdt: row.deductionsBdt,
       netBdt: row.netBdt,
@@ -1880,6 +2263,7 @@ export class PayrollService {
     );
     const allowanceTypes = await this.ensureAllowanceTypes(organizationId);
     const salaryStructure = await this.activeSalaryStructure(organizationId);
+    const payItemSetup = await this.loadPayItemsForMonth(organizationId, yearMonth);
 
     const approvedPpcRows = await this.prisma.staffProductPurchase.findMany({
       where: {
@@ -1958,6 +2342,9 @@ export class PayrollService {
       overtimeMinutes: number;
       overtimePayBdt: number;
       productPurchaseDeductionBdt: number;
+      otherEarningsBdt: number;
+      otherDeductionsBdt: number;
+      payItems: PayrollLinePayItem[];
       grossBdt: number;
       deductionsBdt: number;
       netBdt: number;
@@ -2012,7 +2399,7 @@ export class PayrollService {
       };
       const ppc = ppcByEmployee.get(emp.id);
       if (ppc?.ids.length) deductedPurchaseIds.push(...ppc.ids);
-      const lineCalc = calcPayrollLineAmounts(
+      const baseCalc = calcPayrollLineAmounts(
         {
           basicBdt,
           allowancesBdt,
@@ -2041,6 +2428,14 @@ export class PayrollService {
           overtimeMultiplier: settings.overtimeMultiplier,
         },
       );
+      const payItems = calcPayItems({
+        rules: payItemSetup.rules,
+        manualBdt: payItemSetup.manualByEmployee.get(emp.id) ?? {},
+        basicBdt,
+        allowancesBdt,
+        earningsBeforeItemsBdt: baseCalc.grossBdt,
+      });
+      const lineCalc = withPayItems(baseCalc, payItems);
 
       lineData.push({
         organizationId,
@@ -2068,6 +2463,9 @@ export class PayrollService {
         overtimeMinutes: lineCalc.overtimeMinutes,
         overtimePayBdt: lineCalc.overtimePayBdt,
         productPurchaseDeductionBdt: lineCalc.productPurchaseDeductionBdt,
+        otherEarningsBdt: lineCalc.otherEarningsBdt,
+        otherDeductionsBdt: lineCalc.otherDeductionsBdt,
+        payItems,
         grossBdt: lineCalc.grossBdt,
         deductionsBdt: lineCalc.deductionsBdt,
         netBdt: lineCalc.netBdt,
@@ -2267,6 +2665,52 @@ export class PayrollService {
     }));
   }
 
+  /** Salary sheet workbook in the org's own layout; columns follow its allowances and pay items. */
+  async exportSalarySheet(
+    organizationId: string,
+    yearMonth: string,
+  ): Promise<Buffer> {
+    const period = await this.getPeriod(organizationId, yearMonth);
+    const lines = period.lines ?? [];
+    const [org, settings, allowanceTypes, payItemTypes, employees] = await Promise.all([
+      this.prisma.organization.findUnique({
+        where: { id: organizationId },
+        select: { name: true },
+      }),
+      this.getSettings(organizationId),
+      this.listAllowanceTypes(organizationId, { includeInactive: true }),
+      this.listPayItemTypes(organizationId, { includeInactive: true }),
+      this.prisma.attendanceEmployee.findMany({
+        where: { organizationId, id: { in: lines.map((l) => l.employeeId) } },
+        select: { id: true, designation: true, joiningDate: true, bankAccount: true },
+      }),
+    ]);
+    const columnType = (t: { id: string; name: string; isActive: boolean }) => ({
+      id: t.id,
+      name: t.name,
+      isActive: t.isActive,
+    });
+    return buildSalarySheetXlsx({
+      organizationName: org?.name ?? 'Salary Sheet',
+      period,
+      lines,
+      employees: new Map(
+        employees.map((e) => [
+          e.id,
+          {
+            designation: e.designation,
+            joiningDate: e.joiningDate,
+            bankAccount: e.bankAccount,
+          },
+        ]),
+      ),
+      allowanceTypes: allowanceTypes.map(columnType),
+      earningItemTypes: payItemTypes.filter((t) => t.kind === 'earning').map(columnType),
+      deductionItemTypes: payItemTypes.filter((t) => t.kind === 'deduction').map(columnType),
+      signatures: settings.salarySheetSignatures,
+    });
+  }
+
   exportPeriodCsv(period: PayrollPeriod): string {
     const lines = period.lines ?? [];
     const header = [
@@ -2291,6 +2735,8 @@ export class PayrollService {
       'latePenalty',
       'earlyLeaveDeduction',
       'productPurchaseDeduction',
+      'otherEarnings',
+      'otherDeductions',
       'gross',
       'deductions',
       'net',
@@ -2324,6 +2770,8 @@ export class PayrollService {
           l.latePenaltyBdt,
           l.earlyLeaveDeductionBdt ?? 0,
           l.productPurchaseDeductionBdt ?? 0,
+          l.otherEarningsBdt ?? 0,
+          l.otherDeductionsBdt ?? 0,
           l.grossBdt,
           l.deductionsBdt,
           l.netBdt,

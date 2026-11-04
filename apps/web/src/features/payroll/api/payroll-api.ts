@@ -1,6 +1,11 @@
 import type {
   CreatePayrollAllowanceTypePayload,
+  CreatePayrollPayItemTypePayload,
   EmployeeSalaryProfile,
+  PayrollPayItemEntry,
+  PayrollPayItemType,
+  SavePayrollPayItemEntriesPayload,
+  UpdatePayrollPayItemTypePayload,
   GeneratePayrollPeriodPayload,
   ListPayrollLinesQuery,
   ListPayrollProfilesQuery,
@@ -157,6 +162,54 @@ export const payrollApi = {
       throw new Error(`Export failed (${res.status})`);
     }
     return res.text();
+  },
+  listPayItemTypes: () =>
+    apiRequest<PayrollPayItemType[]>(`${base}/pay-item-types`),
+  createPayItemType: (payload: CreatePayrollPayItemTypePayload) =>
+    apiRequest<PayrollPayItemType>(`${base}/pay-item-types`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updatePayItemType: (id: string, payload: UpdatePayrollPayItemTypePayload) =>
+    apiRequest<PayrollPayItemType>(
+      `${base}/pay-item-types/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+    ),
+  listPayItemEntries: (yearMonth: string) =>
+    apiRequest<PayrollPayItemEntry[]>(
+      `${base}/pay-items/entries?yearMonth=${encodeURIComponent(yearMonth)}`,
+    ),
+  savePayItemEntries: (payload: SavePayrollPayItemEntriesPayload) =>
+    apiRequest<{ saved: number; removed: number; needsRegenerate: boolean }>(
+      `${base}/pay-items/entries`,
+      { method: 'PUT', body: JSON.stringify(payload) },
+    ),
+  async downloadSalarySheet(yearMonth: string): Promise<void> {
+    const headers = new Headers();
+    const token = getStoredAccessToken();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    const tenant = getTenantSlugFromHost();
+    if (tenant) headers.set('X-Tenant-Slug', tenant);
+    const res = await fetch(
+      `${env.apiUrl}${base}/periods/${encodeURIComponent(yearMonth)}/salary-sheet.xlsx`,
+      { headers, credentials: 'include' },
+    );
+    if (!res.ok) {
+      let message = `Salary sheet download failed (${res.status})`;
+      try {
+        const body = (await res.json()) as { message?: string | string[] };
+        if (body.message) message = Array.isArray(body.message) ? body.message.join(', ') : body.message;
+      } catch {
+        /* non-JSON error body */
+      }
+      throw new Error(message);
+    }
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `salary-sheet-${yearMonth}.xlsx`;
+    a.click();
+    URL.revokeObjectURL(url);
   },
   async exportCsv(yearMonth: string): Promise<void> {
     const csv = await payrollApi.fetchExportCsv(yearMonth);

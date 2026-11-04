@@ -85,6 +85,8 @@ export const attendanceEmployeeSchema = z.object({
   address: z.string().nullable().optional(),
   emergencyContactName: z.string().nullable().optional(),
   emergencyContactPhone: z.string().nullable().optional(),
+  /** Salary account (bank + number, or mobile wallet) for the salary sheet */
+  bankAccount: z.string().nullable().optional(),
   imageUrl: z.string().nullable().optional(),
   userId: z.string().nullable().optional(),
   userName: z.string().nullable().optional(),
@@ -123,6 +125,7 @@ const employeeProfileFields = {
   address: z.string().trim().max(500).optional().nullable(),
   emergencyContactName: z.string().trim().max(120).optional().nullable(),
   emergencyContactPhone: z.string().trim().max(30).optional().nullable(),
+  bankAccount: z.string().trim().max(120).optional().nullable(),
   userId: z.string().uuid().optional().nullable(),
   managerUserId: z.string().uuid().optional().nullable(),
   careerTrack: employeeCareerTrackSchema.optional().nullable(),

@@ -243,6 +243,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     address?: string | null;
     emergencyContactName?: string | null;
     emergencyContactPhone?: string | null;
+    bankAccount?: string | null;
     imageUrl?: string | null;
     userId: string | null;
     managerUserId?: string | null;
@@ -300,6 +301,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       address: row.address ?? null,
       emergencyContactName: row.emergencyContactName ?? null,
       emergencyContactPhone: row.emergencyContactPhone ?? null,
+      bankAccount: row.bankAccount ?? null,
       imageUrl: row.imageUrl ?? null,
       userId: row.userId,
       userName: row.user?.name ?? null,
@@ -870,6 +872,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           address: payload.address?.trim() || null,
           emergencyContactName: payload.emergencyContactName?.trim() || null,
           emergencyContactPhone: payload.emergencyContactPhone?.trim() || null,
+          bankAccount: payload.bankAccount?.trim() || null,
           managerUserId: managerUser?.id ?? null,
           isActive: payload.isActive ?? true,
         },
@@ -927,6 +930,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           address: payload.address?.trim() || null,
           emergencyContactName: payload.emergencyContactName?.trim() || null,
           emergencyContactPhone: payload.emergencyContactPhone?.trim() || null,
+          bankAccount: payload.bankAccount?.trim() || null,
           userId: linkedUser?.id ?? null,
           managerUserId: managerUser?.id ?? null,
           isActive: payload.isActive ?? true,
@@ -1115,6 +1119,9 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
                 emergencyContactPhone:
                   payload.emergencyContactPhone?.trim() || null,
               }
+            : {}),
+          ...(payload.bankAccount !== undefined
+            ? { bankAccount: payload.bankAccount?.trim() || null }
             : {}),
           ...(payload.userId !== undefined
             ? { userId: linkedUser?.id ?? null }

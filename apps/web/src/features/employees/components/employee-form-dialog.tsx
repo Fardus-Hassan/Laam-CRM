@@ -79,6 +79,7 @@ type Draft = {
   address: string;
   emergencyContactName: string;
   emergencyContactPhone: string;
+  bankAccount: string;
   userId: string;
   managerUserId: string;
   isActive: boolean;
@@ -102,6 +103,7 @@ function emptyDraft(): Draft {
     address: '',
     emergencyContactName: '',
     emergencyContactPhone: '',
+    bankAccount: '',
     userId: '',
     managerUserId: '',
     isActive: true,
@@ -127,6 +129,7 @@ function toDraft(employee?: AttendanceEmployee | null): Draft {
     address: employee.address ?? '',
     emergencyContactName: employee.emergencyContactName ?? '',
     emergencyContactPhone: employee.emergencyContactPhone ?? '',
+    bankAccount: employee.bankAccount ?? '',
     userId: employee.userId ?? '',
     managerUserId: employee.managerUserId ?? '',
     isActive: employee.isActive,
@@ -394,6 +397,7 @@ export function EmployeeFormDialog({
       address: draft.address.trim() || null,
       emergencyContactName: draft.emergencyContactName.trim() || null,
       emergencyContactPhone: draft.emergencyContactPhone.trim() || null,
+      bankAccount: draft.bankAccount.trim() || null,
       managerUserId: draft.managerUserId || null,
       isActive: draft.isActive,
     };
@@ -804,7 +808,7 @@ export function EmployeeFormDialog({
                   className="grid gap-3 sm:grid-cols-2"
                 >
                   <SectionHeading id="emp-emergency">
-                    Emergency contact
+                    Emergency contact & salary account
                   </SectionHeading>
                   <FormField label="Contact name">
                     <Input
@@ -821,6 +825,18 @@ export function EmployeeFormDialog({
                         patch('emergencyContactPhone', e.target.value)
                       }
                       inputMode="tel"
+                    />
+                  </FormField>
+                  <FormField
+                    label="Salary account"
+                    hint="Bank + account number, or bKash/Nagad number. Printed on the salary sheet."
+                    className="sm:col-span-2"
+                  >
+                    <Input
+                      value={draft.bankAccount}
+                      maxLength={120}
+                      placeholder="e.g. DBBL 123-456-7890"
+                      onChange={(e) => patch('bankAccount', e.target.value)}
                     />
                   </FormField>
                 </section>
