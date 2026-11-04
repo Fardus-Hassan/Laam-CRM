@@ -227,7 +227,7 @@ export class LateSmsService implements OnModuleInit, OnModuleDestroy {
 
     const employee = await this.prisma.attendanceEmployee.findFirst({
       where: { id: employeeId, organizationId, isActive: true },
-      select: { name: true, phone: true },
+      select: { name: true, phone: true, employeeCode: true },
     });
     const localMobile = employee?.phone
       ? normalizeBdLocalMobile(employee.phone)
@@ -256,6 +256,7 @@ export class LateSmsService implements OnModuleInit, OnModuleDestroy {
     const message = buildLateSms({
       template: settings.lateSmsMessage,
       employeeName: employee.name,
+      employeeId: employee.employeeCode?.trim() ?? '',
       date: workDate,
       lateMinutes: dayRow.lateMinutes,
       lateCount,

@@ -30,6 +30,30 @@ import { cn } from '@/lib/utils';
 /** Hidden for now; matching still runs with the saved/default window (60 min). */
 const SHOW_DUPLICATE_MATCH_WINDOW = false;
 
+/** Background pull runs every 5 minutes by default; well past that means it stopped. */
+const AUTO_SYNC_STALE_MS = 20 * 60_000;
+
+function AutoSyncStatus({ store }: { store: WebsiteStore }) {
+  const warn = 'text-amber-700 dark:text-amber-400';
+  let text: React.ReactNode;
+  if (!store.hasWooCredentials || !store.storeUrl) {
+    text = <span className={warn}>off — add REST keys so missed webhooks are recovered</span>;
+  } else if (store.lastAutoSyncError) {
+    text = <span className="text-destructive">failing — {store.lastAutoSyncError}</span>;
+  } else if (!store.lastAutoSyncAt) {
+    text = <span className={warn}>has not run yet</span>;
+  } else if (Date.now() - new Date(store.lastAutoSyncAt).getTime() > AUTO_SYNC_STALE_MS) {
+    text = (
+      <span className={warn}>
+        last ran {formatDateTime(store.lastAutoSyncAt)} — looks stopped, check the API server
+      </span>
+    );
+  } else {
+    text = <span className="text-foreground">ran {formatDateTime(store.lastAutoSyncAt)}</span>;
+  }
+  return <p className="text-xs text-muted-foreground">Auto-sync (missed orders): {text}</p>;
+}
+
 function slugify(value: string) {
   return value
     .trim()
@@ -453,6 +477,9 @@ export function WebsiteIntegrationsSettingsPage() {
                               </span>
                             )}
                           </p>
+                        ) : null}
+                        {store.platform === 'woocommerce' ? (
+                          <AutoSyncStatus store={store} />
                         ) : null}
                       </div>
                       <div className="flex flex-wrap gap-1.5">

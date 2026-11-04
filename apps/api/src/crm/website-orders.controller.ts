@@ -6,6 +6,7 @@ import {
   Headers,
   HttpException,
   HttpStatus,
+  Logger,
   Param,
   Post,
   Put,
@@ -263,6 +264,8 @@ export class WebsiteIntegrationsController {
 @ApiTags('CRM — Website order ingest')
 @Controller('crm/integrations/website-orders')
 export class WebsiteOrdersIngestController {
+  private readonly logger = new Logger(WebsiteOrdersIngestController.name);
+
   constructor(
     private readonly websites: WebsiteIntegrationsService,
     private readonly ingest: WebsiteOrdersIngestService,
@@ -341,10 +344,21 @@ export class WebsiteOrdersIngestController {
       return { ok: true, message: 'WooCommerce webhook endpoint is reachable' };
     }
 
-    return this.ingest.ingestWooCommerce(store, body, {
-      channel: 'webhook',
-      // Transport IP is Woo/hosting — only use if mapper has no customer IP meta.
-      clientIp: requestIp,
-    });
+    // Woo disables a webhook after 5 failed deliveries in a row, so an order we
+    // turn down (no phone, no items) must still get a 2xx. It is in the ingest log,
+    // and the background sync re-reads anything a crash dropped.
+    try {
+      return await this.ingest.ingestWooCommerce(store, body, {
+        channel: 'webhook',
+        // Transport IP is Woo/hosting — only use if mapper has no customer IP meta.
+        clientIp: requestIp,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Order not accepted';
+      if (!(error instanceof HttpException) || error.getStatus() >= 500) {
+        this.logger.error(`Woo webhook ${store.name} (${store.id}) failed: ${message}`);
+      }
+      return { ok: false, accepted: false, message };
+    }
   }
 }

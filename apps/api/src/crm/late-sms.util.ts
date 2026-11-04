@@ -81,6 +81,8 @@ export function latePolicyLine(input: {
 export function buildLateSms(input: {
   template: string;
   employeeName: string;
+  /** Employee code (e.g. EMP-1007); empty when HR has not set one. */
+  employeeId: string;
   date: string;
   lateMinutes: number;
   lateCount: number;
@@ -93,13 +95,17 @@ export function buildLateSms(input: {
   const template = input.template.trim() || DEFAULT_LATE_SMS_MESSAGE;
   const body = renderMessageTemplate(template, {
     employee_name: input.employeeName,
+    employee_id: input.employeeId,
     date: input.date,
     late_minutes: String(input.lateMinutes),
     late_count: String(input.lateCount),
     policy_line: input.policyLine,
     deducted_amount: formatTaka(input.deductedBdt),
     this_deduction: formatTaka(input.thisLateBdt),
-  }).trim();
+  })
+    // An employee without a code would otherwise get "Rina ()".
+    .replace(/\s*\(\s*\)/g, '')
+    .trim();
   if (!input.hasSalary && input.cutApplies) {
     return `${body} Salary is not set yet, so the taka amount will be applied on payroll.`;
   }

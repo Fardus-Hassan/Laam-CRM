@@ -21,6 +21,9 @@ export const websiteStoreSchema = z.object({
   wooWebhookSecret: z.string().optional(),
   lastIngestAt: z.string().nullable(),
   lastError: z.string().nullable(),
+  /** Background Woo pull that recovers missed webhooks. */
+  lastAutoSyncAt: z.string().nullable().default(null),
+  lastAutoSyncError: z.string().nullable().default(null),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

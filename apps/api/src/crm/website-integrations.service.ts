@@ -411,6 +411,8 @@ export class WebsiteIntegrationsService {
       credentialsEnc: string | null;
       lastIngestAt: Date | null;
       lastError: string | null;
+      lastAutoSyncAt: Date | null;
+      lastAutoSyncError: string | null;
       createdAt: Date;
       updatedAt: Date;
     },
@@ -433,6 +435,8 @@ export class WebsiteIntegrationsService {
         : {}),
       lastIngestAt: row.lastIngestAt?.toISOString() ?? null,
       lastError: row.lastError,
+      lastAutoSyncAt: row.lastAutoSyncAt?.toISOString() ?? null,
+      lastAutoSyncError: row.lastAutoSyncError,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };

@@ -90,7 +90,7 @@ export function payrollYearMonthForDate(
 }
 
 export const DEFAULT_LATE_SMS_MESSAGE =
-  '{employee_name}, you were late on {date} ({late_minutes} min). Late this month: {late_count}. {policy_line} Salary cut for late so far this month: Tk {deducted_amount}. Cut added for this late: Tk {this_deduction}.';
+  '{employee_name} ({employee_id}), you were late on {date} ({late_minutes} min). Late this month: {late_count}. {policy_line} Salary cut for late so far this month: Tk {deducted_amount}. Cut added for this late: Tk {this_deduction}.';
 export type PayrollOrgSettings = z.infer<typeof payrollOrgSettingsSchema>;
 
 export const updatePayrollOrgSettingsPayloadSchema = z.object({
