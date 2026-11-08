@@ -162,7 +162,9 @@ export function buildPayrollLineColumns(actions: {
 
 export function buildSalaryProfileColumns(actions: {
   canManage: boolean;
-  onEdit: (employeeId: string) => void;
+  onEdit: (profile: EmployeeSalaryProfile) => void;
+  onDelete?: (profile: EmployeeSalaryProfile) => void;
+  deletingId?: string | null;
 }): CrmColumnDef<EmployeeSalaryProfile>[] {
   return [
     {
@@ -226,16 +228,29 @@ export function buildSalaryProfileColumns(actions: {
       header: '',
       enableSorting: false,
       meta: { priority: 'primary', label: 'Actions', align: 'middle' },
-      size: 72,
+      size: 140,
       cell: ({ row }) =>
         actions.canManage ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => actions.onEdit(row.original.employeeId)}
-          >
-            Edit
-          </Button>
+          <div className="flex items-center justify-end gap-1">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => actions.onEdit(row.original)}
+            >
+              Edit
+            </Button>
+            {actions.onDelete ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-destructive hover:text-destructive"
+                disabled={actions.deletingId === row.original.id}
+                onClick={() => actions.onDelete?.(row.original)}
+              >
+                Delete
+              </Button>
+            ) : null}
+          </div>
         ) : null,
     },
   ];
