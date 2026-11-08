@@ -182,8 +182,8 @@ export function createMockOrdersApi(): OrdersApi {
     async getRoutingConfig() {
       await delay(50);
       return {
-        orderRouting: { mode: 'auto_split', teamIds: [] },
-        courierRouting: { mode: 'auto_split', teamIds: [] },
+        orderRouting: { mode: 'auto_split' as const, teamIds: [], disabledUserIds: [] },
+        courierRouting: { mode: 'auto_split' as const, teamIds: [], disabledUserIds: [] },
       };
     },
     async updateRoutingConfig(patch) {
@@ -192,11 +192,13 @@ export function createMockOrdersApi(): OrdersApi {
         orderRouting: {
           mode: patch.orderRouting?.mode ?? 'auto_split',
           teamIds: patch.orderRouting?.teamIds ?? [],
+          disabledUserIds: patch.orderRouting?.disabledUserIds ?? [],
           assigneeUserId: patch.orderRouting?.assigneeUserId,
         },
         courierRouting: {
           mode: patch.courierRouting?.mode ?? 'auto_split',
           teamIds: patch.courierRouting?.teamIds ?? [],
+          disabledUserIds: patch.courierRouting?.disabledUserIds ?? [],
           assigneeUserId: patch.courierRouting?.assigneeUserId,
         },
       };

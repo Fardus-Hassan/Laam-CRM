@@ -565,6 +565,11 @@ class RoutingRuleDto {
   @IsOptional()
   @IsString()
   assigneeUserId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  disabledUserIds?: string[];
 }
 
 class StatusRoutingRuleDto extends RoutingRuleDto {
@@ -884,6 +889,7 @@ export class OrdersController {
             mode: body.orderRouting.mode ?? 'auto_split',
             teamIds: body.orderRouting.teamIds ?? [],
             assigneeUserId: body.orderRouting.assigneeUserId,
+            disabledUserIds: body.orderRouting.disabledUserIds ?? [],
           }
         : undefined,
       courierRouting: body.courierRouting
@@ -891,6 +897,7 @@ export class OrdersController {
             mode: body.courierRouting.mode ?? 'auto_split',
             teamIds: body.courierRouting.teamIds ?? [],
             assigneeUserId: body.courierRouting.assigneeUserId,
+            disabledUserIds: body.courierRouting.disabledUserIds ?? [],
           }
         : undefined,
       statusRules: body.statusRules?.map((rule) => ({
@@ -898,6 +905,7 @@ export class OrdersController {
         mode: rule.mode ?? 'auto_split',
         teamIds: rule.teamIds ?? [],
         assigneeUserId: rule.assigneeUserId,
+        disabledUserIds: rule.disabledUserIds ?? [],
       })),
     });
   }

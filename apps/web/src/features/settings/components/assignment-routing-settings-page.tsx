@@ -33,6 +33,8 @@ type RuleDraft = {
   mode: OrgRoutingMode;
   teamIds: string[];
   assigneeUserId: string;
+  /** Members turned off for auto-split within the selected teams. */
+  disabledUserIds: string[];
 };
 
 type StatusRuleDraft = RuleDraft & { key: string; status: string };
@@ -50,7 +52,17 @@ function toStatusRuleDrafts(cfg: OrgRoutingConfig): StatusRuleDraft[] {
     mode: rule.mode,
     teamIds: rule.teamIds ?? [],
     assigneeUserId: rule.assigneeUserId ?? '',
+    disabledUserIds: rule.disabledUserIds ?? [],
   }));
+}
+
+function pruneDisabled(
+  disabledUserIds: string[],
+  members: TenantUser[],
+): string[] {
+  if (!disabledUserIds.length) return [];
+  const allowed = new Set(members.map((m) => m.id));
+  return disabledUserIds.filter((id) => allowed.has(id));
 }
 
 function ruleError(rule: RuleDraft, label: string): string | null {
@@ -59,6 +71,13 @@ function ruleError(rule: RuleDraft, label: string): string | null {
   }
   if (rule.mode === 'specific_member' && !rule.assigneeUserId) {
     return `Select a member for ${label}`;
+  }
+  if (
+    rule.mode === 'specific_member' &&
+    rule.assigneeUserId &&
+    rule.disabledUserIds.includes(rule.assigneeUserId)
+  ) {
+    return `Turn on the selected member for ${label}, or pick someone else`;
   }
   return null;
 }
@@ -102,14 +121,49 @@ function RoutingRuleCard({
   leading?: React.ReactNode;
   action?: React.ReactNode;
 }) {
-  const memberOptions = React.useMemo(() => {
-    const pool =
-      value.teamIds.length > 0 ? usersInTeams(users, teams, value.teamIds) : users;
-    return pool.map((user) => ({
-      value: user.id,
-      label: user.email ? `${user.name} · ${user.email}` : user.name,
-    }));
-  }, [teams, users, value.teamIds]);
+  const poolMembers = React.useMemo(
+    () =>
+      value.teamIds.length > 0 ? usersInTeams(users, teams, value.teamIds) : [],
+    [teams, users, value.teamIds],
+  );
+
+  const memberOptions = React.useMemo(
+    () =>
+      (value.teamIds.length > 0 ? poolMembers : users)
+        .filter((user) => !value.disabledUserIds.includes(user.id))
+        .map((user) => ({
+          value: user.id,
+          label: user.email ? `${user.name} · ${user.email}` : user.name,
+        })),
+    [poolMembers, users, value.disabledUserIds, value.teamIds.length],
+  );
+
+  function setTeamIds(nextTeamIds: string[]) {
+    const nextMembers = usersInTeams(users, teams, nextTeamIds);
+    const disabledUserIds = pruneDisabled(value.disabledUserIds, nextMembers);
+    const assigneeStillValid =
+      value.assigneeUserId &&
+      nextMembers.some((m) => m.id === value.assigneeUserId) &&
+      !disabledUserIds.includes(value.assigneeUserId);
+    onChange({
+      ...value,
+      teamIds: nextTeamIds,
+      disabledUserIds,
+      assigneeUserId: assigneeStillValid ? value.assigneeUserId : '',
+    });
+  }
+
+  function setMemberEnabled(userId: string, enabled: boolean) {
+    const disabledUserIds = enabled
+      ? value.disabledUserIds.filter((id) => id !== userId)
+      : [...new Set([...value.disabledUserIds, userId])];
+    onChange({
+      ...value,
+      disabledUserIds,
+      assigneeUserId:
+        !enabled && value.assigneeUserId === userId ? '' : value.assigneeUserId,
+    });
+  }
 
   return (
     <Card className={ORDER_CARD_CLASS}>
@@ -151,12 +205,11 @@ function RoutingRuleCard({
                     className="size-4"
                     checked={checked}
                     onChange={() =>
-                      onChange({
-                        ...value,
-                        teamIds: checked
+                      setTeamIds(
+                        checked
                           ? value.teamIds.filter((id) => id !== team.id)
                           : [...value.teamIds, team.id],
-                      })
+                      )
                     }
                   />
                   <span>{team.name}</span>
@@ -168,6 +221,50 @@ function RoutingRuleCard({
             ) : null}
           </div>
         </FormField>
+        {value.teamIds.length > 0 ? (
+          <FormField
+            label="Members in pool"
+            hint="Off members stay on the team but do not get auto-split orders from this rule."
+          >
+            <div className="max-h-48 space-y-1 overflow-y-auto rounded-md border p-2">
+              {poolMembers.map((user) => {
+                const enabled = !value.disabledUserIds.includes(user.id);
+                return (
+                  <label
+                    key={user.id}
+                    className={cn(
+                      'flex items-center justify-between gap-3 rounded px-1 py-1.5 text-sm hover:bg-muted/40',
+                      !enabled && 'opacity-60',
+                    )}
+                  >
+                    <span className="min-w-0 truncate">
+                      {user.name}
+                      {user.email ? (
+                        <span className="text-muted-foreground"> · {user.email}</span>
+                      ) : null}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <span className="text-xs text-muted-foreground">
+                        {enabled ? 'On' : 'Off'}
+                      </span>
+                      <input
+                        type="checkbox"
+                        className="size-4"
+                        checked={enabled}
+                        onChange={(e) => setMemberEnabled(user.id, e.target.checked)}
+                      />
+                    </span>
+                  </label>
+                );
+              })}
+              {poolMembers.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No active members in the selected team(s).
+                </p>
+              ) : null}
+            </div>
+          </FormField>
+        ) : null}
         {value.mode === 'specific_member' ? (
           <FormField label="Default member">
             <FormSearchSelect
@@ -175,7 +272,7 @@ function RoutingRuleCard({
               value={value.assigneeUserId}
               onChange={(assigneeUserId) => onChange({ ...value, assigneeUserId })}
               options={memberOptions}
-              placeholder={memberOptions.length ? 'Search member' : 'No members'}
+              placeholder={memberOptions.length ? 'Search member' : 'No members on'}
             />
           </FormField>
         ) : null}
@@ -191,11 +288,13 @@ export function AssignmentRoutingSettingsPage() {
     mode: 'auto_split',
     teamIds: [],
     assigneeUserId: '',
+    disabledUserIds: [],
   });
   const [courierRouting, setCourierRouting] = React.useState<RuleDraft>({
     mode: 'auto_split',
     teamIds: [],
     assigneeUserId: '',
+    disabledUserIds: [],
   });
   const [statusRules, setStatusRules] = React.useState<StatusRuleDraft[]>([]);
   const [statuses, setStatuses] = React.useState<OrderStatusConfig[]>([]);
@@ -220,11 +319,13 @@ export function AssignmentRoutingSettingsPage() {
           mode: cfg.orderRouting.mode,
           teamIds: cfg.orderRouting.teamIds ?? [],
           assigneeUserId: cfg.orderRouting.assigneeUserId ?? '',
+          disabledUserIds: cfg.orderRouting.disabledUserIds ?? [],
         });
         setCourierRouting({
           mode: cfg.courierRouting.mode,
           teamIds: cfg.courierRouting.teamIds ?? [],
           assigneeUserId: cfg.courierRouting.assigneeUserId ?? '',
+          disabledUserIds: cfg.courierRouting.disabledUserIds ?? [],
         });
       })
       .catch((error) => {
@@ -259,8 +360,18 @@ export function AssignmentRoutingSettingsPage() {
         mode: 'auto_split',
         teamIds: [],
         assigneeUserId: '',
+        disabledUserIds: [],
       },
     ]);
+  }
+
+  function autoSplitHasNoOneOn(rule: RuleDraft): boolean {
+    if (rule.mode !== 'auto_split' || rule.teamIds.length === 0) return false;
+    const members = usersInTeams(users, teams, rule.teamIds);
+    return (
+      members.length > 0 &&
+      members.every((m) => rule.disabledUserIds.includes(m.id))
+    );
   }
 
   async function handleSave() {
@@ -272,12 +383,30 @@ export function AssignmentRoutingSettingsPage() {
       toast.error('Select a default sales member');
       return;
     }
+    if (autoSplitHasNoOneOn(orderRouting)) {
+      toast.error('Keep at least one sales member on for auto split');
+      return;
+    }
     if (courierRouting.mode === 'auto_split' && courierRouting.teamIds.length === 0) {
       toast.error('Select at least one logistic team for auto split');
       return;
     }
     if (courierRouting.mode === 'specific_member' && !courierRouting.assigneeUserId) {
       toast.error('Select a default logistic member');
+      return;
+    }
+    if (autoSplitHasNoOneOn(courierRouting)) {
+      toast.error('Keep at least one logistic member on for auto split');
+      return;
+    }
+    const orderMemberError = ruleError(orderRouting, 'sales');
+    if (orderMemberError) {
+      toast.error(orderMemberError);
+      return;
+    }
+    const courierMemberError = ruleError(courierRouting, 'logistic');
+    if (courierMemberError) {
+      toast.error(courierMemberError);
       return;
     }
     const seenStatuses = new Set<string>();
@@ -303,12 +432,14 @@ export function AssignmentRoutingSettingsPage() {
         orderRouting: {
           mode: orderRouting.mode,
           teamIds: orderRouting.teamIds,
+          disabledUserIds: orderRouting.disabledUserIds,
           assigneeUserId:
             orderRouting.mode === 'specific_member' ? orderRouting.assigneeUserId : undefined,
         },
         courierRouting: {
           mode: courierRouting.mode,
           teamIds: courierRouting.teamIds,
+          disabledUserIds: courierRouting.disabledUserIds,
           assigneeUserId:
             courierRouting.mode === 'specific_member' ? courierRouting.assigneeUserId : undefined,
         },
@@ -316,6 +447,7 @@ export function AssignmentRoutingSettingsPage() {
           status: rule.status,
           mode: rule.mode,
           teamIds: rule.teamIds,
+          disabledUserIds: rule.disabledUserIds,
           assigneeUserId: rule.mode === 'specific_member' ? rule.assigneeUserId : undefined,
         })),
       };
@@ -325,11 +457,13 @@ export function AssignmentRoutingSettingsPage() {
         mode: saved.orderRouting.mode,
         teamIds: saved.orderRouting.teamIds ?? [],
         assigneeUserId: saved.orderRouting.assigneeUserId ?? '',
+        disabledUserIds: saved.orderRouting.disabledUserIds ?? [],
       });
       setCourierRouting({
         mode: saved.courierRouting.mode,
         teamIds: saved.courierRouting.teamIds ?? [],
         assigneeUserId: saved.courierRouting.assigneeUserId ?? '',
+        disabledUserIds: saved.courierRouting.disabledUserIds ?? [],
       });
       toast.success('Assignment routing saved');
     } catch (error) {
