@@ -508,12 +508,24 @@ export type SavePayrollPayItemEntriesPayload = z.infer<
   typeof savePayrollPayItemEntriesPayloadSchema
 >;
 
+export const payrollLineSortBySchema = z.enum([
+  'employee',
+  'basic',
+  'allowances',
+  'deductions',
+  'net',
+]);
+export type PayrollLineSortBy = z.infer<typeof payrollLineSortBySchema>;
+
 export const listPayrollLinesQuerySchema = z.object({
   yearMonth: yearMonth,
   /** Employee name / code / department search (server-side). */
   q: z.string().trim().max(120).optional(),
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(1).max(200).optional(),
+  sortBy: payrollLineSortBySchema.optional(),
+  /** Default asc when omitted. */
+  sortDesc: z.coerce.boolean().optional(),
 });
 export type ListPayrollLinesQuery = z.infer<typeof listPayrollLinesQuerySchema>;
 

@@ -94,7 +94,10 @@ import { downloadCsvText, type TableExportFormat } from '@/lib/export-csv';
 import { downloadBrandedPdfSections } from '@/lib/export-pdf';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
-import type { PayrollProfileSortBy } from '@laam/types';
+import type {
+  PayrollLineSortBy,
+  PayrollProfileSortBy,
+} from '@laam/types';
 
 type Tab = 'run' | 'salaries' | 'loans' | 'settings' | 'history';
 
@@ -139,6 +142,7 @@ export function HrPayrollPage() {
   const [linesTotal, setLinesTotal] = React.useState(0);
   const [linesPage, setLinesPage] = React.useState(1);
   const [linesPageSize, setLinesPageSize] = React.useState(25);
+  const [linesSort, setLinesSort] = React.useState<CrmSortState | null>(null);
   const [profiles, setProfiles] = React.useState<EmployeeSalaryProfile[]>([]);
   const [profilesTotal, setProfilesTotal] = React.useState(0);
   const [profilesPage, setProfilesPage] = React.useState(1);
@@ -311,10 +315,14 @@ export function HrPayrollPage() {
     }
     setLinesLoading(true);
     try {
+      const sortBy = linesSort?.id as PayrollLineSortBy | undefined;
       const paged = await payrollApi.listPeriodLinesPaged(yearMonth, {
         q: debouncedQuery || undefined,
         page: linesPage,
         pageSize: linesPageSize,
+        ...(sortBy
+          ? { sortBy, sortDesc: linesSort?.desc ?? false }
+          : {}),
       });
       setLines(paged.items);
       setLinesTotal(paged.total);
@@ -325,7 +333,15 @@ export function HrPayrollPage() {
     } finally {
       setLinesLoading(false);
     }
-  }, [period, yearMonth, debouncedQuery, linesPage, linesPageSize]);
+  }, [
+    period,
+    yearMonth,
+    debouncedQuery,
+    linesPage,
+    linesPageSize,
+    linesSort?.desc,
+    linesSort?.id,
+  ]);
 
   const refreshProfiles = React.useCallback(async () => {
     setProfilesLoading(true);
@@ -1054,6 +1070,11 @@ export function HrPayrollPage() {
                     entityLabel="payslips"
                     enableRowSelection={false}
                     showToolbar={false}
+                    sort={linesSort}
+                    onSortChange={(next) => {
+                      setLinesSort(next);
+                      setLinesPage(1);
+                    }}
                     page={linesPage}
                     pageSize={linesPageSize}
                     total={linesTotal}

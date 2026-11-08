@@ -1825,11 +1825,23 @@ export class PayrollService {
         : {}),
     };
 
+    const dir = query.sortDesc ? ('desc' as const) : ('asc' as const);
+    const orderBy =
+      query.sortBy === 'basic'
+        ? [{ basicBdt: dir }, { employeeName: 'asc' as const }]
+        : query.sortBy === 'allowances'
+          ? [{ allowancesBdt: dir }, { employeeName: 'asc' as const }]
+          : query.sortBy === 'deductions'
+            ? [{ deductionsBdt: dir }, { employeeName: 'asc' as const }]
+            : query.sortBy === 'net'
+              ? [{ netBdt: dir }, { employeeName: 'asc' as const }]
+              : [{ employeeName: dir }];
+
     const [total, rows] = await Promise.all([
       this.prisma.payrollLine.count({ where }),
       this.prisma.payrollLine.findMany({
         where,
-        orderBy: { employeeName: 'asc' },
+        orderBy,
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),

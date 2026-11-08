@@ -83,6 +83,8 @@ function periodLinesQuery(params: ListPayrollLinesQuery): string {
   if (params.q?.trim()) q.set('q', params.q.trim());
   if (params.page != null) q.set('page', String(params.page));
   if (params.pageSize != null) q.set('pageSize', String(params.pageSize));
+  if (params.sortBy) q.set('sortBy', params.sortBy);
+  if (params.sortDesc != null) q.set('sortDesc', String(params.sortDesc));
   const s = q.toString();
   return s ? `?${s}` : '';
 }
