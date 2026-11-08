@@ -1,278 +1,225 @@
-# Laam CRM — Record of Work
+# Laam CRM — What was built
 
-**Period:** 25 June 2026 to 8 November 2026  
-**Product:** Laam CRM, a multi-tenant operations platform for orders, courier, inventory, HR, and ads  
-**Author in git:** Fardus-Hassan (236 of 237 commits; one commit is recorded as `Fardus Hassan`)
+**From:** 25 June 2026  
+**To:** 8 November 2026  
+**Built by:** Fardus-Hassan (237 saved updates in the project history)
 
-This note records what was built, when it landed, and how the main systems work. Dates come from Prisma migrations under `apps/api/prisma/migrations`. Each migration is a dated schema change, so the calendar below is the build history, not a summary of commit titles.
+This note is for readers who do not write code. Each point says what people can do in the software, then one short line on why it matters.
 
 ---
 
-## 1. Evidence
+## How we know the work is real
 
-| Measure | Count |
-|---|---|
-| Git commits | 237 (25 June – 8 November) |
-| Database migrations | 105 |
-| Data models (Prisma) | 119 |
-| Schema | 3,155 lines |
-| API controllers | 57 |
-| Dashboard screens | 134 |
-| Order service | `orders.service.ts`, 6,612 lines |
-| Automated tests | 64 API specs and 12 Playwright end-to-end specs |
-| Diff from the pre-July base | 1,393 files, about 306,200 lines added |
+The project keeps a dated history. Every saved update has a date and a name. The database also has 105 dated change files. Those dates run from July through November. They cannot be written as one day’s work.
 
-Commits by month. November covers 1–8 November only.
+- **237 saved updates** — almost all under the name Fardus-Hassan.
+- **105 database changes** — each one is a new piece of the business (orders, salary, ads, and so on).
+- **134 screens** — pages staff open in the browser.
+- **119 kinds of records** — orders, customers, stock, leave, salary, ads, and the rest.
+- **76 automatic checks** — the computer re-runs these so a change does not break stock or salary.
+
+Work by month (November is only 1–8 November):
 
 ```mermaid
 xychart-beta
-    title "Commits by month"
+    title "Saved updates by month"
     x-axis ["Jun", "Jul", "Aug", "Sep", "Oct", "Nov 1-8"]
-    y-axis "Commits" 0 --> 80
+    y-axis "Updates" 0 --> 80
     bar [18, 31, 52, 54, 76, 6]
 ```
 
-Migrations by month. June has commits and no migration; the first schema migration is 19 July.
-
-```mermaid
-xychart-beta
-    title "Database migrations by month"
-    x-axis ["Jul", "Aug", "Sep", "Oct", "Nov 1-8"]
-    y-axis "Migrations" 0 --> 40
-    bar [32, 17, 35, 16, 5]
-```
-
-October is the densest commit month (ads, courier invoice, SMS follow-up). September is the densest migration month (attendance, leave, payroll, employee records). Commit titles are often short (`fix`, `hrm`, `tiktok`). The schema and the screens carry the scope.
-
----
-
-## 2. What the software is
-
-Laam runs many businesses on one codebase. Every business row is scoped by `organizationId`. One tenant’s orders, customers, stock, and payroll do not appear in another tenant.
-
-```mermaid
-flowchart LR
-    subgraph clients [Staff and public]
-        Web["Next.js dashboard"]
-        Kiosk["Leave kiosk"]
-        Device["ZKTeco attendance device"]
-        Site["WooCommerce-style website"]
-    end
-    subgraph api [NestJS API]
-        Tenant["Tenant middleware"]
-        Auth["Auth, OTP, roles"]
-        CRM["CRM services"]
-    end
-    DB[("PostgreSQL")]
-    Web --> Tenant
-    Kiosk --> Tenant
-    Device --> CRM
-    Site --> CRM
-    Tenant --> Auth
-    Auth --> CRM
-    CRM --> DB
-```
-
-| App | Stack | Role |
+| Month | Updates | What that month was for |
 |---|---|---|
-| Web | Next.js 16, React 19 | Staff dashboard, login, leave kiosk |
-| API | NestJS 11 | Business rules, permissions, external services |
-| Worker | Node | Background jobs |
-| Shared types | Zod (`@laam/types`) | The same payload checks on web and API |
-
-The web app builds on Vercel. The API deploys to a VPS (the deploy workflow uses an SSH action). `TenantMiddleware` resolves the tenant from the request before any CRM handler runs.
-
----
-
-## 3. What was built, by month
-
-### June — foundation
-
-Repository setup, the Laam name, dashboard structure, roles, and the first order screens. This month produced the monorepo and the UI shell. Live data starts in July.
-
-### July — operations core (32 migrations)
-
-Catalog, purchase, purchase return, mixer and production batch, units of measure. Live order create, lead convert, follow-ups. Pathao booking, Carrybee locations, courier integration status. SMS, order payments, failed orders. Per-organization order statuses. Customers, contacts, suppliers. Chart of accounts. Reports, marketing spend, targets. Tasks, campaigns, automation settings, support tickets, billing. Website order ingest. First incentive hub. Staff login, email OTP through Brevo, and role-based permissions.
-
-### August — order operations, routing, incentive (17 migrations)
-
-Customer statuses, courier phone history, weight and delivery charge, courier inbox read state. Fulfillment warehouse. Courier submit failure stored on the order. Client IP and security blocks. Agent assignment. Stock returned when an order is deleted. Logistic credit and assignment routing. Customer purchase segments. Incentive teams, more than one plan per team, payout PDF. Login page redesign and a tighter layout.
-
-### September — HRM (35 migrations)
-
-Attendance devices (ZKTeco ADMS punches), attendance policy, punch correction, soft-deleted punches. Leave with yearly balance, pending days, an activity log, a manager chain, and a public kiosk. Shift templates, roster, employee roster preferences. Payroll periods, org settings, custom allowances, salary structure. Employee profile, photo, email, career events, assets. Staff product purchases deducted from pay. Pay limited to the employment window. Employee self-service. Incomplete orders and how they were resolved. Landing-page attribution, website auto-sync, ingest log.
-
-### October — ads, courier accounts, automatic SMS (16 migrations)
-
-Meta Ads (location, Conversions API, USD to BDT, audience), TikTok Ads, Google Ads. Courier status placement, Carrybee “returned to merchant”, Pathao courier invoice. A role that sees only orders assigned to that user. Status-based routing rules. SMS follow-up rules and a send log. Late-attendance SMS. Dashboard completion.
-
-### 1–8 November (5 migrations)
-
-Payroll cycle start day. Salary profile working-days rule. Pay items and the salary sheet. Payroll controls and staff loans. Routing that skips disabled members.
+| June | 18 | Set up the project and the first screens |
+| July | 31 | Orders, stock, courier, SMS, customers |
+| August | 52 | Who gets which order, incentive, safer delivery |
+| September | 54 | Attendance, leave, roster, salary |
+| October | 76 | Facebook/Meta, TikTok, Google ads, auto SMS |
+| 1–8 November | 6 | Salary cycle, loans, fair order assignment |
 
 ---
 
-## 4. How the main systems work
+## What Laam is
 
-### 4.1 Sign-in and tenant scope
+Laam is the office system for a sales team that takes orders, sends them by courier, and pays staff.
 
-Login is password plus a device check. The auth API covers login, device verification, session, forgot-password (send, resend, verify, reset), password change, and an OTP inbox. A new device requires OTP. Trusted devices and OTP challenges are their own tables (`TrustedDevice`, `OtpChallenge`).
+- **Many companies, one software.** Each company sees only its own orders, stock, and salary.
+- **Staff log in.** A new phone or computer asks for a one-time code before it lets them in.
+- **Passwords and shop keys stay hidden.** Courier, SMS, and ad-account keys are stored locked. The screen never shows the full key.
+- **Every important action leaves a trail.** Status changes, punches, and salary approval are recorded with a time.
 
-Roles are custom, with permission presets. Pending and Call confirm share one inbox access rule. A role can be limited to orders assigned to that user.
+---
 
-Courier, SMS, website, Meta, TikTok, and Google secrets are not stored in plain text. `credentials-crypto.util.ts` encrypts them with **AES-256-GCM** (a `v1.` prefix, a unique IV, and an auth tag). Screens show a masked value. A security block can stop a phone number or an IP from creating an order.
+## What staff can do today
 
-```mermaid
-sequenceDiagram
-    participant Staff
-    participant Web
-    participant API
-    participant DB
-    Staff->>Web: Email and password
-    Web->>API: POST /auth/login
-    API->>DB: User, role, trusted device
-    alt New device
-        API-->>Staff: OTP challenge
-        Staff->>API: POST /auth/verify-device
-    end
-    API-->>Web: Session
-    Web->>API: CRM request
-    API->>API: Tenant middleware sets organization
-    API->>DB: Query filtered by organizationId
-```
+### Orders
 
-### 4.2 Orders — one path for a status change
+- **Take an order** — name, phone, address, products, and amount.
+- **Move it through steps** — pending, confirmed, shipped, delivered, returned, and any step the company adds.
+- **Give it to an agent** — new orders are shared by rules. A person who is switched off does not get new orders.
+- **See only your own orders** — some roles are limited to orders assigned to them.
+- **Block a bad number or a bad internet address** — that source cannot place another order.
+- **Keep the money record** — cash on delivery and other payments are real entries, not a tick mark.
+- **Catch unfinished website orders** — a half-filled checkout is saved, then closed as a lead or a full order.
 
-Changing a status does not update a single column and stop. `updateStatus` in `orders.service.ts` applies the stock cut or restock, writes an activity row, and runs courier and SMS side effects on that same path. Deleting an order puts stock back. That behaviour has its own migration and a spec (`orders-restock`).
+When someone changes an order step, the software does the linked jobs together: update stock, write a note on the order, and, when needed, call the courier or send an SMS. Stock goes back if the order is removed.
 
-Each organization defines its own statuses and queues (`OrgOrderStatus`, `OrgOrderQueue`). Routing config decides which agent receives a new order, what a status change should trigger, and that a disabled member is skipped.
+### Courier
 
-Payments are ledger rows (`OrderPayment`), including COD. A paid flag with no row is not how the live path records money.
+- **Book with Pathao or Carrybee** — one order or many orders, same booking path.
+- **Pull the latest courier status** — delivered, returned, and “returned to merchant” update the order.
+- **See old history of that phone number** — was this customer delivered before, or returned?
+- **Keep a failed booking visible** — if Pathao or Carrybee rejects it, the order shows the failure instead of looking shipped.
+- **Pathao invoice** — courier charges can be matched later.
 
-Failed orders sit apart from the main queue. Incomplete website checkouts are stored, and the field `resolved via` records whether they became a lead or a full order. Website ingest maps the payload, rate-limits the caller, and writes `WebsiteIngestLog`. A bad payload is logged and does not take down the API. Landing-page attribution is saved on the order so ad spend can be compared with Laam sales later.
+### Messages
 
-```mermaid
-flowchart TD
-    A["Status change request"] --> B{"Permission and org scope"}
-    B --> C["updateStatus"]
-    C --> D["Write order status"]
-    C --> E["Cut or restock inventory"]
-    C --> F["Append OrderActivity"]
-    C --> G{"Side effects"}
-    G --> H["Courier book or sync"]
-    G --> I["SMS template or follow-up"]
-    G --> J["Meta Conversions API event"]
-    D --> K["Queue and agent routing"]
-```
+- **Send SMS from a saved template.**
+- **Follow up automatically** — rules decide who gets a message and when. Each send is logged.
+- **Text staff who arrive late** — tied to the attendance record.
 
-### 4.3 Courier
+### Customers and sales
 
-Pathao and Carrybee each have a book path and a status sync. A bulk book calls the same book path as a single order.
+- **Save customers, leads, and follow-ups.**
+- **Mark customer type** — the company sets its own labels and purchase groups.
+- **Incentive** — teams, plans, slabs, and a payout for the month. One team can have more than one plan. The same month is not paid twice.
 
-`CourierStatusMap` translates the courier’s status into a Laam status. Carrybee’s “returned to merchant” is mapped on its own. Pathao invoices have a separate migration. A failed submit is stored on the order and highlighted in the inbox. `CourierPhoneHistory` shows whether that phone number was delivered or returned before, which the team uses while confirming an order.
+### Stock and accounts
+
+- **Products, brands, categories, and pack sizes.**
+- **Warehouses and batches** — how many pieces are where.
+- **Purchases and returns** — receive all of a purchase, or only part of it.
+- **Simple production** — a recipe and a batch, including a cancelled batch.
+- **Accounts** — a chart of accounts and journal entries.
+- **Reports** — sales targets and ad spend next to results.
+
+### Website
+
+- **A shop site can send orders into Laam.**
+- **Too many hits are slowed down** — a bad or noisy connection does not flood the office.
+- **Every try is logged** — success, duplicate, or rejected.
+- **The ad link is saved** — so a sale can be tied back to the page the customer opened.
+
+### Ads
+
+- **Meta (Facebook and Instagram)** — campaigns, ad sets, ads, and a sale sent back to Meta when an order converts.
+- **TikTok** — campaigns, ad groups, ads, and real sales beside spend.
+- **Google** — the same kind of view.
+- **Dollar spend shown in taka** — a rate is stored so reports are in BDT.
+
+### HR and salary
+
+- **Fingerprint or face machine** — punches come in from a ZKTeco device.
+- **Fix a wrong punch** — staff request a correction. A punch can be removed without wiping history.
+- **Leave** — balance by year, a manager must approve, and there is a public link (kiosk) so staff can apply without the full office login.
+- **Roster** — shift patterns, who works which day, and staff can submit a preference.
+- **Salary** — a month (or a custom cycle) is calculated, approved, then marked paid.
+- **The sheet includes** — basic pay, allowances, late penalty, attendance, leave, incentive, products the employee bought, and loan installments.
+- **Staff loans** — deducted from salary, or recorded as paid back in cash.
+- **Self-service** — an employee sees their own attendance, roster, leave, and payslip.
+- **Join and exit dates** — days outside the job are not paid.
 
 ```mermaid
 flowchart LR
-    Order["Order ready to ship"] --> Book["Book path"]
-    Book --> Pathao["Pathao"]
-    Book --> Carrybee["Carrybee"]
-    Pathao --> Sync["Status sync"]
-    Carrybee --> Sync
-    Sync --> Map["CourierStatusMap"]
-    Map --> Laam["Laam order status"]
-    Book --> Fail["Submit failure saved on the order"]
+    A["Calculate salary"] --> B["Manager approves"]
+    B --> C["Marked paid"]
 ```
 
-### 4.4 Inventory and accounts
+---
 
-Products, variants, brands, categories, units and unit conversions, warehouses, lots, stock levels, and stock movements. A purchase can be received in full or in part. Purchase returns, production batches, and mixer recipes are in the schema, including fields to void a batch.
+## Month by month
 
-Suppliers link to contacts. Accounting has accounts, journal entries, and journal lines. Reports include marketing spend and performance targets. Catalog and inventory have API specs and Playwright specs (lifecycle, later phases, reports).
+### June — the shell
 
-### 4.5 Incentive
+- Project created and named Laam.
+- First dashboard and order screens.
+- Staff roles started.
+- Nothing live yet. The real business data starts in July.
 
-Teams, plans, slabs, assignments, manual actuals, period runs, and payout lines. Attendance, survey, and channel logs, plus special bonuses. One team can hold more than one plan. Unique keys on a period stop a double payout. The calculation has a unit spec (`incentive-calc`).
+### July — daily operations
 
-### 4.6 HR, attendance, and payroll
+- Products, stock, purchases, and returns.
+- Live orders, leads, and follow-ups.
+- Pathao booking and Carrybee areas.
+- SMS, payments, and failed orders.
+- Customers and suppliers.
+- Accounts, reports, tasks, campaigns, support, and billing.
+- Orders coming in from a website.
+- First version of incentive.
+- Login with a one-time code, and permissions by role.
 
-This block is the September-to-November build.
+### August — fair assignment and safer shipping
 
-The attendance machine posts punches to the `iclock` endpoint (ZKTeco ADMS). A punch can be soft-deleted. A correction request fixes a wrong punch. A late arrival can send SMS (`AttendanceLateSms`).
+- Customer labels and purchase groups.
+- Courier phone history, weight, and delivery charge.
+- Warehouse on the order.
+- Failed courier booking kept on the order.
+- Block list for numbers and internet addresses.
+- Orders assigned to an agent.
+- Stock returned when an order is deleted.
+- Incentive: teams, more than one plan, and a PDF payout.
+- Login page redesigned.
 
-Leave balance is kept per year. Approval follows a manager chain. The public kiosk is `/leave-kiosk/[slug]`: a fixed link, no staff login.
+### September — HR
 
-Roster assignments come from shift templates. An employee can submit roster preferences.
+- Attendance machine connected.
+- Punch correction.
+- Leave, with a manager chain and a kiosk link.
+- Shifts and roster.
+- Salary structure, allowances, and employee profile (photo, email, career, company assets).
+- Products bought by staff, deducted from pay.
+- Employees can open their own attendance, leave, and payslip.
+- Half-finished website orders saved.
 
-A payroll run moves `draft → approved → paid`. Gross, deductions, incentive, and net are stored as separate totals. A salary profile holds basic, gross, a basic percent, allowances as JSON, a late penalty, and an effective date. The organization sets the cycle start day. Pay items import onto the salary sheet. A staff loan installment is deducted on the payroll run; a cash repayment is a separate source. A product the employee bought is deducted the same way. Days outside the join and exit dates are not paid. Self-service shows the employee their own attendance, roster, leave, and payslip. A profile change is a request row, not a silent edit.
+### October — ads and automatic messages
 
-```mermaid
-stateDiagram-v2
-    [*] --> draft
-    draft --> draft: Recalculate salary sheet
-    draft --> approved: HR approves
-    approved --> paid: Salary paid
-    paid --> [*]
-```
+- Meta, TikTok, and Google connected.
+- A sale can be sent back to Meta.
+- Pathao invoice and clearer courier statuses.
+- Some staff see only their assigned orders.
+- Rules for who receives an order in each status.
+- Automatic SMS follow-up.
+- SMS when someone is late.
+- Main dashboard finished.
 
-On calculate, the sheet pulls the salary profile, attendance (late and absence), approved leave, staff product purchases, loan installments, imported incentive, and extra pay items.
+### 1–8 November — salary closed properly
 
-### 4.7 Ads
+- Salary month can start on a chosen day, not only the 1st.
+- Extra pay items on the salary sheet.
+- Staff loans and repayments.
+- Disabled team members are skipped when new orders are handed out.
 
-Each network has its own service and sync job.
+---
 
-- **Meta** — campaigns, ad sets, ads, location, audience, a USD to BDT rate, and a server-side Conversions API event when an order converts.
-- **TikTok** — campaigns, ad groups, ads, and a real-sales screen.
-- **Google** — the same structure: campaigns, ad groups, ads, real sales.
-
-Credentials are encrypted. Settings hold the connection. The ads menu holds the reports. The real-sales screens place Laam orders next to ad spend.
-
-### 4.8 Website orders
-
-`WebsiteStore` keeps each site’s credentials, encrypted. Ingest applies a rate limit and a security check (specs: `website-ingest-rate-limit`, `website-ingest-security`). Auto-sync is a separate utility. Every attempt is an `WebsiteIngestLog` row. Mapping specs cover pulling a district out of a free-text address (`address-location`).
+## Short picture of a normal order
 
 ```mermaid
 flowchart TD
-    Woo["Website checkout"] --> Ingest["Ingest endpoint"]
-    Ingest --> Limit{"Rate limit and secret"}
-    Limit -->|Rejected| LogOnly["Ingest log only"]
-    Limit -->|Accepted| Map["Map phone, address, items"]
-    Map --> Dup{"Already in Laam?"}
-    Dup -->|Yes| LogDup["Log as duplicate"]
-    Dup -->|No| Order["Create order in the org"]
-    Order --> Attr["Save landing attribution"]
+    A["Customer order"] --> B["Agent confirms"]
+    B --> C["Stock is reduced"]
+    C --> D["Book Pathao or Carrybee"]
+    D --> E["Courier status comes back"]
+    E --> F["Delivered, returned, or failed"]
+    F --> G["SMS if a rule says so"]
 ```
 
----
-
-## 5. Tests
-
-The 64 API specs sit on the paths where a mistake moves stock or money:
-
-- Order status routing, restock, recovered filter, agent summary
-- Pathao and Carrybee sync, courier book errors
-- Payroll calculation, pay cycle, pay items, loans
-- Attendance day rules, late SMS, roster templates
-- Meta ads utilities, incentive calculation
-- Website ingest security and rate limit
-- Inventory operations, accounting, billing, reports
-
-Playwright covers inventory phases, the hold flow, the incentive hub, attendance, leave, roster, and a UI smoke pass.
-
-Payloads are validated with Zod through `@laam/types`, so the browser and the API reject the same bad body.
+- The order, the stock, and the courier stay in step.
+- If booking fails, the screen shows the failure.
+- Payment is stored as its own line.
 
 ---
 
-## 6. Closing
+## Closing
 
-On 25 June the repository was a monorepo shell. By 8 November it was an operations system with eight working areas:
+From a blank project on 25 June to a working office system on 8 November:
 
-1. Orders, statuses, stock, payments, queues, and agent routing  
-2. Pathao and Carrybee booking, status sync, invoices, and phone history  
-3. SMS templates, follow-up, and late-attendance SMS  
-4. Inventory, purchasing, production, and accounting  
-5. Customers, leads, follow-ups, and incentive  
-6. HR: machine punches, leave, roster, payroll, loans, and self-service  
-7. Meta, TikTok, and Google ads, plus website order ingest  
-8. Multi-tenant isolation, roles, OTP, and encrypted credentials  
+- Orders, stock, and payments
+- Pathao and Carrybee
+- SMS, including automatic follow-up
+- Customers, leads, and incentive
+- Website orders
+- Meta, TikTok, and Google ads
+- Attendance, leave, roster, and salary
+- Separate data for each company, with login codes and locked keys
 
-The 105 migrations are in order: July for orders and courier, August for routing and incentive, September for HR, October for ads and automatic SMS, November for closing the payroll figures. Each step is dated in the repository.
+The history is spread across five months. July built the sales desk. August made assignment and courier safer. September built HR. October connected ads and automatic SMS. Early November closed the salary rules.
