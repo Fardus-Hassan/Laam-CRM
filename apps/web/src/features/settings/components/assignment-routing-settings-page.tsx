@@ -17,6 +17,9 @@ import { FormSearchSelect } from '@/components/form/form-search-select';
 import { PageShell } from '@/components/layout/page-shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
+import { attendanceApi } from '@/features/settings/api/attendance-api';
 import { orderStatusConfigApi } from '@/features/orders/api/order-status-config-api';
 import { ordersApi } from '@/features/orders/api/orders-api';
 import {
@@ -107,6 +110,7 @@ function RoutingRuleCard({
   value,
   teams,
   users,
+  employeeCodeByUserId,
   onChange,
   leading,
   action,
@@ -117,25 +121,52 @@ function RoutingRuleCard({
   value: RuleDraft;
   teams: OrgTeam[];
   users: TenantUser[];
+  employeeCodeByUserId: Map<string, string>;
   onChange: (next: RuleDraft) => void;
   leading?: React.ReactNode;
   action?: React.ReactNode;
 }) {
+  const [memberQuery, setMemberQuery] = React.useState('');
+  React.useEffect(() => {
+    setMemberQuery('');
+  }, [value.teamIds.join('|')]);
   const poolMembers = React.useMemo(
     () =>
       value.teamIds.length > 0 ? usersInTeams(users, teams, value.teamIds) : [],
     [teams, users, value.teamIds],
   );
 
+  const filteredMembers = React.useMemo(() => {
+    const q = memberQuery.trim().toLowerCase();
+    if (!q) return poolMembers;
+    return poolMembers.filter((user) => {
+      const code = employeeCodeByUserId.get(user.id)?.toLowerCase() ?? '';
+      return (
+        user.name.toLowerCase().includes(q) ||
+        (user.email?.toLowerCase().includes(q) ?? false) ||
+        code.includes(q)
+      );
+    });
+  }, [employeeCodeByUserId, memberQuery, poolMembers]);
+
   const memberOptions = React.useMemo(
     () =>
       (value.teamIds.length > 0 ? poolMembers : users)
         .filter((user) => !value.disabledUserIds.includes(user.id))
-        .map((user) => ({
-          value: user.id,
-          label: user.email ? `${user.name} · ${user.email}` : user.name,
-        })),
-    [poolMembers, users, value.disabledUserIds, value.teamIds.length],
+        .map((user) => {
+          const code = employeeCodeByUserId.get(user.id);
+          return {
+            value: user.id,
+            label: [user.name, code, user.email].filter(Boolean).join(' · '),
+          };
+        }),
+    [
+      employeeCodeByUserId,
+      poolMembers,
+      users,
+      value.disabledUserIds,
+      value.teamIds.length,
+    ],
   );
 
   function setTeamIds(nextTeamIds: string[]) {
@@ -224,44 +255,59 @@ function RoutingRuleCard({
         {value.teamIds.length > 0 ? (
           <FormField
             label="Members in pool"
-            hint="Off members stay on the team but do not get auto-split orders from this rule."
+            hint="Off members stay on the team but do not get auto-split orders from this rule. Search by name or employee ID."
           >
-            <div className="max-h-48 space-y-1 overflow-y-auto rounded-md border p-2">
-              {poolMembers.map((user) => {
-                const enabled = !value.disabledUserIds.includes(user.id);
-                return (
-                  <label
-                    key={user.id}
-                    className={cn(
-                      'flex items-center justify-between gap-3 rounded px-1 py-1.5 text-sm hover:bg-muted/40',
-                      !enabled && 'opacity-60',
-                    )}
-                  >
-                    <span className="min-w-0 truncate">
-                      {user.name}
-                      {user.email ? (
-                        <span className="text-muted-foreground"> · {user.email}</span>
-                      ) : null}
-                    </span>
-                    <span className="flex shrink-0 items-center gap-2">
-                      <span className="text-xs text-muted-foreground">
-                        {enabled ? 'On' : 'Off'}
-                      </span>
-                      <input
-                        type="checkbox"
-                        className="size-4"
-                        checked={enabled}
-                        onChange={(e) => setMemberEnabled(user.id, e.target.checked)}
-                      />
-                    </span>
-                  </label>
-                );
-              })}
-              {poolMembers.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  No active members in the selected team(s).
-                </p>
-              ) : null}
+            <div className="space-y-2">
+              <Input
+                className="h-8"
+                value={memberQuery}
+                onChange={(e) => setMemberQuery(e.target.value)}
+                placeholder="Search name or employee ID…"
+                aria-label="Search members"
+              />
+              <div className="max-h-56 space-y-1 overflow-y-auto rounded-md border p-2">
+                {filteredMembers.map((user) => {
+                  const enabled = !value.disabledUserIds.includes(user.id);
+                  const code = employeeCodeByUserId.get(user.id);
+                  return (
+                    <div
+                      key={user.id}
+                      className={cn(
+                        'flex items-center justify-between gap-3 rounded px-1 py-1.5 text-sm hover:bg-muted/40',
+                        !enabled && 'opacity-60',
+                      )}
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-medium">{user.name}</p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {[code ? `ID ${code}` : null, user.email]
+                            .filter(Boolean)
+                            .join(' · ') || 'No employee ID linked'}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span className="text-xs text-muted-foreground">
+                          {enabled ? 'On' : 'Off'}
+                        </span>
+                        <Switch
+                          checked={enabled}
+                          onCheckedChange={(next) => setMemberEnabled(user.id, next)}
+                          aria-label={`${enabled ? 'Turn off' : 'Turn on'} ${user.name}`}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+                {poolMembers.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    No active members in the selected team(s).
+                  </p>
+                ) : filteredMembers.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    No members match “{memberQuery.trim()}”.
+                  </p>
+                ) : null}
+              </div>
             </div>
           </FormField>
         ) : null}
@@ -284,6 +330,9 @@ function RoutingRuleCard({
 export function AssignmentRoutingSettingsPage() {
   const [teams, setTeams] = React.useState<OrgTeam[]>([]);
   const [users, setUsers] = React.useState<TenantUser[]>([]);
+  const [employeeCodeByUserId, setEmployeeCodeByUserId] = React.useState<
+    Map<string, string>
+  >(() => new Map());
   const [orderRouting, setOrderRouting] = React.useState<RuleDraft>({
     mode: 'auto_split',
     teamIds: [],
@@ -308,11 +357,18 @@ export function AssignmentRoutingSettingsPage() {
       rbacApi.listUsers(''),
       ordersApi.getRoutingConfig(),
       orderStatusConfigApi.list(),
+      attendanceApi.listEmployeesPaged({ page: 1, pageSize: 200, status: 'active' }),
     ])
-      .then(([orgTeams, orgUsers, cfg, orgStatuses]) => {
+      .then(([orgTeams, orgUsers, cfg, orgStatuses, employeesPage]) => {
         if (cancelled) return;
         setTeams(orgTeams);
         setUsers(orgUsers.filter((user) => user.status === 'active'));
+        const codes = new Map<string, string>();
+        for (const emp of employeesPage.items) {
+          const code = emp.employeeCode?.trim();
+          if (emp.userId && code) codes.set(emp.userId, code);
+        }
+        setEmployeeCodeByUserId(codes);
         setStatuses((orgStatuses as OrderStatusConfig[]).filter((s) => s.slug));
         setStatusRules(toStatusRuleDrafts(cfg));
         setOrderRouting({
@@ -492,6 +548,7 @@ export function AssignmentRoutingSettingsPage() {
             value={orderRouting}
             teams={teams}
             users={users}
+            employeeCodeByUserId={employeeCodeByUserId}
             onChange={setOrderRouting}
           />
           <RoutingRuleCard
@@ -500,6 +557,7 @@ export function AssignmentRoutingSettingsPage() {
             value={courierRouting}
             teams={teams}
             users={users}
+            employeeCodeByUserId={employeeCodeByUserId}
             onChange={setCourierRouting}
           />
           <div className="space-y-3">
@@ -536,6 +594,7 @@ export function AssignmentRoutingSettingsPage() {
                   value={rule}
                   teams={teams}
                   users={users}
+                  employeeCodeByUserId={employeeCodeByUserId}
                   onChange={(next) => updateStatusRule(rule.key, next)}
                   leading={
                     <FormField label="Status">
