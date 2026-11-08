@@ -287,12 +287,24 @@ export const employeeSalaryProfileSchema = z.object({
 });
 export type EmployeeSalaryProfile = z.infer<typeof employeeSalaryProfileSchema>;
 
+export const payrollProfileSortBySchema = z.enum([
+  'employee',
+  'basic',
+  'allowances',
+  'gross',
+  'from',
+]);
+export type PayrollProfileSortBy = z.infer<typeof payrollProfileSortBySchema>;
+
 export const listPayrollProfilesQuerySchema = z.object({
   employeeId: z.string().min(1).optional(),
   /** Employee name / code / department search (server-side). */
   q: z.string().trim().max(120).optional(),
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(1).max(200).optional(),
+  sortBy: payrollProfileSortBySchema.optional(),
+  /** Default asc when omitted. */
+  sortDesc: z.coerce.boolean().optional(),
 });
 export type ListPayrollProfilesQuery = z.infer<
   typeof listPayrollProfilesQuerySchema

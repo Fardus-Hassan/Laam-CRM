@@ -1717,16 +1717,65 @@ export class PayrollService {
         : {}),
     };
 
+    const dir = query.sortDesc ? ('desc' as const) : ('asc' as const);
+    const sortByAllowances = query.sortBy === 'allowances';
+    const profileInclude = {
+      employee: {
+        select: { name: true, employeeCode: true, department: true },
+      },
+    };
+    const orderBy =
+      query.sortBy === 'employee'
+        ? [{ employee: { name: dir } }, { effectiveFrom: 'desc' as const }]
+        : query.sortBy === 'basic'
+          ? [{ basicBdt: dir }, { employee: { name: 'asc' as const } }]
+          : query.sortBy === 'gross'
+            ? [{ grossBdt: dir }, { employee: { name: 'asc' as const } }]
+            : query.sortBy === 'from'
+              ? [{ effectiveFrom: dir }, { employee: { name: 'asc' as const } }]
+              : [
+                  { employee: { name: 'asc' as const } },
+                  { effectiveFrom: 'desc' as const },
+                ];
+
+    // Allowances total is computed from JSON — sort in memory, then page.
+    if (sortByAllowances) {
+      const [total, rows] = await Promise.all([
+        this.prisma.employeeSalaryProfile.count({ where }),
+        this.prisma.employeeSalaryProfile.findMany({
+          where,
+          include: profileInclude,
+          orderBy: [
+            { employee: { name: 'asc' } },
+            { effectiveFrom: 'desc' },
+          ],
+        }),
+      ]);
+      const rule = await this.activeSalaryStructure(organizationId);
+      const sign = query.sortDesc ? -1 : 1;
+      const sorted = rows
+        .map((r) => this.mapProfile(r, types, rule))
+        .sort(
+          (a, b) =>
+            sign * (a.allowancesTotalBdt - b.allowancesTotalBdt) ||
+            a.employeeName.localeCompare(b.employeeName),
+        );
+      if (!paginate) return sorted;
+      const start = (page - 1) * pageSize;
+      return {
+        items: sorted.slice(start, start + pageSize),
+        total,
+        page,
+        pageSize,
+      };
+    }
+
     const [total, rows] = await Promise.all([
       this.prisma.employeeSalaryProfile.count({ where }),
       this.prisma.employeeSalaryProfile.findMany({
         where,
-        include: {
-          employee: {
-            select: { name: true, employeeCode: true, department: true },
-          },
-        },
-        orderBy: [{ employee: { name: 'asc' } }, { effectiveFrom: 'desc' }],
+        include: profileInclude,
+        orderBy,
         ...(paginate
           ? { skip: (page - 1) * pageSize, take: pageSize }
           : {}),
