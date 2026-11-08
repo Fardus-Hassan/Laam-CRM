@@ -1,123 +1,110 @@
-# Laam CRM — What was built
+# Laam CRM — Work update
 
-**From:** 25 June 2026  
-**To:** 8 November 2026  
-**Built by:** Fardus-Hassan (237 saved updates in the project history)
+**Period:** 25 June 2026 to 8 November 2026  
+**Prepared by:** Fardus Hassan
 
-This note is for readers who do not write code. Each point says what people can do in the software, then one short line on why it matters.
+This update lists the work completed on Laam CRM in this period, and what the office can do with it now.
 
 ---
 
-## How we know the work is real
+## Summary
 
-The project keeps a dated history. Every saved update has a date and a name. The database also has 105 dated change files. Those dates run from July through November. They cannot be written as one day’s work.
+Laam is the office system for taking orders, sending them by courier, keeping stock, running ads, and paying staff. More than one company can use it. Each company sees only its own data.
 
-- **237 saved updates** — almost all under the name Fardus-Hassan.
-- **105 database changes** — each one is a new piece of the business (orders, salary, ads, and so on).
-- **134 screens** — pages staff open in the browser.
-- **119 kinds of records** — orders, customers, stock, leave, salary, ads, and the rest.
-- **76 automatic checks** — the computer re-runs these so a change does not break stock or salary.
-
-Work by month (November is only 1–8 November):
+| Month | Saved updates | Main work |
+|---|---|---|
+| June | 18 | Project setup and first screens |
+| July | 31 | Orders, stock, courier, SMS, customers |
+| August | 52 | Order assignment, incentive, courier follow-up |
+| September | 54 | Attendance, leave, roster, salary |
+| October | 76 | Meta, TikTok, Google ads, automatic SMS |
+| 1–8 November | 6 | Salary cycle, loans, order assignment |
 
 ```mermaid
 xychart-beta
-    title "Saved updates by month"
+    title "Work by month"
     x-axis ["Jun", "Jul", "Aug", "Sep", "Oct", "Nov 1-8"]
     y-axis "Updates" 0 --> 80
     bar [18, 31, 52, 54, 76, 6]
 ```
 
-| Month | Updates | What that month was for |
-|---|---|---|
-| June | 18 | Set up the project and the first screens |
-| July | 31 | Orders, stock, courier, SMS, customers |
-| August | 52 | Who gets which order, incentive, safer delivery |
-| September | 54 | Attendance, leave, roster, salary |
-| October | 76 | Facebook/Meta, TikTok, Google ads, auto SMS |
-| 1–8 November | 6 | Salary cycle, loans, fair order assignment |
+In this period the system grew to:
+
+- **134 screens** for daily office work
+- **105 database updates** as new areas were added (orders, salary, ads, and others)
+- **76 checks** that run on their own, so stock and salary stay correct after a change
 
 ---
 
-## What Laam is
-
-Laam is the office system for a sales team that takes orders, sends them by courier, and pays staff.
-
-- **Many companies, one software.** Each company sees only its own orders, stock, and salary.
-- **Staff log in.** A new phone or computer asks for a one-time code before it lets them in.
-- **Passwords and shop keys stay hidden.** Courier, SMS, and ad-account keys are stored locked. The screen never shows the full key.
-- **Every important action leaves a trail.** Status changes, punches, and salary approval are recorded with a time.
-
----
-
-## What staff can do today
+## What the office can do now
 
 ### Orders
 
-- **Take an order** — name, phone, address, products, and amount.
-- **Move it through steps** — pending, confirmed, shipped, delivered, returned, and any step the company adds.
-- **Give it to an agent** — new orders are shared by rules. A person who is switched off does not get new orders.
-- **See only your own orders** — some roles are limited to orders assigned to them.
-- **Block a bad number or a bad internet address** — that source cannot place another order.
-- **Keep the money record** — cash on delivery and other payments are real entries, not a tick mark.
-- **Catch unfinished website orders** — a half-filled checkout is saved, then closed as a lead or a full order.
+- Take an order with name, phone, address, products, and amount.
+- Move it through steps: pending, confirmed, shipped, delivered, returned, or any step the company adds.
+- Assign it to an agent. A person who is switched off does not receive new orders.
+- Limit some roles to the orders assigned to them.
+- Block a phone number or an internet address.
+- Record cash on delivery and other payments as their own payment lines.
+- Save an unfinished website checkout, then close it as a lead or a full order.
 
-When someone changes an order step, the software does the linked jobs together: update stock, write a note on the order, and, when needed, call the courier or send an SMS. Stock goes back if the order is removed.
+Changing an order step also updates stock and writes a note on the order. When needed, it books the courier or sends an SMS. If the order is removed, the stock goes back.
 
 ### Courier
 
-- **Book with Pathao or Carrybee** — one order or many orders, same booking path.
-- **Pull the latest courier status** — delivered, returned, and “returned to merchant” update the order.
-- **See old history of that phone number** — was this customer delivered before, or returned?
-- **Keep a failed booking visible** — if Pathao or Carrybee rejects it, the order shows the failure instead of looking shipped.
-- **Pathao invoice** — courier charges can be matched later.
+- Book Pathao or Carrybee, for one order or for many.
+- Bring back the latest status: delivered, returned, or returned to the merchant.
+- Show the earlier courier history of that phone number.
+- Show a failed booking on the order, so it does not look shipped.
+- Keep Pathao invoice charges for later matching.
 
-### Messages
+### SMS
 
-- **Send SMS from a saved template.**
-- **Follow up automatically** — rules decide who gets a message and when. Each send is logged.
-- **Text staff who arrive late** — tied to the attendance record.
+- Send a message from a saved template.
+- Follow up on a rule. Each send is logged.
+- Message a staff member who arrives late, from the attendance record.
 
-### Customers and sales
+### Customers and incentive
 
-- **Save customers, leads, and follow-ups.**
-- **Mark customer type** — the company sets its own labels and purchase groups.
-- **Incentive** — teams, plans, slabs, and a payout for the month. One team can have more than one plan. The same month is not paid twice.
+- Save customers, leads, and follow-ups.
+- Set the company’s own customer labels and purchase groups.
+- Run incentive by team, plan, and slab, then pay out for the month.
+- One team can have more than one plan.
 
 ### Stock and accounts
 
-- **Products, brands, categories, and pack sizes.**
-- **Warehouses and batches** — how many pieces are where.
-- **Purchases and returns** — receive all of a purchase, or only part of it.
-- **Simple production** — a recipe and a batch, including a cancelled batch.
-- **Accounts** — a chart of accounts and journal entries.
-- **Reports** — sales targets and ad spend next to results.
+- Keep products, brands, categories, and pack sizes.
+- See stock by warehouse and by batch.
+- Receive a purchase in full or in part, and record a purchase return.
+- Run a simple production batch from a recipe, and cancel a batch when needed.
+- Keep a chart of accounts and journal entries.
+- See sales targets and ad spend next to results.
 
-### Website
+### Website orders
 
-- **A shop site can send orders into Laam.**
-- **Too many hits are slowed down** — a bad or noisy connection does not flood the office.
-- **Every try is logged** — success, duplicate, or rejected.
-- **The ad link is saved** — so a sale can be tied back to the page the customer opened.
+- Receive orders from the shop website.
+- Slow down a connection that sends too many requests.
+- Log each try: saved, duplicate, or rejected.
+- Save the page link, so the sale can be tied to the ad.
 
 ### Ads
 
-- **Meta (Facebook and Instagram)** — campaigns, ad sets, ads, and a sale sent back to Meta when an order converts.
-- **TikTok** — campaigns, ad groups, ads, and real sales beside spend.
-- **Google** — the same kind of view.
-- **Dollar spend shown in taka** — a rate is stored so reports are in BDT.
+- Meta (Facebook and Instagram): campaigns, ad sets, ads, and a sale sent back to Meta when an order converts.
+- TikTok: campaigns, ad groups, ads, and sales next to spend.
+- Google: the same kind of view.
+- Show dollar spend in taka, using a saved rate.
 
-### HR and salary
+### Attendance, leave, and salary
 
-- **Fingerprint or face machine** — punches come in from a ZKTeco device.
-- **Fix a wrong punch** — staff request a correction. A punch can be removed without wiping history.
-- **Leave** — balance by year, a manager must approve, and there is a public link (kiosk) so staff can apply without the full office login.
-- **Roster** — shift patterns, who works which day, and staff can submit a preference.
-- **Salary** — a month (or a custom cycle) is calculated, approved, then marked paid.
-- **The sheet includes** — basic pay, allowances, late penalty, attendance, leave, incentive, products the employee bought, and loan installments.
-- **Staff loans** — deducted from salary, or recorded as paid back in cash.
-- **Self-service** — an employee sees their own attendance, roster, leave, and payslip.
-- **Join and exit dates** — days outside the job are not paid.
+- Take punches from a ZKTeco machine.
+- Let staff request a correction for a wrong punch.
+- Keep leave by year. A manager approves it. Staff can also apply from a public link, without the full office login.
+- Build a roster from shift patterns. Staff can submit a preference.
+- Calculate salary, approve it, then mark it paid.
+- The sheet includes basic pay, allowances, late penalty, attendance, leave, incentive, products the employee bought, and loan installments.
+- Record a staff loan as a salary deduction, or as cash paid back.
+- Let an employee open their own attendance, roster, leave, and payslip.
+- Skip days outside the join date and the exit date.
 
 ```mermaid
 flowchart LR
@@ -125,18 +112,24 @@ flowchart LR
     B --> C["Marked paid"]
 ```
 
+### Login
+
+- Staff sign in with email and password.
+- A new phone or computer asks for a one-time code.
+- Courier, SMS, and ad-account keys stay hidden on screen.
+- Status changes, punches, and salary approval are stored with a time.
+
 ---
 
-## Month by month
+## Work by month
 
-### June — the shell
+### June
 
-- Project created and named Laam.
-- First dashboard and order screens.
-- Staff roles started.
-- Nothing live yet. The real business data starts in July.
+- Set up the project and named it Laam.
+- Built the first dashboard and order screens.
+- Started staff roles.
 
-### July — daily operations
+### July
 
 - Products, stock, purchases, and returns.
 - Live orders, leads, and follow-ups.
@@ -144,54 +137,54 @@ flowchart LR
 - SMS, payments, and failed orders.
 - Customers and suppliers.
 - Accounts, reports, tasks, campaigns, support, and billing.
-- Orders coming in from a website.
+- Orders from the website.
 - First version of incentive.
 - Login with a one-time code, and permissions by role.
 
-### August — fair assignment and safer shipping
+### August
 
 - Customer labels and purchase groups.
 - Courier phone history, weight, and delivery charge.
 - Warehouse on the order.
 - Failed courier booking kept on the order.
-- Block list for numbers and internet addresses.
+- Block list for phone numbers and internet addresses.
 - Orders assigned to an agent.
-- Stock returned when an order is deleted.
-- Incentive: teams, more than one plan, and a PDF payout.
-- Login page redesigned.
+- Stock returned when an order is removed.
+- Incentive teams, more than one plan per team, and a payout PDF.
+- Login page updated.
 
-### September — HR
+### September
 
 - Attendance machine connected.
 - Punch correction.
-- Leave, with a manager chain and a kiosk link.
+- Leave, with manager approval and a public apply link.
 - Shifts and roster.
-- Salary structure, allowances, and employee profile (photo, email, career, company assets).
-- Products bought by staff, deducted from pay.
-- Employees can open their own attendance, leave, and payslip.
-- Half-finished website orders saved.
+- Salary structure, allowances, and the employee profile (photo, email, career, company assets).
+- Staff product purchases deducted from pay.
+- Employee view for attendance, leave, and payslip.
+- Unfinished website orders saved.
 
-### October — ads and automatic messages
+### October
 
 - Meta, TikTok, and Google connected.
-- A sale can be sent back to Meta.
+- A completed sale can be sent back to Meta.
 - Pathao invoice and clearer courier statuses.
-- Some staff see only their assigned orders.
+- Some roles see only their assigned orders.
 - Rules for who receives an order in each status.
 - Automatic SMS follow-up.
 - SMS when someone is late.
-- Main dashboard finished.
+- Main dashboard completed.
 
-### 1–8 November — salary closed properly
+### 1–8 November
 
-- Salary month can start on a chosen day, not only the 1st.
+- Salary period can start on a chosen day, not only the 1st.
 - Extra pay items on the salary sheet.
 - Staff loans and repayments.
-- Disabled team members are skipped when new orders are handed out.
+- Switched-off team members are left out when new orders are assigned.
 
 ---
 
-## Short picture of a normal order
+## How an order moves
 
 ```mermaid
 flowchart TD
@@ -203,15 +196,13 @@ flowchart TD
     F --> G["SMS if a rule says so"]
 ```
 
-- The order, the stock, and the courier stay in step.
-- If booking fails, the screen shows the failure.
-- Payment is stored as its own line.
+- Stock, courier, and the order step stay together.
+- A failed booking stays visible on the order.
+- The payment is stored as its own line.
 
 ---
 
-## Closing
-
-From a blank project on 25 June to a working office system on 8 November:
+## Completed in this period
 
 - Orders, stock, and payments
 - Pathao and Carrybee
@@ -220,6 +211,4 @@ From a blank project on 25 June to a working office system on 8 November:
 - Website orders
 - Meta, TikTok, and Google ads
 - Attendance, leave, roster, and salary
-- Separate data for each company, with login codes and locked keys
-
-The history is spread across five months. July built the sales desk. August made assignment and courier safer. September built HR. October connected ads and automatic SMS. Early November closed the salary rules.
+- Separate data for each company, with login and hidden keys
