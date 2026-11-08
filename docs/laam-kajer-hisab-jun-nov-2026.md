@@ -1,229 +1,278 @@
-# Laam CRM — কাজের হিসাব
+# Laam CRM — Record of Work
 
-**সময়কাল:** ২৫ জুন ২০২৬ থেকে ৮ নভেম্বর ২০২৬  
-**প্রোডাক্ট:** Laam CRM — মাল্টি-টেন্যান্ট SaaS (অর্ডার, কুরিয়ার, ইনভেন্টরি, HR, অ্যাডস)  
-**লেখক (গিট):** Fardus-Hassan — ২৩৭টি কমিটের মধ্যে ২৩৬টি এই নামে, ১টি `Fardus Hassan`
+**Period:** 25 June 2026 to 8 November 2026  
+**Product:** Laam CRM, a multi-tenant operations platform for orders, courier, inventory, HR, and ads  
+**Author in git:** Fardus-Hassan (236 of 237 commits; one commit is recorded as `Fardus Hassan`)
 
-এই নথি প্রোডাক্ট কী করতে পারে এবং সেটা কোন টেকনিক্যাল ভিতের ওপর দাঁড়িয়ে আছে, সেটা মাস ধরে সাজানো। প্রতিটা বড় ফিচারের তারিখ ডাটাবেস মাইগ্রেশনের নামে আছে (`apps/api/prisma/migrations`)। মাইগ্রেশন ফাইলের তারিখ পাল্টানো যায় না সহজে — সেটাই এই চার মাসের কাজের ক্যালেন্ডার।
+This note records what was built, when it landed, and how the main systems work. Dates come from Prisma migrations under `apps/api/prisma/migrations`. Each migration is a dated schema change, so the calendar below is the build history, not a summary of commit titles.
 
 ---
 
-## ১. এক নজরে প্রমাণ
+## 1. Evidence
 
-| মাপ | সংখ্যা |
+| Measure | Count |
 |---|---|
-| গিট কমিট | ২৩৭ (২৫ জুন – ৮ নভেম্বর) |
-| ডাটাবেস মাইগ্রেশন | ১০৫ |
-| ডাটা মডেল (Prisma) | ১১৯ |
-| স্কিমা | ৩,১৫৫ লাইন |
-| API কন্ট্রোলার | ৫৭ |
-| ড্যাশবোর্ড স্ক্রিন | ১৩৪ |
-| অর্ডার সার্ভিস | `orders.service.ts` — ৬,৬১২ লাইন |
-| অটোমেটেড টেস্ট | API স্পেক ৬৪ + Playwright e2e ১২ |
-| কোড পরিবর্তন (জুলাইয়ের আগের বেস থেকে) | ১,৩৯৩ ফাইল, প্রায় ৩,০৬,২০০ লাইন যোগ |
+| Git commits | 237 (25 June – 8 November) |
+| Database migrations | 105 |
+| Data models (Prisma) | 119 |
+| Schema | 3,155 lines |
+| API controllers | 57 |
+| Dashboard screens | 134 |
+| Order service | `orders.service.ts`, 6,612 lines |
+| Automated tests | 64 API specs and 12 Playwright end-to-end specs |
+| Diff from the pre-July base | 1,393 files, about 306,200 lines added |
 
-মাসভিত্তিক কমিট: জুন ১৮, জুলাই ৩১, আগস্ট ৫২, সেপ্টেম্বর ৫৪, অক্টোবর ৭৬, নভেম্বর (৮ তারিখ পর্যন্ত) ৬। অক্টোবর সবচেয়ে ঘন মাস — অ্যাডস, কুরিয়ার ইনভয়েস, SMS ফলোআপ।
+Commits by month. November covers 1–8 November only.
 
-কমিটের শিরোনাম অনেক জায়গায় সংক্ষিপ্ত (`fix`, `hrm`, `tiktok`)। কাজের বিস্তার শিরোনামে নয়, স্কিমা ও স্ক্রিনে। নিচে সেই বিস্তার।
+```mermaid
+xychart-beta
+    title "Commits by month"
+    x-axis ["Jun", "Jul", "Aug", "Sep", "Oct", "Nov 1-8"]
+    y-axis "Commits" 0 --> 80
+    bar [18, 31, 52, 54, 76, 6]
+```
+
+Migrations by month. June has commits and no migration; the first schema migration is 19 July.
+
+```mermaid
+xychart-beta
+    title "Database migrations by month"
+    x-axis ["Jul", "Aug", "Sep", "Oct", "Nov 1-8"]
+    y-axis "Migrations" 0 --> 40
+    bar [32, 17, 35, 16, 5]
+```
+
+October is the densest commit month (ads, courier invoice, SMS follow-up). September is the densest migration month (attendance, leave, payroll, employee records). Commit titles are often short (`fix`, `hrm`, `tiktok`). The schema and the screens carry the scope.
 
 ---
 
-## ২. সফটওয়্যারটা কী
+## 2. What the software is
 
-Laam একটা প্রতিষ্ঠান-ভিত্তিক অপারেশন সিস্টেম। একই কোডবেসে একাধিক ব্যবসা চলে। প্রতিটা ব্যবসার ডেটা `organizationId` দিয়ে আলাদা। এক প্রতিষ্ঠানের অর্ডার, কাস্টমার, স্টক, বেতন অন্য প্রতিষ্ঠানে যায় না।
+Laam runs many businesses on one codebase. Every business row is scoped by `organizationId`. One tenant’s orders, customers, stock, and payroll do not appear in another tenant.
 
-তিনটা অ্যাপ একসাথে:
+```mermaid
+flowchart LR
+    subgraph clients [Staff and public]
+        Web["Next.js dashboard"]
+        Kiosk["Leave kiosk"]
+        Device["ZKTeco attendance device"]
+        Site["WooCommerce-style website"]
+    end
+    subgraph api [NestJS API]
+        Tenant["Tenant middleware"]
+        Auth["Auth, OTP, roles"]
+        CRM["CRM services"]
+    end
+    DB[("PostgreSQL")]
+    Web --> Tenant
+    Kiosk --> Tenant
+    Device --> CRM
+    Site --> CRM
+    Tenant --> Auth
+    Auth --> CRM
+    CRM --> DB
+```
 
-| অ্যাপ | প্রযুক্তি | কাজ |
+| App | Stack | Role |
 |---|---|---|
-| ওয়েব | Next.js 16, React 19 | স্টাফ ড্যাশবোর্ড, লগইন, লিভ কিওস্ক |
-| API | NestJS 11 | সব ব্যবসায়িক নিয়ম, পারমিশন, বাইরের সার্ভিস |
-| ওয়ার্কার | Nest/Node | ব্যাকগ্রাউন্ড জব |
-| শেয়ার্ড টাইপ | Zod | ওয়েব ও API একই পেলোড ভ্যালিডেশন |
+| Web | Next.js 16, React 19 | Staff dashboard, login, leave kiosk |
+| API | NestJS 11 | Business rules, permissions, external services |
+| Worker | Node | Background jobs |
+| Shared types | Zod (`@laam/types`) | The same payload checks on web and API |
 
-ডেটাবেস PostgreSQL, স্কিমা Prisma। প্রতিটা স্কিমা বদল একটা মাইগ্রেশন। ফ্রন্টএন্ড Vercel-এ বিল্ড হয়, API আলাদা সার্ভারে যায় (ডিপ্লয় স্ক্রিপ্টে SSH অ্যাকশন আছে)।
-
-প্রতিটা রিকোয়েস্টে টেন্যান্ট মিডলওয়্যার চলে (`TenantMiddleware`) — হোস্ট বা হেডার থেকে প্রতিষ্ঠান চিহ্নিত হয়, তারপর কুয়েরি সেই প্রতিষ্ঠানেই বাঁধা থাকে।
+The web app builds on Vercel. The API deploys to a VPS (the deploy workflow uses an SSH action). `TenantMiddleware` resolves the tenant from the request before any CRM handler runs.
 
 ---
 
-## ৩. মাসভিত্তিক কী তৈরি হয়েছে
+## 3. What was built, by month
 
-### জুন — ভিত্তি
+### June — foundation
 
-প্রজেক্ট সেটআপ, নাম Laam, ড্যাশবোর্ডের কাঠামো, রোল, অর্ডার পেজের প্রথম স্ক্রিন। এই মাসে UI ও মনোরেপো দাঁড় করানো হয়েছে, যাতে জুলাই থেকে লাইভ ফিচার বসানো যায়।
+Repository setup, the Laam name, dashboard structure, roles, and the first order screens. This month produced the monorepo and the UI shell. Live data starts in July.
 
-### জুলাই — অপারেশনের মেরুদণ্ড
+### July — operations core (32 migrations)
 
-এই মাসে সফটওয়্যার “স্ক্রিন” থেকে “লাভ ডেটা” হয়েছে। মাইগ্রেশন ধারা:
+Catalog, purchase, purchase return, mixer and production batch, units of measure. Live order create, lead convert, follow-ups. Pathao booking, Carrybee locations, courier integration status. SMS, order payments, failed orders. Per-organization order statuses. Customers, contacts, suppliers. Chart of accounts. Reports, marketing spend, targets. Tasks, campaigns, automation settings, support tickets, billing. Website order ingest. First incentive hub. Staff login, email OTP through Brevo, and role-based permissions.
 
-- ক্যাটালগ, পারচেজ, পারচেজ রিটার্ন, মিক্সার/প্রোডাকশন, ইউনিট অফ মেজার
-- লাইভ অর্ডার তৈরি, লিড থেকে কনভার্ট, ফলোআপ
-- Pathao বুকিং, Carrybee লোকেশন, কুরিয়ার ইন্টিগ্রেশন স্ট্যাটাস
-- SMS ইন্টিগ্রেশন, অর্ডার পেমেন্ট, ফেইলড অর্ডার
-- প্রতিষ্ঠানভিত্তিক অর্ডার স্ট্যাটাস ও অপস ফেজ
-- কাস্টমার, কন্টাক্ট, সাপ্লায়ার
-- অ্যাকাউন্টিং চার্ট অফ অ্যাকাউন্টস
-- রিপোর্ট, মার্কেটিং স্পেন্ড, টার্গেট
-- টাস্ক, ক্যাম্পেইন, অটোমেশন সেটিংস, সাপোর্ট টিকেট, বিলিং
-- ওয়েবসাইট থেকে অর্ডার ইনজেস্ট
-- ইনসেনটিভ হাবের প্রথম ভার্সন
-- স্টাফ লগইন, OTP (Brevo ইমেইল), রোল-ভিত্তিক পারমিশন
+### August — order operations, routing, incentive (17 migrations)
 
-### আগস্ট — অর্ডার অপস, রাউটিং, ইনসেনটিভ
+Customer statuses, courier phone history, weight and delivery charge, courier inbox read state. Fulfillment warehouse. Courier submit failure stored on the order. Client IP and security blocks. Agent assignment. Stock returned when an order is deleted. Logistic credit and assignment routing. Customer purchase segments. Incentive teams, more than one plan per team, payout PDF. Login page redesign and a tighter layout.
 
-- কাস্টমার স্ট্যাটাস, কুরিয়ার ফোন হিস্ট্রি, ওজন ও ডেলিভারি চার্জ
-- কুরিয়ার ইনবক্স রিড-স্টেট
-- ফুলফিলমেন্ট ওয়্যারহাউস
-- কুরিয়ারে পাঠানোর ব্যর্থতা আলাদা করে রাখা
-- ক্লায়েন্ট IP ও সিকিউরিটি ব্লক (নম্বর/IP ব্লক করে অর্ডার আটকানো)
-- অর্ডার এজেন্ট অ্যাসাইন
-- অর্ডার ডিলিটে স্টক ফেরত
-- লজিস্টিক ক্রেডিট ও অ্যাসাইনমেন্ট রাউটিং
-- কাস্টমার পারচেজ সেগমেন্ট
-- ইনসেনটিভ: টিম, এক টিমে একাধিক প্ল্যান, PDF
-- লগইন পেজ নতুন করে, লেআউট কমপ্যাক্ট
+### September — HRM (35 migrations)
 
-### সেপ্টেম্বর — HRM পুরো মডিউল
+Attendance devices (ZKTeco ADMS punches), attendance policy, punch correction, soft-deleted punches. Leave with yearly balance, pending days, an activity log, a manager chain, and a public kiosk. Shift templates, roster, employee roster preferences. Payroll periods, org settings, custom allowances, salary structure. Employee profile, photo, email, career events, assets. Staff product purchases deducted from pay. Pay limited to the employment window. Employee self-service. Incomplete orders and how they were resolved. Landing-page attribution, website auto-sync, ingest log.
 
-আগস্ট পর্যন্ত সেলস অপস। সেপ্টেম্বরে একই প্রোডাক্টে এইচআর বসেছে:
+### October — ads, courier accounts, automatic SMS (16 migrations)
 
-- অ্যাটেনডেন্স ডিভাইস (ZKTeco ADMS — মেশিন থেকে পাঞ্চ ঢোকে)
-- অ্যাটেনডেন্স পলিসি, অর্ডার অ্যাক্সেস আলাদা
-- পাঞ্চ কারেকশন রিকোয়েস্ট, পাঞ্চ সফট-ডিলিট
-- লিভ: বছরভিত্তিক ব্যালেন্স, পেন্ডিং দিন, অ্যাক্টিভিটি লগ, ম্যানেজার চেইন, কিওস্ক
-- শিফট টেমপ্লেট, রোস্টার, এমপ্লয়ির নিজের রোস্টার পছন্দ
-- পে-রোল: পিরিয়ড, অর্গ সেটিংস, কাস্টম অ্যালাউন্স, স্যালারি স্ট্রাকচার
-- এমপ্লয়ি প্রোফাইল, ছবি, ইমেইল, ক্যারিয়ার ইভেন্ট, অ্যাসেট
-- স্টাফ প্রোডাক্ট পারচেজ (বেতন থেকে কাটা)
-- চাকরির উইন্ডো অনুযায়ী বেতন
-- এমপ্লয়ি সেলফ-সার্ভিস (নিজের অ্যাটেনডেন্স, লিভ, পে-স্লিপ)
-- ইনকমপ্লিট অর্ডার ও সেগুলো কীভাবে রিজলভ হয়েছে
-- ওয়েবসাইট অর্ডারে ল্যান্ডিং অ্যাট্রিবিউশন, অটো-সিঙ্ক, ইনজেস্ট লগ
+Meta Ads (location, Conversions API, USD to BDT, audience), TikTok Ads, Google Ads. Courier status placement, Carrybee “returned to merchant”, Pathao courier invoice. A role that sees only orders assigned to that user. Status-based routing rules. SMS follow-up rules and a send log. Late-attendance SMS. Dashboard completion.
 
-### অক্টোবর — অ্যাডস, কুরিয়ার হিসাব, অটো SMS
+### 1–8 November (5 migrations)
 
-- Meta Ads: অ্যাকাউন্ট, লোকেশন, Conversions API, ডলার-থেকে-টাকা রেট, অডিয়েন্স
-- TikTok Ads ও Google Ads — ক্যাম্পেইন, অ্যাড গ্রুপ, অ্যাড, রিয়েল সেলস স্ক্রিন
-- কুরিয়ার স্ট্যাটাস কোথায় বসবে (placement), Carrybee “returned to merchant”
-- Pathao কুরিয়ার ইনভয়েস
-- রোল অনুযায়ী শুধু নিজের অ্যাসাইন করা অর্ডার
-- স্ট্যাটাসভিত্তিক রাউটিং রুল
-- SMS ফলোআপ রুল ও সেন্ড লগ
-- লেট অ্যাটেনডেন্সে অটো SMS
-- ড্যাশবোর্ড কমপ্লিট
-
-### নভেম্বর (১–৮)
-
-- পে-রোল সাইকেল কোন দিন থেকে শুরু
-- স্যালারি প্রোফাইলে কর্মদিবস অর্গ রুল অনুসরণ করবে কি না
-- পে আইটেম ও স্যালারি শিট
-- পে-রোল কন্ট্রোল ও স্টাফ লোন (কিস্তি বেতন থেকে)
-- রাউটিংয়ে নিষ্ক্রিয় মেম্বারকে অর্ডার না দেওয়া
+Payroll cycle start day. Salary profile working-days rule. Pay items and the salary sheet. Payroll controls and staff loans. Routing that skips disabled members.
 
 ---
 
-## ৪. বড় টেকনিক্যাল অংশ
+## 4. How the main systems work
 
-### ৪.১ নিরাপত্তা ও লগইন
+### 4.1 Sign-in and tenant scope
 
-লগইন শুধু পাসওয়ার্ড নয়। API-তে আছে: লগইন, ডিভাইস ভেরিফাই, সেশন, ফরগট-পাসওয়ার্ড (কোড পাঠানো, রিসেন্ড, ভেরিফাই, রিসেট), পাসওয়ার্ড বদল, OTP ইনবক্স। নতুন ডিভাইসে OTP লাগে। বিশ্বস্ত ডিভাইস আলাদা টেবিলে থাকে (`TrustedDevice`, `OtpChallenge`)।
+Login is password plus a device check. The auth API covers login, device verification, session, forgot-password (send, resend, verify, reset), password change, and an OTP inbox. A new device requires OTP. Trusted devices and OTP challenges are their own tables (`TrustedDevice`, `OtpChallenge`).
 
-রোল কাস্টম। পারমিশন প্রিসেট আছে। অর্ডার ইনবক্সে “Pending” ও “Call confirm” একই অ্যাক্সেস নিয়ম মেনে চলে। কোনো রোল শুধু নিজের অ্যাসাইন করা অর্ডার দেখে।
+Roles are custom, with permission presets. Pending and Call confirm share one inbox access rule. A role can be limited to orders assigned to that user.
 
-কুরিয়ার, SMS, ওয়েবসাইট, Meta, TikTok, Google-এর কী ডাটাবেসে প্লেইন টেক্সটে থাকে না। `credentials-crypto.util.ts` সেগুলো **AES-256-GCM** দিয়ে এনক্রিপ্ট করে (`v1.` প্রিফিক্স, আলাদা IV ও অথ ট্যাগ)। স্ক্রিনে কী মাস্ক করা দেখায়।
+Courier, SMS, website, Meta, TikTok, and Google secrets are not stored in plain text. `credentials-crypto.util.ts` encrypts them with **AES-256-GCM** (a `v1.` prefix, a unique IV, and an auth tag). Screens show a masked value. A security block can stop a phone number or an IP from creating an order.
 
-সিকিউরিটি ব্লক দিয়ে নম্বর বা IP আটকানো যায়, যাতে ওই সোর্স থেকে অর্ডার না ঢোকে।
+```mermaid
+sequenceDiagram
+    participant Staff
+    participant Web
+    participant API
+    participant DB
+    Staff->>Web: Email and password
+    Web->>API: POST /auth/login
+    API->>DB: User, role, trusted device
+    alt New device
+        API-->>Staff: OTP challenge
+        Staff->>API: POST /auth/verify-device
+    end
+    API-->>Web: Session
+    Web->>API: CRM request
+    API->>API: Tenant middleware sets organization
+    API->>DB: Query filtered by organizationId
+```
 
-### ৪.২ অর্ডার — এক পথ দিয়ে স্ট্যাটাস
+### 4.2 Orders — one path for a status change
 
-অর্ডার স্ট্যাটাস বদলালে শুধু একটা ফিল্ড আপডেট হয় না। `orders.service.ts`-এর `updateStatus` (ফাইলটি ৬,৬১২ লাইন) স্টক কাটা বা ফেরত, অ্যাক্টিভিটি লগ, কুরিয়ার ও SMS-এর সাইড ইফেক্ট একসাথে করে। অর্ডার ডিলিট হলে স্টক আবার ঢোকে — সেটার আলাদা মাইগ্রেশন ও টেস্ট আছে (`orders-restock`)।
+Changing a status does not update a single column and stop. `updateStatus` in `orders.service.ts` applies the stock cut or restock, writes an activity row, and runs courier and SMS side effects on that same path. Deleting an order puts stock back. That behaviour has its own migration and a spec (`orders-restock`).
 
-প্রতিষ্ঠান নিজে স্ট্যাটাস ও কিউ বানাতে পারে (`OrgOrderStatus`, `OrgOrderQueue`)। রাউটিং কনফিগ বলে নতুন অর্ডার কোন এজেন্টের কাছে যাবে, কোন স্ট্যাটাসে কী হবে, এবং নিষ্ক্রিয় মেম্বারকে বাদ দেবে।
+Each organization defines its own statuses and queues (`OrgOrderStatus`, `OrgOrderQueue`). Routing config decides which agent receives a new order, what a status change should trigger, and that a disabled member is skipped.
 
-অর্ডারে পেমেন্ট রো আছে (COD/লেজার)। “পেইড” দেখানোর জন্য নকল ফ্ল্যাগ নয় — `OrderPayment` টেবিল।
+Payments are ledger rows (`OrderPayment`), including COD. A paid flag with no row is not how the live path records money.
 
-ফেইলড অর্ডার আলাদা। ইনকমপ্লিট অর্ডার ধরা হয়, পরে লিড বা ফুল অর্ডারে রিজলভ হলে `resolved via` সেভ হয়। ওয়েবসাইট (Woo-স্টাইল) থেকে অর্ডার ঢোকার সময় ম্যাপিং, রেট লিমিট, ইনজেস্ট লগ থাকে। ভুল পেলোড পুরো সিস্টেম ভেঙে দেয় না — লগ থাকে, অর্ডার আলাদা কিউতে যায়।
+Failed orders sit apart from the main queue. Incomplete website checkouts are stored, and the field `resolved via` records whether they became a lead or a full order. Website ingest maps the payload, rate-limits the caller, and writes `WebsiteIngestLog`. A bad payload is logged and does not take down the API. Landing-page attribution is saved on the order so ad spend can be compared with Laam sales later.
 
-ল্যান্ডিং পেজ অ্যাট্রিবিউশন অর্ডারে সেভ হয়, যাতে পরে অ্যাডের সাথে বিক্রি মেলানো যায়।
+```mermaid
+flowchart TD
+    A["Status change request"] --> B{"Permission and org scope"}
+    B --> C["updateStatus"]
+    C --> D["Write order status"]
+    C --> E["Cut or restock inventory"]
+    C --> F["Append OrderActivity"]
+    C --> G{"Side effects"}
+    G --> H["Courier book or sync"]
+    G --> I["SMS template or follow-up"]
+    G --> J["Meta Conversions API event"]
+    D --> K["Queue and agent routing"]
+```
 
-### ৪.৩ কুরিয়ার
+### 4.3 Courier
 
-Pathao ও Carrybee দুটোই আলাদা সার্ভিস: বুক, স্ট্যাটাস সিঙ্ক, লোকেশন। বাল্ক বুক আর একক বুক একই পথ ব্যবহার করে, যাতে এক জায়গায় নিয়ম ভাঙে না।
+Pathao and Carrybee each have a book path and a status sync. A bulk book calls the same book path as a single order.
 
-স্ট্যাটাস ম্যাপ (`CourierStatusMap`) কুরিয়ারের স্ট্যাটাসকে Laam-এর স্ট্যাটাসে অনুবাদ করে। Carrybee-এর “returned to merchant” আলাদা করে বাঁধা। Pathao ইনভয়েস আলাদা মাইগ্রেশন। কুরিয়ারে পাঠানো ব্যর্থ হলে অর্ডারে সেই ব্যর্থতা সেভ হয়, ইনবক্সে হাইলাইট হয়। ফোন নম্বরের আগের কুরিয়ার ইতিহাস দেখা যায় (`CourierPhoneHistory`) — একই নম্বরে আগে ডেলিভারি হয়েছে কি রিটার্ন, সেটা অর্ডার নেওয়ার সময় দরকার।
+`CourierStatusMap` translates the courier’s status into a Laam status. Carrybee’s “returned to merchant” is mapped on its own. Pathao invoices have a separate migration. A failed submit is stored on the order and highlighted in the inbox. `CourierPhoneHistory` shows whether that phone number was delivered or returned before, which the team uses while confirming an order.
 
-### ৪.৪ ইনভেন্টরি ও অ্যাকাউন্ট
+```mermaid
+flowchart LR
+    Order["Order ready to ship"] --> Book["Book path"]
+    Book --> Pathao["Pathao"]
+    Book --> Carrybee["Carrybee"]
+    Pathao --> Sync["Status sync"]
+    Carrybee --> Sync
+    Sync --> Map["CourierStatusMap"]
+    Map --> Laam["Laam order status"]
+    Book --> Fail["Submit failure saved on the order"]
+```
 
-প্রোডাক্ট, ভ্যারিয়েন্ট, ব্র্যান্ড, ক্যাটাগরি, ইউনিট ও ইউনিট কনভার্সন, ওয়্যারহাউস, লট, স্টক লেভেল, স্টক মুভমেন্ট। পারচেজ পুরো বা আংশিক রিসিভ। পারচেজ রিটার্ন। প্রোডাকশন ব্যাচ ও মিক্সার রেসিপি, ব্যাচ বাতিলের ফিল্ড।
+### 4.4 Inventory and accounts
 
-সাপ্লায়ার কন্টাক্টের সাথে যুক্ত। অ্যাকাউন্টিংয়ে অ্যাকাউন্ট, জার্নাল এন্ট্রি, জার্নাল লাইন। রিপোর্টে মার্কেটিং স্পেন্ড ও পারফরম্যান্স টার্গেট।
+Products, variants, brands, categories, units and unit conversions, warehouses, lots, stock levels, and stock movements. A purchase can be received in full or in part. Purchase returns, production batches, and mixer recipes are in the schema, including fields to void a batch.
 
-ক্যাটালগ ও ইনভেন্টরির জন্য আলাদা API টেস্ট এবং Playwright স্পেক আছে (লাইফসাইকেল, ফেজ ২, অ্যাডভান্সড, রিপোর্ট)।
+Suppliers link to contacts. Accounting has accounts, journal entries, and journal lines. Reports include marketing spend and performance targets. Catalog and inventory have API specs and Playwright specs (lifecycle, later phases, reports).
 
-### ৪.৫ ইনসেনটিভ
+### 4.5 Incentive
 
-টিম, প্ল্যান, স্ল্যাব, অ্যাসাইনমেন্ট, ম্যানুয়াল অ্যাকচুয়াল, পিরিয়ড রান, পেআউট লাইন। অ্যাটেনডেন্স, সার্ভে, চ্যানেল লগ, স্পেশাল বোনাস। এক টিমে একাধিক প্ল্যান। হিসাবের ইউনিক কী যাতে এক পিরিয়ডে ডবল পেআউট না হয়। ক্যালকুলেশনের ইউনিট টেস্ট আছে (`incentive-calc`)।
+Teams, plans, slabs, assignments, manual actuals, period runs, and payout lines. Attendance, survey, and channel logs, plus special bonuses. One team can hold more than one plan. Unique keys on a period stop a double payout. The calculation has a unit spec (`incentive-calc`).
 
-### ৪.৬ HR, অ্যাটেনডেন্স, পে-রোল
+### 4.6 HR, attendance, and payroll
 
-এই অংশ সেপ্টেম্বর–নভেম্বরে সবচেয়ে ঘন।
+This block is the September-to-November build.
 
-অ্যাটেনডেন্স মেশিন `iclock` এন্ডপয়েন্টে পাঞ্চ পাঠায় (ZKTeco ADMS)। পাঞ্চ সফট-ডিলিট হয়, কারেকশন রিকোয়েস্ট দিয়ে ভুল পাঞ্চ ঠিক হয়। লেট হলে SMS যেতে পারে (`AttendanceLateSms`)।
+The attendance machine posts punches to the `iclock` endpoint (ZKTeco ADMS). A punch can be soft-deleted. A correction request fixes a wrong punch. A late arrival can send SMS (`AttendanceLateSms`).
 
-লিভ ব্যালেন্স বছর অনুযায়ী। ম্যানেজার চেইন দিয়ে অনুমোদন। পাবলিক কিওস্ক আছে (`/leave-kiosk/[slug]`) — লগইন ছাড়া নির্দিষ্ট লিংকে আবেদন।
+Leave balance is kept per year. Approval follows a manager chain. The public kiosk is `/leave-kiosk/[slug]`: a fixed link, no staff login.
 
-রোস্টার শিফট টেমপ্লেট থেকে অ্যাসাইন হয়। এমপ্লয়ি নিজের পছন্দ জমা দিতে পারে।
+Roster assignments come from shift templates. An employee can submit roster preferences.
 
-পে-রোল একটা মাসিক (বা সাইকেল) রান: `draft → approved → paid`। গ্রস, ডিডাকশন, ইনসেনটিভ, নেট আলাদা টোটাল। স্যালারি প্রোফাইলে বেসিক, গ্রস, পার্সেন্ট, অ্যালাউন্স JSON, লেট পেনাল্টি, ইফেক্টিভ ডেট। সাইকেলের শুরুর দিন অর্গ সেটিংস। পে আইটেম ইমপোর্ট করে স্যালারি শিটে বসে। স্টাফ লোনের কিস্তি পে-রোল থেকে কাটে, নগদ পরিশোধ আলাদা সোর্স। স্টাফ যে পণ্য কিনেছে সেই টাকাও বেতন থেকে যায়। চাকরিতে যোগ বা ছাড়ের তারিখের বাইরে দিন ধরা হয় না।
+A payroll run moves `draft → approved → paid`. Gross, deductions, incentive, and net are stored as separate totals. A salary profile holds basic, gross, a basic percent, allowances as JSON, a late penalty, and an effective date. The organization sets the cycle start day. Pay items import onto the salary sheet. A staff loan installment is deducted on the payroll run; a cash repayment is a separate source. A product the employee bought is deducted the same way. Days outside the join and exit dates are not paid. Self-service shows the employee their own attendance, roster, leave, and payslip. A profile change is a request row, not a silent edit.
 
-সেলফ-সার্ভিসে এমপ্লয়ি নিজের অ্যাটেনডেন্স, রোস্টার, লিভ, পে-স্লিপ দেখে। প্রোফাইল বদলের রিকোয়েস্ট আলাদা টেবিল।
+```mermaid
+stateDiagram-v2
+    [*] --> draft
+    draft --> draft: Recalculate salary sheet
+    draft --> approved: HR approves
+    approved --> paid: Salary paid
+    paid --> [*]
+```
 
-### ৪.৭ অ্যাডস
+On calculate, the sheet pulls the salary profile, attendance (late and absence), approved leave, staff product purchases, loan installments, imported incentive, and extra pay items.
 
-তিনটা প্ল্যাটফর্মের নিজস্ব সার্ভিস ও সিঙ্ক:
+### 4.7 Ads
 
-- **Meta** — ক্যাম্পেইন, অ্যাড সেট, অ্যাড, লোকেশন, অডিয়েন্স, USD→BDT, সার্ভার-সাইড Conversions API (অর্ডার হলে Meta-কে ইভেন্ট)
-- **TikTok** — ক্যাম্পেইন, অ্যাড গ্রুপ, অ্যাড, রিয়েল সেলস
-- **Google** — একই কাঠামো
+Each network has its own service and sync job.
 
-ক্রিডেনশিয়াল এনক্রিপ্টেড। স্ক্রিন সেটিংসে ইন্টিগ্রেশন, আর অ্যাডস মেনুতে রিপোর্ট। রিয়েল সেলস পেজে অ্যাড স্পেন্ডের পাশে Laam-এর বিক্রি মেলানোর জায়গা।
+- **Meta** — campaigns, ad sets, ads, location, audience, a USD to BDT rate, and a server-side Conversions API event when an order converts.
+- **TikTok** — campaigns, ad groups, ads, and a real-sales screen.
+- **Google** — the same structure: campaigns, ad groups, ads, real sales.
 
-### ৪.৮ ওয়েবসাইট অর্ডার
+Credentials are encrypted. Settings hold the connection. The ads menu holds the reports. The real-sales screens place Laam orders next to ad spend.
 
-`WebsiteStore` প্রতি সাইটের ক্রেডেনশিয়াল রাখে। ইনজেস্টে রেট লিমিট ও সিকিউরিটি চেক আছে (টেস্ট: `website-ingest-rate-limit`, `website-ingest-security`)। অটো-সিঙ্ক ইউটিল আলাদা। কোন পেলোড ঢুকল সেটার লগ `WebsiteIngestLog`। ম্যাপিং টেস্টে ঠিকানা থেকে জেলা বের করা (`address-location`) কভার করা।
+### 4.8 Website orders
+
+`WebsiteStore` keeps each site’s credentials, encrypted. Ingest applies a rate limit and a security check (specs: `website-ingest-rate-limit`, `website-ingest-security`). Auto-sync is a separate utility. Every attempt is an `WebsiteIngestLog` row. Mapping specs cover pulling a district out of a free-text address (`address-location`).
+
+```mermaid
+flowchart TD
+    Woo["Website checkout"] --> Ingest["Ingest endpoint"]
+    Ingest --> Limit{"Rate limit and secret"}
+    Limit -->|Rejected| LogOnly["Ingest log only"]
+    Limit -->|Accepted| Map["Map phone, address, items"]
+    Map --> Dup{"Already in Laam?"}
+    Dup -->|Yes| LogDup["Log as duplicate"]
+    Dup -->|No| Order["Create order in the org"]
+    Order --> Attr["Save landing attribution"]
+```
 
 ---
 
-## ৫. টেস্ট ও মান
+## 5. Tests
 
-৬৪টা API স্পেক শুধু নামের খোলস নয়। যেসব জায়গায় টাকা বা স্টক ভুল হলে ব্যবসা ক্ষতিগ্রস্ত হয়, সেখানে টেস্ট আছে:
+The 64 API specs sit on the paths where a mistake moves stock or money:
 
-- অর্ডার স্ট্যাটাস রাউটিং, রিস্টক, রিকভার্ড ফিল্টার, এজেন্ট সামারি
-- Pathao ও Carrybee সিঙ্ক, কুরিয়ার বুক এরর
-- পে-রোল ক্যালকুলেশন, সাইকেল, পে আইটেম, লোন
-- অ্যাটেনডেন্স ডেইলি রুল, লেট SMS, রোস্টার টেমপ্লেট
-- Meta অ্যাডস ইউটিল, ইনসেনটিভ ক্যালক
-- ওয়েবসাইট ইনজেস্ট সিকিউরিটি ও রেট লিমিট
-- ইনভেন্টরি অপস, অ্যাকাউন্টিং, বিলিং, রিপোর্ট
+- Order status routing, restock, recovered filter, agent summary
+- Pathao and Carrybee sync, courier book errors
+- Payroll calculation, pay cycle, pay items, loans
+- Attendance day rules, late SMS, roster templates
+- Meta ads utilities, incentive calculation
+- Website ingest security and rate limit
+- Inventory operations, accounting, billing, reports
 
-ব্রাউজার টেস্ট (Playwright): ইনভেন্টরির কয়েকটা ফেজ, হোল্ড ফ্লো, ইনসেনটিভ হাব, অ্যাটেনডেন্স, লিভ, রোস্টার, UI স্মোক।
+Playwright covers inventory phases, the hold flow, the incentive hub, attendance, leave, roster, and a UI smoke pass.
 
-পেলোড Zod দিয়ে ভ্যালিডেট হয়, ওয়েব ও API শেয়ার্ড প্যাকেজ `@laam/types` ব্যবহার করে। ভুল ডেটা ডাটাবেসে ঢোকার আগেই ফেরত যায়।
+Payloads are validated with Zod through `@laam/types`, so the browser and the API reject the same bad body.
 
 ---
 
-## ৬. সারাংশ
+## 6. Closing
 
-২৫ জুন একটা খালি মনোরেপো ছিল। ৮ নভেম্বর নাগাদ সেটা একটা চালু অপারেশন সিস্টেম:
+On 25 June the repository was a monorepo shell. By 8 November it was an operations system with eight working areas:
 
-১. অর্ডার নেওয়া, স্ট্যাটাস, স্টক, পেমেন্ট, কিউ, এজেন্ট রাউটিং  
-২. Pathao ও Carrybee-তে বুক ও স্ট্যাটাস সিঙ্ক, ইনভয়েস, ফোন হিস্ট্রি  
-৩. SMS টেমপ্লেট, ফলোআপ, লেট অ্যাটেনডেন্স SMS  
-৪. ইনভেন্টরি, পারচেজ, প্রোডাকশন, অ্যাকাউন্টিং  
-৫. কাস্টমার, লিড, ফলোআপ, ইনসেনটিভ  
-৬. পুরো HR — মেশিন পাঞ্চ, লিভ, রোস্টার, পে-রোল, লোন, সেলফ-সার্ভিস  
-৭. Meta, TikTok, Google অ্যাডস এবং ওয়েবসাইট থেকে অর্ডার  
-৮. মাল্টি-টেন্যান্ট, রোল, OTP, এনক্রিপ্টেড ক্রেডেনশিয়াল  
+1. Orders, statuses, stock, payments, queues, and agent routing  
+2. Pathao and Carrybee booking, status sync, invoices, and phone history  
+3. SMS templates, follow-up, and late-attendance SMS  
+4. Inventory, purchasing, production, and accounting  
+5. Customers, leads, follow-ups, and incentive  
+6. HR: machine punches, leave, roster, payroll, loans, and self-service  
+7. Meta, TikTok, and Google ads, plus website order ingest  
+8. Multi-tenant isolation, roles, OTP, and encrypted credentials  
 
-১০৫টা মাইগ্রেশন এই ক্রম নিজেই বলে দেয় কাজ এক দিনে জমা হয়নি। জুলাইয়ে অর্ডার ও কুরিয়ার, আগস্টে রাউটিং ও ইনসেনটিভ, সেপ্টেম্বরে HR, অক্টোবরে অ্যাডস ও অটো SMS, নভেম্বরে পে-রোলের হিসাব বন্ধ করা। প্রতিটা ধাপের তারিখ রিপোজিটরিতে আছে।
+The 105 migrations are in order: July for orders and courier, August for routing and incentive, September for HR, October for ads and automatic SMS, November for closing the payroll figures. Each step is dated in the repository.
