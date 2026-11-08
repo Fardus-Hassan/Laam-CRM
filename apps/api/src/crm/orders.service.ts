@@ -119,7 +119,18 @@ type RoutingOverrideInput = {
   mode?: AssignmentMode;
   teamIds?: string[];
   assigneeUserId?: string;
+  disabledUserIds?: string[];
 };
+
+/** Drop members turned off on Assignment routing. Empty disabled list = all eligible. */
+export function excludeDisabledMembers<T extends { id: string }>(
+  pool: T[],
+  disabledUserIds: string[] | undefined,
+): T[] {
+  if (!disabledUserIds?.length) return pool;
+  const disabled = new Set(disabledUserIds);
+  return pool.filter((member) => !disabled.has(member.id));
+}
 
 export type OrderListFilterQuery = Partial<OrderListQuery> & {
   dateFrom?: string;
@@ -628,11 +639,13 @@ export class OrdersService {
         mode: this.normalizeRoutingMode(cfg.orderMode),
         teamIds: cfg.orderTeamIds ?? [],
         assigneeUserId: cfg.orderAssigneeUserId ?? undefined,
+        disabledUserIds: cfg.orderDisabledUserIds ?? [],
       },
       courierRouting: {
         mode: this.normalizeRoutingMode(cfg.courierMode),
         teamIds: cfg.courierTeamIds ?? [],
         assigneeUserId: cfg.courierAssigneeUserId ?? undefined,
+        disabledUserIds: cfg.courierDisabledUserIds ?? [],
       },
     };
   }
@@ -666,6 +679,7 @@ export class OrdersService {
       teamIds: string[],
       userId: string | null | undefined,
       label: string,
+      disabledUserIds: string[] = [],
     ) => {
       if (!userId) return null;
       const user = await this.prisma.user.findFirst({
@@ -682,18 +696,62 @@ export class OrdersService {
           `${label} assignee must be a member of selected team(s)`,
         );
       }
+      if (disabledUserIds.includes(user.id)) {
+        throw new BadRequestException(
+          `${label} assignee is turned off in the team pool — turn them on or pick someone else`,
+        );
+      }
       return user.id;
     };
+
+    const normalizeDisabled = async (
+      teamIds: string[],
+      raw: string[] | undefined,
+      label: string,
+      mode: AssignmentMode,
+    ) => {
+      const requested = this.normalizeTeamIds(raw);
+      if (!requested.length) return [] as string[];
+      if (!teamIds.length) {
+        throw new BadRequestException(
+          `Select team(s) before turning members off for ${label}`,
+        );
+      }
+      const pool = await this.resolveTeamMemberPool(organizationId, teamIds);
+      const poolIds = new Set(pool.map((m) => m.id));
+      const disabled = requested.filter((id) => poolIds.has(id));
+      if (mode === 'auto_split' && pool.length > 0 && disabled.length >= pool.length) {
+        throw new BadRequestException(
+          `Keep at least one member on for ${label} auto split`,
+        );
+      }
+      return disabled;
+    };
+
+    const orderDisabledUserIds = await normalizeDisabled(
+      nextOrderTeams,
+      input.orderRouting?.disabledUserIds ?? current.orderDisabledUserIds,
+      'order routing',
+      nextOrderMode,
+    );
+    const courierDisabledUserIds = await normalizeDisabled(
+      nextCourierTeams,
+      input.courierRouting?.disabledUserIds ?? current.courierDisabledUserIds,
+      'courier routing',
+      nextCourierMode,
+    );
 
     const orderAssigneeUserId = await validateMember(
       nextOrderTeams,
       input.orderRouting?.assigneeUserId ?? current.orderAssigneeUserId,
       'Order routing',
+      orderDisabledUserIds,
     );
     const courierAssigneeUserId = await validateMember(
       nextCourierTeams,
       input.courierRouting?.assigneeUserId ?? current.courierAssigneeUserId,
       'Courier routing',
+      courierDisabledUserIds,
     );
 
     let statusRules: OrgStatusRoutingRule[] | undefined;
@@ -717,9 +775,15 @@ export class OrdersService {
             `Select at least one team for ${status} auto split`,
           );
         }
+        const disabledUserIds = await normalizeDisabled(
+          teamIds,
+          rule.disabledUserIds,
+          status,
+          mode,
+        );
         const assigneeUserId =
           mode === 'specific_member'
-            ? await validateMember(teamIds, rule.assigneeUserId, status)
+            ? await validateMember(teamIds, rule.assigneeUserId, status, disabledUserIds)
             : null;
         if (mode === 'specific_member' && !assigneeUserId) {
           throw new BadRequestException(`Select a member for ${status}`);
@@ -728,6 +792,7 @@ export class OrdersService {
           status,
           mode,
           teamIds,
+          disabledUserIds,
           ...(assigneeUserId ? { assigneeUserId } : {}),
         });
       }
@@ -740,9 +805,11 @@ export class OrdersService {
         orderMode: nextOrderMode,
         orderTeamIds: nextOrderTeams,
         orderAssigneeUserId,
+        orderDisabledUserIds,
         courierMode: nextCourierMode,
         courierTeamIds: nextCourierTeams,
         courierAssigneeUserId,
+        courierDisabledUserIds,
       },
     });
     return this.getRoutingConfig(organizationId);
@@ -768,10 +835,21 @@ export class OrdersService {
     );
     const explicitUserId =
       override?.assigneeUserId?.trim() || configuredUserId || null;
+    const configuredDisabled =
+      scope === 'order'
+        ? (cfg.orderDisabledUserIds ?? [])
+        : (cfg.courierDisabledUserIds ?? []);
+    const disabledUserIds = this.normalizeTeamIds(
+      override?.disabledUserIds ?? configuredDisabled,
+    );
 
-    const pool = await this.resolveTeamMemberPool(organizationId, teamIds);
+    const pool = excludeDisabledMembers(
+      await this.resolveTeamMemberPool(organizationId, teamIds),
+      disabledUserIds,
+    );
     if (mode === 'specific_member') {
       if (!explicitUserId) return null;
+      if (disabledUserIds.includes(explicitUserId)) return null;
       const match = pool.find((u) => u.id === explicitUserId);
       if (match) return { userId: match.id, userName: match.name };
       const user = await this.prisma.user.findFirst({
@@ -808,6 +886,7 @@ export class OrdersService {
         mode: rule.mode,
         teamIds: rule.teamIds,
         assigneeUserId: rule.assigneeUserId,
+        disabledUserIds: rule.disabledUserIds,
       },
       undefined,
       [status],

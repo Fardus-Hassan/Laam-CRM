@@ -945,6 +945,12 @@ export const orgRoutingRuleSchema = z.object({
   mode: orgRoutingModeSchema,
   teamIds: z.array(z.string()),
   assigneeUserId: z.string().optional(),
+  /**
+   * Members in the selected team(s) who must not receive auto-split orders.
+   * Empty = everyone in the pool is eligible. Specific-member mode still uses
+   * assigneeUserId; keep that person out of this list.
+   */
+  disabledUserIds: z.array(z.string()).default([]),
 });
 export type OrgRoutingRule = z.infer<typeof orgRoutingRuleSchema>;
 

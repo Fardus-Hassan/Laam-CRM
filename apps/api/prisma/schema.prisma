@@ -732,10 +732,14 @@ model OrgRoutingConfig {
   orderMode          String       @default("auto_split")
   orderTeamIds       String[]     @default([])
   orderAssigneeUserId String?
+  /// Active team members excluded from sales auto-split (empty = all eligible).
+  orderDisabledUserIds String[]   @default([])
   courierMode        String       @default("auto_split")
   courierTeamIds     String[]     @default([])
   courierAssigneeUserId String?
-  /// Per-status agent routing: [{ status, mode, teamIds, assigneeUserId? }]
+  /// Active team members excluded from logistic auto-split (empty = all eligible).
+  courierDisabledUserIds String[] @default([])
+  /// Per-status agent routing: [{ status, mode, teamIds, assigneeUserId?, disabledUserIds? }]
   statusRules        Json         @default("[]")
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
