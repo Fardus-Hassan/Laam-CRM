@@ -237,36 +237,38 @@ export function HrAttendancePage() {
     [employeeId, teamId, customRoleId],
   );
 
-  const refreshCore = React.useCallback(async () => {
+  const todayYmd = todayInTimeZone(ATTENDANCE_TIMEZONE);
+  const isBoardToday = boardDate === todayYmd;
+
+  /** Month cards — heavy; does not block the day board. */
+  const refreshMonthSummary = React.useCallback(async () => {
     setLoading(true);
     const { from, to } = monthRange(yearMonth);
     try {
-      const results = await Promise.allSettled([
-        attendanceApi.summary(from, to, scopeFilters),
-        attendanceApi.listCorrectionRequests(),
-        attendanceApi.todayAlerts(),
-        canCorrect
-          ? attendanceApi.listPunches({ limit: 30, manualOnly: true })
-          : Promise.resolve([] as AttendancePunch[]),
-      ]);
-      const [sumR, corrR, alertsR, manualR] = results;
-      if (sumR.status === 'fulfilled') setSummary(sumR.value);
-      if (corrR.status === 'fulfilled') setCorrections(corrR.value);
-      if (alertsR.status === 'fulfilled') setAlerts(alertsR.value);
-      if (manualR.status === 'fulfilled') setManualPunches(manualR.value);
-
-      const firstError = results.find((r) => r.status === 'rejected');
-      if (firstError && firstError.status === 'rejected') {
-        toast.error(
-          firstError.reason instanceof Error
-            ? firstError.reason.message
-            : 'Failed to load attendance',
-        );
-      }
+      setSummary(await attendanceApi.summary(from, to, scopeFilters));
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Failed to load summary',
+      );
     } finally {
       setLoading(false);
     }
-  }, [yearMonth, scopeFilters, canCorrect]);
+  }, [yearMonth, scopeFilters]);
+
+  /** Side panels — after first paint so Day view can show first. */
+  const refreshSidePanels = React.useCallback(async () => {
+    const results = await Promise.allSettled([
+      attendanceApi.listCorrectionRequests(),
+      attendanceApi.todayAlerts(),
+      canCorrect
+        ? attendanceApi.listPunches({ limit: 30, manualOnly: true })
+        : Promise.resolve([] as AttendancePunch[]),
+    ]);
+    const [corrR, alertsR, manualR] = results;
+    if (corrR.status === 'fulfilled') setCorrections(corrR.value);
+    if (alertsR.status === 'fulfilled') setAlerts(alertsR.value);
+    if (manualR.status === 'fulfilled') setManualPunches(manualR.value);
+  }, [canCorrect]);
 
   const refreshMonthRows = React.useCallback(async () => {
     setMonthLoading(true);
@@ -304,6 +306,8 @@ export function HrAttendancePage() {
   const refreshTodayRows = React.useCallback(async () => {
     setTodayLoading(true);
     try {
+      const boardIsToday = boardDate === todayInTimeZone(ATTENDANCE_TIMEZONE);
+      // Today: day counts come from alerts (same compute). Other dates: one summary call.
       const [paged, daySum] = await Promise.all([
         attendanceApi.listDailyPaged({
           from: boardDate,
@@ -315,7 +319,9 @@ export function HrAttendancePage() {
           pageSize: todayPageSize,
           sortDir: 'asc',
         }),
-        attendanceApi.summary(boardDate, boardDate, scopeFilters),
+        boardIsToday
+          ? Promise.resolve(null)
+          : attendanceApi.summary(boardDate, boardDate, scopeFilters),
       ]);
       setTodayRows(paged.items);
       setTodayTotal(paged.total);
@@ -338,20 +344,45 @@ export function HrAttendancePage() {
   ]);
 
   const refresh = React.useCallback(async () => {
-    await Promise.all([refreshCore(), refreshMonthRows(), refreshTodayRows()]);
-  }, [refreshCore, refreshMonthRows, refreshTodayRows]);
+    const jobs: Array<Promise<unknown>> = [
+      refreshMonthSummary(),
+      refreshSidePanels(),
+      refreshTodayRows(),
+    ];
+    if (logView === 'month') jobs.push(refreshMonthRows());
+    await Promise.all(jobs);
+  }, [
+    logView,
+    refreshMonthSummary,
+    refreshSidePanels,
+    refreshTodayRows,
+    refreshMonthRows,
+  ]);
 
-  React.useEffect(() => {
-    void refreshCore();
-  }, [refreshCore]);
-
-  React.useEffect(() => {
-    void refreshMonthRows();
-  }, [refreshMonthRows]);
-
+  // Fast path first: day board, then side panels, then month summary.
   React.useEffect(() => {
     void refreshTodayRows();
   }, [refreshTodayRows]);
+
+  React.useEffect(() => {
+    const t = window.setTimeout(() => {
+      void refreshSidePanels();
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [refreshSidePanels]);
+
+  React.useEffect(() => {
+    const t = window.setTimeout(() => {
+      void refreshMonthSummary();
+    }, 50);
+    return () => window.clearTimeout(t);
+  }, [refreshMonthSummary]);
+
+  // Month log only when that tab is open (employees × days is expensive).
+  React.useEffect(() => {
+    if (logView !== 'month') return;
+    void refreshMonthRows();
+  }, [logView, refreshMonthRows]);
 
   async function handleExportToday(
     format: TableExportFormat,
@@ -433,6 +464,14 @@ export function HrAttendancePage() {
   }
 
   const daySummaryCounts = React.useMemo(() => {
+    if (isBoardToday && alerts) {
+      return {
+        present: alerts.presentCount ?? alerts.inCount ?? 0,
+        late: alerts.lateCount ?? 0,
+        absent: alerts.absentCount ?? 0,
+        weekend: 0,
+      };
+    }
     if (!daySummary) return undefined;
     return {
       present: daySummary.totalPresent ?? daySummary.presentDays ?? 0,
@@ -440,8 +479,7 @@ export function HrAttendancePage() {
       absent: daySummary.totalAbsent ?? daySummary.absentDays ?? 0,
       weekend: daySummary.weekendDays ?? 0,
     };
-  }, [daySummary]);
-  const isBoardToday = boardDate === todayInTimeZone(ATTENDANCE_TIMEZONE);
+  }, [alerts, daySummary, isBoardToday]);
 
   return (
     <PageShell
@@ -556,149 +594,146 @@ export function HrAttendancePage() {
           </p>
         )}
 
-        {loading ? (
-          <p className="text-sm text-muted-foreground">Loading…</p>
-        ) : (
-          <>
-            <AttendanceSummaryCards summary={summary} />
+        <AttendanceSummaryCards summary={summary} />
+        {loading && !summary ? (
+          <p className="-mt-2 text-xs text-muted-foreground">Updating month summary…</p>
+        ) : null}
 
-            <div
-              className={cn(
-                'grid grid-cols-1 gap-4',
-                canCorrect ? 'lg:grid-cols-2 xl:grid-cols-3' : 'lg:grid-cols-2',
-              )}
-            >
-              <AttendanceTodayAlertsPanel
-                alerts={
-                  alerts ?? {
-                    date: todayInTimeZone(ATTENDANCE_TIMEZONE),
-                    lateCount: 0,
-                    absentCount: 0,
-                    earlyLeaveCount: 0,
-                    total: 0,
-                    badgeCount: 0,
-                    alertWindowOpen: false,
-                    items: [],
-                    expectedCount: 0,
-                    inCount: 0,
-                    presentCount: 0,
-                    onLeaveCount: 0,
-                  }
-                }
-                onOpenToday={() => {
-                  setBoardDate(todayInTimeZone(ATTENDANCE_TIMEZONE));
-                  setLogView('today');
-                }}
-              />
-              <HrCorrectionRequestsCard
-                requests={corrections}
-                reviewingId={reviewingId}
-                canReview={canCorrect}
-                onApprove={handleApprove}
-                onReject={handleReject}
-              />
-              {canCorrect ? (
-                <HrManualPunchesCard
-                  punches={manualPunches}
-                  deletingId={deletingPunchId}
-                  onEdit={(punch) => {
-                    setEditingPunch(punch);
-                    setManualOpen(true);
-                  }}
-                  onDelete={handleUndoManualPunch}
-                  className="lg:col-span-2 xl:col-span-1"
-                />
-              ) : null}
-            </div>
+        <div
+          className={cn(
+            'grid grid-cols-1 gap-4',
+            canCorrect ? 'lg:grid-cols-2 xl:grid-cols-3' : 'lg:grid-cols-2',
+          )}
+        >
+          <AttendanceTodayAlertsPanel
+            alerts={
+              alerts ?? {
+                date: todayYmd,
+                lateCount: 0,
+                absentCount: 0,
+                earlyLeaveCount: 0,
+                total: 0,
+                badgeCount: 0,
+                alertWindowOpen: false,
+                items: [],
+                expectedCount: 0,
+                inCount: 0,
+                presentCount: 0,
+                onLeaveCount: 0,
+              }
+            }
+            onOpenToday={() => {
+              setBoardDate(todayYmd);
+              setLogView('today');
+            }}
+          />
+          <HrCorrectionRequestsCard
+            requests={corrections}
+            reviewingId={reviewingId}
+            canReview={canCorrect}
+            onApprove={handleApprove}
+            onReject={handleReject}
+          />
+          {canCorrect ? (
+            <HrManualPunchesCard
+              punches={manualPunches}
+              deletingId={deletingPunchId}
+              onEdit={(punch) => {
+                setEditingPunch(punch);
+                setManualOpen(true);
+              }}
+              onDelete={handleUndoManualPunch}
+              className="lg:col-span-2 xl:col-span-1"
+            />
+          ) : null}
+        </div>
 
-            <Card className={ORDER_CARD_CLASS}>
-              <CardHeader
-                className={cn(
-                  ORDER_SECTION_HEADER_CLASS,
-                  'flex-row flex-wrap items-center justify-between gap-3',
-                )}
+        <Card className={ORDER_CARD_CLASS}>
+          <CardHeader
+            className={cn(
+              ORDER_SECTION_HEADER_CLASS,
+              'flex-row flex-wrap items-center justify-between gap-3',
+            )}
+          >
+            <CardTitle className="text-sm">
+              {logView === 'month'
+                ? 'Daily log'
+                : isBoardToday
+                  ? 'Today'
+                  : 'Day view'}
+            </CardTitle>
+            <div className="inline-flex rounded-md border border-input p-0.5">
+              <Button
+                type="button"
+                size="sm"
+                variant={logView === 'today' ? 'secondary' : 'ghost'}
+                className="h-7 px-3 text-xs"
+                onClick={() => setLogView('today')}
               >
-                <CardTitle className="text-sm">
-                  {logView === 'month'
-                    ? 'Daily log'
-                    : isBoardToday
-                      ? 'Today'
-                      : 'Day view'}
-                </CardTitle>
-                <div className="inline-flex rounded-md border border-input p-0.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={logView === 'today' ? 'secondary' : 'ghost'}
-                    className="h-7 px-3 text-xs"
-                    onClick={() => setLogView('today')}
-                  >
-                    Day
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={logView === 'month' ? 'secondary' : 'ghost'}
-                    className="h-7 px-3 text-xs"
-                    onClick={() => setLogView('month')}
-                  >
-                    Month log
-                  </Button>
-                </div>
-              </CardHeader>
-              <CardContent className={cn(ORDER_SECTION_BODY_CLASS)}>
-                {logView === 'today' ? (
-                  <AttendanceTodayBoard
-                    mode="server"
-                    rows={todayRows}
-                    total={todayTotal}
-                    page={todayPage}
-                    pageSize={todayPageSize}
-                    search={todaySearch}
-                    onSearchChange={setTodaySearch}
-                    onPageChange={setTodayPage}
-                    onPageSizeChange={(size) => {
-                      setTodayPageSize(clampCrmPageSize(size, 25));
-                      setTodayPage(1);
-                    }}
-                    timezone={ATTENDANCE_TIMEZONE}
-                    showEmployee={!employeeId}
-                    embedded
-                    isLoading={todayLoading}
-                    summaryCounts={daySummaryCounts}
-                    date={boardDate}
-                    onDateChange={setBoardDate}
-                    status={todayStatus}
-                    onStatusChange={setTodayStatus}
-                    onExport={handleExportToday}
-                  />
-                ) : (
-                  <AttendanceDailyTable
-                    mode="server"
-                    rows={rows}
-                    total={rowsTotal}
-                    page={monthPage}
-                    pageSize={monthPageSize}
-                    search={monthSearch}
-                    status={monthStatus}
-                    sortDir={monthSortDir}
-                    onSearchChange={setMonthSearch}
-                    onStatusChange={setMonthStatus}
-                    onPageChange={setMonthPage}
-                    onPageSizeChange={(size) => {
-                      setMonthPageSize(clampCrmPageSize(size, 25));
-                      setMonthPage(1);
-                    }}
-                    onSortDirChange={setMonthSortDir}
-                    showEmployee={!employeeId}
-                    timezone={ATTENDANCE_TIMEZONE}
-                    isLoading={monthLoading}
-                  />
-                )}
-              </CardContent>
-            </Card>
-          </>
-        )}
+                Day
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={logView === 'month' ? 'secondary' : 'ghost'}
+                className="h-7 px-3 text-xs"
+                onClick={() => setLogView('month')}
+              >
+                Month log
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className={cn(ORDER_SECTION_BODY_CLASS)}>
+            {logView === 'today' ? (
+              <AttendanceTodayBoard
+                mode="server"
+                rows={todayRows}
+                total={todayTotal}
+                page={todayPage}
+                pageSize={todayPageSize}
+                search={todaySearch}
+                onSearchChange={setTodaySearch}
+                onPageChange={setTodayPage}
+                onPageSizeChange={(size) => {
+                  setTodayPageSize(clampCrmPageSize(size, 25));
+                  setTodayPage(1);
+                }}
+                timezone={ATTENDANCE_TIMEZONE}
+                showEmployee={!employeeId}
+                embedded
+                isLoading={todayLoading}
+                summaryCounts={daySummaryCounts}
+                date={boardDate}
+                onDateChange={setBoardDate}
+                status={todayStatus}
+                onStatusChange={setTodayStatus}
+                onExport={handleExportToday}
+              />
+            ) : (
+              <AttendanceDailyTable
+                mode="server"
+                rows={rows}
+                total={rowsTotal}
+                page={monthPage}
+                pageSize={monthPageSize}
+                search={monthSearch}
+                status={monthStatus}
+                sortDir={monthSortDir}
+                onSearchChange={setMonthSearch}
+                onStatusChange={setMonthStatus}
+                onPageChange={setMonthPage}
+                onPageSizeChange={(size) => {
+                  setMonthPageSize(clampCrmPageSize(size, 25));
+                  setMonthPage(1);
+                }}
+                onSortDirChange={setMonthSortDir}
+                showEmployee={!employeeId}
+                timezone={ATTENDANCE_TIMEZONE}
+                isLoading={monthLoading}
+              />
+            )}
+          </CardContent>
+        </Card>
       </div>
 
       <ManualAttendancePunchDialog

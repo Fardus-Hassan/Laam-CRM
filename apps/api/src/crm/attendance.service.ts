@@ -2334,44 +2334,64 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     const page = Math.max(1, options.page ?? 1);
     const pageSize = Math.min(500, Math.max(1, options.pageSize ?? 25));
 
-    const employees = await this.prisma.attendanceEmployee.findMany({
-      where: {
-        organizationId,
-        ...(options.employeeId ? { id: options.employeeId } : {}),
-        AND: [
-          employedDuringRangeWhere(effectiveFrom, effectiveTo),
-          // Search is applied before rows are computed so large orgs stay cheap.
-          ...(q
-            ? [
-                {
-                  OR: [
-                    { name: { contains: q, mode: 'insensitive' as const } },
-                    {
-                      devicePin: { contains: q, mode: 'insensitive' as const },
-                    },
-                    {
-                      department: { contains: q, mode: 'insensitive' as const },
-                    },
-                  ],
-                },
-              ]
-            : []),
-        ],
-        ...(teamId || customRoleId
-          ? {
-              user: {
-                is: {
-                  ...(teamId ? { teamId } : {}),
-                  ...(customRoleId ? { customRoleId } : {}),
-                },
+    const employeeWhere = {
+      organizationId,
+      ...(options.employeeId ? { id: options.employeeId } : {}),
+      AND: [
+        employedDuringRangeWhere(effectiveFrom, effectiveTo),
+        // Search is applied before rows are computed so large orgs stay cheap.
+        ...(q
+          ? [
+              {
+                OR: [
+                  { name: { contains: q, mode: 'insensitive' as const } },
+                  {
+                    devicePin: { contains: q, mode: 'insensitive' as const },
+                  },
+                  {
+                    department: { contains: q, mode: 'insensitive' as const },
+                  },
+                ],
               },
-            }
-          : {}),
-      },
+            ]
+          : []),
+      ],
+      ...(teamId || customRoleId
+        ? {
+            user: {
+              is: {
+                ...(teamId ? { teamId } : {}),
+                ...(customRoleId ? { customRoleId } : {}),
+              },
+            },
+          }
+        : {}),
+    };
+
+    const dates = eachDateInclusive(effectiveFrom, effectiveTo);
+    const singleDay = effectiveFrom === effectiveTo;
+    /**
+     * Day board: one row per employee. Page employees first so we do not build
+     * every row just to slice 25. Status filters still need the full build.
+     */
+    const pageEmployeesFirst =
+      paginate && singleDay && statusFilter === 'all' && !options.employeeId;
+
+    let employees = await this.prisma.attendanceEmployee.findMany({
+      where: employeeWhere,
       orderBy: { name: 'asc' },
+      ...(pageEmployeesFirst
+        ? { skip: (page - 1) * pageSize, take: pageSize }
+        : {}),
     });
+    const employeeTotal = pageEmployeesFirst
+      ? await this.prisma.attendanceEmployee.count({ where: employeeWhere })
+      : employees.length;
+
     if (!employees.length) {
-      return paginate ? { items: [], total: 0, page, pageSize } : [];
+      return paginate
+        ? { items: [], total: pageEmployeesFirst ? employeeTotal : 0, page, pageSize }
+        : [];
     }
 
     const rangeStart = new Date(`${effectiveFrom}T00:00:00.000Z`);
@@ -2395,8 +2415,6 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       },
       orderBy: { punchedAt: 'asc' },
     });
-
-    const dates = eachDateInclusive(effectiveFrom, effectiveTo);
     const rows: AttendanceDailyRow[] = [];
     const rosterFrom = addDaysYmd(effectiveFrom, -1);
     const [off, rosterMap] = await Promise.all([
@@ -2550,6 +2568,17 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         },
       );
     });
+
+    // Already paged at the employee query — one day ⇒ one row per employee.
+    if (pageEmployeesFirst) {
+      return {
+        items: sorted,
+        total: employeeTotal,
+        page,
+        pageSize,
+      };
+    }
+
     const start = (page - 1) * pageSize;
     return {
       items: sorted.slice(start, start + pageSize),
