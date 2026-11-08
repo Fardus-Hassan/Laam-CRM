@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   MaxFileSizeValidator,
@@ -248,6 +249,16 @@ export class PayrollController {
       user.organizationId!,
       parseBody(upsertEmployeeSalaryProfilePayloadSchema, body),
     );
+  }
+
+  @Delete('profiles/:id')
+  @RequirePermissions('payroll.manage', 'attendance.manage')
+  deleteProfile(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+  ) {
+    this.payroll.requireOrg(user.organizationId);
+    return this.payroll.deleteProfile(user.organizationId!, id);
   }
 
   @Post('profiles/seed-from-template')

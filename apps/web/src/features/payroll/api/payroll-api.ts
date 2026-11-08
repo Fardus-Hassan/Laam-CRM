@@ -136,6 +136,11 @@ export const payrollApi = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
+  deleteProfile: (id: string) =>
+    apiRequest<{ ok: true }>(
+      `${base}/profiles/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+    ),
   listPeriods: () => apiRequest<PayrollPeriod[]>(`${base}/periods`),
   currentPeriod: (init?: RequestInit) =>
     apiRequest<PayrollPeriodSnapshot>(`${base}/periods/current`, init),

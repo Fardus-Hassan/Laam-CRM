@@ -360,9 +360,9 @@ export function HrPayrollPage() {
   }, [profiles]);
 
   const loadProfileIntoForm = React.useCallback(
-    async (employeeId: string) => {
+    async (employeeId: string, preferred?: EmployeeSalaryProfile) => {
       setEditEmployeeId(employeeId);
-      let p = profileByEmployee.get(employeeId);
+      let p = preferred ?? profileByEmployee.get(employeeId);
       if (!p && employeeId) {
         try {
           const result = await payrollApi.listProfilesPaged({
@@ -422,16 +422,46 @@ export function HrPayrollPage() {
     [],
   );
 
+  const [deletingProfileId, setDeletingProfileId] = React.useState<string | null>(
+    null,
+  );
+
+  async function handleDeleteProfile(profile: EmployeeSalaryProfile) {
+    const label = profile.employeeName || 'this employee';
+    if (
+      !window.confirm(
+        `Delete salary profile for ${label} from ${profile.effectiveFrom}? This cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+    setDeletingProfileId(profile.id);
+    try {
+      await payrollApi.deleteProfile(profile.id);
+      toast.success('Salary profile deleted');
+      if (editEmployeeId === profile.employeeId) {
+        setEditEmployeeId('');
+      }
+      await refreshProfiles();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Delete failed');
+    } finally {
+      setDeletingProfileId(null);
+    }
+  }
+
   const salaryProfileColumns = React.useMemo(
     () =>
       buildSalaryProfileColumns({
         canManage,
-        onEdit: (employeeId) => {
+        deletingId: deletingProfileId,
+        onEdit: (profile) => {
           setTab('salaries');
-          void loadProfileIntoForm(employeeId);
+          void loadProfileIntoForm(profile.employeeId, profile);
         },
+        onDelete: (profile) => void handleDeleteProfile(profile),
       }),
-    [canManage, loadProfileIntoForm],
+    [canManage, deletingProfileId, loadProfileIntoForm],
   );
 
   const ownDraft = Boolean(

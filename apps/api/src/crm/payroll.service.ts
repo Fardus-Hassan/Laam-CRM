@@ -1794,6 +1794,25 @@ export class PayrollService {
     };
   }
 
+  /** Removes one salary version. Past payslips keep their saved amounts. */
+  async deleteProfile(
+    organizationId: string,
+    id: string,
+  ): Promise<{ ok: true }> {
+    const existing = await this.prisma.employeeSalaryProfile.findFirst({
+      where: { id, organizationId },
+      select: {
+        id: true,
+        employeeId: true,
+        effectiveFrom: true,
+        employee: { select: { name: true } },
+      },
+    });
+    if (!existing) throw new NotFoundException('Salary profile not found');
+    await this.prisma.employeeSalaryProfile.delete({ where: { id: existing.id } });
+    return { ok: true };
+  }
+
   async upsertProfile(
     organizationId: string,
     payload: UpsertEmployeeSalaryProfilePayload,
