@@ -89,10 +89,12 @@ import {
   parseIncentiveDetails,
 } from '@/features/payroll/lib/incentive-details';
 import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
+import type { CrmSortState } from '@/components/data-table';
 import { downloadCsvText, type TableExportFormat } from '@/lib/export-csv';
 import { downloadBrandedPdfSections } from '@/lib/export-pdf';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
+import type { PayrollProfileSortBy } from '@laam/types';
 
 type Tab = 'run' | 'salaries' | 'loans' | 'settings' | 'history';
 
@@ -141,6 +143,9 @@ export function HrPayrollPage() {
   const [profilesTotal, setProfilesTotal] = React.useState(0);
   const [profilesPage, setProfilesPage] = React.useState(1);
   const [profilesPageSize, setProfilesPageSize] = React.useState(25);
+  const [profilesSort, setProfilesSort] = React.useState<CrmSortState | null>(
+    null,
+  );
   const [profilesQuery, setProfilesQuery] = React.useState(queryParam(searchParams, 'pq'));
   const [debouncedProfilesQuery, setDebouncedProfilesQuery] = React.useState(
     queryParam(searchParams, 'pq'),
@@ -325,10 +330,14 @@ export function HrPayrollPage() {
   const refreshProfiles = React.useCallback(async () => {
     setProfilesLoading(true);
     try {
+      const sortBy = profilesSort?.id as PayrollProfileSortBy | undefined;
       const paged = await payrollApi.listProfilesPaged({
         q: debouncedProfilesQuery || undefined,
         page: profilesPage,
         pageSize: profilesPageSize,
+        ...(sortBy
+          ? { sortBy, sortDesc: profilesSort?.desc ?? false }
+          : {}),
       });
       setProfiles(paged.items);
       setProfilesTotal(paged.total);
@@ -337,7 +346,13 @@ export function HrPayrollPage() {
     } finally {
       setProfilesLoading(false);
     }
-  }, [debouncedProfilesQuery, profilesPage, profilesPageSize]);
+  }, [
+    debouncedProfilesQuery,
+    profilesPage,
+    profilesPageSize,
+    profilesSort?.desc,
+    profilesSort?.id,
+  ]);
 
   React.useEffect(() => {
     void refresh();
@@ -1512,6 +1527,11 @@ export function HrPayrollPage() {
                     enableRowSelection={false}
                     showToolbar={false}
                     isLoading={profilesLoading}
+                    sort={profilesSort}
+                    onSortChange={(next) => {
+                      setProfilesSort(next);
+                      setProfilesPage(1);
+                    }}
                     page={profilesPage}
                     pageSize={profilesPageSize}
                     total={profilesTotal}
