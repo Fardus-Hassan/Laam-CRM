@@ -294,6 +294,8 @@ export class PayrollController {
     @Query('q') q?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortDesc') sortDesc?: string,
   ) {
     this.payroll.requireOrg(user.organizationId);
     const query = listPayrollLinesQuerySchema.parse({
@@ -301,6 +303,8 @@ export class PayrollController {
       q: q || undefined,
       page: page || undefined,
       pageSize: pageSize || undefined,
+      sortBy: sortBy || undefined,
+      sortDesc: sortDesc || undefined,
     });
     return this.payroll.listPeriodLines(user.organizationId!, query);
   }
