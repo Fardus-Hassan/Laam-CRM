@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Post, Put } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   clickToCallDialPayloadSchema,
+  updateMyDialerAgentEmailPayloadSchema,
   upsertClickToCallPayloadSchema,
 } from '@laam/types';
 
@@ -26,7 +27,7 @@ export class ClickToCallController {
   @ApiOperation({ summary: 'Get click-to-call settings (secrets masked)' })
   getSettings(@CurrentUser() user: AuthUserPayload) {
     this.clickToCall.requireOrg(user.organizationId);
-    return this.clickToCall.getPublic(user.organizationId!);
+    return this.clickToCall.getPublic(user.organizationId!, user.userId);
   }
 
   @Put('settings')
@@ -37,6 +38,7 @@ export class ClickToCallController {
     return this.clickToCall.upsert(
       user.organizationId!,
       parseBody(upsertClickToCallPayloadSchema, body),
+      user.userId,
     );
   }
 
@@ -45,7 +47,23 @@ export class ClickToCallController {
   @ApiOperation({ summary: 'Disconnect click-to-call' })
   disconnect(@CurrentUser() user: AuthUserPayload) {
     this.clickToCall.requireOrg(user.organizationId);
-    return this.clickToCall.disconnect(user.organizationId!);
+    return this.clickToCall.disconnect(user.organizationId!, user.userId);
+  }
+
+  @Put('my-agent-email')
+  @RequirePermissions('orders.view', 'orders.create', 'orders.confirm', 'settings.manage')
+  @ApiOperation({ summary: 'Set dialer agent email for the logged-in user' })
+  updateMyAgentEmail(
+    @CurrentUser() user: AuthUserPayload,
+    @Body() body: unknown,
+  ) {
+    this.clickToCall.requireOrg(user.organizationId);
+    const parsed = parseBody(updateMyDialerAgentEmailPayloadSchema, body);
+    return this.clickToCall.updateMyDialerAgentEmail(
+      user.organizationId!,
+      user.userId,
+      parsed.dialerAgentEmail,
+    );
   }
 
   @Post('dial')
@@ -65,6 +83,6 @@ export class ClickToCallController {
   @ApiOperation({ summary: 'Hang up the active dialer call for this agent' })
   hangup(@CurrentUser() user: AuthUserPayload) {
     this.clickToCall.requireOrg(user.organizationId);
-    return this.clickToCall.hangup(user.organizationId!);
+    return this.clickToCall.hangup(user.organizationId!, user.userId);
   }
 }

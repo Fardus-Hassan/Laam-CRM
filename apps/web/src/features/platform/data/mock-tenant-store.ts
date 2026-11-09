@@ -546,6 +546,12 @@ export function updateUserAcl(
     teamId: patch.teamId === undefined ? current.teamId : patch.teamId ?? undefined,
     permissionGrants: patch.permissionGrants ?? current.permissionGrants,
     permissionDenies: patch.permissionDenies ?? current.permissionDenies,
+    dialerAgentEmail:
+      patch.dialerAgentEmail === undefined
+        ? current.dialerAgentEmail
+        : patch.dialerAgentEmail == null || !patch.dialerAgentEmail.trim()
+          ? null
+          : patch.dialerAgentEmail.trim(),
   };
 
   store.users = [...store.users.slice(0, index), next, ...store.users.slice(index + 1)];

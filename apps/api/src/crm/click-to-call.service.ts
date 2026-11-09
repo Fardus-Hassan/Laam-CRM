@@ -65,21 +65,29 @@ export class ClickToCallService {
     if (!organizationId) throw new BadRequestException('Organization required');
   }
 
-  async getPublic(organizationId: string): Promise<ClickToCallSettings> {
+  async getPublic(
+    organizationId: string,
+    userId?: string | null,
+  ): Promise<ClickToCallSettings> {
     const row = await this.prisma.clickToCallIntegration.findUnique({
       where: { organizationId },
     });
+    const myDialerAgentEmail = userId
+      ? (
+          await this.prisma.user.findFirst({
+            where: { id: userId, organizationId },
+            select: { dialerAgentEmail: true },
+          })
+        )?.dialerAgentEmail?.trim() || null
+      : null;
     if (!row) {
-      return emptySettings();
+      return emptySettings(myDialerAgentEmail);
     }
     const secrets = this.readSecrets(row.credentialsEnc);
     return {
       enabled: row.enabled,
       hasCredentials: Boolean(
-        secrets?.clickToCallUrl &&
-          secrets?.hangupUrl &&
-          secrets?.agentEmail &&
-          secrets?.authorization,
+        secrets?.clickToCallUrl && secrets?.hangupUrl && secrets?.authorization,
       ),
       clickToCallUrlMasked: secrets?.clickToCallUrl
         ? maskUrl(secrets.clickToCallUrl)
@@ -89,6 +97,7 @@ export class ClickToCallService {
         ? maskEmail(secrets.agentEmail)
         : null,
       hasAuthorization: Boolean(secrets?.authorization),
+      myDialerAgentEmail,
       lastCalledAt: row.lastCalledAt?.toISOString() ?? null,
       lastError: row.lastError,
       updatedAt: row.updatedAt.toISOString(),
@@ -98,6 +107,7 @@ export class ClickToCallService {
   async upsert(
     organizationId: string,
     payload: UpsertClickToCallPayload,
+    userId?: string | null,
   ): Promise<ClickToCallSettings> {
     const existing = await this.prisma.clickToCallIntegration.findUnique({
       where: { organizationId },
@@ -116,14 +126,9 @@ export class ClickToCallService {
       authorization: payload.authorization?.trim() || prev.authorization,
     };
 
-    if (
-      !next.clickToCallUrl ||
-      !next.hangupUrl ||
-      !next.agentEmail ||
-      !next.authorization
-    ) {
+    if (!next.clickToCallUrl || !next.hangupUrl || !next.authorization) {
       throw new BadRequestException(
-        'clickToCallUrl, hangupUrl, agentEmail, and authorization are required (or keep existing)',
+        'clickToCallUrl, hangupUrl, and authorization are required (or keep existing)',
       );
     }
 
@@ -142,14 +147,39 @@ export class ClickToCallService {
       },
     });
 
-    return this.getPublic(organizationId);
+    return this.getPublic(organizationId, userId);
   }
 
-  async disconnect(organizationId: string): Promise<ClickToCallSettings> {
+  async disconnect(
+    organizationId: string,
+    userId?: string | null,
+  ): Promise<ClickToCallSettings> {
     await this.prisma.clickToCallIntegration.deleteMany({
       where: { organizationId },
     });
-    return emptySettings();
+    return emptySettings(
+      userId
+        ? (
+            await this.prisma.user.findFirst({
+              where: { id: userId, organizationId },
+              select: { dialerAgentEmail: true },
+            })
+          )?.dialerAgentEmail?.trim() || null
+        : null,
+    );
+  }
+
+  async updateMyDialerAgentEmail(
+    organizationId: string,
+    userId: string,
+    dialerAgentEmail: string,
+  ): Promise<ClickToCallSettings> {
+    const email = dialerAgentEmail.trim();
+    await this.prisma.user.updateMany({
+      where: { id: userId, organizationId },
+      data: { dialerAgentEmail: email ? email.toLowerCase() : null },
+    });
+    return this.getPublic(organizationId, userId);
   }
 
   async dial(
@@ -158,6 +188,11 @@ export class ClickToCallService {
     agentUserId?: string | null,
   ): Promise<ClickToCallDialResult> {
     const { secrets, row } = await this.requireReady(organizationId);
+    const agentEmail = await this.resolveAgentEmail(
+      organizationId,
+      agentUserId,
+      secrets.agentEmail,
+    );
     const phoneNumber = toDialerPhone(payload.phoneNumber);
     if (phoneNumber.length < 10) {
       throw new BadRequestException('Invalid phone number');
@@ -176,7 +211,7 @@ export class ClickToCallService {
         organizationId,
         orderId: payload.orderId ?? null,
         phoneNumber,
-        agentEmail: secrets.agentEmail,
+        agentEmail,
         agentUserId: agentUserId ?? null,
         status: 'dialing',
       },
@@ -184,7 +219,7 @@ export class ClickToCallService {
 
     try {
       const provider = await this.postJson(secrets.clickToCallUrl, secrets.authorization, {
-        agent_email: secrets.agentEmail,
+        agent_email: agentEmail,
         phone_number: phoneNumber,
         calling_history_id: attempt.id,
       });
@@ -235,11 +270,19 @@ export class ClickToCallService {
     }
   }
 
-  async hangup(organizationId: string): Promise<ClickToCallHangupResult> {
+  async hangup(
+    organizationId: string,
+    agentUserId?: string | null,
+  ): Promise<ClickToCallHangupResult> {
     const { secrets } = await this.requireReady(organizationId);
+    const agentEmail = await this.resolveAgentEmail(
+      organizationId,
+      agentUserId,
+      secrets.agentEmail,
+    );
     try {
       const provider = await this.postJson(secrets.hangupUrl, secrets.authorization, {
-        agent_email: secrets.agentEmail,
+        agent_email: agentEmail,
       });
       const ok = isProviderSuccess(provider);
       if (!ok) {
@@ -250,6 +293,7 @@ export class ClickToCallService {
       await this.prisma.callAttempt.updateMany({
         where: {
           organizationId,
+          ...(agentUserId ? { agentUserId } : {}),
           status: { in: ['dialing', 'success'] },
           createdAt: { gte: new Date(Date.now() - 60 * 60 * 1000) },
         },
@@ -267,6 +311,27 @@ export class ClickToCallService {
     }
   }
 
+  /** Prefer the logged-in CRM user's dialer email; org setting is fallback only. */
+  private async resolveAgentEmail(
+    organizationId: string,
+    agentUserId: string | null | undefined,
+    orgFallback: string,
+  ): Promise<string> {
+    if (agentUserId) {
+      const user = await this.prisma.user.findFirst({
+        where: { id: agentUserId, organizationId },
+        select: { dialerAgentEmail: true, email: true },
+      });
+      const mine = user?.dialerAgentEmail?.trim();
+      if (mine) return mine.toLowerCase();
+    }
+    const fallback = orgFallback?.trim();
+    if (fallback) return fallback.toLowerCase();
+    throw new BadRequestException(
+      'Set your dialer agent email (Settings → Click to call, or Users → Dialer email) before calling.',
+    );
+  }
+
   private async requireReady(organizationId: string) {
     const row = await this.prisma.clickToCallIntegration.findUnique({
       where: { organizationId },
@@ -277,12 +342,7 @@ export class ClickToCallService {
       );
     }
     const secrets = this.readSecrets(row.credentialsEnc);
-    if (
-      !secrets?.clickToCallUrl ||
-      !secrets.hangupUrl ||
-      !secrets.agentEmail ||
-      !secrets.authorization
-    ) {
+    if (!secrets?.clickToCallUrl || !secrets.hangupUrl || !secrets.authorization) {
       throw new BadRequestException('Click-to-call credentials are incomplete');
     }
     return { row, secrets };
@@ -335,7 +395,7 @@ export class ClickToCallService {
   }
 }
 
-function emptySettings(): ClickToCallSettings {
+function emptySettings(myDialerAgentEmail: string | null = null): ClickToCallSettings {
   return {
     enabled: false,
     hasCredentials: false,
@@ -343,6 +403,7 @@ function emptySettings(): ClickToCallSettings {
     hangupUrlMasked: null,
     agentEmailMasked: null,
     hasAuthorization: false,
+    myDialerAgentEmail,
     lastCalledAt: null,
     lastError: null,
     updatedAt: new Date().toISOString(),

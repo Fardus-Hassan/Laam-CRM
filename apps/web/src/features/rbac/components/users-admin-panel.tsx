@@ -7,6 +7,7 @@ import { Plus } from 'lucide-react';
 import Link from 'next/link';
 
 import { FormSearchSelect } from '@/components/form/form-search-select';
+import { FormInput } from '@/components/form/form-input';
 import { PermissionMatrix } from '@/features/rbac/components/permission-matrix';
 import { InviteUserDialog } from '@/features/rbac/components/invite-user-dialog';
 import { rbacApi } from '@/features/rbac/api/rbac-api';
@@ -16,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
+import { toast } from 'sonner';
 
 export function UsersAdminPanel() {
   const { organization, switchRole, canSwitchRole } = useAuth();
@@ -26,6 +28,7 @@ export function UsersAdminPanel() {
   const [selectedId, setSelectedId] = React.useState('');
   const [extraGrants, setExtraGrants] = React.useState<Permission[]>([]);
   const [extraDenies, setExtraDenies] = React.useState<Permission[]>([]);
+  const [dialerAgentEmail, setDialerAgentEmail] = React.useState('');
   const [inviteOpen, setInviteOpen] = React.useState(false);
 
   const selected = users.find((user) => user.id === selectedId);
@@ -53,6 +56,7 @@ export function UsersAdminPanel() {
     if (selected) {
       setExtraGrants([...selected.permissionGrants]);
       setExtraDenies([...selected.permissionDenies]);
+      setDialerAgentEmail(selected.dialerAgentEmail ?? '');
     }
   }, [selected]);
 
@@ -61,12 +65,20 @@ export function UsersAdminPanel() {
       return;
     }
 
-    await rbacApi.updateUserAcl(organizationId, selected.id, {
-      customRoleId: selected.customRoleId,
-      permissionGrants: extraGrants,
-      permissionDenies: extraDenies,
-    });
-    await refresh();
+    try {
+      await rbacApi.updateUserAcl(organizationId, selected.id, {
+        customRoleId: selected.customRoleId,
+        permissionGrants: extraGrants,
+        permissionDenies: extraDenies,
+        dialerAgentEmail: dialerAgentEmail.trim(),
+      });
+      await refresh();
+      toast.success('User access saved');
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Failed to save user',
+      );
+    }
   };
 
   const handleInvite = async (input: CreateTenantUserRequest) => {
@@ -191,6 +203,18 @@ export function UsersAdminPanel() {
                           .map((role) => ({ value: role.id, label: role.name })),
                       ]}
                     />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Dialer agent email</Label>
+                    <FormInput
+                      type="email"
+                      value={dialerAgentEmail}
+                      onChange={(e) => setDialerAgentEmail(e.target.value)}
+                      placeholder="agent@ihelpbd.com"
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      Click-to-call uses this email for this CRM login. Softphone must match.
+                    </p>
                   </div>
                   {canSwitchRole ? (
                     <div className="space-y-2">

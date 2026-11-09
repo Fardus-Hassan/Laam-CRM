@@ -66,6 +66,8 @@ export const tenantUserSchema = z.object({
   orderDistributionPercent: z.number().min(0).max(100).optional(),
   /** Call-center / sales team this user belongs to (agents under a leader). */
   teamId: z.string().optional(),
+  /** iHelpBD dialer agent_email used when this user clicks Call. */
+  dialerAgentEmail: z.string().email().nullable().optional(),
   invitedByUserId: z.string().uuid().optional(),
   invitedBy: z
     .object({
@@ -132,6 +134,8 @@ export const updateTenantUserAclSchema = z.object({
   teamId: z.string().uuid().nullable().optional(),
   permissionGrants: z.array(permissionSchema).optional(),
   permissionDenies: z.array(permissionSchema).optional(),
+  /** Dialer agent email for click-to-call. Empty string clears. */
+  dialerAgentEmail: z.union([z.string().email(), z.literal('')]).nullable().optional(),
 });
 
 export type UpdateTenantUserAcl = z.infer<typeof updateTenantUserAclSchema>;

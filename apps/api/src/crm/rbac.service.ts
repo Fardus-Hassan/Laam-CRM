@@ -290,6 +290,7 @@ export class RbacService {
       systemRole?: UserRole;
       teamId?: string | null;
       name?: string;
+      dialerAgentEmail?: string | null;
     },
   ): Promise<TenantUser> {
     const user = await this.requireOrgUser(organizationId, userId);
@@ -321,6 +322,13 @@ export class RbacService {
         ? undefined
         : (await this.resolveCustomRole(organizationId, patch.customRoleId))?.id ?? null;
 
+    const dialerAgentEmail =
+      patch.dialerAgentEmail === undefined
+        ? undefined
+        : patch.dialerAgentEmail == null || !patch.dialerAgentEmail.trim()
+          ? null
+          : patch.dialerAgentEmail.trim().toLowerCase();
+
     const updated = await this.prisma.user.update({
       where: { id: user.id },
       data: {
@@ -336,6 +344,7 @@ export class RbacService {
             ? undefined
             : normalizePermissions(patch.permissionDenies),
         teamId: patch.teamId === undefined ? undefined : patch.teamId,
+        dialerAgentEmail,
       },
       include: { invitedBy: { select: { id: true, name: true, email: true } } },
     });
@@ -967,6 +976,7 @@ export class RbacService {
     permissionGrants: string[];
     permissionDenies: string[];
     teamId: string | null;
+    dialerAgentEmail?: string | null;
     lastSeenAt: Date | null;
     invitedByUserId?: string | null;
     invitedBy?: { id: string; name: string; email?: string } | null;
@@ -983,6 +993,7 @@ export class RbacService {
       status: row.status as TenantUser['status'],
       lastSeenAt: row.lastSeenAt?.toISOString(),
       teamId: row.teamId ?? undefined,
+      dialerAgentEmail: row.dialerAgentEmail ?? null,
       invitedByUserId: row.invitedByUserId ?? undefined,
       invitedBy: row.invitedBy ?? null,
     };
