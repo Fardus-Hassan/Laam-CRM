@@ -5,10 +5,10 @@ export const clickToCallSettingsSchema = z.object({
   hasCredentials: z.boolean(),
   clickToCallUrlMasked: z.string().nullable(),
   hangupUrlMasked: z.string().nullable(),
-  /** Org fallback only — preferred source is each user's dialerAgentEmail. */
+  /** Org fallback only — preferred source is employee Work email. */
   agentEmailMasked: z.string().nullable(),
   hasAuthorization: z.boolean(),
-  /** Logged-in user's dialer agent email (unmasked for self-edit). */
+  /** Logged-in user's employee Work email (unmasked for self-edit). */
   myDialerAgentEmail: z.string().nullable(),
   lastCalledAt: z.string().nullable(),
   lastError: z.string().nullable(),
@@ -22,7 +22,7 @@ export const upsertClickToCallPayloadSchema = z.object({
   clickToCallUrl: z.string().url().optional(),
   /** Full hangup URL. Leave blank to keep. */
   hangupUrl: z.string().url().optional(),
-  /** Org fallback agent email if the user has none set. Leave blank to keep. */
+  /** Org fallback if the caller has no employee Work email. Leave blank to keep. */
   agentEmail: z.string().email().optional(),
   /** Authorization header value. Leave blank to keep. */
   authorization: z.string().min(1).optional(),

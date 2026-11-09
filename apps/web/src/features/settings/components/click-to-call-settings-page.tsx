@@ -76,10 +76,10 @@ export function ClickToCallSettingsPage() {
       });
       setSettings(next);
       setMyDialerAgentEmail(next.myDialerAgentEmail ?? '');
-      toast.success('Your dialer agent email saved');
+      toast.success('Work email saved for dialer');
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Failed to save your agent email',
+        error instanceof Error ? error.message : 'Failed to save Work email',
       );
     } finally {
       setSavingMine(false);
@@ -148,7 +148,7 @@ export function ClickToCallSettingsPage() {
   return (
     <PageShell
       title="Click to call"
-      description="Each logged-in agent calls from their own dialer email. Softphone must be logged in as that agent."
+      description="Calls use each employee's Work email from My profile. Softphone login must match that email."
       breadcrumbs={[
         { label: 'Settings', href: '/dashboard/settings' },
         { label: 'Integrations', href: '/dashboard/settings/integrations' },
@@ -160,7 +160,7 @@ export function ClickToCallSettingsPage() {
           <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
             <CardTitle className="flex items-center gap-2 text-sm">
               <Phone className="size-4" />
-              My dialer agent
+              My Work email (dialer)
             </CardTitle>
           </CardHeader>
           <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-4')}>
@@ -169,14 +169,14 @@ export function ClickToCallSettingsPage() {
             ) : (
               <>
                 <FormField
-                  label="My dialer agent email"
-                  hint="When you click Call on an order, this email is sent to iHelpBD. Softphone login must match."
+                  label="Work email"
+                  hint="Same as My profile → Work email. Call sends this to iHelpBD — softphone must be logged in as this address."
                 >
                   <FormInput
                     type="email"
                     value={myDialerAgentEmail}
                     onChange={(e) => setMyDialerAgentEmail(e.target.value)}
-                    placeholder="you@ihelpbd.com"
+                    placeholder="you@company.com"
                   />
                 </FormField>
                 <Button
@@ -190,7 +190,7 @@ export function ClickToCallSettingsPage() {
                   ) : (
                     <Save className="size-3.5" />
                   )}
-                  Save my email
+                  Save Work email
                 </Button>
               </>
             )}
@@ -230,7 +230,7 @@ export function ClickToCallSettingsPage() {
                 </FormField>
                 <FormField
                   label="Fallback agent email (optional)"
-                  hint="Used only if the logged-in user has no dialer email. Prefer setting each user."
+                  hint="Used only if the caller has no Work email on their employee profile."
                 >
                   <FormInput
                     type="email"

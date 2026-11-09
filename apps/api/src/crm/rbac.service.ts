@@ -132,10 +132,22 @@ export class RbacService {
   async listUsers(organizationId: string): Promise<TenantUser[]> {
     const rows = await this.prisma.user.findMany({
       where: { organizationId },
-      include: { invitedBy: { select: { id: true, name: true, email: true } } },
+      include: {
+        invitedBy: { select: { id: true, name: true, email: true } },
+        attendanceEmployees: {
+          where: { organizationId },
+          select: { email: true },
+          take: 1,
+        },
+      },
       orderBy: { createdAt: 'asc' },
     });
-    return rows.map((row) => this.toTenantUser(row));
+    return rows.map((row) => {
+      const user = this.toTenantUser(row);
+      const workEmail = row.attendanceEmployees[0]?.email?.trim();
+      if (!workEmail) return user;
+      return { ...user, dialerAgentEmail: workEmail.toLowerCase() };
+    });
   }
 
   async createUser(
@@ -348,6 +360,14 @@ export class RbacService {
       },
       include: { invitedBy: { select: { id: true, name: true, email: true } } },
     });
+
+    // Click-to-call dials the employee Work email — keep HR profile in sync.
+    if (dialerAgentEmail !== undefined) {
+      await this.prisma.attendanceEmployee.updateMany({
+        where: { organizationId, userId: user.id },
+        data: { email: dialerAgentEmail },
+      });
+    }
 
     return this.toTenantUser(updated);
   }
