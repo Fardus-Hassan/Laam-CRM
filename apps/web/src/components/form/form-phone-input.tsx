@@ -1,5 +1,6 @@
 'use client';
 
+import * as React from 'react';
 import { Copy, MessageSquare, Phone } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -15,6 +16,11 @@ type FormPhoneInputProps = Omit<FormInputProps, 'type'> & {
   /** CRM gateway send. Without this, the SMS button is hidden (no device SMS app). */
   onSms?: () => void;
   showCall?: boolean;
+  /**
+   * CRM click-to-call. When set, Call uses this instead of the device `tel:` dialer.
+   * May return a promise (button stays disabled while pending).
+   */
+  onCall?: () => void | Promise<void>;
   showCopy?: boolean;
   dialPrefix?: string;
   copyToastMessage?: string;
@@ -54,6 +60,7 @@ export function FormPhoneInput({
   showSms = true,
   onSms,
   showCall = true,
+  onCall,
   showCopy = true,
   dialPrefix = '88',
   copyToastMessage = 'Mobile number copied',
@@ -64,7 +71,8 @@ export function FormPhoneInput({
 }: FormPhoneInputProps) {
   const phone = typeof value === 'string' ? value : String(value ?? '');
   const hasPhone = phone.trim().length > 0;
-  const actionsDisabled = disabled || !hasPhone;
+  const [calling, setCalling] = React.useState(false);
+  const actionsDisabled = disabled || !hasPhone || calling;
 
   function openWhatsapp() {
     const normalized = normalizePhone(phone, dialPrefix);
@@ -75,8 +83,18 @@ export function FormPhoneInput({
     window.open(`https://wa.me/${normalized}`, '_blank', 'noopener,noreferrer');
   }
 
-  function openCall() {
-    if (!hasPhone) {
+  async function openCall() {
+    if (!hasPhone || calling) {
+      return;
+    }
+
+    if (onCall) {
+      setCalling(true);
+      try {
+        await onCall();
+      } finally {
+        setCalling(false);
+      }
       return;
     }
 
@@ -127,7 +145,7 @@ export function FormPhoneInput({
           variant="outline"
           className={actionBtnClass}
           disabled={actionsDisabled}
-          onClick={openCall}
+          onClick={() => void openCall()}
           aria-label="Call"
         >
           <Phone className="size-3" />

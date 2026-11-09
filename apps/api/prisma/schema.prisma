@@ -58,6 +58,8 @@ model Organization {
   smsTemplates             SmsTemplate[]
   smsLogs                  SmsLog[]
   smsFollowupConfig        SmsFollowupConfig?
+  clickToCallIntegration   ClickToCallIntegration?
+  callAttempts             CallAttempt[]
   orderPayments            OrderPayment[]
   failedOrders             FailedOrder[]
   orgOrderStatuses          OrgOrderStatus[]
@@ -194,6 +196,42 @@ model SmsLog {
   providerRef    String?
   error          String?
   createdAt      DateTime     @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, orderId])
+}
+
+/// Org click-to-call (iHelpBD / Ultima dialer) — secrets encrypted.
+model ClickToCallIntegration {
+  id             String       @id @default(cuid())
+  organizationId String       @unique
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  enabled        Boolean      @default(false)
+  /// AES-GCM JSON: clickToCallUrl, hangupUrl, agentEmail, authorization
+  credentialsEnc String?
+  lastCalledAt   DateTime?
+  lastError      String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([organizationId, enabled])
+}
+
+/// One dial attempt — integer id is sent as calling_history_id to the dialer.
+model CallAttempt {
+  id             Int          @id @default(autoincrement())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  orderId        String?
+  phoneNumber    String
+  agentEmail     String
+  agentUserId    String?
+  /// dialing | success | error | hung_up
+  status         String       @default("dialing")
+  providerRaw    Json?
+  error          String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
 
   @@index([organizationId, createdAt])
   @@index([organizationId, orderId])

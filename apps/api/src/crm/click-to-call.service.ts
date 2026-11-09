@@ -1,0 +1,376 @@
+import {
+  BadGatewayException,
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import type {
+  ClickToCallDialPayload,
+  ClickToCallDialResult,
+  ClickToCallHangupResult,
+  ClickToCallSettings,
+  UpsertClickToCallPayload,
+} from '@laam/types';
+
+import { PrismaService } from '../prisma/prisma.service';
+import { decryptSecret, encryptSecret } from './credentials-crypto.util';
+
+const REQUEST_TIMEOUT_MS = 20_000;
+
+type StoredSecrets = {
+  clickToCallUrl: string;
+  hangupUrl: string;
+  agentEmail: string;
+  authorization: string;
+};
+
+function maskUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.origin}${u.pathname.length > 24 ? `${u.pathname.slice(0, 24)}…` : u.pathname}`;
+  } catch {
+    return '***';
+  }
+}
+
+function maskEmail(email: string): string {
+  const [user, domain] = email.split('@');
+  if (!user || !domain) return '***';
+  const visible = user.slice(0, Math.min(2, user.length));
+  return `${visible}***@${domain}`;
+}
+
+/** BD local form preferred by dialer samples: 01XXXXXXXXX */
+export function toDialerPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('880') && digits.length >= 13) {
+    return `0${digits.slice(3)}`;
+  }
+  if (digits.startsWith('88') && digits.length >= 12) {
+    return `0${digits.slice(2)}`;
+  }
+  if (digits.startsWith('0')) return digits;
+  if (digits.length === 10) return `0${digits}`;
+  return digits;
+}
+
+@Injectable()
+export class ClickToCallService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  requireOrg(
+    organizationId: string | null | undefined,
+  ): asserts organizationId is string {
+    if (!organizationId) throw new BadRequestException('Organization required');
+  }
+
+  async getPublic(organizationId: string): Promise<ClickToCallSettings> {
+    const row = await this.prisma.clickToCallIntegration.findUnique({
+      where: { organizationId },
+    });
+    if (!row) {
+      return emptySettings();
+    }
+    const secrets = this.readSecrets(row.credentialsEnc);
+    return {
+      enabled: row.enabled,
+      hasCredentials: Boolean(
+        secrets?.clickToCallUrl &&
+          secrets?.hangupUrl &&
+          secrets?.agentEmail &&
+          secrets?.authorization,
+      ),
+      clickToCallUrlMasked: secrets?.clickToCallUrl
+        ? maskUrl(secrets.clickToCallUrl)
+        : null,
+      hangupUrlMasked: secrets?.hangupUrl ? maskUrl(secrets.hangupUrl) : null,
+      agentEmailMasked: secrets?.agentEmail
+        ? maskEmail(secrets.agentEmail)
+        : null,
+      hasAuthorization: Boolean(secrets?.authorization),
+      lastCalledAt: row.lastCalledAt?.toISOString() ?? null,
+      lastError: row.lastError,
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  async upsert(
+    organizationId: string,
+    payload: UpsertClickToCallPayload,
+  ): Promise<ClickToCallSettings> {
+    const existing = await this.prisma.clickToCallIntegration.findUnique({
+      where: { organizationId },
+    });
+    const prev = this.readSecrets(existing?.credentialsEnc ?? null) ?? {
+      clickToCallUrl: '',
+      hangupUrl: '',
+      agentEmail: '',
+      authorization: '',
+    };
+
+    const next: StoredSecrets = {
+      clickToCallUrl: payload.clickToCallUrl?.trim() || prev.clickToCallUrl,
+      hangupUrl: payload.hangupUrl?.trim() || prev.hangupUrl,
+      agentEmail: payload.agentEmail?.trim() || prev.agentEmail,
+      authorization: payload.authorization?.trim() || prev.authorization,
+    };
+
+    if (
+      !next.clickToCallUrl ||
+      !next.hangupUrl ||
+      !next.agentEmail ||
+      !next.authorization
+    ) {
+      throw new BadRequestException(
+        'clickToCallUrl, hangupUrl, agentEmail, and authorization are required (or keep existing)',
+      );
+    }
+
+    await this.prisma.clickToCallIntegration.upsert({
+      where: { organizationId },
+      create: {
+        organizationId,
+        enabled: payload.enabled ?? true,
+        credentialsEnc: encryptSecret(JSON.stringify(next)),
+        lastError: null,
+      },
+      update: {
+        ...(payload.enabled != null ? { enabled: payload.enabled } : {}),
+        credentialsEnc: encryptSecret(JSON.stringify(next)),
+        lastError: null,
+      },
+    });
+
+    return this.getPublic(organizationId);
+  }
+
+  async disconnect(organizationId: string): Promise<ClickToCallSettings> {
+    await this.prisma.clickToCallIntegration.deleteMany({
+      where: { organizationId },
+    });
+    return emptySettings();
+  }
+
+  async dial(
+    organizationId: string,
+    payload: ClickToCallDialPayload,
+    agentUserId?: string | null,
+  ): Promise<ClickToCallDialResult> {
+    const { secrets, row } = await this.requireReady(organizationId);
+    const phoneNumber = toDialerPhone(payload.phoneNumber);
+    if (phoneNumber.length < 10) {
+      throw new BadRequestException('Invalid phone number');
+    }
+
+    if (payload.orderId) {
+      const order = await this.prisma.order.findFirst({
+        where: { id: payload.orderId, organizationId },
+        select: { id: true },
+      });
+      if (!order) throw new NotFoundException('Order not found');
+    }
+
+    const attempt = await this.prisma.callAttempt.create({
+      data: {
+        organizationId,
+        orderId: payload.orderId ?? null,
+        phoneNumber,
+        agentEmail: secrets.agentEmail,
+        agentUserId: agentUserId ?? null,
+        status: 'dialing',
+      },
+    });
+
+    try {
+      const provider = await this.postJson(secrets.clickToCallUrl, secrets.authorization, {
+        agent_email: secrets.agentEmail,
+        phone_number: phoneNumber,
+        calling_history_id: attempt.id,
+      });
+
+      const ok = isProviderSuccess(provider);
+      await this.prisma.callAttempt.update({
+        where: { id: attempt.id },
+        data: {
+          status: ok ? 'success' : 'error',
+          providerRaw: provider as object,
+          error: ok ? null : providerMessage(provider),
+        },
+      });
+      await this.prisma.clickToCallIntegration.update({
+        where: { organizationId },
+        data: {
+          lastCalledAt: new Date(),
+          lastError: ok ? null : providerMessage(provider),
+        },
+      });
+
+      if (!ok) {
+        throw new BadGatewayException(
+          providerMessage(provider) || 'Click-to-call provider rejected the request',
+        );
+      }
+
+      return {
+        ok: true,
+        callingHistoryId: attempt.id,
+        phoneNumber,
+        message: providerMessage(provider) || 'Call placed',
+      };
+    } catch (e) {
+      if (e instanceof BadGatewayException || e instanceof BadRequestException) {
+        throw e;
+      }
+      const message = e instanceof Error ? e.message : 'Click-to-call failed';
+      await this.prisma.callAttempt.update({
+        where: { id: attempt.id },
+        data: { status: 'error', error: message },
+      });
+      await this.prisma.clickToCallIntegration.update({
+        where: { id: row.id },
+        data: { lastError: message },
+      });
+      throw new BadGatewayException(message);
+    }
+  }
+
+  async hangup(organizationId: string): Promise<ClickToCallHangupResult> {
+    const { secrets } = await this.requireReady(organizationId);
+    try {
+      const provider = await this.postJson(secrets.hangupUrl, secrets.authorization, {
+        agent_email: secrets.agentEmail,
+      });
+      const ok = isProviderSuccess(provider);
+      if (!ok) {
+        throw new BadGatewayException(
+          providerMessage(provider) || 'Hangup rejected by provider',
+        );
+      }
+      await this.prisma.callAttempt.updateMany({
+        where: {
+          organizationId,
+          status: { in: ['dialing', 'success'] },
+          createdAt: { gte: new Date(Date.now() - 60 * 60 * 1000) },
+        },
+        data: { status: 'hung_up' },
+      });
+      return {
+        ok: true,
+        message: providerMessage(provider) || 'Hangup Successfully',
+      };
+    } catch (e) {
+      if (e instanceof BadGatewayException) throw e;
+      throw new BadGatewayException(
+        e instanceof Error ? e.message : 'Hangup failed',
+      );
+    }
+  }
+
+  private async requireReady(organizationId: string) {
+    const row = await this.prisma.clickToCallIntegration.findUnique({
+      where: { organizationId },
+    });
+    if (!row?.enabled) {
+      throw new BadRequestException(
+        'Click-to-call is not enabled. Configure it under Settings → Click to call.',
+      );
+    }
+    const secrets = this.readSecrets(row.credentialsEnc);
+    if (
+      !secrets?.clickToCallUrl ||
+      !secrets.hangupUrl ||
+      !secrets.agentEmail ||
+      !secrets.authorization
+    ) {
+      throw new BadRequestException('Click-to-call credentials are incomplete');
+    }
+    return { row, secrets };
+  }
+
+  private readSecrets(credentialsEnc: string | null | undefined): StoredSecrets | null {
+    if (!credentialsEnc) return null;
+    try {
+      return JSON.parse(decryptSecret(credentialsEnc)) as StoredSecrets;
+    } catch {
+      return null;
+    }
+  }
+
+  private async postJson(
+    url: string,
+    authorization: string,
+    body: Record<string, unknown>,
+  ): Promise<unknown> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: authorization,
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      const text = await res.text();
+      let json: unknown = null;
+      try {
+        json = text ? JSON.parse(text) : null;
+      } catch {
+        throw new BadGatewayException(
+          `Dialer returned non-JSON (${res.status}): ${text.slice(0, 200)}`,
+        );
+      }
+      if (!res.ok && !isProviderSuccess(json)) {
+        throw new BadGatewayException(
+          providerMessage(json) || `Dialer HTTP ${res.status}`,
+        );
+      }
+      return json;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+function emptySettings(): ClickToCallSettings {
+  return {
+    enabled: false,
+    hasCredentials: false,
+    clickToCallUrlMasked: null,
+    hangupUrlMasked: null,
+    agentEmailMasked: null,
+    hasAuthorization: false,
+    lastCalledAt: null,
+    lastError: null,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function isProviderSuccess(payload: unknown): boolean {
+  if (!payload || typeof payload !== 'object') return false;
+  const root = payload as Record<string, unknown>;
+  const status = String(root.status ?? '').toUpperCase();
+  const code = String(root.response_code ?? '');
+  if (status === 'SUCCESS' || code === '200') return true;
+  const data = root.data;
+  if (data && typeof data === 'object') {
+    const inner = String((data as Record<string, unknown>).status ?? '').toUpperCase();
+    if (inner === 'SUCCESS') return true;
+  }
+  return false;
+}
+
+function providerMessage(payload: unknown): string | undefined {
+  if (!payload || typeof payload !== 'object') return undefined;
+  const root = payload as Record<string, unknown>;
+  const data = root.data;
+  if (data && typeof data === 'object') {
+    const reason = (data as Record<string, unknown>).result_reason;
+    if (typeof reason === 'string' && reason.trim()) return reason.trim();
+  }
+  if (typeof root.message === 'string') return root.message;
+  return undefined;
+}

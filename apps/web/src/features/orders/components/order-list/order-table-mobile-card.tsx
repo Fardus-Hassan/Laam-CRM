@@ -27,6 +27,7 @@ import { crmRowSerialNumber } from '@/components/data-table/use-crm-data-table';
 import { StatusBadge } from '@/components/dashboard/status-badge';
 import { FormPhoneInput } from '@/components/form/form-phone-input';
 import { Button } from '@/components/ui/button';
+import { placeClickToCall } from '@/features/orders/lib/place-click-to-call';
 import {
   Tooltip,
   TooltipContent,
@@ -217,6 +218,12 @@ export function OrderTableMobileCard({
                   showSms
                   onSms={onSmsClick ? () => onSmsClick(row) : undefined}
                   showCall
+                  onCall={() =>
+                    placeClickToCall({
+                      phoneNumber: row.customerPhone,
+                      orderId: row.id,
+                    })
+                  }
                   showWhatsapp
                   className="pointer-events-auto h-8"
                 />

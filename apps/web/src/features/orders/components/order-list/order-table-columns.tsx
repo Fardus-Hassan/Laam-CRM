@@ -28,6 +28,7 @@ import { ORDER_SOURCE_LABELS } from '@/features/orders/config/order-status';
 import { CourierConsignmentInline } from '@/features/orders/components/order-list/courier-consignment-inline';
 import { OrderDateStack } from '@/features/orders/components/order-list/order-date-stack';
 import { OrderFollowUpControl } from '@/features/orders/components/shared/order-follow-up-control';
+import { placeClickToCall } from '@/features/orders/lib/place-click-to-call';
 
 export { formatOrderDateTime } from '@/features/orders/components/order-list/order-date-stack';
 
@@ -194,6 +195,12 @@ export function buildOrderTableColumns(options?: {
                 showSms
                 onSms={onSmsClick ? () => onSmsClick(row.original) : undefined}
                 showCall
+                onCall={() =>
+                  placeClickToCall({
+                    phoneNumber: row.original.customerPhone,
+                    orderId: row.original.id,
+                  })
+                }
                 showWhatsapp
                 className="pointer-events-auto h-8"
               />
