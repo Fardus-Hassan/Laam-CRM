@@ -205,15 +205,15 @@ export function UsersAdminPanel() {
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label>Dialer agent email</Label>
+                    <Label>Work / dialer email</Label>
                     <FormInput
                       type="email"
                       value={dialerAgentEmail}
                       onChange={(e) => setDialerAgentEmail(e.target.value)}
-                      placeholder="agent@ihelpbd.com"
+                      placeholder="agent@company.com"
                     />
                     <p className="text-[11px] text-muted-foreground">
-                      Click-to-call uses this email for this CRM login. Softphone must match.
+                      Saves to the linked employee Work email. Click-to-call uses that; softphone must match.
                     </p>
                   </div>
                   {canSwitchRole ? (

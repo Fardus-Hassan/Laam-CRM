@@ -73,12 +73,7 @@ export class ClickToCallService {
       where: { organizationId },
     });
     const myDialerAgentEmail = userId
-      ? (
-          await this.prisma.user.findFirst({
-            where: { id: userId, organizationId },
-            select: { dialerAgentEmail: true },
-          })
-        )?.dialerAgentEmail?.trim() || null
+      ? await this.resolveWorkEmailForUser(organizationId, userId)
       : null;
     if (!row) {
       return emptySettings(myDialerAgentEmail);
@@ -159,12 +154,7 @@ export class ClickToCallService {
     });
     return emptySettings(
       userId
-        ? (
-            await this.prisma.user.findFirst({
-              where: { id: userId, organizationId },
-              select: { dialerAgentEmail: true },
-            })
-          )?.dialerAgentEmail?.trim() || null
+        ? await this.resolveWorkEmailForUser(organizationId, userId)
         : null,
     );
   }
@@ -174,11 +164,27 @@ export class ClickToCallService {
     userId: string,
     dialerAgentEmail: string,
   ): Promise<ClickToCallSettings> {
-    const email = dialerAgentEmail.trim();
-    await this.prisma.user.updateMany({
-      where: { id: userId, organizationId },
-      data: { dialerAgentEmail: email ? email.toLowerCase() : null },
+    const email = dialerAgentEmail.trim().toLowerCase();
+    const employee = await this.prisma.attendanceEmployee.findFirst({
+      where: { organizationId, userId },
+      select: { id: true },
     });
+    if (!employee) {
+      throw new BadRequestException(
+        'No employee profile is linked to your login. Ask HR to link your user, then set Work email on My profile.',
+      );
+    }
+    await this.prisma.$transaction([
+      this.prisma.attendanceEmployee.update({
+        where: { id: employee.id },
+        data: { email: email || null },
+      }),
+      // Keep legacy user field in sync for Users admin until fully retired.
+      this.prisma.user.updateMany({
+        where: { id: userId, organizationId },
+        data: { dialerAgentEmail: email || null },
+      }),
+    ]);
     return this.getPublic(organizationId, userId);
   }
 
@@ -311,24 +317,43 @@ export class ClickToCallService {
     }
   }
 
-  /** Prefer the logged-in CRM user's dialer email; org setting is fallback only. */
+  /** Profile Work email for the CRM user (AttendanceEmployee.email). */
+  private async resolveWorkEmailForUser(
+    organizationId: string,
+    userId: string,
+  ): Promise<string | null> {
+    const employee = await this.prisma.attendanceEmployee.findFirst({
+      where: { organizationId, userId },
+      select: { email: true },
+    });
+    const work = employee?.email?.trim();
+    if (work) return work.toLowerCase();
+
+    // Legacy: Users → Dialer agent email, if Work email was never set.
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, organizationId },
+      select: { dialerAgentEmail: true },
+    });
+    return user?.dialerAgentEmail?.trim()?.toLowerCase() || null;
+  }
+
+  /**
+   * Prefer the caller's employee Work email (My profile).
+   * Org Click-to-call agent email is fallback only.
+   */
   private async resolveAgentEmail(
     organizationId: string,
     agentUserId: string | null | undefined,
     orgFallback: string,
   ): Promise<string> {
     if (agentUserId) {
-      const user = await this.prisma.user.findFirst({
-        where: { id: agentUserId, organizationId },
-        select: { dialerAgentEmail: true, email: true },
-      });
-      const mine = user?.dialerAgentEmail?.trim();
-      if (mine) return mine.toLowerCase();
+      const mine = await this.resolveWorkEmailForUser(organizationId, agentUserId);
+      if (mine) return mine;
     }
     const fallback = orgFallback?.trim();
     if (fallback) return fallback.toLowerCase();
     throw new BadRequestException(
-      'Set your dialer agent email (Settings → Click to call, or Users → Dialer email) before calling.',
+      'Set Work email on your employee profile (My profile) before calling. Softphone login must match that email.',
     );
   }
 
