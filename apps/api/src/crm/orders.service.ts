@@ -1408,43 +1408,70 @@ export class OrdersService {
    * Order IDs for the Follow-ups Due queue — same rules as list(`followUpDue`).
    * Open follow-ups scheduled today or earlier, linked to a non-deleted order.
    */
-  private async resolveFollowUpDueOrderIds(
-    organizationId: string,
-  ): Promise<string[]> {
-    // Align with Hold workflow: scheduleDate is UTC date-only; compare to Dhaka today.
+  /** Hold / follow-up due date: UTC date-only compared to Dhaka calendar day. */
+  private followUpDueOnOrBefore(): Date {
     const BD_OFFSET_MS = 6 * 60 * 60 * 1000;
     const d = new Date(Date.now() + BD_OFFSET_MS);
     const todayYmd = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
     const [y, m, day] = todayYmd.split('-').map((p) => Number.parseInt(p, 10));
-    const dueOnOrBefore = new Date(Date.UTC(y, m - 1, day));
-    const dueFollowups = await this.prisma.followup.findMany({
-      where: {
-        organizationId,
-        orderId: { not: null },
-        scheduleDate: { lte: dueOnOrBefore },
-        skipped: false,
-        followupStatus: { notIn: ['done', 'converted'] },
-      },
-      select: { orderId: true },
-    });
-    const candidateIds = [
-      ...new Set(
-        dueFollowups
-          .map((f) => f.orderId)
-          .filter((id): id is string => Boolean(id)),
-      ),
-    ];
-    if (candidateIds.length === 0) return [];
+    return new Date(Date.UTC(y, m - 1, day));
+  }
 
-    const liveOrders = await this.prisma.order.findMany({
-      where: {
-        organizationId,
-        deletedAt: null,
-        id: { in: candidateIds },
-      },
-      select: { id: true },
-    });
-    return liveOrders.map((o) => o.id);
+  private async resolveFollowUpDueOrderIds(
+    organizationId: string,
+  ): Promise<string[]> {
+    const dueOnOrBefore = this.followUpDueOnOrBefore();
+    // Join in SQL — avoid loading tens of thousands of follow-up IDs into JS
+    // (that path OOM / bind-limit'd and 500'd status-counts on large tenants).
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT o.id
+      FROM "Followup" f
+      INNER JOIN "Order" o
+        ON o.id = f."orderId"
+       AND o."organizationId" = f."organizationId"
+      WHERE f."organizationId" = ${organizationId}
+        AND f."orderId" IS NOT NULL
+        AND f."scheduleDate" <= ${dueOnOrBefore}
+        AND f.skipped = false
+        AND f."followupStatus" NOT IN ('done', 'converted')
+        AND o."deletedAt" IS NULL
+    `;
+    return rows.map((row) => row.id);
+  }
+
+  /** Sidebar follow-ups-due badge — single COUNT, no ID materialization. */
+  private async countFollowUpsDue(
+    organizationId: string,
+    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+  ): Promise<number> {
+    const dueOnOrBefore = this.followUpDueOnOrBefore();
+    const filters: Prisma.Sql[] = [
+      Prisma.sql`f."organizationId" = ${organizationId}`,
+      Prisma.sql`f."orderId" IS NOT NULL`,
+      Prisma.sql`f."scheduleDate" <= ${dueOnOrBefore}`,
+      Prisma.sql`f.skipped = false`,
+      Prisma.sql`f."followupStatus" NOT IN ('done', 'converted')`,
+      Prisma.sql`o."deletedAt" IS NULL`,
+      Prisma.sql`o."organizationId" = ${organizationId}`,
+    ];
+    if (opts.visibleToUserId) {
+      filters.push(
+        Prisma.sql`(o."assignedUserId" = ${opts.visibleToUserId} OR o."logisticAssignedUserId" = ${opts.visibleToUserId})`,
+      );
+    }
+    if (opts.allowedStatuses) {
+      const slugs = opts.allowedStatuses.length
+        ? opts.allowedStatuses
+        : ['__none__'];
+      filters.push(Prisma.sql`o.status IN (${Prisma.join(slugs)})`);
+    }
+    const rows = await this.prisma.$queryRaw<Array<{ count: bigint }>>`
+      SELECT COUNT(*)::bigint AS count
+      FROM "Followup" f
+      INNER JOIN "Order" o ON o.id = f."orderId"
+      WHERE ${Prisma.join(filters, ' AND ')}
+    `;
+    return Number(rows[0]?.count ?? 0);
   }
 
   /**
@@ -1465,42 +1492,45 @@ export class OrdersService {
     const statusScope = opts.allowedStatuses
       ? { status: { in: opts.allowedStatuses.length ? opts.allowedStatuses : ['__none__'] } }
       : {};
-    const grouped = await this.prisma.order.groupBy({
-      by: ['status'],
-      where: { organizationId, deletedAt: null, ...scope, ...statusScope },
-      _count: { _all: true },
-    });
+
+    const [grouped, courierGrouped, followupsDue] = await Promise.all([
+      this.prisma.order.groupBy({
+        by: ['status'],
+        where: { organizationId, deletedAt: null, ...scope, ...statusScope },
+        _count: { _all: true },
+      }),
+      this.prisma.order.groupBy({
+        by: ['courierProvider', 'courierStatusSlug'],
+        where: {
+          organizationId,
+          deletedAt: null,
+          courierProvider: { not: null },
+          courierStatusSlug: { not: null },
+          ...scope,
+          ...statusScope,
+        },
+        _count: { _all: true },
+      }),
+      this.countFollowUpsDue(organizationId, opts).catch((error) => {
+        this.logger.warn(
+          `followupsDue count failed for org ${organizationId}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+        return 0;
+      }),
+    ]);
 
     const byStatus: Record<string, number> = {};
     for (const row of grouped) {
       byStatus[row.status] = row._count._all;
     }
 
-    const courierGrouped = await this.prisma.order.groupBy({
-      by: ['courierProvider', 'courierStatusSlug'],
-      where: {
-        organizationId,
-        deletedAt: null,
-        courierProvider: { not: null },
-        courierStatusSlug: { not: null },
-        ...scope,
-        ...statusScope,
-      },
-      _count: { _all: true },
-    });
     const byCourier: Record<string, number> = {};
     for (const row of courierGrouped) {
       if (!row.courierProvider || !row.courierStatusSlug) continue;
       byCourier[`${row.courierProvider}:${row.courierStatusSlug}`] = row._count._all;
     }
-
-    const dueOrderIds = await this.resolveFollowUpDueOrderIds(organizationId);
-    const followupsDue =
-      opts.visibleToUserId && dueOrderIds.length
-        ? await this.prisma.order.count({
-            where: { id: { in: dueOrderIds }, organizationId, ...scope },
-          })
-        : dueOrderIds.length;
 
     return { byStatus, byCourier, followupsDue };
   }

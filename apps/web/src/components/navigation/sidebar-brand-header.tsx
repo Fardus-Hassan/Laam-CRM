@@ -21,6 +21,12 @@ export function SidebarBrandHeader() {
           isCollapsed ? 'px-0' : 'px-1',
         )}
         aria-label="Go to dashboard"
+        onClick={() => {
+          const scrollport = document.querySelector<HTMLElement>(
+            '[data-dashboard-scrollport]',
+          );
+          (scrollport ?? window).scrollTo({ top: 0, behavior: 'smooth' });
+        }}
       >
         <BrandLogo
           priority
