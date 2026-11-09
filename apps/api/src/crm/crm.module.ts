@@ -67,6 +67,8 @@ import {
 } from './sms.controller';
 import { SmsService } from './sms.service';
 import { SmsFollowupService } from './sms-followup.service';
+import { ClickToCallController } from './click-to-call.controller';
+import { ClickToCallService } from './click-to-call.service';
 import { OrderPaymentsService } from './order-payments.service';
 import { FailedOrdersService } from './failed-orders.service';
 import { IncompleteOrdersService } from './incomplete-orders.service';
@@ -152,6 +154,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     NavBadgesController,
     CourierPhoneHistoryController,
     SmsSettingsController,
+    ClickToCallController,
     WebsiteIntegrationsController,
     WebsiteOrdersIngestController,
     SecurityBlocksController,
@@ -244,6 +247,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     CourierHubService,
     CourierPhoneHistoryService,
     SmsService,
+    ClickToCallService,
     SmsFollowupService,
     WebsiteIntegrationsService,
     WebsiteOrdersIngestService,

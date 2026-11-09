@@ -25,6 +25,7 @@ import { RecoveredBadge } from '@/features/orders/components/order-list/recovere
 import { ORDER_SECTION_BODY_CLASS } from '@/features/orders/components/create-order/section-layout';
 import { ORDER_SOURCE_LABELS } from '@/features/orders/config/order-status';
 import { calcOrderPaymentTotals } from '@/features/orders/lib/order-payment-totals';
+import { placeClickToCall } from '@/features/orders/lib/place-click-to-call';
 import { securityApi } from '@/features/security/api/security-api';
 import { formatCurrency, formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -187,12 +188,15 @@ export function OrderDetailSidebarMeta({
             size="sm"
             variant="outline"
             className="h-7 px-2 text-xs"
-            asChild
+            onClick={() => {
+              void placeClickToCall({
+                phoneNumber: order.customerPhone,
+                orderId: order.id,
+              });
+            }}
           >
-            <a href={`tel:${phoneDigits}`}>
-              <Phone className="size-3" />
-              Call
-            </a>
+            <Phone className="size-3" />
+            Call
           </Button>
           <Button
             type="button"

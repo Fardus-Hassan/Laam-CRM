@@ -5,6 +5,7 @@ import Link from 'next/link';
 import type {
   BdCourierIntegrationSettings,
   CarrybeeIntegrationSettings,
+  ClickToCallSettings,
   GoogleAdsSettings,
   MetaAdsSettings,
   TikTokAdsSettings,
@@ -28,6 +29,7 @@ import { pathaoSettingsApi } from '@/features/settings/api/pathao-settings-api';
 import { smsSettingsApi } from '@/features/settings/api/sms-settings-api';
 import { websiteSettingsApi } from '@/features/settings/api/website-settings-api';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
+import { clickToCallApi } from '@/features/orders/api/click-to-call-api';
 import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
@@ -81,6 +83,8 @@ export function IntegrationsSettingsPage() {
   const [carrybee, setCarrybee] = React.useState<CarrybeeIntegrationSettings | null>(null);
   const [bdcourier, setBdCourier] = React.useState<BdCourierIntegrationSettings | null>(null);
   const [sms, setSms] = React.useState<SmsIntegrationSettings | null>(null);
+  const [clickToCall, setClickToCall] =
+    React.useState<ClickToCallSettings | null>(null);
   const [meta, setMeta] = React.useState<MetaAdsSettings | null>(null);
   const [tiktok, setTiktok] = React.useState<TikTokAdsSettings | null>(null);
   const [google, setGoogle] = React.useState<GoogleAdsSettings | null>(null);
@@ -97,11 +101,23 @@ export function IntegrationsSettingsPage() {
   const refresh = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [p, c, b, s, websites, attendance, metaSettings, tiktokSettings, googleSettings] = await Promise.all([
+      const [
+        p,
+        c,
+        b,
+        s,
+        ctc,
+        websites,
+        attendance,
+        metaSettings,
+        tiktokSettings,
+        googleSettings,
+      ] = await Promise.all([
         pathaoSettingsApi.get().catch(() => null),
         carrybeeSettingsApi.get().catch(() => null),
         bdCourierSettingsApi.get().catch(() => null),
         smsSettingsApi.get().catch(() => null),
+        clickToCallApi.getSettings().catch(() => null),
         websiteSettingsApi.list().catch(() => null),
         attendanceApi.connection().catch(() => null),
         metaAdsApi.getSettings().catch(() => null),
@@ -115,6 +131,7 @@ export function IntegrationsSettingsPage() {
       setCarrybee(c);
       setBdCourier(b);
       setSms(s);
+      setClickToCall(ctc);
       setWebsitesConnected(websites?.filter((w) => w.enabled).length ?? 0);
       setWebsiteStatus(websiteHubStatus(websites));
       setAttendanceEnabled(attendance?.enabledDeviceCount ?? 0);
@@ -139,6 +156,7 @@ export function IntegrationsSettingsPage() {
   const carrybeeStatus = statusOf(carrybee);
   const bdCourierStatus = statusOf(bdcourier);
   const smsStatus = statusOf(sms);
+  const clickToCallStatus = statusOf(clickToCall);
 
   return (
     <PageShell
@@ -363,6 +381,29 @@ export function IntegrationsSettingsPage() {
                   <Link href="/dashboard/settings/integrations/sms">
                     <Plug className="size-3.5" />
                     Configure SMS
+                  </Link>
+                </Button>
+              </CardContent>
+            </Card>
+
+            <Card className={ORDER_CARD_CLASS}>
+              <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-lg">📞</span>
+                    <CardTitle className="text-sm">Click to call</CardTitle>
+                  </div>
+                  <StatusBadge status={clickToCallStatus} />
+                </div>
+              </CardHeader>
+              <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
+                <p className="text-xs text-muted-foreground">
+                  iHelpBD dialer. Order phone buttons place a call through the agent extension.
+                </p>
+                <Button type="button" size="sm" asChild>
+                  <Link href="/dashboard/settings/integrations/click-to-call">
+                    <Plug className="size-3.5" />
+                    Configure dialer
                   </Link>
                 </Button>
               </CardContent>
