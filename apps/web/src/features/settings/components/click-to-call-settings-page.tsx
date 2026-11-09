@@ -31,12 +31,14 @@ export function ClickToCallSettingsPage() {
   );
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
+  const [savingMine, setSavingMine] = React.useState(false);
 
   const [enabled, setEnabled] = React.useState(false);
   const [clickToCallUrl, setClickToCallUrl] = React.useState(DEFAULT_CLICK);
   const [hangupUrl, setHangupUrl] = React.useState(DEFAULT_HANGUP);
   const [agentEmail, setAgentEmail] = React.useState('');
   const [authorization, setAuthorization] = React.useState('');
+  const [myDialerAgentEmail, setMyDialerAgentEmail] = React.useState('');
 
   React.useEffect(() => {
     let cancelled = false;
@@ -49,6 +51,7 @@ export function ClickToCallSettingsPage() {
         if (s.clickToCallUrlMasked) setClickToCallUrl(s.clickToCallUrlMasked);
         if (s.hangupUrlMasked) setHangupUrl(s.hangupUrlMasked);
         if (s.agentEmailMasked) setAgentEmail(s.agentEmailMasked);
+        setMyDialerAgentEmail(s.myDialerAgentEmail ?? '');
       })
       .catch((error) => {
         toast.error(
@@ -64,6 +67,24 @@ export function ClickToCallSettingsPage() {
       cancelled = true;
     };
   }, []);
+
+  async function handleSaveMine() {
+    setSavingMine(true);
+    try {
+      const next = await clickToCallApi.updateMyAgentEmail({
+        dialerAgentEmail: myDialerAgentEmail.trim(),
+      });
+      setSettings(next);
+      setMyDialerAgentEmail(next.myDialerAgentEmail ?? '');
+      toast.success('Your dialer agent email saved');
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Failed to save your agent email',
+      );
+    } finally {
+      setSavingMine(false);
+    }
+  }
 
   async function handleSave() {
     setSaving(true);
@@ -88,14 +109,11 @@ export function ClickToCallSettingsPage() {
         toast.error('Authorization header is required for first save');
         return;
       }
-      if (!settings?.hasCredentials && (!agentEmail.trim() || emailMasked)) {
-        toast.error('Agent email is required for first save');
-        return;
-      }
 
       const next = await clickToCallApi.upsertSettings(payload);
       setSettings(next);
       setEnabled(next.enabled);
+      setMyDialerAgentEmail(next.myDialerAgentEmail ?? '');
       setAuthorization('');
       toast.success('Click-to-call settings saved');
     } catch (error) {
@@ -130,7 +148,7 @@ export function ClickToCallSettingsPage() {
   return (
     <PageShell
       title="Click to call"
-      description="iHelpBD dialer. Secrets are encrypted. Order phone buttons use this instead of the device dialer."
+      description="Each logged-in agent calls from their own dialer email. Softphone must be logged in as that agent."
       breadcrumbs={[
         { label: 'Settings', href: '/dashboard/settings' },
         { label: 'Integrations', href: '/dashboard/settings/integrations' },
@@ -142,8 +160,46 @@ export function ClickToCallSettingsPage() {
           <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
             <CardTitle className="flex items-center gap-2 text-sm">
               <Phone className="size-4" />
-              Dialer API
+              My dialer agent
             </CardTitle>
+          </CardHeader>
+          <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-4')}>
+            {loading ? (
+              <p className="text-sm text-muted-foreground">Loading…</p>
+            ) : (
+              <>
+                <FormField
+                  label="My dialer agent email"
+                  hint="When you click Call on an order, this email is sent to iHelpBD. Softphone login must match."
+                >
+                  <FormInput
+                    type="email"
+                    value={myDialerAgentEmail}
+                    onChange={(e) => setMyDialerAgentEmail(e.target.value)}
+                    placeholder="you@ihelpbd.com"
+                  />
+                </FormField>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={savingMine}
+                  onClick={() => void handleSaveMine()}
+                >
+                  {savingMine ? (
+                    <RefreshCw className="size-3.5 animate-spin" />
+                  ) : (
+                    <Save className="size-3.5" />
+                  )}
+                  Save my email
+                </Button>
+              </>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className={ORDER_CARD_CLASS}>
+          <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
+            <CardTitle className="text-sm">Org dialer API</CardTitle>
           </CardHeader>
           <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-4')}>
             {loading ? (
@@ -173,14 +229,14 @@ export function ClickToCallSettingsPage() {
                   />
                 </FormField>
                 <FormField
-                  label="Agent email"
-                  hint="Dialer agent_email (e.g. laam@ihelpbd.com). Softphone login is separate."
+                  label="Fallback agent email (optional)"
+                  hint="Used only if the logged-in user has no dialer email. Prefer setting each user."
                 >
                   <FormInput
                     type="email"
                     value={agentEmail}
                     onChange={(e) => setAgentEmail(e.target.value)}
-                    placeholder="agent@example.com"
+                    placeholder="fallback@example.com"
                   />
                 </FormField>
                 <FormField
@@ -222,7 +278,7 @@ export function ClickToCallSettingsPage() {
                     ) : (
                       <Save className="size-3.5" />
                     )}
-                    Save
+                    Save org settings
                   </Button>
                   {settings?.hasCredentials ? (
                     <Button

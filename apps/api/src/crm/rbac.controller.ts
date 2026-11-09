@@ -92,6 +92,10 @@ class UpdateUserDto {
   @IsOptional()
   @IsUUID()
   teamId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  dialerAgentEmail?: string | null;
 }
 
 class UpdateUserStatusDto {
@@ -332,6 +336,7 @@ export class RbacController {
       permissionGrants: body.permissionGrants as never[] | undefined,
       permissionDenies: body.permissionDenies as never[] | undefined,
       teamId: body.teamId,
+      dialerAgentEmail: body.dialerAgentEmail,
     });
   }
 

@@ -3,6 +3,7 @@ import type {
   ClickToCallDialResult,
   ClickToCallHangupResult,
   ClickToCallSettings,
+  UpdateMyDialerAgentEmailPayload,
   UpsertClickToCallPayload,
 } from '@laam/types';
 
@@ -19,6 +20,11 @@ export const clickToCallApi = {
     }),
   disconnect: () =>
     apiRequest<ClickToCallSettings>(`${base}/settings`, { method: 'DELETE' }),
+  updateMyAgentEmail: (payload: UpdateMyDialerAgentEmailPayload) =>
+    apiRequest<ClickToCallSettings>(`${base}/my-agent-email`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
   dial: (payload: ClickToCallDialPayload) =>
     apiRequest<ClickToCallDialResult>(`${base}/dial`, {
       method: 'POST',

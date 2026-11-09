@@ -5,8 +5,11 @@ export const clickToCallSettingsSchema = z.object({
   hasCredentials: z.boolean(),
   clickToCallUrlMasked: z.string().nullable(),
   hangupUrlMasked: z.string().nullable(),
+  /** Org fallback only — preferred source is each user's dialerAgentEmail. */
   agentEmailMasked: z.string().nullable(),
   hasAuthorization: z.boolean(),
+  /** Logged-in user's dialer agent email (unmasked for self-edit). */
+  myDialerAgentEmail: z.string().nullable(),
   lastCalledAt: z.string().nullable(),
   lastError: z.string().nullable(),
   updatedAt: z.string(),
@@ -19,13 +22,20 @@ export const upsertClickToCallPayloadSchema = z.object({
   clickToCallUrl: z.string().url().optional(),
   /** Full hangup URL. Leave blank to keep. */
   hangupUrl: z.string().url().optional(),
-  /** Dialer agent email sent as agent_email. Leave blank to keep. */
+  /** Org fallback agent email if the user has none set. Leave blank to keep. */
   agentEmail: z.string().email().optional(),
   /** Authorization header value. Leave blank to keep. */
   authorization: z.string().min(1).optional(),
 });
 export type UpsertClickToCallPayload = z.infer<
   typeof upsertClickToCallPayloadSchema
+>;
+
+export const updateMyDialerAgentEmailPayloadSchema = z.object({
+  dialerAgentEmail: z.union([z.string().email(), z.literal('')]),
+});
+export type UpdateMyDialerAgentEmailPayload = z.infer<
+  typeof updateMyDialerAgentEmailPayloadSchema
 >;
 
 export const clickToCallDialPayloadSchema = z.object({

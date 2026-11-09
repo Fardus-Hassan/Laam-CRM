@@ -356,6 +356,8 @@ model User {
   invitedBy           User?          @relation("UserInvites", fields: [invitedByUserId], references: [id], onDelete: SetNull)
   invitedUsers        User[]         @relation("UserInvites")
   lastSeenAt          DateTime?
+  /// iHelpBD / Ultima dialer agent_email for click-to-call (per CRM login).
+  dialerAgentEmail    String?
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
   otpChallenges       OtpChallenge[]
