@@ -47,6 +47,7 @@ import { PermissionResolverService } from '../common/permission-resolver.service
 import {
   canAccessOrder,
   canAccessOrderSlug,
+  isOrderLookupSearch,
   orderAccessWhere,
 } from '../common/order-access-acl';
 import { CourierLiveTrackingService } from './courier-live-tracking.service';
@@ -1048,11 +1049,12 @@ export class OrdersController {
   ) {
     this.orders.requireOrg(user.organizationId);
     const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    // Phone lookup is intentional discovery — status ACL only, not assignee.
     return this.orders.listByPhone(
       user.organizationId!,
       phone ?? '',
       exclude,
-      orderAccessWhere(acl, user.userId),
+      orderAccessWhere(acl, user.userId, { enforceAssigned: false }),
     );
   }
 
@@ -1115,32 +1117,45 @@ export class OrdersController {
     return {
       ...filters,
       allowedStatusSlugs: acl.restricted ? acl.allowedSlugs : undefined,
-      visibleToUserId: acl.assignedOnly ? user.userId : undefined,
+      // Queues stay "my orders"; search/lookup can find anyone's order.
+      visibleToUserId:
+        acl.assignedOnly && !isOrderLookupSearch(filters.search)
+          ? user.userId
+          : undefined,
     };
   }
 
-  /** Role ACL for one order; unknown ids fall through to the service's 404. */
+  /**
+   * Status ACL for one order. Assigned-only is queue-scoped — agents may open
+   * and work orders found by phone / order # / search within allowed statuses.
+   */
   private async assertOrderAccess(user: AuthUserPayload, idOrNumber: string) {
     const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
-    if (!acl.restricted && !acl.assignedOnly) return;
+    if (!acl.restricted) return;
     const facts = await this.orders.findOrderAccessFacts(
       user.organizationId!,
       idOrNumber,
     );
-    if (facts && !canAccessOrder(acl, user.userId, facts)) {
+    if (
+      facts &&
+      !canAccessOrder(acl, user.userId, facts, { enforceAssigned: false })
+    ) {
       throw new ForbiddenException('You do not have access to this order');
     }
   }
 
   private async assertOrdersAccess(user: AuthUserPayload, ids: string[]) {
     const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
-    if (!acl.restricted && !acl.assignedOnly) return;
+    if (!acl.restricted) return;
     if (!ids.length) return;
     const rows = await this.orders.findOrdersAccessFacts(
       user.organizationId!,
       ids,
     );
-    const blocked = rows.filter((row) => !canAccessOrder(acl, user.userId, row));
+    const blocked = rows.filter(
+      (row) =>
+        !canAccessOrder(acl, user.userId, row, { enforceAssigned: false }),
+    );
     if (blocked.length) {
       throw new ForbiddenException(
         `You do not have access to ${blocked.length} of the selected orders`,
