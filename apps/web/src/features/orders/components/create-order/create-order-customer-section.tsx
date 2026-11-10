@@ -29,6 +29,8 @@ type CreateOrderCustomerSectionProps = {
   /** When set (order detail), click-to-call is logged against this order. */
   orderId?: string;
   onSms?: () => void;
+  /** Refresh Activity after a successful dial from the phone field. */
+  onCallActivity?: () => void;
 };
 
 function phoneDigits(phone?: string | null): string {
@@ -38,6 +40,7 @@ function phoneDigits(phone?: string | null): string {
 export function CreateOrderCustomerSection({
   form,
   orderId,
+  onCallActivity,
   onSms,
 }: CreateOrderCustomerSectionProps) {
   const {
@@ -121,6 +124,8 @@ export function CreateOrderCustomerSection({
                   placeClickToCall({
                     phoneNumber: state.mobile,
                     orderId,
+                    onSuccess: onCallActivity,
+                    onHangup: onCallActivity,
                   })
                 }
               />

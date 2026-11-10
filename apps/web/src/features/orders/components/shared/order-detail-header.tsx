@@ -25,6 +25,7 @@ import { RecoveredBadge } from '@/features/orders/components/order-list/recovere
 import { ORDER_SECTION_BODY_CLASS } from '@/features/orders/components/create-order/section-layout';
 import { ORDER_SOURCE_LABELS } from '@/features/orders/config/order-status';
 import { calcOrderPaymentTotals } from '@/features/orders/lib/order-payment-totals';
+import { ordersApi } from '@/features/orders/api/orders-api';
 import { placeClickToCall } from '@/features/orders/lib/place-click-to-call';
 import { securityApi } from '@/features/security/api/security-api';
 import { formatCurrency, formatDateTime } from '@/lib/format';
@@ -33,6 +34,8 @@ import { cn } from '@/lib/utils';
 type OrderDetailSidebarMetaProps = {
   order: OrderDetail;
   className?: string;
+  /** Apply refreshed order after Activity is recorded. */
+  onActivity?: (updated: OrderDetail) => void;
 };
 
 type OrderPaymentStripProps = {
@@ -44,10 +47,28 @@ type OrderPaymentStripProps = {
 export function OrderDetailSidebarMeta({
   order,
   className,
+  onActivity,
 }: OrderDetailSidebarMetaProps) {
   const phoneDigits = order.customerPhone.replace(/\D/g, '');
   const clientIp = order.clientIp?.trim();
   const { confirm, confirmDialog } = useConfirmDialog();
+
+  function logClientActivity(
+    action: 'whatsapp_opened' | 'phone_copied',
+    description?: string,
+  ) {
+    void ordersApi
+      .recordActivity(order.id, { action, description })
+      .then((updated) => onActivity?.(updated))
+      .catch(() => {
+        /* non-blocking audit */
+      });
+  }
+
+  async function refreshAfterCall() {
+    const updated = await ordersApi.getOrder(order.orderNumber);
+    if (updated) onActivity?.(updated);
+  }
 
   async function blockTarget(type: 'ip' | 'mobile', value: string) {
     const label = type === 'ip' ? 'IP address' : 'mobile number';
@@ -178,6 +199,7 @@ export function OrderDetailSidebarMeta({
             onClick={() => {
               void navigator.clipboard.writeText(order.customerPhone);
               toast.success('Phone copied');
+              logClientActivity('phone_copied', order.customerPhone);
             }}
           >
             <Copy className="size-3" />
@@ -192,6 +214,8 @@ export function OrderDetailSidebarMeta({
               void placeClickToCall({
                 phoneNumber: order.customerPhone,
                 orderId: order.id,
+                onSuccess: () => void refreshAfterCall(),
+                onHangup: () => void refreshAfterCall(),
               });
             }}
           >
@@ -209,6 +233,7 @@ export function OrderDetailSidebarMeta({
                 '_blank',
                 'noopener,noreferrer',
               );
+              logClientActivity('whatsapp_opened', order.customerPhone);
             }}
           >
             <MessageCircle className="size-3" />

@@ -38,6 +38,7 @@ type CustomerBlockProps =
       form: CreateOrderFormApi;
       orderId?: string;
       onSms?: () => void;
+      onCallActivity?: () => void;
     }
   | {
       mode: 'readonly' | 'edit';
@@ -55,6 +56,7 @@ export function CustomerBlock(props: CustomerBlockProps) {
         form={props.form}
         orderId={props.orderId}
         onSms={props.onSms}
+        onCallActivity={props.onCallActivity}
       />
     );
   }

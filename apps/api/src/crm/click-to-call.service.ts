@@ -14,6 +14,7 @@ import type {
 
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret, encryptSecret } from './credentials-crypto.util';
+import { OrderActivityService } from './order-activity.service';
 
 const REQUEST_TIMEOUT_MS = 20_000;
 
@@ -57,7 +58,10 @@ export function toDialerPhone(raw: string): string {
 
 @Injectable()
 export class ClickToCallService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly orderActivity: OrderActivityService,
+  ) {}
 
   requireOrg(
     organizationId: string | null | undefined,
@@ -248,10 +252,26 @@ export class ClickToCallService {
       });
 
       if (!ok) {
-        throw new BadGatewayException(
-          providerMessage(provider) || 'Click-to-call provider rejected the request',
-        );
+        const failMsg =
+          providerMessage(provider) || 'Click-to-call provider rejected the request';
+        await this.recordCallActivity({
+          organizationId,
+          orderId: payload.orderId,
+          agentUserId,
+          ok: false,
+          phoneNumber,
+          detail: failMsg,
+        });
+        throw new BadGatewayException(failMsg);
       }
+
+      await this.recordCallActivity({
+        organizationId,
+        orderId: payload.orderId,
+        agentUserId,
+        ok: true,
+        phoneNumber,
+      });
 
       return {
         ok: true,
@@ -271,6 +291,14 @@ export class ClickToCallService {
       await this.prisma.clickToCallIntegration.update({
         where: { id: row.id },
         data: { lastError: message },
+      });
+      await this.recordCallActivity({
+        organizationId,
+        orderId: payload.orderId,
+        agentUserId,
+        ok: false,
+        phoneNumber,
+        detail: message,
       });
       throw new BadGatewayException(message);
     }
@@ -296,15 +324,45 @@ export class ClickToCallService {
           providerMessage(provider) || 'Hangup rejected by provider',
         );
       }
+      const recentSince = new Date(Date.now() - 60 * 60 * 1000);
+      const activeAttempts = await this.prisma.callAttempt.findMany({
+        where: {
+          organizationId,
+          ...(agentUserId ? { agentUserId } : {}),
+          status: { in: ['dialing', 'success'] },
+          createdAt: { gte: recentSince },
+          orderId: { not: null },
+        },
+        select: { orderId: true, phoneNumber: true },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+      });
       await this.prisma.callAttempt.updateMany({
         where: {
           organizationId,
           ...(agentUserId ? { agentUserId } : {}),
           status: { in: ['dialing', 'success'] },
-          createdAt: { gte: new Date(Date.now() - 60 * 60 * 1000) },
+          createdAt: { gte: recentSince },
         },
         data: { status: 'hung_up' },
       });
+      const actorName = await this.orderActivity.actorName(agentUserId);
+      const seenOrders = new Set<string>();
+      for (const attempt of activeAttempts) {
+        if (!attempt.orderId || seenOrders.has(attempt.orderId)) continue;
+        seenOrders.add(attempt.orderId);
+        await this.orderActivity.record({
+          organizationId,
+          orderId: attempt.orderId,
+          type: 'call',
+          label: 'Call hung up',
+          description: attempt.phoneNumber
+            ? `Phone ${attempt.phoneNumber}`
+            : undefined,
+          actorUserId: agentUserId ?? null,
+          actorName,
+        });
+      }
       return {
         ok: true,
         message: providerMessage(provider) || 'Hangup Successfully',
@@ -315,6 +373,29 @@ export class ClickToCallService {
         e instanceof Error ? e.message : 'Hangup failed',
       );
     }
+  }
+
+  private async recordCallActivity(input: {
+    organizationId: string;
+    orderId?: string | null;
+    agentUserId?: string | null;
+    ok: boolean;
+    phoneNumber: string;
+    detail?: string;
+  }): Promise<void> {
+    if (!input.orderId) return;
+    const actorName = await this.orderActivity.actorName(input.agentUserId);
+    await this.orderActivity.record({
+      organizationId: input.organizationId,
+      orderId: input.orderId,
+      type: 'call',
+      label: input.ok ? 'Call placed' : 'Call failed',
+      description: input.detail
+        ? `Phone ${input.phoneNumber} — ${input.detail}`
+        : `Phone ${input.phoneNumber}`,
+      actorUserId: input.agentUserId ?? null,
+      actorName,
+    });
   }
 
   /** Profile Work email for the CRM user (AttendanceEmployee.email). */

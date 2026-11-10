@@ -865,6 +865,28 @@ export const updateOrderPayloadSchema = z.object({
 
 export type UpdateOrderPayload = z.infer<typeof updateOrderPayloadSchema>;
 
+/** Detail-page client actions that should appear in Activity. */
+export const orderClientActivityActionSchema = z.enum([
+  'whatsapp_opened',
+  'phone_copied',
+  'print_invoice',
+  'print_packing',
+  'print_barcode',
+]);
+
+export type OrderClientActivityAction = z.infer<
+  typeof orderClientActivityActionSchema
+>;
+
+export const recordOrderActivityPayloadSchema = z.object({
+  action: orderClientActivityActionSchema,
+  description: z.string().max(500).optional(),
+});
+
+export type RecordOrderActivityPayload = z.infer<
+  typeof recordOrderActivityPayloadSchema
+>;
+
 export const duplicateCheckQuerySchema = z.object({
   phone: z.string(),
   productIds: z.array(z.string()).optional(),

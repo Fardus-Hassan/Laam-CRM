@@ -356,7 +356,12 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
               )}
             >
             <div id="order-detail-customer" className="scroll-mt-24">
-              <CustomerBlock mode="create" form={form} orderId={order.id} />
+              <CustomerBlock
+                mode="create"
+                form={form}
+                orderId={order.id}
+                onCallActivity={() => void refreshOrder()}
+              />
             </div>
             <div id="order-detail-products" className="scroll-mt-24 space-y-2">
               {courierLocked ? null : (
@@ -410,7 +415,11 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
                 ORDER_STICKY_TOP_CLASS,
               )}
             >
-              <OrderDetailSidebarMeta order={order} className="w-full" />
+              <OrderDetailSidebarMeta
+                order={order}
+                className="w-full"
+                onActivity={applyOrderUpdate}
+              />
 
               <OrderTimeline
                 events={order.timeline}
@@ -480,6 +489,7 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
         onOpenChange={(open) => !open && setPrintType(null)}
         order={order}
         type={printType ?? 'invoice'}
+        onPrinted={applyOrderUpdate}
       />
 
       <OrderAssignSheet
