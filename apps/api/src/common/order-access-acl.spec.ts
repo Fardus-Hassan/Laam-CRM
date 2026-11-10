@@ -1,5 +1,6 @@
 import {
   canAccessOrder,
+  isOrderLookupSearch,
   normalizeOrderAccess,
   orderAccessFromRoleRow,
   orderAccessWhere,
@@ -22,6 +23,38 @@ describe('order access ACL', () => {
     expect(canAccessOrder(acl, 'u1', { status: 'pending' })).toBe(false);
   });
 
+  it('lets agents open searched orders that are not assigned to them', () => {
+    const acl = normalizeOrderAccess({
+      restricted: true,
+      allowedSlugs: ['pending'],
+      assignedOnly: true,
+    });
+    expect(
+      canAccessOrder(
+        acl,
+        'u1',
+        { status: 'pending', assignedUserId: 'u2' },
+        { enforceAssigned: false },
+      ),
+    ).toBe(true);
+    expect(
+      canAccessOrder(
+        acl,
+        'u1',
+        { status: 'confirmed', assignedUserId: 'u2' },
+        { enforceAssigned: false },
+      ),
+    ).toBe(false);
+  });
+
+  it('treats phone / order number queries as lookup searches', () => {
+    expect(isOrderLookupSearch('01712345678')).toBe(true);
+    expect(isOrderLookupSearch('ORD-1042')).toBe(true);
+    expect(isOrderLookupSearch('Rahim')).toBe(true);
+    expect(isOrderLookupSearch('ab')).toBe(false);
+    expect(isOrderLookupSearch('')).toBe(false);
+  });
+
   it('combines status allow-list with assigned only', () => {
     const acl = normalizeOrderAccess({
       restricted: true,
@@ -37,6 +70,9 @@ describe('order access ACL', () => {
     expect(orderAccessWhere(acl, 'u1')).toEqual([
       { status: { in: ['incomplete'] } },
       { OR: [{ assignedUserId: 'u1' }, { logisticAssignedUserId: 'u1' }] },
+    ]);
+    expect(orderAccessWhere(acl, 'u1', { enforceAssigned: false })).toEqual([
+      { status: { in: ['incomplete'] } },
     ]);
   });
 

@@ -122,8 +122,9 @@ export function OrderAccessMatrix({
         <Label htmlFor="order-access-assigned-only" className="block space-y-0.5">
           <span className="text-sm font-medium">Only orders assigned to them</span>
           <span className="block text-xs font-normal text-muted-foreground">
-            Members see only orders where they are the order agent or courier/logistic
-            assignee. Applies on top of the statuses below.
+            Queues and counts show only orders where they are the sales or
+            courier/logistic assignee. Search by phone, order number, or name can
+            still open and work matching orders (within the statuses below).
           </span>
         </Label>
       </div>
