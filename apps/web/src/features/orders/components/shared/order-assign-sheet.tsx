@@ -129,12 +129,12 @@ export function OrderAssignSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="flex flex-col sm:max-w-md">
+      <SheetContent className="inset-0 flex h-svh w-full max-w-none flex-col border-0 sm:max-w-none">
         <SheetHeader>
           <SheetTitle>Assign agent</SheetTitle>
         </SheetHeader>
         <SheetBody className="flex min-h-0 flex-1 flex-col gap-3">
-          <FormField label="Team member" className="min-h-0 flex-1">
+          <FormField label="Team member" className="flex min-h-0 flex-1 flex-col">
             {loading ? (
               <p className="py-6 text-sm text-muted-foreground">Loading team members…</p>
             ) : options.length === 0 ? (
@@ -145,7 +145,7 @@ export function OrderAssignSheet({
               <div
                 role="listbox"
                 aria-label="Team members"
-                className="max-h-[min(28rem,calc(100vh-14rem))] space-y-1 overflow-y-auto rounded-lg border border-border/70 p-1"
+                className="min-h-0 flex-1 space-y-1 overflow-y-auto rounded-lg border border-border/70 p-1"
               >
                 {options.map((option) => {
                   const selected = selectedKey === option.value;

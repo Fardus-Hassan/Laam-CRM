@@ -356,7 +356,7 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
               )}
             >
             <div id="order-detail-customer" className="scroll-mt-24">
-              <CustomerBlock mode="create" form={form} />
+              <CustomerBlock mode="create" form={form} orderId={order.id} />
             </div>
             <div id="order-detail-products" className="scroll-mt-24 space-y-2">
               {courierLocked ? null : (
@@ -383,11 +383,6 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
             </fieldset>
 
             <div className="grid gap-3 lg:grid-cols-2">
-              <OrderTimeline
-                events={order.timeline}
-                className="w-full"
-                bodyClassName="custom-scrollbar max-h-64 overflow-y-auto pr-1"
-              />
               <OrderRelatedLinks
                 order={order}
                 className="w-full"
@@ -396,7 +391,7 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
               <CustomerOrderHistoryCard
                 phone={order.customerPhone}
                 currentOrderId={order.id}
-                className="w-full lg:col-span-2"
+                className="w-full"
               />
               {courierTracking && !order.courierConsignmentId ? (
                 <CourierTrackingCard tracking={courierTracking} className="w-full lg:col-span-2" />
@@ -416,6 +411,12 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
               )}
             >
               <OrderDetailSidebarMeta order={order} className="w-full" />
+
+              <OrderTimeline
+                events={order.timeline}
+                className="w-full"
+                bodyClassName="custom-scrollbar max-h-72 overflow-y-auto pr-1"
+              />
 
               <OrderFollowUpControl
                 variant="panel"

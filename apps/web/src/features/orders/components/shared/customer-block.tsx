@@ -33,7 +33,12 @@ export type CustomerBlockValue = {
 };
 
 type CustomerBlockProps =
-  | { mode: 'create'; form: CreateOrderFormApi }
+  | {
+      mode: 'create';
+      form: CreateOrderFormApi;
+      orderId?: string;
+      onSms?: () => void;
+    }
   | {
       mode: 'readonly' | 'edit';
       value: CustomerBlockValue;
@@ -45,7 +50,13 @@ type CustomerBlockProps =
 
 export function CustomerBlock(props: CustomerBlockProps) {
   if (props.mode === 'create') {
-    return <CreateOrderCustomerSection form={props.form} />;
+    return (
+      <CreateOrderCustomerSection
+        form={props.form}
+        orderId={props.orderId}
+        onSms={props.onSms}
+      />
+    );
   }
 
   const { value, onChange, onSave, districts, sources } = props;
