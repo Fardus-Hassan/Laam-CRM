@@ -34,6 +34,7 @@ import { memoryStorage } from 'multer';
 import {
   bulkDeleteIncompletePayloadSchema,
   INCOMPLETE_ORDER_STATUS,
+  recordOrderActivityPayloadSchema,
 } from '@laam/types';
 
 import {
@@ -1468,6 +1469,40 @@ export class OrdersController {
           })),
       },
       this.actor(user),
+    );
+  }
+
+  @Post(':id/activities')
+  @RequirePermissions(
+    'orders.view',
+    'orders.create',
+    'orders.confirm',
+    'orders.cancel',
+    'orders.assign',
+  )
+  @ApiOperation({
+    summary:
+      'Record a detail-page client action in Activity (WhatsApp, print, phone copy)',
+  })
+  async recordActivity(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.orders.requireOrg(user.organizationId);
+    await this.assertOrderAccess(user, id);
+    const parsed = recordOrderActivityPayloadSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException(
+        parsed.error.issues[0]?.message ?? 'Invalid activity payload',
+      );
+    }
+    return this.orders.recordClientActivity(
+      user.organizationId!,
+      id,
+      parsed.data.action,
+      this.actor(user),
+      parsed.data.description,
     );
   }
 

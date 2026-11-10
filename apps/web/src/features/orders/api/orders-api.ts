@@ -17,6 +17,7 @@ import type {
   OrderListResponse,
   OrderListRow,
   OrderListRowResponse,
+  RecordOrderActivityPayload,
   ReturnOrderLinesPayload,
   UpdateOrderPayload,
 } from '@laam/types';
@@ -80,6 +81,10 @@ export type OrdersApi = {
   returnLines: (
     id: string,
     payload: ReturnOrderLinesPayload,
+  ) => Promise<OrderDetail>;
+  recordActivity: (
+    id: string,
+    payload: RecordOrderActivityPayload,
   ) => Promise<OrderDetail>;
 };
 
@@ -273,6 +278,33 @@ export function createMockOrdersApi(): OrdersApi {
           status: allReturned ? 'returned' : 'pending_return',
         }) ?? order
       );
+    },
+    async recordActivity(id, payload) {
+      await delay(80);
+      const order = getMockOrderById(id);
+      if (!order) throw new Error('Order not found');
+      const labels: Record<RecordOrderActivityPayload['action'], string> = {
+        whatsapp_opened: 'WhatsApp opened',
+        phone_copied: 'Phone copied',
+        print_invoice: 'Invoice printed',
+        print_packing: 'Packing slip printed',
+        print_barcode: 'Barcode printed',
+      };
+      // Demo mode: return updated timeline without mutating shared store helpers.
+      return {
+        ...order,
+        timeline: [
+          ...order.timeline,
+          {
+            id: `${order.id}-act-${Date.now()}`,
+            type: 'note',
+            label: labels[payload.action],
+            description: payload.description,
+            timestamp: new Date().toISOString(),
+            actorName: 'You',
+          },
+        ],
+      };
     },
   };
 }
@@ -512,6 +544,17 @@ export function createHttpOrdersApi(): OrdersApi {
       const { crmEndpoints } = await import('@/lib/api/endpoints');
       return apiRequest<OrderDetail>(
         `${crmEndpoints.orders}/${id}/return-lines`,
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        },
+      );
+    },
+    async recordActivity(id, payload) {
+      const { apiRequest } = await import('@/lib/api/client');
+      const { crmEndpoints } = await import('@/lib/api/endpoints');
+      return apiRequest<OrderDetail>(
+        `${crmEndpoints.orders}/${encodeURIComponent(id)}/activities`,
         {
           method: 'POST',
           body: JSON.stringify(payload),

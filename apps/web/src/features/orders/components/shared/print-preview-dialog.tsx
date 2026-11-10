@@ -19,6 +19,7 @@ import {
   printHtmlDocument,
   type OrderPrintType,
 } from '@/features/orders/components/shared/order-print';
+import { ordersApi } from '@/features/orders/api/orders-api';
 import { formatCurrency } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -27,6 +28,7 @@ type PrintPreviewDialogProps = {
   onOpenChange: (open: boolean) => void;
   order: OrderDetail;
   type: Extract<OrderPrintType, 'invoice' | 'packing' | 'barcode'>;
+  onPrinted?: (updated: OrderDetail) => void;
 };
 
 export function PrintPreviewDialog({
@@ -34,6 +36,7 @@ export function PrintPreviewDialog({
   onOpenChange,
   order,
   type,
+  onPrinted,
 }: PrintPreviewDialogProps) {
   const brand = useBrand();
   const isInvoice = type === 'invoice';
@@ -55,6 +58,18 @@ export function PrintPreviewDialog({
       });
       printHtmlDocument(html, { barcode: isBarcode });
       onOpenChange(false);
+      const action =
+        type === 'barcode'
+          ? ('print_barcode' as const)
+          : type === 'invoice'
+            ? ('print_invoice' as const)
+            : ('print_packing' as const);
+      void ordersApi
+        .recordActivity(order.id, { action })
+        .then((updated) => onPrinted?.(updated))
+        .catch(() => {
+          /* non-blocking audit */
+        });
     } catch {
       toast.error('Could not open print dialog. Try again.');
     }

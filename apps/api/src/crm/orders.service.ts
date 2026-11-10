@@ -71,6 +71,12 @@ import {
   outcomeBucket,
 } from './order-status-chart.service';
 import { OrderRealtimeService } from './order-realtime.service';
+import {
+  describeFieldChanges,
+  ORDER_CLIENT_ACTIVITY_LABELS,
+  OrderActivityService,
+  type OrderClientActivityAction,
+} from './order-activity.service';
 import { InventoryCatalogService } from './inventory-catalog.service';
 import { LeadsService } from './leads.service';
 import { normalizeBdPhone } from './phone.util';
@@ -506,6 +512,7 @@ export class OrdersService {
     )
     private readonly carrybeeSync: CarrybeeSyncService,
     private readonly orderRealtime: OrderRealtimeService,
+    private readonly orderActivity: OrderActivityService,
     @Optional() private readonly metaCapi?: MetaCapiService,
   ) {}
 
@@ -4329,6 +4336,36 @@ export class OrdersService {
     return rows;
   }
 
+  /** Record a detail-page client action (WhatsApp / print / phone copy) in Activity. */
+  async recordClientActivity(
+    organizationId: string,
+    idOrNumber: string,
+    action: OrderClientActivityAction,
+    actor: ActorLabel,
+    description?: string,
+  ): Promise<OrderDetail> {
+    const order = await this.prisma.order.findFirst({
+      where: {
+        organizationId,
+        OR: [{ id: idOrNumber }, { orderNumber: idOrNumber }],
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+    const meta = ORDER_CLIENT_ACTIVITY_LABELS[action];
+    await this.orderActivity.record({
+      organizationId,
+      orderId: order.id,
+      type: meta.type,
+      label: meta.label,
+      description: description?.trim() || undefined,
+      actorUserId: actor.userId ?? null,
+      actorName: actor.name ?? null,
+    });
+    return this.getById(organizationId, order.id);
+  }
+
   async update(
     organizationId: string,
     idOrNumber: string,
@@ -4567,6 +4604,10 @@ export class OrdersService {
       actorUserId: string | null;
       actorName: string | null;
     }> = [];
+    const actorFields = {
+      actorUserId: actor.userId ?? null,
+      actorName: actor.name ?? null,
+    };
 
     if (input.notes !== undefined && input.notes !== (existing.notes ?? '')) {
       activityCreates.push({
@@ -4574,8 +4615,7 @@ export class OrdersService {
         type: 'note',
         label: 'Note updated',
         description: input.notes?.trim() || undefined,
-        actorUserId: actor.userId ?? null,
-        actorName: actor.name ?? null,
+        ...actorFields,
       });
     }
     if (
@@ -4587,9 +4627,229 @@ export class OrdersService {
         type: 'assigned',
         label: 'Assignee updated',
         description: input.assignedAgentName?.trim() || 'Unassigned',
-        actorUserId: actor.userId ?? null,
-        actorName: actor.name ?? null,
+        ...actorFields,
       });
+    }
+
+    const fieldDiff = describeFieldChanges(
+      {
+        customerName: existing.customerName,
+        customerPhone: existing.customerPhone,
+        customerEmail: existing.customerEmail ?? '',
+        altMobile: existing.altMobile ?? '',
+        shippingAddress: existing.shippingAddress,
+        shippingArea: existing.shippingArea,
+        district: existing.district ?? '',
+        source: existing.source,
+        paymentMethod: existing.paymentMethod ?? '',
+        paymentStatus: existing.paymentStatus,
+        deliveryCharge: existing.deliveryCharge,
+        discount: existing.discount,
+        paidAmount: existing.paidAmount,
+        amount: existing.amount,
+        customerNote: existing.customerNote ?? '',
+        courierNote: existing.courierNote ?? '',
+        packingNote: existing.packingNote ?? '',
+        referenceNo: existing.referenceNo ?? '',
+        skipFollowup: existing.skipFollowup,
+        couponCode: existing.couponCode ?? '',
+        customerTag: existing.customerTag ?? '',
+        orderTag: existing.orderTag ?? '',
+        fulfillmentWarehouseId: existing.fulfillmentWarehouseId ?? '',
+        courierWeightKg: existing.courierWeightKg ?? null,
+        courierDeliveryType: existing.courierDeliveryType ?? null,
+        pathaoCity: existing.pathaoCity ?? '',
+        pathaoZone: existing.pathaoZone ?? '',
+        pathaoArea: existing.pathaoArea ?? '',
+        carrybeeCity: existing.carrybeeCity ?? '',
+        carrybeeZone: existing.carrybeeZone ?? '',
+        carrybeeArea: existing.carrybeeArea ?? '',
+        utmSource: existing.utmSource ?? '',
+        utmCampaign: existing.utmCampaign ?? '',
+        attachments: (existing.attachmentNames ?? []).join(', '),
+      },
+      {
+        ...(input.customerName !== undefined
+          ? { customerName: input.customerName.trim() }
+          : {}),
+        ...(input.customerPhone !== undefined
+          ? { customerPhone: input.customerPhone.trim() }
+          : {}),
+        ...(input.customerEmail !== undefined
+          ? { customerEmail: input.customerEmail.trim() || '' }
+          : {}),
+        ...(input.altMobile !== undefined
+          ? { altMobile: input.altMobile.trim() || '' }
+          : {}),
+        ...(input.shippingAddress !== undefined
+          ? { shippingAddress: input.shippingAddress.trim() }
+          : {}),
+        ...(input.district !== undefined || input.shippingArea !== undefined
+          ? {
+              shippingArea,
+              district:
+                resolvedDistrict !== undefined
+                  ? (resolvedDistrict ?? '')
+                  : (existing.district ?? ''),
+            }
+          : {}),
+        ...(input.source !== undefined ? { source: input.source } : {}),
+        ...(input.paymentMethod !== undefined
+          ? { paymentMethod: paymentMethod ?? '' }
+          : {}),
+        ...(input.paymentStatus !== undefined ||
+        input.paymentMethod !== undefined ||
+        input.paidAmount !== undefined
+          ? { paymentStatus }
+          : {}),
+        ...(input.deliveryCharge !== undefined ? { deliveryCharge } : {}),
+        ...(input.discount !== undefined || lineRows ? { discount } : {}),
+        ...(input.paidAmount !== undefined ? { paidAmount } : {}),
+        ...(lineRows ||
+        input.discount !== undefined ||
+        input.deliveryCharge !== undefined
+          ? { amount }
+          : {}),
+        ...(input.customerNote !== undefined
+          ? { customerNote: input.customerNote.trim() || '' }
+          : {}),
+        ...(input.courierNote !== undefined
+          ? { courierNote: input.courierNote.trim() || '' }
+          : {}),
+        ...(input.packingNote !== undefined
+          ? { packingNote: input.packingNote.trim() || '' }
+          : {}),
+        ...(input.referenceNo !== undefined
+          ? { referenceNo: input.referenceNo.trim() || '' }
+          : {}),
+        ...(input.skipFollowup !== undefined
+          ? { skipFollowup: Boolean(input.skipFollowup) }
+          : {}),
+        ...(input.couponCode !== undefined
+          ? { couponCode: input.couponCode.trim() || '' }
+          : {}),
+        ...(input.customerTag !== undefined
+          ? { customerTag: input.customerTag.trim() || '' }
+          : {}),
+        ...(input.orderTag !== undefined
+          ? { orderTag: input.orderTag.trim() || '' }
+          : {}),
+        ...(nextFulfillmentWarehouseId !== undefined
+          ? { fulfillmentWarehouseId: nextFulfillmentWarehouseId ?? '' }
+          : {}),
+        ...(input.courierWeightKg !== undefined
+          ? {
+              courierWeightKg:
+                input.courierWeightKg === null
+                  ? null
+                  : Math.max(0.1, Number(input.courierWeightKg)),
+            }
+          : {}),
+        ...(input.courierDeliveryType !== undefined
+          ? {
+              courierDeliveryType:
+                input.courierDeliveryType === 'express' ||
+                input.courierDeliveryType === 'normal'
+                  ? input.courierDeliveryType
+                  : null,
+            }
+          : {}),
+        ...(input.pathaoCity !== undefined
+          ? { pathaoCity: input.pathaoCity.trim() || '' }
+          : {}),
+        ...(input.pathaoZone !== undefined
+          ? { pathaoZone: input.pathaoZone.trim() || '' }
+          : {}),
+        ...(input.pathaoArea !== undefined
+          ? { pathaoArea: input.pathaoArea.trim() || '' }
+          : {}),
+        ...(input.carrybeeCity !== undefined
+          ? { carrybeeCity: input.carrybeeCity.trim() || '' }
+          : {}),
+        ...(input.carrybeeZone !== undefined
+          ? { carrybeeZone: input.carrybeeZone.trim() || '' }
+          : {}),
+        ...(input.carrybeeArea !== undefined
+          ? { carrybeeArea: input.carrybeeArea.trim() || '' }
+          : {}),
+        ...(input.utmSource !== undefined
+          ? { utmSource: input.utmSource.trim() || '' }
+          : {}),
+        ...(input.utmCampaign !== undefined
+          ? { utmCampaign: input.utmCampaign.trim() || '' }
+          : {}),
+        ...(input.attachmentNames !== undefined
+          ? { attachments: input.attachmentNames.join(', ') }
+          : {}),
+      },
+      {
+        customerName: 'Customer name',
+        customerPhone: 'Phone',
+        customerEmail: 'Email',
+        altMobile: 'Alt mobile',
+        shippingAddress: 'Address',
+        shippingArea: 'Area',
+        district: 'District',
+        source: 'Source',
+        paymentMethod: 'Payment method',
+        paymentStatus: 'Payment status',
+        deliveryCharge: 'Delivery charge',
+        discount: 'Discount',
+        paidAmount: 'Paid amount',
+        amount: 'Order total',
+        customerNote: 'Customer note',
+        courierNote: 'Courier note',
+        packingNote: 'Packing note',
+        referenceNo: 'Reference',
+        skipFollowup: 'Skip follow-up',
+        couponCode: 'Coupon',
+        customerTag: 'Customer tag',
+        orderTag: 'Order tag',
+        fulfillmentWarehouseId: 'Warehouse',
+        courierWeightKg: 'Courier weight',
+        courierDeliveryType: 'Courier delivery type',
+        pathaoCity: 'Pathao city',
+        pathaoZone: 'Pathao zone',
+        pathaoArea: 'Pathao area',
+        carrybeeCity: 'Carrybee city',
+        carrybeeZone: 'Carrybee zone',
+        carrybeeArea: 'Carrybee area',
+        utmSource: 'UTM source',
+        utmCampaign: 'UTM campaign',
+        attachments: 'Attachments',
+      },
+    );
+    if (fieldDiff) {
+      activityCreates.push({
+        organizationId,
+        type: 'note',
+        label: 'Order updated',
+        description: fieldDiff,
+        ...actorFields,
+      });
+    }
+    if (lineRows) {
+      const prevSummary = existing.lineItems
+        .map(
+          (l) =>
+            `${l.productName}${l.variationLabel ? ` (${l.variationLabel})` : ''} ×${l.quantity}`,
+        )
+        .join(', ');
+      const nextSummary = lineRows
+        .map(
+          (l) =>
+            `${l.productName}${l.variationLabel ? ` (${l.variationLabel})` : ''} ×${l.quantity}`,
+        )
+        .join(', ');
+      if (prevSummary !== nextSummary) {
+        activityCreates.push({
+          organizationId,
+          type: 'note',
+          label: 'Products updated',
+          description: `${prevSummary || '—'} → ${nextSummary || '—'}`,
+          ...actorFields,
+        });
+      }
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -4944,12 +5204,22 @@ export class OrdersService {
     }
 
     if (existing.status === 'hold' && input.followUpDate?.trim()) {
+      const { noteLine } = this.parseFollowUpDateOrThrow(input.followUpDate);
       await this.upsertOrderFollowUpSchedule(
         organizationId,
         updated,
         input.followUpDate,
         actor,
       );
+      await this.orderActivity.record({
+        organizationId,
+        orderId: updated.id,
+        type: 'note',
+        label: 'Follow-up scheduled',
+        description: noteLine,
+        actorUserId: actor.userId ?? null,
+        actorName: actor.name ?? null,
+      });
       this.orderRealtime.publish(organizationId, {
         reason: 'updated',
         orderId: updated.id,
