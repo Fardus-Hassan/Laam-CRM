@@ -1862,14 +1862,42 @@ export class OrdersService {
         let successCount = 0;
         for (const orderId of ids) {
           const existing = await this.prisma.order.findFirst({
-            where: { id: orderId, organizationId },
+            where: { id: orderId, organizationId, deletedAt: null },
+            select: {
+              id: true,
+              assignedAgentName: true,
+              assignedUserId: true,
+            },
           });
           if (!existing) continue;
+          const sameUser =
+            userId && existing.assignedUserId === userId
+              ? true
+              : !userId &&
+                (existing.assignedAgentName ?? '') === (name ?? '');
+          if (sameUser) {
+            successCount += 1;
+            continue;
+          }
+          const prev =
+            existing.assignedAgentName?.trim() ||
+            (existing.assignedUserId ? 'previous agent' : 'Unassigned');
+          const next = name?.trim() || 'Unassigned';
           await this.prisma.order.update({
             where: { id: existing.id },
             data: {
               assignedAgentName: name,
               assignedUserId: userId,
+              activities: {
+                create: {
+                  organizationId,
+                  type: 'assigned',
+                  label: 'Assignee updated',
+                  description: `${prev} → ${next}`,
+                  actorUserId: actor.userId ?? null,
+                  actorName: actor.name ?? null,
+                },
+              },
             },
           });
           successCount += 1;
@@ -1928,7 +1956,11 @@ export class OrdersService {
       for (const orderId of ids) {
         const existing = await this.prisma.order.findFirst({
           where: { id: orderId, organizationId, deletedAt: null },
-          select: { id: true },
+          select: {
+            id: true,
+            assignedAgentName: true,
+            assignedUserId: true,
+          },
         });
         if (!existing) continue;
 
@@ -1945,11 +1977,29 @@ export class OrdersService {
 
         loadMemo.set(pick.userId, (loadMemo.get(pick.userId) ?? 0) + 1);
 
+        if (existing.assignedUserId === pick.userId) {
+          successCount += 1;
+          continue;
+        }
+
+        const prev =
+          existing.assignedAgentName?.trim() ||
+          (existing.assignedUserId ? 'previous agent' : 'Unassigned');
         await this.prisma.order.update({
           where: { id: existing.id },
           data: {
             assignedAgentName: pick.userName,
             assignedUserId: pick.userId,
+            activities: {
+              create: {
+                organizationId,
+                type: 'assigned',
+                label: 'Assignee updated',
+                description: `${prev} → ${pick.userName}`,
+                actorUserId: actor.userId ?? null,
+                actorName: actor.name ?? null,
+              },
+            },
           },
         });
         successCount += 1;
@@ -3423,7 +3473,9 @@ export class OrdersService {
                 actorUserId: actor.userId ?? null,
                 actorName: actor.name ?? null,
               },
-              ...(input.notes?.trim()
+              // Website ingest must not create a default "Note updated" activity —
+              // only staff-entered notes (manual) belong in Activity.
+              ...(input.notes?.trim() && !input.websiteStoreId
                 ? [
                     {
                       organizationId,
@@ -3710,31 +3762,35 @@ export class OrdersService {
             : shouldRestock
               ? null
               : undefined,
-          activities: {
-            create: {
-              organizationId,
-              type:
-                status === 'cancelled'
-                  ? 'cancelled'
-                  : status === 'confirmed'
-                    ? 'confirmed'
-                    : 'note',
-              label: `Status changed to ${status}`,
-              description:
-                (status === 'cancelled' && existing.courierConsignmentId
-                  ? `${prev} → ${status} · courier consignment cancelled`
-                  : shouldCut && cutWarehouseId
-                    ? `${prev} → ${status} · stock from warehouse`
-                    : `${prev} → ${status}`) +
-                (statusRouted
-                  ? customerSubmitted && hasAgent
-                    ? ` · customer submitted · reassigned ${existing.assignedAgentName?.trim() || 'previous agent'} → ${statusRouted.userName}`
-                    : ` · auto-assigned to ${statusRouted.userName}`
-                  : ''),
-              actorUserId: actor.userId ?? null,
-              actorName: actor.name ?? null,
-            },
-          },
+          // Website "customer submitted" Incomplete→Pending is silent in Activity.
+          // Manual status changes (staff) still get a timeline entry.
+          ...(customerSubmitted
+            ? {}
+            : {
+                activities: {
+                  create: {
+                    organizationId,
+                    type:
+                      status === 'cancelled'
+                        ? 'cancelled'
+                        : status === 'confirmed'
+                          ? 'confirmed'
+                          : 'note',
+                    label: `Status changed to ${status}`,
+                    description:
+                      (status === 'cancelled' && existing.courierConsignmentId
+                        ? `${prev} → ${status} · courier consignment cancelled`
+                        : shouldCut && cutWarehouseId
+                          ? `${prev} → ${status} · stock from warehouse`
+                          : `${prev} → ${status}`) +
+                      (statusRouted
+                        ? ` · auto-assigned to ${statusRouted.userName}`
+                        : ''),
+                    actorUserId: actor.userId ?? null,
+                    actorName: actor.name ?? null,
+                  },
+                },
+              }),
         },
         include: {
           lineItems: { orderBy: { createdAt: 'asc' } },
@@ -6306,7 +6362,7 @@ export class OrdersService {
       deliveryCharge: row.deliveryCharge,
       discount: row.discount,
       subtotal: row.subtotal,
-      notes: row.notes ?? undefined,
+      notes: stripSystemIngestNoteLines(row.notes),
       leadId: row.leadId ?? undefined,
       altMobile: row.altMobile ?? undefined,
       district: row.district ?? undefined,
@@ -6419,14 +6475,16 @@ export class OrdersService {
         imageUrl:
           (l.productId && imageByProductId?.get(l.productId)) || undefined,
       })),
-      timeline: row.activities.map((a) => ({
-        id: a.id,
-        type: this.mapTimelineType(a.type),
-        label: a.label,
-        description: a.description ?? undefined,
-        timestamp: a.createdAt.toISOString(),
-        actorName: a.actorName ?? undefined,
-      })),
+      timeline: row.activities
+        .filter((a) => !isSystemIngestNoteActivity(a.type, a.label, a.description))
+        .map((a) => ({
+          id: a.id,
+          type: this.mapTimelineType(a.type),
+          label: a.label,
+          description: a.description ?? undefined,
+          timestamp: a.createdAt.toISOString(),
+          actorName: a.actorName ?? undefined,
+        })),
     };
   }
 
@@ -6602,6 +6660,45 @@ const UTM_FILTER_COLUMNS: Record<string, string> = {
   utm_content: 'utmContent',
   utmcontent: 'utmContent',
 };
+
+/** Auto website-ingest / customer-submit noise that should not appear in Activity. */
+function isSystemIngestNoteActivity(
+  type: string,
+  label: string | null | undefined,
+  description: string | null | undefined,
+): boolean {
+  const text = description ?? '';
+  // Auto Incomplete → Pending (customer submitted) — hide; manual status changes stay.
+  if (
+    label?.startsWith('Status changed to ') &&
+    text.includes('customer submitted')
+  ) {
+    return true;
+  }
+  if (type !== 'note') return false;
+  if (label && label !== 'Note updated') return false;
+  if (!text.trim()) return false;
+  return (
+    text.includes('Ingested from ') ||
+    text.includes('Client IP:') ||
+    text.includes('Linked website submit') ||
+    text.includes('Website status ') ||
+    text.includes('Unmatched SKU(s):') ||
+    /\bext #\S+/.test(text)
+  );
+}
+
+/** Strip system ingest lines from the Notes field for display/editing. */
+function stripSystemIngestNoteLines(notes: string | null | undefined): string | undefined {
+  if (!notes?.trim()) return notes ?? undefined;
+  const cleaned = notes
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !isSystemIngestNoteActivity('note', 'Note updated', line))
+    .join('\n')
+    .trim();
+  return cleaned || undefined;
+}
 
 /** Whitelisted order UTM column. Unknown properties are ignored. */
 function utmFilterColumn(property?: string): string | undefined {

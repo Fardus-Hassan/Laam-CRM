@@ -13,26 +13,33 @@ import { FormTextarea } from '@/components/form/form-textarea';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useConnectedCouriers } from '@/features/courier/hooks/use-connected-couriers';
-import type { CreateOrderFormApi } from '@/features/orders/hooks/use-create-order-form';
-import { cn } from '@/lib/utils';
-
 import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_GRID_GAP,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
+import { placeClickToCall } from '@/features/orders/lib/place-click-to-call';
+import type { CreateOrderFormApi } from '@/features/orders/hooks/use-create-order-form';
+import { cn } from '@/lib/utils';
 import { districtForForm, isUnknownPlace } from '@laam/types';
 import { CourierLocationDialog } from './courier-location-dialog';
 
 type CreateOrderCustomerSectionProps = {
   form: CreateOrderFormApi;
+  /** When set (order detail), click-to-call is logged against this order. */
+  orderId?: string;
+  onSms?: () => void;
 };
 
 function phoneDigits(phone?: string | null): string {
   return (phone ?? '').replace(/\D/g, '');
 }
 
-export function CreateOrderCustomerSection({ form }: CreateOrderCustomerSectionProps) {
+export function CreateOrderCustomerSection({
+  form,
+  orderId,
+  onSms,
+}: CreateOrderCustomerSectionProps) {
   const {
     state,
     errors,
@@ -109,6 +116,13 @@ export function CreateOrderCustomerSection({ form }: CreateOrderCustomerSectionP
                 onBlur={() => void lookupCustomer()}
                 placeholder="01XXXXXXXXX"
                 className={cn(errors.mobile && 'border-destructive')}
+                onSms={onSms}
+                onCall={() =>
+                  placeClickToCall({
+                    phoneNumber: state.mobile,
+                    orderId,
+                  })
+                }
               />
             </FormField>
 

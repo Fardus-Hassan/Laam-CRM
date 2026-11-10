@@ -1,5 +1,6 @@
 'use client';
 
+import * as React from 'react';
 import type { OrderTimelineEvent } from '@laam/types';
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -24,7 +25,15 @@ export function OrderTimeline({
   className,
   bodyClassName,
 }: OrderTimelineProps) {
-  if (!events.length) {
+  const sorted = React.useMemo(
+    () =>
+      [...events].sort(
+        (a, b) => +new Date(b.timestamp) - +new Date(a.timestamp),
+      ),
+    [events],
+  );
+
+  if (!sorted.length) {
     return (
       <Card className={cn('gap-0 py-0 shadow-none', className)}>
         <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
@@ -44,8 +53,8 @@ export function OrderTimeline({
       </CardHeader>
       <CardContent className={cn(ORDER_SECTION_BODY_CLASS, bodyClassName)}>
         <ol className="relative space-y-0">
-          {events.map((event, index) => {
-            const isLast = index === events.length - 1;
+          {sorted.map((event, index) => {
+            const isLast = index === sorted.length - 1;
             return (
               <li key={event.id} className="relative flex gap-3 pb-3 last:pb-0">
                 {!isLast ? (
@@ -54,7 +63,7 @@ export function OrderTimeline({
                 <span
                   className={cn(
                     'relative z-[1] mt-1 size-2.5 shrink-0 rounded-full border-2 border-background',
-                    index === events.length - 1 ? 'bg-primary' : 'bg-muted-foreground/40',
+                    index === 0 ? 'bg-primary' : 'bg-muted-foreground/40',
                   )}
                 />
                 <div className="min-w-0 flex-1 pt-0.5">

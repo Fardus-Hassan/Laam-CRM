@@ -408,16 +408,9 @@ export class WebsiteOrdersIngestService {
     }
 
     const source = store.platform === 'woocommerce' ? 'ecommerce' : 'website';
-    const noteParts = [
-      payload.notes?.trim(),
-      unmatchedSkus.length
-        ? `Unmatched SKU(s): ${unmatchedSkus.join(', ')} — map products in Inventory.`
-        : null,
-      `Ingested from ${store.name} (${store.platform}/${store.slug}) · ext #${externalOrderId}`,
-      intake.externalStatus ? `Website status: ${intake.externalStatus}` : null,
-      intake.blockedNote ?? null,
-      clientIp ? `Client IP: ${clientIp}` : null,
-    ].filter(Boolean);
+    // Only keep a real shopper/site note — do not dump system ingest boilerplate
+    // into Order.notes (that was showing up as "Note updated" in Activity).
+    const noteParts = [payload.notes?.trim()].filter(Boolean);
 
     const placedAt =
       intake.status === INCOMPLETE_ORDER_STATUS
@@ -727,16 +720,9 @@ export class WebsiteOrdersIngestService {
       changed = true;
     }
 
-    if (noteLines.length) {
-      const current = await this.prisma.order.findUnique({
-        where: { id: existing.id },
-        select: { notes: true },
-      });
-      await this.prisma.order.update({
-        where: { id: existing.id },
-        data: { notes: noteLines.reduce((acc, line) => appendNote(acc, line), current?.notes) },
-      });
-    }
+    // System sync lines stay out of Order.notes / Activity — status history
+    // already covers website status moves. `noteLines` kept for future audit if needed.
+    void noteLines;
 
     if (changed) {
       this.orderRealtime.publish(organizationId, {
@@ -839,24 +825,15 @@ export class WebsiteOrdersIngestService {
       }
     }
 
-    const prevExt = match.externalOrderId?.trim() || null;
-    const note = [
-      `Linked website submit · ext #${externalOrderId}`,
-      prevExt && prevExt !== externalOrderId ? `(was ext #${prevExt})` : null,
-      `status ${match.status}→${nextStatus}`,
-      `(${decision.reason}; window ${windowMinutes}m)`,
-      unmatchedSkus.length ? `Unmatched SKU(s): ${unmatchedSkus.join(', ')}` : null,
-      payload.notes?.trim() || null,
-    ]
-      .filter(Boolean)
-      .join(' · ');
+    const shopperNote = payload.notes?.trim() || null;
 
     await this.prisma.order.update({
       where: { id: match.id },
       data: {
         externalOrderId,
         referenceNo: externalOrderId,
-        notes: appendNote(match.notes, note),
+        // Only append a real shopper note — skip system "Linked website submit" spam.
+        ...(shopperNote ? { notes: appendNote(match.notes, shopperNote) } : {}),
         ...(intake.externalStatus ? { externalStatus: intake.externalStatus } : {}),
         ...(payload.paidAmount != null ? { paidAmount: payload.paidAmount } : {}),
         ...(payload.paymentMethod ? { paymentMethod: payload.paymentMethod } : {}),
