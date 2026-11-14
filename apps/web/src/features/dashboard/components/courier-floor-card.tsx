@@ -68,7 +68,7 @@ export function CourierFloorCard() {
     <DashboardChartFrame
       loading={loading}
       title="Courier floor"
-      description={
+      subtitle={
         data.readyCount
           ? `${data.readyCount} ready to book`
           : 'Nothing waiting to book'

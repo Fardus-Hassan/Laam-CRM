@@ -94,7 +94,7 @@ export function OrderTrendChart() {
       loading={status === 'loading'}
       title="Order trend"
       compact
-      description={
+      subtitle={
         from && to
           ? `Created ${from} → ${to} · ${grainLabel}`
           : `Created in the selected dates · ${grainLabel}`

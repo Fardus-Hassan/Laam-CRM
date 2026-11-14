@@ -98,7 +98,8 @@ export function PrintPreviewDialog({
               COD {formatCurrency(Math.max(0, order.amount - (order.paidAmount ?? 0)))}
             </p>
             <p className="mt-3 text-xs text-zinc-500">
-              Print opens a barcode sticker layout for this order.
+              Bars encode the customer mobile so a scanner pastes the number into
+              Excel. Order number stays visible as text on the sticker.
             </p>
           </div>
         ) : (

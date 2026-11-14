@@ -70,7 +70,7 @@ export function HrPayrollPeriodCard() {
     <DashboardChartFrame
       loading={loading}
       title="Payroll period"
-      description={data.yearMonth || 'This month'}
+      subtitle={data.yearMonth || 'This month'}
       compact
       className="h-full"
       showSample={showSample}

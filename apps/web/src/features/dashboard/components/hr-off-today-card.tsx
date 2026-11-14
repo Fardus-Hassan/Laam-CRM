@@ -69,7 +69,7 @@ export function HrOffTodayCard() {
     <DashboardChartFrame
       loading={loading}
       title="Off today"
-      description={
+      subtitle={
         data.holidayName
           ? data.holidayName
           : data.count

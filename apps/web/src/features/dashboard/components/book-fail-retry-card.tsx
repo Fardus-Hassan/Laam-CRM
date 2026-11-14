@@ -81,7 +81,7 @@ export function BookFailRetryCard() {
     <DashboardChartFrame
       loading={loading}
       title="Retry book"
-      description={
+      subtitle={
         data.count ? `${data.count} still unbooked` : 'No book failures'
       }
       compact

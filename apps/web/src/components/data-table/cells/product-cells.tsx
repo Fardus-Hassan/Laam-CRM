@@ -35,6 +35,32 @@ function CourierEditLock() {
   );
 }
 
+function ViewingLock({ viewerNames }: { viewerNames: string[] }) {
+  const label =
+    viewerNames.length === 0
+      ? 'Someone is viewing this order'
+      : viewerNames.length === 1
+        ? `${viewerNames[0]} is viewing this order`
+        : `${viewerNames.join(', ')} are viewing this order`;
+  return (
+    <TooltipProvider delayDuration={150}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span
+            className="inline-flex size-4 items-center justify-center text-amber-600 dark:text-amber-400"
+            aria-label={label}
+          >
+            <Lock className="size-3.5" />
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="right" className="max-w-[240px] text-xs">
+          {label}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
+
 function ProductThumb({ imageUrl, name }: { imageUrl?: string; name: string }) {
   const [failed, setFailed] = React.useState(false);
 
@@ -66,6 +92,7 @@ export function DataTableProductList({
   maxItems = 2,
   compact = false,
   locked = false,
+  viewingBy = [],
 }: {
   orderNumber: string;
   orderHref: string;
@@ -75,6 +102,8 @@ export function DataTableProductList({
   compact?: boolean;
   /** Courier already has this parcel, so the order can no longer be edited. */
   locked?: boolean;
+  /** Soft lock — members currently on the order detail page. */
+  viewingBy?: string[];
 }) {
   const displayId = orderNumber.replace(/^ORD-/, '');
   const visible = products.slice(0, maxItems);
@@ -89,6 +118,7 @@ export function DataTableProductList({
         >
           #{displayId}
         </Link>
+        {viewingBy.length > 0 ? <ViewingLock viewerNames={viewingBy} /> : null}
         {locked ? <CourierEditLock /> : null}
       </span>
       <div className={cn('space-y-1', compact && 'space-y-0.5')}>

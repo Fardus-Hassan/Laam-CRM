@@ -71,7 +71,7 @@ export function HrProfileQueueCard() {
     <DashboardChartFrame
       loading={loading}
       title="Profile requests"
-      description={
+      subtitle={
         data.pendingCount
           ? `${data.pendingCount} waiting review`
           : 'Nothing waiting'

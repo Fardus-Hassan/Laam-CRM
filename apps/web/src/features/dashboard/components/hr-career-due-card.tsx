@@ -76,7 +76,7 @@ export function HrCareerDueCard() {
     <DashboardChartFrame
       loading={loading}
       title="Career due"
-      description={
+      subtitle={
         data.count ? `${data.count} review${data.count === 1 ? '' : 's'} in window` : 'Nothing due'
       }
       compact

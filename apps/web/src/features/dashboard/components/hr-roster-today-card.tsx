@@ -89,7 +89,7 @@ export function HrRosterTodayCard() {
     <DashboardChartFrame
       loading={loading}
       title="Roster today"
-      description={
+      subtitle={
         data.date
           ? `${data.onDutyCount} on duty · ${data.mismatchCount} mismatch${
               data.mismatchCount === 1 ? '' : 'es'

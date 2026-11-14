@@ -82,7 +82,7 @@ export function AgentTeamRankCard() {
     <DashboardChartFrame
       loading={loading}
       title="Team rank"
-      description={
+      subtitle={
         data.teamName
           ? `${data.teamName} · avg ${formatNumber(data.teamAverageOrders)} orders`
           : 'No team assigned — only you'

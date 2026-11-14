@@ -4,10 +4,13 @@ import * as React from 'react';
 import { ChevronDown } from 'lucide-react';
 
 import { Card, CardContent } from '@/components/ui/card';
+import { InfoHint } from '@/components/ui/info-hint';
 import { cn } from '@/lib/utils';
 
 type CollapsibleSectionProps = {
   title: string;
+  /** Help copy via (i) next to the title. */
+  help?: string;
   defaultOpen?: boolean;
   children: React.ReactNode;
   className?: string;
@@ -15,6 +18,7 @@ type CollapsibleSectionProps = {
 
 export function CollapsibleSection({
   title,
+  help,
   defaultOpen = true,
   children,
   className,
@@ -31,7 +35,18 @@ export function CollapsibleSection({
         aria-controls={contentId}
         onClick={() => setOpen((current) => !current)}
       >
-        <span className="truncate text-sm font-semibold whitespace-nowrap">{title}</span>
+        <span className="flex min-w-0 items-center gap-1">
+          <span className="truncate text-sm font-semibold whitespace-nowrap">{title}</span>
+          {help ? (
+            <span
+              className="shrink-0"
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+            >
+              <InfoHint content={help} label={`${title} help`} />
+            </span>
+          ) : null}
+        </span>
         <ChevronDown
           className={cn(
             'size-4 shrink-0 text-muted-foreground transition-transform duration-300 ease-out',

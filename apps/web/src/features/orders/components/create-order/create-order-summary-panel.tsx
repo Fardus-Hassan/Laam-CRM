@@ -145,14 +145,10 @@ export function CreateOrderSummaryPanel({
             required
             hint="Delivery charge added to the customer's payable total."
           >
-            <div className="flex items-center gap-1">
-              <MoneyInput
-                value={state.shipping}
-                onChange={(shipping) => patch({ shipping })}
-                className="flex-1"
-              />
-              <FieldTooltip content="Delivery charge added to the customer's payable total." />
-            </div>
+            <MoneyInput
+              value={state.shipping}
+              onChange={(shipping) => patch({ shipping })}
+            />
           </FormField>
 
           <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2 text-sm font-semibold">

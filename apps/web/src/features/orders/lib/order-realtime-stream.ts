@@ -11,6 +11,8 @@ export type OrderRealtimePayload = {
   status?: string;
   organizationId?: string;
   at?: string;
+  /** Soft viewing lock (type === 'order_presence'). */
+  viewers?: Array<{ userId: string; name: string }>;
 };
 
 /** One payload that still lets list/detail relevance checks decide correctly. */
@@ -98,7 +100,10 @@ export async function openOrderRealtimeStream(
           const payload = JSON.parse(raw) as OrderRealtimePayload;
           if (payload.type === 'connected') {
             handlers.onConnected?.();
-          } else if (payload.type === 'orders_changed') {
+          } else if (
+            payload.type === 'orders_changed' ||
+            payload.type === 'order_presence'
+          ) {
             handlers.onEvent(payload);
           }
         } catch {

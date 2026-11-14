@@ -2,10 +2,17 @@ import { Loader2 } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { Card, CardContent, CardDescription, CardTitle } from '@/components/ui/card';
+import { InfoHint } from '@/components/ui/info-hint';
 
 type DashboardCardProps = {
   title: string;
+  /**
+   * Short help copy — shown via an (i) icon next to the title (hover / click).
+   * Prefer this over a permanent subtitle for explanatory text.
+   */
   description?: string;
+  /** Optional live metric line under the title (counts, ranges, etc.). */
+  subtitle?: string;
   action?: React.ReactNode;
   footer?: React.ReactNode;
   children: React.ReactNode;
@@ -19,6 +26,7 @@ type DashboardCardProps = {
 export function DashboardCard({
   title,
   description,
+  subtitle,
   action,
   footer,
   children,
@@ -39,11 +47,16 @@ export function DashboardCard({
         )}
       >
         <div className="min-w-0 flex-1">
-          <CardTitle className="text-sm font-semibold leading-snug text-balance">
-            {title}
-          </CardTitle>
-          {description ? (
-            <CardDescription className="mt-0.5 text-xs">{description}</CardDescription>
+          <div className="flex items-center gap-1">
+            <CardTitle className="text-sm font-semibold leading-snug text-balance">
+              {title}
+            </CardTitle>
+            {description ? (
+              <InfoHint content={description} label={`${title} help`} />
+            ) : null}
+          </div>
+          {subtitle ? (
+            <CardDescription className="mt-0.5 text-xs">{subtitle}</CardDescription>
           ) : null}
         </div>
         {action ? (

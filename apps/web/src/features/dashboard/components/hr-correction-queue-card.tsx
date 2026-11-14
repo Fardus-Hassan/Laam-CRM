@@ -84,7 +84,7 @@ export function HrCorrectionQueueCard() {
     <DashboardChartFrame
       loading={loading}
       title="Correction queue"
-      description={
+      subtitle={
         data.pendingCount
           ? `${data.pendingCount} punch fix${data.pendingCount === 1 ? '' : 'es'} waiting`
           : 'Nothing waiting'

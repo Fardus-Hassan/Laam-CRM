@@ -80,6 +80,13 @@ export class OrderActivityService {
   }
 }
 
+function normalizeActivityValue(v: unknown): unknown {
+  if (typeof v === 'string') {
+    return v.normalize('NFC').replace(/\s+/g, ' ').trim();
+  }
+  return v ?? null;
+}
+
 /** "a → b" lines for fields that changed. */
 export function describeFieldChanges(
   before: Record<string, unknown>,
@@ -89,9 +96,9 @@ export function describeFieldChanges(
   const lines: string[] = [];
   for (const [key, label] of Object.entries(labels)) {
     if (!(key in after)) continue;
-    const from = before[key];
-    const to = after[key];
-    if (JSON.stringify(from ?? null) === JSON.stringify(to ?? null)) continue;
+    const from = normalizeActivityValue(before[key]);
+    const to = normalizeActivityValue(after[key]);
+    if (JSON.stringify(from) === JSON.stringify(to)) continue;
     const show = (v: unknown) =>
       v == null || v === ''
         ? '—'
@@ -101,4 +108,15 @@ export function describeFieldChanges(
     lines.push(`${label}: ${show(from)} → ${show(to)}`);
   }
   return lines.length ? lines.join('\n') : null;
+}
+
+/** Short member name for Activity titles: "Name (email)" → "Name". */
+export function memberActivityDisplayName(
+  actorName?: string | null,
+): string {
+  const raw = actorName?.trim();
+  if (!raw || raw === 'System') return 'Member';
+  if (/^Website\s*·/i.test(raw)) return 'Member';
+  const withEmail = raw.match(/^(.+?)\s*\([^)]+@[^)]+\)\s*$/);
+  return withEmail?.[1]?.trim() || raw;
 }

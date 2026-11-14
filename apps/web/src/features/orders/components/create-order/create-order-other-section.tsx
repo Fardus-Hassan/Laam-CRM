@@ -118,11 +118,11 @@ export function CreateOrderOtherSection({
   }
 
   return (
-    <CollapsibleSection title="Other Information" defaultOpen>
-      <p className="mb-3 text-sm text-muted-foreground">
-        Manually track ad information for this order (optional). Stored as URL parameters,
-        just like website orders.
-      </p>
+    <CollapsibleSection
+      title="Other Information"
+      defaultOpen
+      help="Manually track ad information for this order (optional). Stored as URL parameters, just like website orders."
+    >
       <div className={cn('grid sm:grid-cols-2 lg:grid-cols-4', ORDER_SECTION_GRID_GAP)}>
         <FormField label="UTM Source" htmlFor="utmSource">
           <FormInput

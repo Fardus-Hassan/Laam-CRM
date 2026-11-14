@@ -100,7 +100,7 @@ export function PendingAgingCard() {
     <DashboardChartFrame
       loading={loading}
       title="Pending aging"
-      description={`${data.stale + data.old} need a call · 2h+`}
+      subtitle={`${data.stale + data.old} need a call · 2h+`}
       compact
       className="h-full"
       showSample={showSample}
