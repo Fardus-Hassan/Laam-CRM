@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import {
   IsArray,
@@ -284,9 +285,29 @@ export class RbacController {
 
   @Get('users')
   @RequirePermissions('users.view')
-  listUsers(@CurrentUser() user: AuthUserPayload) {
+  listUsers(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('q') q?: string,
+    @Query('status') status?: string,
+    @Query('offset') offset?: string,
+    @Query('limit') limit?: string,
+  ) {
     this.rbac.assertOrgAccess(user.organizationId);
-    return this.rbac.listUsers(user.organizationId);
+    const parsedLimit = limit ? Number.parseInt(limit, 10) : undefined;
+    if (parsedLimit && Number.isFinite(parsedLimit)) {
+      const parsedOffset = offset ? Number.parseInt(offset, 10) : 0;
+      const statusFilter =
+        status === 'active' || status === 'invited' || status === 'suspended'
+          ? status
+          : undefined;
+      return this.rbac.listUsersPage(user.organizationId!, {
+        q: q?.trim() || undefined,
+        status: statusFilter,
+        offset: Number.isFinite(parsedOffset) ? parsedOffset : 0,
+        limit: parsedLimit,
+      });
+    }
+    return this.rbac.listUsers(user.organizationId!);
   }
 
   @Post('users')

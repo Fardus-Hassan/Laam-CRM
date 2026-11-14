@@ -6,6 +6,7 @@ import type {
   Permission,
   PermissionPreset,
   TenantUser,
+  TenantUserPage,
   UpdateOrgTeamRequest,
   UpdateTenantUserAcl,
   UserRole,
@@ -67,6 +68,13 @@ export type RbacApi = {
   ) => Promise<PermissionPreset>;
   deleteCustomPreset: (organizationId: string, presetId: string) => Promise<boolean>;
   listUsers: (organizationId: string) => Promise<TenantUser[]>;
+  /** Paginated active users for assign pickers (pass limit to hit page mode). */
+  listUsersPage: (opts?: {
+    q?: string;
+    status?: TenantUser['status'];
+    offset?: number;
+    limit?: number;
+  }) => Promise<TenantUserPage>;
   createUser: (organizationId: string, input: CreateTenantUserRequest) => Promise<TenantUser>;
   updateUserAcl: (
     organizationId: string,
@@ -156,6 +164,16 @@ export function createHttpRbacApi(): RbacApi {
     },
     async listUsers() {
       return apiRequest<TenantUser[]>(crmEndpoints.users);
+    },
+    async listUsersPage(opts) {
+      const params = new URLSearchParams();
+      params.set('limit', String(opts?.limit ?? 20));
+      if (opts?.offset != null) params.set('offset', String(opts.offset));
+      if (opts?.q?.trim()) params.set('q', opts.q.trim());
+      if (opts?.status) params.set('status', opts.status);
+      return apiRequest<TenantUserPage>(
+        `${crmEndpoints.users}?${params.toString()}`,
+      );
     },
     async createUser(_organizationId, input) {
       const systemRole = systemRoleFromCustomRoleId(input.customRoleId) ?? input.systemRole;
@@ -255,6 +273,28 @@ export function createMockRbacApi(): RbacApi {
     },
     async listUsers(organizationId) {
       return listUsers(organizationId);
+    },
+    async listUsersPage(opts) {
+      const all = await listUsers('');
+      const q = opts?.q?.trim().toLowerCase() ?? '';
+      const status = opts?.status;
+      const filtered = all.filter((u) => {
+        if (status && u.status !== status) return false;
+        if (!q) return true;
+        return (
+          u.name.toLowerCase().includes(q) ||
+          u.email.toLowerCase().includes(q)
+        );
+      });
+      const limit = opts?.limit ?? 20;
+      const offset = opts?.offset ?? 0;
+      const page = filtered.slice(offset, offset + limit);
+      const hasMore = offset + limit < filtered.length;
+      return {
+        items: page,
+        hasMore,
+        nextOffset: hasMore ? offset + limit : undefined,
+      };
     },
     async createUser(organizationId, input) {
       return createUser(organizationId, input);

@@ -150,6 +150,62 @@ export class RbacService {
     });
   }
 
+  /** Paginated users for pickers (assign agent) with optional search. */
+  async listUsersPage(
+    organizationId: string,
+    opts?: {
+      q?: string;
+      status?: TenantUser['status'];
+      offset?: number;
+      limit?: number;
+    },
+  ): Promise<{
+    items: TenantUser[];
+    hasMore: boolean;
+    nextOffset?: number;
+  }> {
+    const limit = Math.min(Math.max(opts?.limit ?? 20, 1), 50);
+    const offset = Math.max(opts?.offset ?? 0, 0);
+    const q = opts?.q?.trim() ?? '';
+    const rows = await this.prisma.user.findMany({
+      where: {
+        organizationId,
+        ...(opts?.status ? { status: opts.status } : {}),
+        ...(q
+          ? {
+              OR: [
+                { name: { contains: q, mode: 'insensitive' as const } },
+                { email: { contains: q, mode: 'insensitive' as const } },
+              ],
+            }
+          : {}),
+      },
+      include: {
+        invitedBy: { select: { id: true, name: true, email: true } },
+        attendanceEmployees: {
+          where: { organizationId },
+          select: { email: true },
+          take: 1,
+        },
+      },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      skip: offset,
+      take: limit + 1,
+    });
+    const hasMore = rows.length > limit;
+    const page = rows.slice(0, limit);
+    return {
+      items: page.map((row) => {
+        const user = this.toTenantUser(row);
+        const workEmail = row.attendanceEmployees[0]?.email?.trim();
+        if (!workEmail) return user;
+        return { ...user, dialerAgentEmail: workEmail.toLowerCase() };
+      }),
+      hasMore,
+      nextOffset: hasMore ? offset + limit : undefined,
+    };
+  }
+
   async createUser(
     organizationId: string,
     input: CreateTenantUserRequest,
