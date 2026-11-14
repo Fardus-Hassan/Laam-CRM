@@ -81,6 +81,15 @@ export const tenantUserSchema = z.object({
 
 export type TenantUser = z.infer<typeof tenantUserSchema>;
 
+/** Paginated org users (assign picker, large teams). */
+export const tenantUserPageSchema = z.object({
+  items: z.array(tenantUserSchema),
+  hasMore: z.boolean(),
+  nextOffset: z.number().int().nonnegative().optional(),
+});
+
+export type TenantUserPage = z.infer<typeof tenantUserPageSchema>;
+
 export const tenantListItemSchema = tenantSchema.extend({
   owner: tenantUserSchema.nullable().optional(),
   ownerTempPassword: z.string().nullable().optional(),

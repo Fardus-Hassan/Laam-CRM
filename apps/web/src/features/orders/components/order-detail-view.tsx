@@ -1,11 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import type {
-  OrderDetail,
-  OrderCourierTracking,
-  OrderSource,
-} from '@laam/types';
+import type { OrderDetail, OrderCourierTracking } from '@laam/types';
 import { toast } from 'sonner';
 
 import { Lock } from 'lucide-react';
@@ -40,6 +36,10 @@ import { useCreateOrderForm } from '@/features/orders/hooks/use-create-order-for
 import { useOrderDetailMutations } from '@/features/orders/hooks/use-order-mutations';
 import { useOrderPresenceHeartbeat } from '@/features/orders/hooks/use-order-presence-heartbeat';
 import { createOrderDetailBreadcrumbs } from '@/features/orders/lib/order-breadcrumbs';
+import {
+  buildOrderDetailUpdatePayload,
+  isEmptyUpdatePayload,
+} from '@/features/orders/lib/build-order-detail-update-payload';
 import { orderDetailToCreateFormPatch } from '@/features/orders/lib/order-detail-to-create-form';
 import { formatCurrency } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -52,10 +52,6 @@ const COURIER_TRACKING_STATUSES = new Set([
   'delivered',
   'completed',
 ]);
-
-function toYmd(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
 
 export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail }) {
   const [order, setOrder] = React.useState(initialOrder);
@@ -200,58 +196,14 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
           );
         });
 
-      const updated = await updateOrder(order.id, {
-        customerName: state.name,
-        customerPhone: state.mobile,
-        customerEmail: state.email || undefined,
-        altMobile: state.altMobile || undefined,
-        shippingAddress: state.address,
-        shippingArea: state.district || state.pathaoLocation?.city || order.shippingArea,
-        district: state.district || undefined,
-        source: (state.orderSource || undefined) as OrderSource | undefined,
-        ...(state.orderStatus && state.orderStatus !== order.status
-          ? { status: state.orderStatus as OrderDetail['status'] }
-          : {}),
-        ...(state.orderStatus.trim().toLowerCase() === 'hold' && state.holdFollowUpDate
-          ? { followUpDate: toYmd(state.holdFollowUpDate) }
-          : {}),
-        paymentMethod: state.paymentMethod || undefined,
-        deliveryCharge: state.shipping,
-        discount: totals.orderDiscount + totals.couponDiscount,
-        paidAmount: state.advancePayment,
-        notes: state.orderNote || undefined,
-        customerNote: state.customerNote || undefined,
-        courierNote: state.courierNote || undefined,
-        packingNote: state.packingNote || undefined,
-        referenceNo: state.referenceNo || undefined,
-        skipFollowup: state.skipFollowup,
-        couponCode: state.couponApplied ? state.couponCode : undefined,
-        customerTag: state.customerTag || undefined,
-        orderTag: state.orderTag || undefined,
-        utmSource: state.utmSource || undefined,
-        utmId: state.utmId || undefined,
-        utmContent: state.utmContent || undefined,
-        utmCampaign: state.utmCampaign || undefined,
-        courierWeightKg: state.courierWeightKg.trim()
-          ? Number(state.courierWeightKg)
-          : null,
-        courierDeliveryType: state.courierDeliveryType || null,
-        pathaoCity: state.pathaoLocation?.city,
-        pathaoZone: state.pathaoLocation?.zone,
-        pathaoArea: state.pathaoLocation?.area,
-        pathaoCityId: state.pathaoLocation?.cityId,
-        pathaoZoneId: state.pathaoLocation?.zoneId,
-        pathaoAreaId: state.pathaoLocation?.areaId,
-        carrybeeCity: state.carrybeeLocation?.city,
-        carrybeeZone: state.carrybeeLocation?.zone,
-        carrybeeArea: state.carrybeeLocation?.area,
-        carrybeeCityId: state.carrybeeLocation?.cityId,
-        carrybeeZoneId: state.carrybeeLocation?.zoneId,
-        carrybeeAreaId: state.carrybeeLocation?.areaId,
-        attachmentNames: state.attachments.map((a) => a.name),
-        attachmentUrls: state.attachments.map((a) => a.url),
-        ...(lineItemsChanged ? { lineItems: nextLineItems } : {}),
+      const patch = buildOrderDetailUpdatePayload(order, state, totals, {
+        includeLineItems: lineItemsChanged,
       });
+      if (isEmptyUpdatePayload(patch)) {
+        toast.message('No changes to save');
+        return;
+      }
+      const updated = await updateOrder(order.id, patch);
       setOrder(updated);
       form.patch(orderDetailToCreateFormPatch(updated));
       hydratedForId.current = updated.id;

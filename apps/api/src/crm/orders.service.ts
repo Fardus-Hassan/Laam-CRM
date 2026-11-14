@@ -4543,6 +4543,26 @@ export class OrdersService {
     });
     if (!existing) throw new NotFoundException('Order not found');
 
+    // Drop form-default no-ops so Activity / DB stay honest.
+    if (
+      input.courierDeliveryType !== undefined &&
+      !existing.courierDeliveryType &&
+      input.courierDeliveryType === 'normal'
+    ) {
+      input = { ...input, courierDeliveryType: undefined };
+    }
+    // Ignore Area when payload just copied District over a more specific saved area
+    // (e.g. Sylhet Sadar → Sylhet from the District form field).
+    if (
+      input.shippingArea !== undefined &&
+      input.district !== undefined &&
+      existing.shippingArea?.trim() &&
+      input.shippingArea.trim() === input.district.trim() &&
+      input.shippingArea.trim() !== existing.shippingArea.trim()
+    ) {
+      input = { ...input, shippingArea: undefined };
+    }
+
     const statusOnly =
       input.status !== undefined &&
       Object.entries(input).every(
