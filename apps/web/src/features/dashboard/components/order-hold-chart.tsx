@@ -80,7 +80,7 @@ export function OrderHoldChartWidget() {
     <DashboardChartFrame
       loading={loading}
       title="On hold"
-      description={`${formatNumber(chart.due)} due · ${formatCurrency(chart.amount, { compact: true })}`}
+      subtitle={`${formatNumber(chart.due)} due · ${formatCurrency(chart.amount, { compact: true })}`}
       compact
       className="h-full"
       showSample={showSample}

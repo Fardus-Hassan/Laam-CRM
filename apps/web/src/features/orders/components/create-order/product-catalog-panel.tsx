@@ -8,6 +8,7 @@ import { FormInput } from '@/components/form/form-input';
 import { FormSelect } from '@/components/form/form-select';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { InfoHint } from '@/components/ui/info-hint';
 import type {
   CreateOrderFormApi,
   OrderCatalogProduct,
@@ -95,10 +96,10 @@ export function ProductCatalogPanel({ form, className }: ProductCatalogPanelProp
   return (
     <Card className={cn('flex flex-col gap-0 py-0 shadow-none', className)}>
       <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-        <CardTitle className="text-sm">Product catalog</CardTitle>
-        <p className="text-[11px] text-muted-foreground">
-          Search and filter by category — live inventory
-        </p>
+        <div className="flex items-center gap-1">
+          <CardTitle className="text-sm">Product catalog</CardTitle>
+          <InfoHint content="Search and filter by category — live inventory" />
+        </div>
       </CardHeader>
       <CardContent className={cn('flex flex-col gap-2.5', ORDER_SECTION_BODY_CLASS)}>
         <div className="grid gap-2 sm:grid-cols-2">

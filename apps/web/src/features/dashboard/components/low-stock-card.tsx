@@ -31,7 +31,7 @@ export function LowStockCard() {
       <DashboardChartFrame
         loading={loading}
         title="Low stock"
-        description={`${formatNumber(count)} SKU at or below reorder`}
+        subtitle={`${formatNumber(count)} SKU at or below reorder`}
         compact
         className="h-full"
         showSample={showSample}

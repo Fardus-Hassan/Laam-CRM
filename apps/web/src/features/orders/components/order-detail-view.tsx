@@ -38,6 +38,7 @@ import { ProductPicker } from '@/features/orders/components/shared/product-picke
 import { ordersApi } from '@/features/orders/api/orders-api';
 import { useCreateOrderForm } from '@/features/orders/hooks/use-create-order-form';
 import { useOrderDetailMutations } from '@/features/orders/hooks/use-order-mutations';
+import { useOrderPresenceHeartbeat } from '@/features/orders/hooks/use-order-presence-heartbeat';
 import { createOrderDetailBreadcrumbs } from '@/features/orders/lib/order-breadcrumbs';
 import { orderDetailToCreateFormPatch } from '@/features/orders/lib/order-detail-to-create-form';
 import { formatCurrency } from '@/lib/format';
@@ -65,6 +66,8 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
   const [assignOpen, setAssignOpen] = React.useState(false);
   const [statusOpen, setStatusOpen] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
+
+  useOrderPresenceHeartbeat(order.id);
 
   const form = useCreateOrderForm();
   const hydratedForId = React.useRef<string | null>(null);

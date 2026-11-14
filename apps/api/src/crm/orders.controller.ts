@@ -54,6 +54,7 @@ import { CourierLiveTrackingService } from './courier-live-tracking.service';
 import { ObjectStorageService } from './object-storage.service';
 import { OrderPaymentsService } from './order-payments.service';
 import { IncompleteOrdersService } from './incomplete-orders.service';
+import { OrderPresenceService } from './order-presence.service';
 import { OrderRealtimeService } from './order-realtime.service';
 import {
   OrdersService,
@@ -61,6 +62,7 @@ import {
   type OrderListFilterQuery,
 } from './orders.service';
 import type { Observable } from 'rxjs';
+import { formatActorLabel } from '../common/actor.util';
 
 class CreateOrderLineDto {
   @IsString()
@@ -668,6 +670,7 @@ export class OrdersController {
     private readonly incomplete: IncompleteOrdersService,
     private readonly storage: ObjectStorageService,
     private readonly orderRealtime: OrderRealtimeService,
+    private readonly orderPresence: OrderPresenceService,
     private readonly permissions: PermissionResolverService,
     private readonly courierLive: CourierLiveTrackingService,
   ) {}
@@ -793,6 +796,60 @@ export class OrdersController {
   realtime(@CurrentUser() user: AuthUserPayload): Observable<MessageEvent> {
     this.orders.requireOrg(user.organizationId);
     return this.orderRealtime.watchOrganization(user.organizationId!);
+  }
+
+  @Get('meta/presence')
+  @RequirePermissions('orders.view')
+  @ApiOperation({
+    summary: 'Orders currently open by someone (soft lock snapshot)',
+  })
+  listPresence(@CurrentUser() user: AuthUserPayload) {
+    this.orders.requireOrg(user.organizationId);
+    return { items: this.orderPresence.listOpen(user.organizationId!) };
+  }
+
+  @Post(':id/presence')
+  @RequirePermissions('orders.view')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Heartbeat — mark this user as viewing the order (soft lock)',
+  })
+  async heartbeatPresence(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+  ) {
+    this.orders.requireOrg(user.organizationId);
+    await this.assertOrderAccess(user, id);
+    const facts = await this.orders.findOrderAccessFacts(
+      user.organizationId!,
+      id,
+    );
+    if (!facts) throw new BadRequestException('Order not found');
+    return this.orderPresence.heartbeat(user.organizationId!, facts.id, {
+      userId: user.userId,
+      name: formatActorLabel(user.name, user.email),
+    });
+  }
+
+  @Delete(':id/presence')
+  @RequirePermissions('orders.view')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Leave order viewing presence (clear soft lock)' })
+  async leavePresence(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+  ) {
+    this.orders.requireOrg(user.organizationId);
+    const facts = await this.orders.findOrderAccessFacts(
+      user.organizationId!,
+      id,
+    );
+    if (!facts) throw new BadRequestException('Order not found');
+    return this.orderPresence.leave(
+      user.organizationId!,
+      facts.id,
+      user.userId,
+    );
   }
 
   @Post('bulk/follow-up')

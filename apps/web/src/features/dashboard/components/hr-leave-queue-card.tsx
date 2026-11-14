@@ -90,7 +90,7 @@ export function HrLeaveQueueCard() {
     <DashboardChartFrame
       loading={loading}
       title="Leave queue"
-      description={
+      subtitle={
         data.total
           ? `${data.pendingManagerCount} manager · ${data.pendingHrCount} HR`
           : 'Nothing waiting'

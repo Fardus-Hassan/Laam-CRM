@@ -74,7 +74,7 @@ export function HrStaffPurchasesCard() {
     <DashboardChartFrame
       loading={loading}
       title="Staff purchases"
-      description={
+      subtitle={
         data.pendingCount
           ? `${data.pendingCount} draft${data.pendingCount === 1 ? '' : 's'} to approve`
           : 'Nothing waiting'

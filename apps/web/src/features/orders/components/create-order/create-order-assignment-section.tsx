@@ -6,6 +6,7 @@ import type { OrgTeam, TenantUser } from '@laam/types';
 import { FormField } from '@/components/form/form-field';
 import { FormSearchSelect } from '@/components/form/form-search-select';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { InfoHint } from '@/components/ui/info-hint';
 import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_GRID_GAP,
@@ -74,13 +75,12 @@ export function CreateOrderAssignmentSection({ form }: CreateOrderAssignmentSect
   return (
     <Card className="gap-0 py-0 shadow-none">
       <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-        <CardTitle className="text-sm">Sales assignment</CardTitle>
+        <div className="flex items-center gap-1">
+          <CardTitle className="text-sm">Sales assignment</CardTitle>
+          <InfoHint content="Sales KPI credit follows this assignee. Courier / logistic assignment is set later at booking. Website ingest uses Settings → Assignment routing; manual CRM orders default to you." />
+        </div>
       </CardHeader>
       <CardContent className={cn('grid', ORDER_SECTION_BODY_CLASS, ORDER_SECTION_GRID_GAP)}>
-        <p className="col-span-full text-xs text-muted-foreground">
-          Sales KPI credit follows this assignee. Courier / logistic assignment is set later at booking.
-          Website ingest uses Settings → Assignment routing; manual CRM orders default to you.
-        </p>
         <div className={cn('col-span-full grid sm:grid-cols-2 lg:grid-cols-3', ORDER_SECTION_GRID_GAP)}>
           <FormField label="Routing" hint={state.salesAssignMode === '' ? defaultHint : undefined}>
             <FormSearchSelect

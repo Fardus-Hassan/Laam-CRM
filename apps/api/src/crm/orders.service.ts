@@ -73,6 +73,7 @@ import {
 import { OrderRealtimeService } from './order-realtime.service';
 import {
   describeFieldChanges,
+  memberActivityDisplayName,
   ORDER_CLIENT_ACTIVITY_LABELS,
   OrderActivityService,
   type OrderClientActivityAction,
@@ -4608,8 +4609,15 @@ export class OrdersService {
       actorUserId: actor.userId ?? null,
       actorName: actor.name ?? null,
     };
+    // Staff-only Activity: website/customer sync has no userId — skip (keep Order created).
+    const isStaffActor = Boolean(actor.userId?.trim());
+    const editedByLabel = `Edited by (${memberActivityDisplayName(actor.name)})`;
 
-    if (input.notes !== undefined && input.notes !== (existing.notes ?? '')) {
+    if (
+      isStaffActor &&
+      input.notes !== undefined &&
+      input.notes !== (existing.notes ?? '')
+    ) {
       activityCreates.push({
         organizationId,
         type: 'note',
@@ -4619,6 +4627,7 @@ export class OrdersService {
       });
     }
     if (
+      isStaffActor &&
       input.assignedAgentName !== undefined &&
       input.assignedAgentName !== (existing.assignedAgentName ?? '')
     ) {
@@ -4819,34 +4828,32 @@ export class OrdersService {
         attachments: 'Attachments',
       },
     );
-    if (fieldDiff) {
-      activityCreates.push({
-        organizationId,
-        type: 'note',
-        label: 'Order updated',
-        description: fieldDiff,
-        ...actorFields,
-      });
-    }
-    if (lineRows) {
-      const prevSummary = existing.lineItems
-        .map(
-          (l) =>
-            `${l.productName}${l.variationLabel ? ` (${l.variationLabel})` : ''} ×${l.quantity}`,
-        )
-        .join(', ');
-      const nextSummary = lineRows
-        .map(
-          (l) =>
-            `${l.productName}${l.variationLabel ? ` (${l.variationLabel})` : ''} ×${l.quantity}`,
-        )
-        .join(', ');
-      if (prevSummary !== nextSummary) {
+    if (isStaffActor) {
+      const editLines: string[] = [];
+      if (fieldDiff) editLines.push(fieldDiff);
+      if (lineRows) {
+        const prevSummary = existing.lineItems
+          .map(
+            (l) =>
+              `${l.productName}${l.variationLabel ? ` (${l.variationLabel})` : ''} ×${l.quantity}`,
+          )
+          .join(', ');
+        const nextSummary = lineRows
+          .map(
+            (l) =>
+              `${l.productName}${l.variationLabel ? ` (${l.variationLabel})` : ''} ×${l.quantity}`,
+          )
+          .join(', ');
+        if (prevSummary !== nextSummary) {
+          editLines.push(`Products: ${prevSummary || '—'} → ${nextSummary || '—'}`);
+        }
+      }
+      if (editLines.length) {
         activityCreates.push({
           organizationId,
           type: 'note',
-          label: 'Products updated',
-          description: `${prevSummary || '—'} → ${nextSummary || '—'}`,
+          label: editedByLabel,
+          description: editLines.join('\n'),
           ...actorFields,
         });
       }
@@ -6746,7 +6753,7 @@ export class OrdersService {
           (l.productId && imageByProductId?.get(l.productId)) || undefined,
       })),
       timeline: row.activities
-        .filter((a) => !isSystemIngestNoteActivity(a.type, a.label, a.description))
+        .filter((a) => !isHiddenOrderTimelineActivity(a))
         .map((a) => ({
           id: a.id,
           type: this.mapTimelineType(a.type),
@@ -6956,6 +6963,34 @@ function isSystemIngestNoteActivity(
     text.includes('Unmatched SKU(s):') ||
     /\bext #\S+/.test(text)
   );
+}
+
+/**
+ * Activity shows staff work + Order created only.
+ * Website/customer sync edits are hidden (even legacy "Order updated" rows).
+ */
+function isHiddenOrderTimelineActivity(a: {
+  type: string;
+  label: string | null;
+  description: string | null;
+  actorUserId?: string | null;
+  actorName?: string | null;
+}): boolean {
+  if (a.label === 'Order created') return false;
+  if (isSystemIngestNoteActivity(a.type, a.label, a.description)) return true;
+  const actor = a.actorName?.trim() ?? '';
+  if (/^Website\s*·/i.test(actor)) return true;
+  if (actor === 'System' || actor === 'Customer') return true;
+  // Field edits without a logged-in member (website ingest / automation).
+  if (
+    !a.actorUserId &&
+    (a.label === 'Order updated' ||
+      a.label === 'Products updated' ||
+      a.label?.startsWith('Edited by'))
+  ) {
+    return true;
+  }
+  return false;
 }
 
 /** Strip system ingest lines from the Notes field for display/editing. */

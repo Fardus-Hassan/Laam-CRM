@@ -69,7 +69,7 @@ export function OrgSetupGapsCard() {
     <DashboardChartFrame
       loading={loading}
       title="Setup gaps"
-      description={
+      subtitle={
         data.gapCount
           ? `${data.gapCount} to finish`
           : data.checked

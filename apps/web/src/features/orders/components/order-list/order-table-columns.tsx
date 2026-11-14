@@ -10,7 +10,6 @@ import {
   DataTableEmptyValue,
   DataTableMoneySummary,
   DataTablePersonCell,
-  DataTableProductList,
   TruncatedText,
 } from '@/components/data-table/cells';
 import { StatusBadge } from '@/components/dashboard/status-badge';
@@ -27,6 +26,7 @@ import {
 import { ORDER_SOURCE_LABELS } from '@/features/orders/config/order-status';
 import { CourierConsignmentInline } from '@/features/orders/components/order-list/courier-consignment-inline';
 import { OrderDateStack } from '@/features/orders/components/order-list/order-date-stack';
+import { OrderIdProductsCell } from '@/features/orders/components/order-list/order-id-products-cell';
 import { OrderFollowUpControl } from '@/features/orders/components/shared/order-follow-up-control';
 import { placeClickToCall } from '@/features/orders/lib/place-click-to-call';
 
@@ -154,13 +154,11 @@ export function buildOrderTableColumns(options?: {
         align: 'top',
       },
       cell: ({ row }) => (
-        <DataTableProductList
+        <OrderIdProductsCell
+          orderId={row.original.id}
           orderNumber={row.original.orderNumber}
-          orderHref={`/dashboard/orders/${row.original.orderNumber}`}
           products={row.original.products}
-          maxItems={2}
-          compact
-          locked={Boolean(row.original.courierConsignmentId)}
+          courierLocked={Boolean(row.original.courierConsignmentId)}
         />
       ),
     },

@@ -20,6 +20,14 @@ export type OrderRealtimeEvent = {
   at: string;
 };
 
+export type OrderPresenceRealtimeEvent = {
+  type: 'order_presence';
+  organizationId: string;
+  orderId: string;
+  viewers: Array<{ userId: string; name: string }>;
+  at: string;
+};
+
 type OrderRealtimePartial = Omit<
   OrderRealtimeEvent,
   'type' | 'organizationId' | 'at'
@@ -61,7 +69,26 @@ export function mergeOrderRealtimeEvents(
 @Injectable()
 export class OrderRealtimeService {
   private readonly bus = new Subject<OrderRealtimeEvent>();
+  private readonly presenceBus = new Subject<OrderPresenceRealtimeEvent>();
   private readonly batchContext = new AsyncLocalStorage<PendingBatch>();
+
+  /** Soft lock / viewing presence — does not trigger list refetch. */
+  publishPresence(
+    organizationId: string,
+    snapshot: {
+      orderId: string;
+      viewers: Array<{ userId: string; name: string }>;
+    },
+  ): void {
+    if (!organizationId || !snapshot.orderId) return;
+    this.presenceBus.next({
+      type: 'order_presence',
+      organizationId,
+      orderId: snapshot.orderId,
+      viewers: snapshot.viewers,
+      at: new Date().toISOString(),
+    });
+  }
 
   publish(organizationId: string, partial: OrderRealtimePartial): void {
     if (!organizationId) return;
@@ -120,6 +147,10 @@ export class OrderRealtimeService {
 
       const sub = merge(
         this.bus.pipe(
+          filter((event) => event.organizationId === organizationId),
+          map((event) => event as unknown as Record<string, unknown>),
+        ),
+        this.presenceBus.pipe(
           filter((event) => event.organizationId === organizationId),
           map((event) => event as unknown as Record<string, unknown>),
         ),

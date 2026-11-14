@@ -78,7 +78,7 @@ export function AgentKpiCard() {
     <DashboardChartFrame
       loading={loading}
       title="My KPI"
-      description={data.planName ?? 'No incentive plan assigned'}
+      subtitle={data.planName ?? 'No incentive plan assigned'}
       compact
       className="h-full"
       showSample={showSample}

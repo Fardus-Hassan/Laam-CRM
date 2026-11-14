@@ -35,6 +35,13 @@ import { cn } from '@/lib/utils';
 const SCAN_COLUMNS: CrmColumnDef<OrderListRow>[] = [
   { id: 'order', header: 'Order', cell: ({ row }) => row.original.orderNumber },
   { id: 'customer', header: 'Customer', cell: ({ row }) => row.original.customerName },
+  {
+    id: 'phone',
+    header: 'Mobile',
+    cell: ({ row }) => (
+      <span className="font-medium tabular-nums">{row.original.customerPhone}</span>
+    ),
+  },
   { id: 'status', header: 'Status', cell: ({ row }) => row.original.status },
 ];
 
@@ -72,7 +79,9 @@ export function SendCourierBarcodePage() {
       toast.info('Order already in list');
     } else {
       setScannedRows((prev) => [...prev, row]);
-      toast.success(`Added ${row.orderNumber}`);
+      toast.success(
+        `Added ${row.orderNumber}${row.customerPhone ? ` · ${row.customerPhone}` : ''}`,
+      );
     }
     setBarcode('');
   }
@@ -100,12 +109,12 @@ export function SendCourierBarcodePage() {
           </CardHeader>
           <CardContent className={cn('space-y-3', ORDER_SECTION_BODY_CLASS)}>
             <div className="flex gap-2">
-              <FormField label="Barcode / Order ID" className="flex-1">
+              <FormField label="Barcode / Mobile" className="flex-1">
                 <FormInput
                   value={barcode}
                   onChange={(e) => setBarcode(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), void handleScan())}
-                  placeholder="Scan or type ORD-1001"
+                  placeholder="Scan sticker or type 01XXXXXXXXX"
                   autoFocus
                 />
               </FormField>

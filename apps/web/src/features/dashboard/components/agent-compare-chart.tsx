@@ -89,7 +89,7 @@ export function AgentCompareChartWidget() {
     <DashboardChartFrame
       loading={loading}
       title="Vs last period"
-      description={
+      subtitle={
         chart.previousFrom
           ? `${chart.previousFrom} → ${chart.previousTo}`
           : 'Same number of days before this range'

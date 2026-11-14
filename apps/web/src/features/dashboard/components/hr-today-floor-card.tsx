@@ -88,7 +88,7 @@ export function HrTodayFloorCard() {
     <DashboardChartFrame
       loading={loading}
       title="Today floor"
-      description={
+      subtitle={
         expected
           ? `${inCount} of ${expected} in${
               data.alertWindowOpen ? '' : ' · late/absent after grace'

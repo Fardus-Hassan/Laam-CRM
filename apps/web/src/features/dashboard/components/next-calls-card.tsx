@@ -118,7 +118,7 @@ export function NextCallsCard() {
     <DashboardChartFrame
       loading={loading}
       title="Next calls"
-      description={
+      subtitle={
         total
           ? `${data.overdue} overdue · ${data.dueToday} today`
           : 'No callbacks waiting'

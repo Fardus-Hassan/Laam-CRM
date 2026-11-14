@@ -4,6 +4,11 @@ import * as React from 'react';
 import { usePathname } from 'next/navigation';
 
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
+import { orderPresenceApi } from '@/features/orders/api/order-presence-api';
+import {
+  applyOrderPresenceSnapshot,
+  hydrateOrderPresence,
+} from '@/features/orders/data/order-presence-store';
 import { requestOrderNavCountsRefresh } from '@/features/orders/data/order-status-counts-store';
 import {
   notifyOrdersRealtimeChanged,
@@ -66,8 +71,23 @@ export function OrderRealtimeBridge() {
         attempt = 0;
         await openOrderRealtimeStream({
           signal: ac.signal,
-          onConnected: () => setOrderRealtimeConnected(true),
+          onConnected: () => {
+            setOrderRealtimeConnected(true);
+            void orderPresenceApi
+              .list()
+              .then(hydrateOrderPresence)
+              .catch(() => {
+                /* soft */
+              });
+          },
           onEvent: (payload) => {
+            if (payload.type === 'order_presence' && payload.orderId) {
+              applyOrderPresenceSnapshot({
+                orderId: payload.orderId,
+                viewers: payload.viewers ?? [],
+              });
+              return;
+            }
             pending.push(payload);
             scheduleFlush();
           },

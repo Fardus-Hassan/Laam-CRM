@@ -9,6 +9,7 @@ import { WidgetFilterAction } from '@/features/dashboard/components/dashboard-wi
 export function DashboardChartFrame({
   title,
   description,
+  subtitle,
   showSample,
   compact,
   loading,
@@ -16,7 +17,10 @@ export function DashboardChartFrame({
   className,
 }: {
   title: string;
+  /** Help text via (i) icon next to the title. */
   description?: string;
+  /** Live metric line under the title. */
+  subtitle?: string;
   showSample?: boolean;
   compact?: boolean;
   loading?: boolean;
@@ -27,6 +31,7 @@ export function DashboardChartFrame({
     <DashboardCard
       title={title}
       description={description}
+      subtitle={subtitle}
       compact={compact}
       loading={loading}
       className={className}

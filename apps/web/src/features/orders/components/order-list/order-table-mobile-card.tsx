@@ -38,6 +38,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { ORDER_SOURCE_LABELS } from '@/features/orders/config/order-status';
 import { CourierConsignmentInline } from '@/features/orders/components/order-list/courier-consignment-inline';
 import { IncompleteReasonBadge } from '@/features/orders/components/order-list/incomplete-reason-badge';
+import { useOrderViewers } from '@/features/orders/hooks/use-order-presence-map';
 import { RecoveredBadge } from '@/features/orders/components/order-list/recovered-badge';
 import { OrderDateStack } from '@/features/orders/components/order-list/order-date-stack';
 import { OrderAgeBadge } from '@/features/orders/components/shared/order-age-badge';
@@ -61,6 +62,13 @@ export function OrderTableMobileCard({
   const displayId = row.orderNumber.replace(/^ORD-/, '');
   const phoneDigits = row.customerPhone.replace(/\D/g, '');
   const submitFailed = Boolean(row.courierSubmitFailed);
+  const viewers = useOrderViewers(row.id);
+  const viewingLabel =
+    viewers.length === 0
+      ? ''
+      : viewers.length === 1
+        ? `${viewers[0]!.name} is viewing this order`
+        : `${viewers.map((v) => v.name).join(', ')} are viewing this order`;
   const courierInline =
     row.courierProvider || row.courierStatus || row.courierConsignmentId ? (
       <CourierConsignmentInline
@@ -121,6 +129,23 @@ export function OrderTableMobileCard({
             >
               #{displayId}
             </Link>
+            {viewers.length > 0 ? (
+              <TooltipProvider delayDuration={150}>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span
+                      className="inline-flex size-4 items-center justify-center text-amber-600 dark:text-amber-400"
+                      aria-label={viewingLabel}
+                    >
+                      <Lock className="size-3.5" />
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="right" className="max-w-[240px] text-xs">
+                    {viewingLabel}
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            ) : null}
             {row.courierConsignmentId ? (
               <TooltipProvider delayDuration={150}>
                 <Tooltip>

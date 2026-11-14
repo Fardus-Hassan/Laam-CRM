@@ -43,6 +43,7 @@ import { FollowupsController } from './followups.controller';
 import { FollowupsService } from './followups.service';
 import { OrdersController } from './orders.controller';
 import { OrderHoldWorkflowService } from './order-hold-workflow.service';
+import { OrderPresenceService } from './order-presence.service';
 import { OrderRealtimeService } from './order-realtime.service';
 import { OrdersService } from './orders.service';
 import { PathaoCourierController } from './pathao-courier.controller';
@@ -237,6 +238,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     HrPeopleService,
     OrdersService,
     OrderRealtimeService,
+    OrderPresenceService,
     OrderHoldWorkflowService,
     PathaoCourierService,
     PathaoSyncService,
