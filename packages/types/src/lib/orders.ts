@@ -98,6 +98,12 @@ export const orderListItemSchema = z.object({
   courierStatusSlug: z.string().optional(),
   courierConsignmentId: z.string().optional(),
   courierProvider: z.string().optional(),
+  /**
+   * Member engagement for list icons:
+   * - opened = viewed detail, no save yet (single ✓)
+   * - edited = saved a change (double ✓✓)
+   */
+  memberEngagement: z.enum(['opened', 'edited']).optional(),
   /** True when last courier book/submit attempt failed (until rebook succeeds). */
   courierSubmitFailed: z.boolean().optional(),
   /** Human-readable last courier submit error (tooltip / detail). */
@@ -190,6 +196,8 @@ export const orderDetailSchema = orderListItemSchema.extend({
   subtotal: z.number(),
   lineItems: z.array(orderLineItemSchema),
   timeline: z.array(orderTimelineEventSchema),
+  /** True when older Activity pages exist (load via GET …/activities). */
+  timelineHasMore: z.boolean().optional(),
   notes: z.string().optional(),
   leadId: z.string().optional(),
   leadNumber: z.string().optional(),
@@ -861,6 +869,8 @@ export const updateOrderPayloadSchema = z.object({
   courierWeightKg: z.number().positive().nullable().optional(),
   courierDeliveryType: z.enum(['normal', 'express']).nullable().optional(),
   fulfillmentWarehouseId: z.string().nullable().optional(),
+  /** Persist sole active warehouse quietly (no Edited-by Activity). */
+  quietFulfillmentDefault: z.boolean().optional(),
 });
 
 export type UpdateOrderPayload = z.infer<typeof updateOrderPayloadSchema>;
@@ -886,6 +896,16 @@ export const recordOrderActivityPayloadSchema = z.object({
 export type RecordOrderActivityPayload = z.infer<
   typeof recordOrderActivityPayloadSchema
 >;
+
+/** Paginated Activity feed for order detail (newest first). */
+export const orderTimelinePageSchema = z.object({
+  items: z.array(orderTimelineEventSchema),
+  hasMore: z.boolean(),
+  /** Pass as `before` on the next request (ISO timestamp of the last item). */
+  nextBefore: z.string().optional(),
+});
+
+export type OrderTimelinePage = z.infer<typeof orderTimelinePageSchema>;
 
 export const duplicateCheckQuerySchema = z.object({
   phone: z.string(),

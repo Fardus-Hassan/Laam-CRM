@@ -7,9 +7,17 @@ import { FormField } from '@/components/form/form-field';
 import { FormSearchSelect } from '@/components/form/form-search-select';
 import { inventoryApi } from '@/features/inventory/api/inventory-api';
 
+export type FulfillmentWarehouseChangeMeta = {
+  /** Sole active warehouse auto-picked on first open — not a manual edit. */
+  autoDefault?: boolean;
+};
+
 type FulfillmentWarehouseSelectProps = {
   value?: string;
-  onChange: (warehouseId: string) => void;
+  onChange: (
+    warehouseId: string,
+    meta?: FulfillmentWarehouseChangeMeta,
+  ) => void;
   disabled?: boolean;
   required?: boolean;
   label?: string;
@@ -28,6 +36,7 @@ export function FulfillmentWarehouseSelect({
 }: FulfillmentWarehouseSelectProps) {
   const [warehouses, setWarehouses] = React.useState<Warehouse[]>([]);
   const [loading, setLoading] = React.useState(false);
+  const autoDefaultSent = React.useRef(false);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -38,8 +47,14 @@ export function FulfillmentWarehouseSelect({
         if (cancelled) return;
         const items = (res.items ?? []).filter((w) => w.isActive !== false);
         setWarehouses(items);
-        if (!value && items.length === 1 && items[0]) {
-          onChange(items[0].id);
+        if (
+          !value &&
+          items.length === 1 &&
+          items[0] &&
+          !autoDefaultSent.current
+        ) {
+          autoDefaultSent.current = true;
+          onChange(items[0].id, { autoDefault: true });
         }
       })
       .catch(() => {
@@ -58,7 +73,7 @@ export function FulfillmentWarehouseSelect({
     <FormField label={label} required={required} className={className} hint={hint}>
       <FormSearchSelect
         value={value}
-        onChange={onChange}
+        onChange={(warehouseId) => onChange(warehouseId)}
         options={warehouses.map((w) => ({
           value: w.id,
           label: w.isDefault ? `${w.name} (default)` : w.name,

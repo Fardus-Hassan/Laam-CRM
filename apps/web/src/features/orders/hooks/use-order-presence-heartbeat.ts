@@ -13,7 +13,13 @@ const HEARTBEAT_MS = 20_000;
  * While the order detail page is mounted, keep a soft "viewing" lock alive
  * so the list can show a lock icon next to the order ID.
  */
-export function useOrderPresenceHeartbeat(orderId: string | null | undefined) {
+export function useOrderPresenceHeartbeat(
+  orderId: string | null | undefined,
+  options?: { onFirstOpened?: () => void },
+) {
+  const onFirstOpenedRef = React.useRef(options?.onFirstOpened);
+  onFirstOpenedRef.current = options?.onFirstOpened;
+
   React.useEffect(() => {
     if (!orderId) return;
     if (process.env.NEXT_PUBLIC_USE_API !== 'true') return;
@@ -24,7 +30,9 @@ export function useOrderPresenceHeartbeat(orderId: string | null | undefined) {
     async function beat() {
       try {
         const snapshot = await orderPresenceApi.heartbeat(orderId!);
-        if (!cancelled) applyOrderPresenceSnapshot(snapshot);
+        if (cancelled) return;
+        applyOrderPresenceSnapshot(snapshot);
+        if (snapshot.firstOpened) onFirstOpenedRef.current?.();
       } catch {
         // Soft lock — never block the detail page.
       }
