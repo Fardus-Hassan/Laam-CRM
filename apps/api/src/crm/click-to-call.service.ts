@@ -396,6 +396,13 @@ export class ClickToCallService {
       actorUserId: input.agentUserId ?? null,
       actorName,
     });
+    if (input.agentUserId) {
+      const now = new Date();
+      await this.prisma.order.updateMany({
+        where: { id: input.orderId, organizationId: input.organizationId },
+        data: { memberEditedAt: now, memberOpenedAt: now },
+      });
+    }
   }
 
   /** Profile Work email for the CRM user (AttendanceEmployee.email). */

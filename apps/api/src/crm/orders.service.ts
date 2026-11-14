@@ -253,6 +253,11 @@ export type UpdateOrderInput = {
   courierDeliveryType?: 'normal' | 'express' | null;
   /** Warehouse stock is cut from on confirm / courier book. */
   fulfillmentWarehouseId?: string | null;
+  /**
+   * UI auto-picked the only active warehouse on first open.
+   * Persist quietly — no "Edited by" Activity / no double-tick.
+   */
+  quietFulfillmentDefault?: boolean;
 };
 
 /** Fields that change what Pathao or Carrybee already booked. */
@@ -2794,12 +2799,14 @@ export class OrdersService {
       where: { organizationId, orderNumber, deletedAt: null },
       include: {
         lineItems: { orderBy: { createdAt: 'asc' } },
-        activities: { orderBy: { createdAt: 'asc' } },
         fulfillmentWarehouse: { select: { id: true, name: true } },
       },
     });
     if (!row) throw new NotFoundException('Order not found');
-    return this.toDetailEnriched(organizationId, row);
+    return this.toDetailEnriched(organizationId, {
+      ...row,
+      activities: [],
+    });
   }
 
   async getById(organizationId: string, id: string): Promise<OrderDetail> {
@@ -2807,12 +2814,92 @@ export class OrdersService {
       where: { organizationId, id, deletedAt: null },
       include: {
         lineItems: { orderBy: { createdAt: 'asc' } },
-        activities: { orderBy: { createdAt: 'asc' } },
         fulfillmentWarehouse: { select: { id: true, name: true } },
       },
     });
     if (!row) throw new NotFoundException('Order not found');
-    return this.toDetailEnriched(organizationId, row);
+    return this.toDetailEnriched(organizationId, {
+      ...row,
+      activities: [],
+    });
+  }
+
+  /**
+   * Staff-visible Activity page (newest first). Skips website/system noise.
+   * `before` = createdAt of the last item already shown (ISO).
+   */
+  async listTimeline(
+    organizationId: string,
+    idOrNumber: string,
+    opts?: { before?: string; limit?: number; orderId?: string },
+  ): Promise<{
+    items: OrderDetail['timeline'];
+    hasMore: boolean;
+    nextBefore?: string;
+  }> {
+    const orderId =
+      opts?.orderId ??
+      (await this.findOrderAccessFacts(organizationId, idOrNumber))?.id;
+    if (!orderId) throw new NotFoundException('Order not found');
+
+    const limit = Math.min(Math.max(opts?.limit ?? 5, 1), 50);
+    let beforeDate: Date | undefined;
+    if (opts?.before) {
+      const parsed = new Date(opts.before);
+      if (!Number.isNaN(parsed.getTime())) beforeDate = parsed;
+    }
+
+    const mapped: OrderDetail['timeline'] = [];
+    let cursor = beforeDate;
+    let exhausted = false;
+
+    while (mapped.length < limit + 1 && !exhausted) {
+      const batch = await this.prisma.orderActivity.findMany({
+        where: {
+          organizationId,
+          orderId,
+          ...(cursor ? { createdAt: { lt: cursor } } : {}),
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 25,
+        select: {
+          id: true,
+          type: true,
+          label: true,
+          description: true,
+          actorName: true,
+          actorUserId: true,
+          createdAt: true,
+        },
+      });
+      if (batch.length === 0) {
+        exhausted = true;
+        break;
+      }
+      for (const a of batch) {
+        if (isHiddenOrderTimelineActivity(a)) continue;
+        mapped.push({
+          id: a.id,
+          type: this.mapTimelineType(a.type),
+          label: a.label,
+          description: a.description ?? undefined,
+          timestamp: a.createdAt.toISOString(),
+          actorName: a.actorName ?? undefined,
+        });
+        if (mapped.length >= limit + 1) break;
+      }
+      cursor = batch[batch.length - 1]!.createdAt;
+      if (batch.length < 25) exhausted = true;
+    }
+
+    const page = mapped.slice(0, limit);
+    const hasMore = mapped.length > limit;
+    const last = page[page.length - 1];
+    return {
+      items: page,
+      hasMore,
+      nextBefore: hasMore && last ? last.timestamp : undefined,
+    };
   }
 
   /**
@@ -3798,6 +3885,15 @@ export class OrdersService {
                     actorName: actor.name ?? null,
                   },
                 },
+                ...(actor.userId
+                  ? {
+                      memberEditedAt: new Date(),
+                      ...(!(existing as { memberOpenedAt?: Date | null })
+                        .memberOpenedAt
+                        ? { memberOpenedAt: new Date() }
+                        : {}),
+                    }
+                  : {}),
               }),
         },
         include: {
@@ -4337,6 +4433,64 @@ export class OrdersService {
     return rows;
   }
 
+  /**
+   * First staff open of order detail → list single ✓ + Activity "Viewed by".
+   * Returns true when this call was the first open.
+   */
+  async markMemberOpened(
+    organizationId: string,
+    orderId: string,
+    actor?: ActorLabel,
+  ): Promise<boolean> {
+    const result = await this.prisma.order.updateMany({
+      where: {
+        id: orderId,
+        organizationId,
+        memberOpenedAt: null,
+      },
+      data: { memberOpenedAt: new Date() },
+    });
+    if (result.count === 0) return false;
+
+    if (actor?.userId) {
+      const name = memberActivityDisplayName(actor.name);
+      await this.orderActivity.record({
+        organizationId,
+        orderId,
+        type: 'note',
+        label: `Viewed by (${name})`,
+        description: 'Opened this order for the first time',
+        actorUserId: actor.userId,
+        actorName: actor.name ?? null,
+      });
+    }
+
+    this.orderRealtime.publish(organizationId, {
+      reason: 'updated',
+      orderId,
+    });
+    return true;
+  }
+
+  /** Staff saved a real change → list shows double ✓✓. */
+  async markMemberEdited(
+    organizationId: string,
+    orderId: string,
+  ): Promise<void> {
+    const now = new Date();
+    await this.prisma.order.updateMany({
+      where: { id: orderId, organizationId },
+      data: {
+        memberEditedAt: now,
+        memberOpenedAt: now, // edited implies opened
+      },
+    });
+    this.orderRealtime.publish(organizationId, {
+      reason: 'updated',
+      orderId,
+    });
+  }
+
   /** Record a detail-page client action (WhatsApp / print / phone copy) in Activity. */
   async recordClientActivity(
     organizationId: string,
@@ -4364,6 +4518,9 @@ export class OrdersService {
       actorUserId: actor.userId ?? null,
       actorName: actor.name ?? null,
     });
+    if (actor.userId) {
+      await this.markMemberEdited(organizationId, order.id);
+    }
     return this.getById(organizationId, order.id);
   }
 
@@ -4487,6 +4644,14 @@ export class OrdersService {
         nextFulfillmentWarehouseId = input.fulfillmentWarehouseId.trim();
       }
     }
+
+    // Single-warehouse auto-default on first open: save id only, no Edited-by noise.
+    const quietFulfillmentDefault =
+      Boolean(input.quietFulfillmentDefault) &&
+      nextFulfillmentWarehouseId !== undefined &&
+      nextFulfillmentWarehouseId !== null &&
+      !existing.fulfillmentWarehouseId &&
+      !existing.stockDeductedAt;
 
     let lineRows:
       | Array<{
@@ -4640,6 +4805,26 @@ export class OrdersService {
       });
     }
 
+    const warehouseIdsForLabel = [
+      existing.fulfillmentWarehouseId,
+      nextFulfillmentWarehouseId,
+    ].filter((id): id is string => Boolean(id));
+    const warehouseNameById = new Map<string, string>();
+    if (warehouseIdsForLabel.length > 0) {
+      const warehouses = await this.prisma.warehouse.findMany({
+        where: {
+          organizationId,
+          id: { in: [...new Set(warehouseIdsForLabel)] },
+        },
+        select: { id: true, name: true },
+      });
+      for (const w of warehouses) warehouseNameById.set(w.id, w.name);
+    }
+    const warehouseLabel = (id: string | null | undefined) => {
+      if (!id) return '';
+      return warehouseNameById.get(id) || id;
+    };
+
     const fieldDiff = describeFieldChanges(
       {
         customerName: existing.customerName,
@@ -4664,7 +4849,7 @@ export class OrdersService {
         couponCode: existing.couponCode ?? '',
         customerTag: existing.customerTag ?? '',
         orderTag: existing.orderTag ?? '',
-        fulfillmentWarehouseId: existing.fulfillmentWarehouseId ?? '',
+        fulfillmentWarehouseId: warehouseLabel(existing.fulfillmentWarehouseId),
         courierWeightKg: existing.courierWeightKg ?? null,
         courierDeliveryType: existing.courierDeliveryType ?? null,
         pathaoCity: existing.pathaoCity ?? '',
@@ -4744,7 +4929,11 @@ export class OrdersService {
           ? { orderTag: input.orderTag.trim() || '' }
           : {}),
         ...(nextFulfillmentWarehouseId !== undefined
-          ? { fulfillmentWarehouseId: nextFulfillmentWarehouseId ?? '' }
+          ? {
+              fulfillmentWarehouseId: warehouseLabel(
+                nextFulfillmentWarehouseId,
+              ),
+            }
           : {}),
         ...(input.courierWeightKg !== undefined
           ? {
@@ -4828,7 +5017,7 @@ export class OrdersService {
         attachments: 'Attachments',
       },
     );
-    if (isStaffActor) {
+    if (isStaffActor && !quietFulfillmentDefault) {
       const editLines: string[] = [];
       if (fieldDiff) editLines.push(fieldDiff);
       if (lineRows) {
@@ -5124,6 +5313,15 @@ export class OrdersService {
             activityCreates.length > 0
               ? { create: activityCreates }
               : undefined,
+          ...(isStaffActor && activityCreates.length > 0
+            ? {
+                memberEditedAt: new Date(),
+                ...(!(existing as { memberOpenedAt?: Date | null })
+                  .memberOpenedAt
+                  ? { memberOpenedAt: new Date() }
+                  : {}),
+              }
+            : {}),
         },
         include: {
           lineItems: { orderBy: { createdAt: 'asc' } },
@@ -6509,6 +6707,13 @@ export class OrdersService {
       courierConsignmentId:
         (row as { courierConsignmentId?: string | null })
           .courierConsignmentId ?? undefined,
+      memberEngagement: (() => {
+        const edited = (row as { memberEditedAt?: Date | null }).memberEditedAt;
+        const opened = (row as { memberOpenedAt?: Date | null }).memberOpenedAt;
+        if (edited) return 'edited' as const;
+        if (opened) return 'opened' as const;
+        return undefined;
+      })(),
       courierSubmitFailed: Boolean(
         (row as { courierSubmitFailedAt?: Date | null })
           .courierSubmitFailedAt ||
@@ -6613,12 +6818,13 @@ export class OrdersService {
         discount?: number;
         lineTotal: number;
       }>;
-      activities: Array<{
+      activities?: Array<{
         id: string;
         type: string;
         label: string;
         description: string | null;
         actorName: string | null;
+        actorUserId?: string | null;
         createdAt: Date;
       }>;
     },
@@ -6752,7 +6958,7 @@ export class OrdersService {
         imageUrl:
           (l.productId && imageByProductId?.get(l.productId)) || undefined,
       })),
-      timeline: row.activities
+      timeline: (row.activities ?? [])
         .filter((a) => !isHiddenOrderTimelineActivity(a))
         .map((a) => ({
           id: a.id,
@@ -6762,6 +6968,7 @@ export class OrdersService {
           timestamp: a.createdAt.toISOString(),
           actorName: a.actorName ?? undefined,
         })),
+      timelineHasMore: false,
     };
   }
 
@@ -6804,9 +7011,17 @@ export class OrdersService {
       }),
     ]);
 
-    const detail = this.toDetail(row, imageByProductId);
+    const [detail, timelinePage] = await Promise.all([
+      Promise.resolve(this.toDetail(row, imageByProductId)),
+      this.listTimeline(organizationId, row.id, {
+        limit: 5,
+        orderId: row.id,
+      }),
+    ]);
     return {
       ...detail,
+      timeline: timelinePage.items,
+      timelineHasMore: timelinePage.hasMore,
       followUpDueAt: followup?.scheduleDate
         ? followup.scheduleDate.toISOString()
         : detail.followUpDueAt,

@@ -698,6 +698,13 @@ export class SmsService {
           actorName: input.actor?.name ?? null,
         },
       });
+      if (ok && input.actor?.userId) {
+        const now = new Date();
+        await this.prisma.order.updateMany({
+          where: { id: input.orderId, organizationId },
+          data: { memberEditedAt: now, memberOpenedAt: now },
+        });
+      }
     }
 
     if (!ok) {

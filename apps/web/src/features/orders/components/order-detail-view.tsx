@@ -67,7 +67,15 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
   const [statusOpen, setStatusOpen] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
 
-  useOrderPresenceHeartbeat(order.id);
+  useOrderPresenceHeartbeat(order.id, {
+    onFirstOpened: () => {
+      void ordersApi.getOrder(order.orderNumber).then((updated) => {
+        if (!updated) return;
+        setOrder(updated);
+        hydratedForId.current = null;
+      });
+    },
+  });
 
   const form = useCreateOrderForm();
   const hydratedForId = React.useRef<string | null>(null);
@@ -330,17 +338,23 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
           <div className="rounded-md border border-border bg-muted/40 px-3 py-3">
             <FulfillmentWarehouseSelect
               value={order.fulfillmentWarehouseId ?? ''}
-              onChange={(warehouseId) => {
+              onChange={(warehouseId, meta) => {
                 void (async () => {
                   try {
-                    const updated = await updateOrder(order.id, {
-                      fulfillmentWarehouseId: warehouseId,
-                    });
+                    const quiet = Boolean(meta?.autoDefault);
+                    const updated = quiet
+                      ? await ordersApi.updateOrder(order.id, {
+                          fulfillmentWarehouseId: warehouseId,
+                          quietFulfillmentDefault: true,
+                        })
+                      : await updateOrder(order.id, {
+                          fulfillmentWarehouseId: warehouseId,
+                        });
                     setOrder(updated);
                     form.patch(orderDetailToCreateFormPatch(updated));
                     hydratedForId.current = updated.id;
                   } catch {
-                    // toast from mutation hook
+                    // toast from mutation hook (manual only)
                   }
                 })();
               }}
@@ -425,9 +439,10 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
               />
 
               <OrderTimeline
+                orderId={order.id}
                 events={order.timeline}
+                hasMore={Boolean(order.timelineHasMore)}
                 className="w-full"
-                bodyClassName="custom-scrollbar max-h-72 overflow-y-auto pr-1"
               />
 
               <OrderFollowUpControl

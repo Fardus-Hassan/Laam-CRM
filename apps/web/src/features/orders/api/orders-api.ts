@@ -17,6 +17,7 @@ import type {
   OrderListResponse,
   OrderListRow,
   OrderListRowResponse,
+  OrderTimelinePage,
   RecordOrderActivityPayload,
   ReturnOrderLinesPayload,
   UpdateOrderPayload,
@@ -86,6 +87,11 @@ export type OrdersApi = {
     id: string,
     payload: RecordOrderActivityPayload,
   ) => Promise<OrderDetail>;
+  /** Older Activity pages (newest-first). Pass `before` from previous page. */
+  listActivities: (
+    id: string,
+    opts?: { before?: string; limit?: number },
+  ) => Promise<OrderTimelinePage>;
 };
 
 export function createMockOrdersApi(): OrdersApi {
@@ -304,6 +310,26 @@ export function createMockOrdersApi(): OrdersApi {
             actorName: 'You',
           },
         ],
+      };
+    },
+    async listActivities(id, opts) {
+      await delay(80);
+      const order = getMockOrderById(id);
+      if (!order) throw new Error('Order not found');
+      const limit = opts?.limit ?? 5;
+      const sorted = [...order.timeline].sort(
+        (a, b) => +new Date(b.timestamp) - +new Date(a.timestamp),
+      );
+      const start = opts?.before
+        ? sorted.findIndex((e) => e.timestamp === opts.before) + 1
+        : 0;
+      const from = start > 0 ? start : opts?.before ? sorted.length : 0;
+      const page = sorted.slice(from, from + limit);
+      const hasMore = from + limit < sorted.length;
+      return {
+        items: page,
+        hasMore,
+        nextBefore: hasMore ? page[page.length - 1]?.timestamp : undefined,
       };
     },
   };
@@ -559,6 +585,17 @@ export function createHttpOrdersApi(): OrdersApi {
           method: 'POST',
           body: JSON.stringify(payload),
         },
+      );
+    },
+    async listActivities(id, opts) {
+      const { apiRequest } = await import('@/lib/api/client');
+      const { crmEndpoints } = await import('@/lib/api/endpoints');
+      const params = new URLSearchParams();
+      if (opts?.before) params.set('before', opts.before);
+      if (opts?.limit) params.set('limit', String(opts.limit));
+      const qs = params.toString();
+      return apiRequest<OrderTimelinePage>(
+        `${crmEndpoints.orders}/${encodeURIComponent(id)}/activities${qs ? `?${qs}` : ''}`,
       );
     },
   };

@@ -1,5 +1,10 @@
 import type { OrderPresenceSnapshot } from '@/features/orders/data/order-presence-store';
 
+export type OrderPresenceHeartbeatResult = OrderPresenceSnapshot & {
+  /** True when this heartbeat recorded the first staff open + Viewed-by Activity. */
+  firstOpened?: boolean;
+};
+
 async function client() {
   const { apiRequest } = await import('@/lib/api/client');
   const { crmEndpoints } = await import('@/lib/api/endpoints');
@@ -16,12 +21,12 @@ export const orderPresenceApi = {
     return res.items ?? [];
   },
 
-  async heartbeat(orderId: string): Promise<OrderPresenceSnapshot> {
+  async heartbeat(orderId: string): Promise<OrderPresenceHeartbeatResult> {
     if (process.env.NEXT_PUBLIC_USE_API !== 'true') {
       return { orderId, viewers: [] };
     }
     const { apiRequest, crmEndpoints } = await client();
-    return apiRequest<OrderPresenceSnapshot>(
+    return apiRequest<OrderPresenceHeartbeatResult>(
       `${crmEndpoints.orders}/${encodeURIComponent(orderId)}/presence`,
       { method: 'POST' },
     );

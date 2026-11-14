@@ -467,9 +467,13 @@ function buildBarcodeSheet(order: OrderDetail, opts: BrandPrintOpts): string {
   const shownItems = order.lineItems.slice(0, 3);
   const moreCount = order.lineItems.length - shownItems.length;
   const itemsHtml = shownItems
-    .map(
-      (line) => `<div>${escapeHtml(line.productName)} ×${line.quantity}</div>`,
-    )
+    .map((line) => {
+      const variant = line.variationLabel?.trim();
+      const label = variant
+        ? `${line.productName} (${variant})`
+        : line.productName;
+      return `<div>${escapeHtml(label)} ×${line.quantity}</div>`;
+    })
     .join('');
   return `
   <div class="barcode-sheet">

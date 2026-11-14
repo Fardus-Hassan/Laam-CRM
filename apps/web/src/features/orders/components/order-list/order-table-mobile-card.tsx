@@ -3,6 +3,9 @@
 import Link from 'next/link';
 import type { OrderListRow } from '@laam/types';
 import {
+  Check,
+  CheckCheck,
+  Eye,
   Lock,
   MessageCircle,
   MessageSquare,
@@ -134,14 +137,47 @@ export function OrderTableMobileCard({
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <span
-                      className="inline-flex size-4 items-center justify-center text-amber-600 dark:text-amber-400"
+                      className="inline-flex size-4 items-center justify-center text-sky-600 dark:text-sky-400"
                       aria-label={viewingLabel}
                     >
-                      <Lock className="size-3.5" />
+                      <Eye className="size-3.5" />
                     </span>
                   </TooltipTrigger>
                   <TooltipContent side="right" className="max-w-[240px] text-xs">
                     {viewingLabel}
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            ) : null}
+            {row.memberEngagement === 'edited' ? (
+              <TooltipProvider delayDuration={150}>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span
+                      className="inline-flex size-4 items-center justify-center text-emerald-600 dark:text-emerald-400"
+                      aria-label="A member made changes on this order"
+                    >
+                      <CheckCheck className="size-3.5" />
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="right" className="max-w-[240px] text-xs">
+                    A member made changes on this order
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            ) : row.memberEngagement === 'opened' ? (
+              <TooltipProvider delayDuration={150}>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span
+                      className="inline-flex size-4 items-center justify-center text-muted-foreground"
+                      aria-label="A member opened this order (no changes saved)"
+                    >
+                      <Check className="size-3.5" />
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="right" className="max-w-[240px] text-xs">
+                    A member opened this order (no changes saved)
                   </TooltipContent>
                 </Tooltip>
               </TooltipProvider>

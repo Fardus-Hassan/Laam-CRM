@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Lock, Package } from 'lucide-react';
+import { Check, CheckCheck, Eye, Lock, Package } from 'lucide-react';
 import type { OrderListProductPreview } from '@laam/types';
 
 import { Button } from '@/components/ui/button';
@@ -15,42 +15,27 @@ import {
 import { formatCurrency } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
-function CourierEditLock() {
+function IconTip({
+  label,
+  className,
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
   return (
     <TooltipProvider delayDuration={150}>
       <Tooltip>
         <TooltipTrigger asChild>
           <span
-            className="inline-flex size-4 items-center justify-center text-muted-foreground"
-            aria-label="With courier, cannot edit"
-          >
-            <Lock className="size-3.5" />
-          </span>
-        </TooltipTrigger>
-        <TooltipContent side="right" className="max-w-[220px] text-xs">
-          With the courier. This order can no longer be edited.
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  );
-}
-
-function ViewingLock({ viewerNames }: { viewerNames: string[] }) {
-  const label =
-    viewerNames.length === 0
-      ? 'Someone is viewing this order'
-      : viewerNames.length === 1
-        ? `${viewerNames[0]} is viewing this order`
-        : `${viewerNames.join(', ')} are viewing this order`;
-  return (
-    <TooltipProvider delayDuration={150}>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span
-            className="inline-flex size-4 items-center justify-center text-amber-600 dark:text-amber-400"
+            className={cn(
+              'inline-flex size-4 items-center justify-center',
+              className,
+            )}
             aria-label={label}
           >
-            <Lock className="size-3.5" />
+            {children}
           </span>
         </TooltipTrigger>
         <TooltipContent side="right" className="max-w-[240px] text-xs">
@@ -59,6 +44,56 @@ function ViewingLock({ viewerNames }: { viewerNames: string[] }) {
       </Tooltip>
     </TooltipProvider>
   );
+}
+
+function CourierEditLock() {
+  return (
+    <IconTip label="With the courier. This order can no longer be edited." className="text-muted-foreground">
+      <Lock className="size-3.5" />
+    </IconTip>
+  );
+}
+
+function ViewingEye({ viewerNames }: { viewerNames: string[] }) {
+  const label =
+    viewerNames.length === 0
+      ? 'Someone is viewing this order'
+      : viewerNames.length === 1
+        ? `${viewerNames[0]} is viewing this order`
+        : `${viewerNames.join(', ')} are viewing this order`;
+  return (
+    <IconTip label={label} className="text-sky-600 dark:text-sky-400">
+      <Eye className="size-3.5" />
+    </IconTip>
+  );
+}
+
+function MemberEngagementTicks({
+  engagement,
+}: {
+  engagement?: 'opened' | 'edited';
+}) {
+  if (engagement === 'edited') {
+    return (
+      <IconTip
+        label="A member made changes on this order"
+        className="text-emerald-600 dark:text-emerald-400"
+      >
+        <CheckCheck className="size-3.5" />
+      </IconTip>
+    );
+  }
+  if (engagement === 'opened') {
+    return (
+      <IconTip
+        label="A member opened this order (no changes saved)"
+        className="text-muted-foreground"
+      >
+        <Check className="size-3.5" />
+      </IconTip>
+    );
+  }
+  return null;
 }
 
 function ProductThumb({ imageUrl, name }: { imageUrl?: string; name: string }) {
@@ -93,6 +128,7 @@ export function DataTableProductList({
   compact = false,
   locked = false,
   viewingBy = [],
+  memberEngagement,
 }: {
   orderNumber: string;
   orderHref: string;
@@ -102,8 +138,10 @@ export function DataTableProductList({
   compact?: boolean;
   /** Courier already has this parcel, so the order can no longer be edited. */
   locked?: boolean;
-  /** Soft lock — members currently on the order detail page. */
+  /** Members currently on the order detail page. */
   viewingBy?: string[];
+  /** Staff opened / edited history for list ticks. */
+  memberEngagement?: 'opened' | 'edited';
 }) {
   const displayId = orderNumber.replace(/^ORD-/, '');
   const visible = products.slice(0, maxItems);
@@ -118,7 +156,8 @@ export function DataTableProductList({
         >
           #{displayId}
         </Link>
-        {viewingBy.length > 0 ? <ViewingLock viewerNames={viewingBy} /> : null}
+        {viewingBy.length > 0 ? <ViewingEye viewerNames={viewingBy} /> : null}
+        <MemberEngagementTicks engagement={memberEngagement} />
         {locked ? <CourierEditLock /> : null}
       </span>
       <div className={cn('space-y-1', compact && 'space-y-0.5')}>

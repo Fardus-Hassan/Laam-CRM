@@ -737,6 +737,10 @@ model Order {
   incompleteResolvedVia String?
   createdByUserId    String?
   createdByName      String?
+  /// CRM member opened order detail at least once (list: single ✓).
+  memberOpenedAt     DateTime?
+  /// CRM member saved a real change (list: double ✓✓).
+  memberEditedAt     DateTime?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
   lineItems          OrderItem[]

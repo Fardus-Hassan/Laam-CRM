@@ -159,6 +159,7 @@ export function buildOrderTableColumns(options?: {
           orderNumber={row.original.orderNumber}
           products={row.original.products}
           courierLocked={Boolean(row.original.courierConsignmentId)}
+          memberEngagement={row.original.memberEngagement}
         />
       ),
     },

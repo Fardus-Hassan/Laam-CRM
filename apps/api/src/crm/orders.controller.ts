@@ -554,6 +554,10 @@ class UpdateOrderDto {
   @IsOptional()
   @IsString()
   fulfillmentWarehouseId?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  quietFulfillmentDefault?: boolean;
 }
 
 class RoutingRuleDto {
@@ -825,10 +829,23 @@ export class OrdersController {
       id,
     );
     if (!facts) throw new BadRequestException('Order not found');
-    return this.orderPresence.heartbeat(user.organizationId!, facts.id, {
-      userId: user.userId,
-      name: formatActorLabel(user.name, user.email),
-    });
+    const firstOpened = await this.orders.markMemberOpened(
+      user.organizationId!,
+      facts.id,
+      {
+        userId: user.userId,
+        name: formatActorLabel(user.name, user.email),
+      },
+    );
+    const snapshot = this.orderPresence.heartbeat(
+      user.organizationId!,
+      facts.id,
+      {
+        userId: user.userId,
+        name: formatActorLabel(user.name, user.email),
+      },
+    );
+    return { ...snapshot, firstOpened };
   }
 
   @Delete(':id/presence')
@@ -1542,6 +1559,26 @@ export class OrdersController {
       },
       this.actor(user),
     );
+  }
+
+  @Get(':id/activities')
+  @RequirePermissions('orders.view')
+  @ApiOperation({
+    summary: 'Paginated Activity (newest first). Use before= for next page.',
+  })
+  async listActivities(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Query('before') before?: string,
+    @Query('limit') limit?: string,
+  ) {
+    this.orders.requireOrg(user.organizationId);
+    await this.assertOrderAccess(user, id);
+    const parsedLimit = limit ? Number.parseInt(limit, 10) : 5;
+    return this.orders.listTimeline(user.organizationId!, id, {
+      before: before?.trim() || undefined,
+      limit: Number.isFinite(parsedLimit) ? parsedLimit : 5,
+    });
   }
 
   @Post(':id/activities')
