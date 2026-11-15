@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import { orderStatusTypeSchema } from './dashboard.js';
+import {
+  incentiveEventCreditSchema,
+  orderEmployeeTouchSchema,
+} from './order-incentive-flags.js';
 
 export { orderStatusTypeSchema, type OrderStatusType } from './dashboard.js';
 
@@ -124,25 +128,7 @@ export const orderListItemSchema = z.object({
   /** Network lifetime To/Su/Fa + % — bottom row + bar. */
   courier: orderCourierStatsSchema.optional(),
   /** Members who were assigned or did KPI work (list Employee column). */
-  employeeTouches: z
-    .array(
-      z.object({
-        userId: z.string().nullable().optional(),
-        name: z.string(),
-        roles: z.array(
-          z.enum([
-            'assignee',
-            'logistic',
-            'credit',
-            'actor',
-            'cross_sell',
-            'upsell',
-            'recovery',
-          ]),
-        ),
-      }),
-    )
-    .optional(),
+  employeeTouches: z.array(orderEmployeeTouchSchema).optional(),
 });
 
 export type OrderListItem = z.infer<typeof orderListItemSchema>;
@@ -306,37 +292,9 @@ export const orderDetailSchema = orderListItemSchema.extend({
     .nullable()
     .optional(),
   /** Actor-level KPI credits (CS then US by different members, etc.). */
-  incentiveEventCredits: z
-    .array(
-      z.object({
-        userId: z.string().nullable().optional(),
-        agentName: z.string(),
-        at: z.string(),
-        kind: z.enum(['order', 'cross_sell', 'upsell', 'recovery']),
-        teamId: z.string().nullable().optional(),
-      }),
-    )
-    .optional(),
+  incentiveEventCredits: z.array(incentiveEventCreditSchema).optional(),
   /** Compact employee touches for list Employee column. */
-  employeeTouches: z
-    .array(
-      z.object({
-        userId: z.string().nullable().optional(),
-        name: z.string(),
-        roles: z.array(
-          z.enum([
-            'assignee',
-            'logistic',
-            'credit',
-            'actor',
-            'cross_sell',
-            'upsell',
-            'recovery',
-          ]),
-        ),
-      }),
-    )
-    .optional(),
+  employeeTouches: z.array(orderEmployeeTouchSchema).optional(),
 });
 
 export type OrderDetail = z.infer<typeof orderDetailSchema>;

@@ -86,6 +86,7 @@ type IncentiveEventCreditRow = {
   at: string;
   kind: 'order' | 'cross_sell' | 'upsell' | 'recovery';
   teamId?: string | null;
+  teamName?: string | null;
 };
 
 type IncentiveOrderRow = {
@@ -1911,6 +1912,8 @@ export class IncentiveService {
         at: typeof rec.at === 'string' ? rec.at : '',
         kind,
         teamId: typeof rec.teamId === 'string' ? rec.teamId : null,
+        teamName:
+          typeof rec.teamName === 'string' ? rec.teamName.trim() || null : null,
       });
     }
     return out;

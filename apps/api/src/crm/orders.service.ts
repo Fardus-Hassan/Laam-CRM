@@ -1026,6 +1026,96 @@ export class OrdersService {
     return next;
   }
 
+  private async resolveUserTeamMap(
+    organizationId: string,
+    userIds: Array<string | null | undefined>,
+  ): Promise<
+    Map<string, { teamId: string | null; teamName: string | null }>
+  > {
+    const ids = [
+      ...new Set(
+        userIds
+          .map((id) => id?.trim())
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    if (!ids.length) return new Map();
+    const users = await this.prisma.user.findMany({
+      where: { organizationId, id: { in: ids } },
+      select: {
+        id: true,
+        teamId: true,
+        team: { select: { name: true } },
+      },
+    });
+    return new Map(
+      users.map((user) => [
+        user.id,
+        {
+          teamId: user.teamId ?? null,
+          teamName: user.team?.name?.trim() || null,
+        },
+      ]),
+    );
+  }
+
+  private async resolveTeamNameById(
+    organizationId: string,
+    teamIds: Array<string | null | undefined>,
+  ): Promise<Map<string, string>> {
+    const ids = [
+      ...new Set(
+        teamIds
+          .map((id) => id?.trim())
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    if (!ids.length) return new Map();
+    const teams = await this.prisma.team.findMany({
+      where: { organizationId, id: { in: ids } },
+      select: { id: true, name: true },
+    });
+    return new Map(
+      teams
+        .map((team) => [team.id, team.name.trim()] as const)
+        .filter((entry) => Boolean(entry[1])),
+    );
+  }
+
+  private withTouchTeam(
+    touch: OrderEmployeeTouch,
+    teamByUserId?: Map<
+      string,
+      { teamId: string | null; teamName: string | null }
+    >,
+    teamNameById?: Map<string, string>,
+  ): OrderEmployeeTouch {
+    if (touch.teamName?.trim()) {
+      return {
+        ...touch,
+        teamName: touch.teamName.trim(),
+      };
+    }
+    if (touch.teamId?.trim()) {
+      const fromId = teamNameById?.get(touch.teamId.trim());
+      if (fromId) {
+        return { ...touch, teamId: touch.teamId.trim(), teamName: fromId };
+      }
+    }
+    const fromUser =
+      touch.userId?.trim() && teamByUserId
+        ? teamByUserId.get(touch.userId.trim())
+        : undefined;
+    if (fromUser?.teamName || fromUser?.teamId) {
+      return {
+        ...touch,
+        teamId: touch.teamId ?? fromUser.teamId,
+        teamName: fromUser.teamName,
+      };
+    }
+    return touch;
+  }
+
   private buildEmployeeTouches(input: {
     assignedUserId?: string | null;
     assignedAgentName?: string | null;
@@ -1034,23 +1124,39 @@ export class OrdersService {
     orderCreditUserId?: string | null;
     orderCreditAgentName?: string | null;
     eventCredits?: IncentiveEventCredit[] | null;
+    teamByUserId?: Map<
+      string,
+      { teamId: string | null; teamName: string | null }
+    >;
   }): OrderEmployeeTouch[] {
     const byKey = new Map<string, OrderEmployeeTouch>();
     const upsert = (
       userId: string | null | undefined,
       name: string | null | undefined,
       role: OrderEmployeeTouch['roles'][number],
+      team?: { teamId?: string | null; teamName?: string | null },
     ) => {
       const trimmed = name?.trim();
       if (!trimmed && !userId) return;
       const key = userId?.trim() || `n:${trimmed!.toLowerCase()}`;
+      const fromUser =
+        userId?.trim() && input.teamByUserId
+          ? input.teamByUserId.get(userId.trim())
+          : undefined;
+      const teamId = team?.teamId ?? fromUser?.teamId ?? null;
+      const teamName =
+        team?.teamName?.trim() || fromUser?.teamName?.trim() || null;
       const current = byKey.get(key) ?? {
         userId: userId?.trim() || null,
         name: trimmed || 'Member',
         roles: [],
+        teamId,
+        teamName,
       };
       if (!current.roles.includes(role)) current.roles.push(role);
       if (trimmed) current.name = trimmed;
+      if (!current.teamName && teamName) current.teamName = teamName;
+      if (!current.teamId && teamId) current.teamId = teamId;
       byKey.set(key, current);
     };
 
@@ -1070,9 +1176,50 @@ export class OrdersService {
             : credit.kind === 'recovery'
               ? 'recovery'
               : 'actor';
-      upsert(credit.userId, credit.agentName, role);
+      upsert(credit.userId, credit.agentName, role, {
+        teamId: credit.teamId,
+        teamName: credit.teamName,
+      });
     }
     return [...byKey.values()];
+  }
+
+  private resolveEmployeeTouchesForRow(
+    row: {
+      assignedUserId?: string | null;
+      assignedAgentName?: string | null;
+      logisticAssignedUserId?: string | null;
+      logisticAssignedAgentName?: string | null;
+      orderCreditUserId?: string | null;
+      orderCreditAgentName?: string | null;
+      incentiveEventCredits?: unknown;
+      employeeTouches?: unknown;
+    },
+    teamByUserId?: Map<
+      string,
+      { teamId: string | null; teamName: string | null }
+    >,
+    teamNameById?: Map<string, string>,
+  ): OrderEmployeeTouch[] {
+    const raw = row.employeeTouches;
+    const built =
+      Array.isArray(raw) && raw.length
+        ? (raw as OrderEmployeeTouch[])
+        : this.buildEmployeeTouches({
+            assignedUserId: row.assignedUserId,
+            assignedAgentName: row.assignedAgentName,
+            logisticAssignedUserId: row.logisticAssignedUserId,
+            logisticAssignedAgentName: row.logisticAssignedAgentName,
+            orderCreditUserId: row.orderCreditUserId,
+            orderCreditAgentName: row.orderCreditAgentName,
+            eventCredits: this.readIncentiveEventCredits(
+              row.incentiveEventCredits,
+            ),
+            teamByUserId,
+          });
+    return built.map((touch) =>
+      this.withTouchTeam(touch, teamByUserId, teamNameById),
+    );
   }
 
   async ensureFormOptions(organizationId: string): Promise<void> {
@@ -2639,6 +2786,35 @@ export class OrdersService {
       followUpSetByOrderId.set(act.orderId, act.createdAt.toISOString());
     }
 
+    const listUserIds: Array<string | null | undefined> = [];
+    const listTeamIds: Array<string | null | undefined> = [];
+    for (const row of rows) {
+      listUserIds.push(
+        (row as { assignedUserId?: string | null }).assignedUserId,
+        (row as { logisticAssignedUserId?: string | null })
+          .logisticAssignedUserId,
+        (row as { orderCreditUserId?: string | null }).orderCreditUserId,
+      );
+      const credits = this.readIncentiveEventCredits(
+        (row as { incentiveEventCredits?: unknown }).incentiveEventCredits,
+      );
+      for (const credit of credits ?? []) {
+        listUserIds.push(credit.userId);
+        listTeamIds.push(credit.teamId);
+      }
+      const touches = (row as { employeeTouches?: unknown }).employeeTouches;
+      if (Array.isArray(touches)) {
+        for (const touch of touches as OrderEmployeeTouch[]) {
+          listUserIds.push(touch.userId);
+          listTeamIds.push(touch.teamId);
+        }
+      }
+    }
+    const [teamByUserId, teamNameById] = await Promise.all([
+      this.resolveUserTeamMap(organizationId, listUserIds),
+      this.resolveTeamNameById(organizationId, listTeamIds),
+    ]);
+
     const items: OrderListItem[] = rows.map((row) =>
       this.toListItem(
         row,
@@ -2649,6 +2825,8 @@ export class OrdersService {
           followUpSetAt: followUpSetByOrderId.get(row.id),
         },
         shopByPhone.get(row.customerPhone),
+        teamByUserId,
+        teamNameById,
       ),
     );
     const totalAmount = moneyAgg._sum.amount ?? 0;
@@ -3803,9 +3981,10 @@ export class OrdersService {
     ) {
       const actorUser = await this.prisma.user.findFirst({
         where: { id: actor.userId, organizationId },
-        select: { teamId: true },
+        select: { teamId: true, team: { select: { name: true } } },
       });
       const teamId = actorUser?.teamId ?? null;
+      const teamName = actorUser?.team?.name?.trim() || null;
       const at = new Date().toISOString();
       const agentName = actor.name?.trim() || 'Member';
       if (willSnapshotOrderCredit) {
@@ -3815,6 +3994,7 @@ export class OrdersService {
           at,
           kind: 'order',
           teamId,
+          teamName,
         });
       }
       if (willCreditRecovery) {
@@ -3824,6 +4004,7 @@ export class OrdersService {
           at,
           kind: 'recovery',
           teamId,
+          teamName,
         });
       }
     }
@@ -3835,6 +4016,19 @@ export class OrdersService {
             statusEventCredits,
           )
         : null;
+    const statusTouchUserIds = [
+      statusRouted?.userId ?? existing.assignedUserId,
+      (existing as { logisticAssignedUserId?: string | null })
+        .logisticAssignedUserId,
+      willSnapshotOrderCredit
+        ? (statusRouted?.userId ?? existing.assignedUserId ?? null)
+        : (existing as { orderCreditUserId?: string | null }).orderCreditUserId,
+      actor.userId,
+    ];
+    const statusTeamByUserId = await this.resolveUserTeamMap(
+      organizationId,
+      statusTouchUserIds,
+    );
     const nextStatusEmployeeTouches = this.buildEmployeeTouches({
       assignedUserId: statusRouted?.userId ?? existing.assignedUserId,
       assignedAgentName:
@@ -3858,6 +4052,7 @@ export class OrdersService {
           (existing as { incentiveEventCredits?: unknown })
             .incentiveEventCredits,
         ),
+      teamByUserId: statusTeamByUserId,
     });
 
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -4898,10 +5093,11 @@ export class OrdersService {
       const actorUser = actor.userId
         ? await this.prisma.user.findFirst({
             where: { id: actor.userId, organizationId },
-            select: { teamId: true },
+            select: { teamId: true, team: { select: { name: true } } },
           })
         : null;
       const teamId = actorUser?.teamId ?? null;
+      const teamName = actorUser?.team?.name?.trim() || null;
       if (nextIncentiveFlags.crossSell && !prevFlags?.crossSell) {
         eventCreditAdds.push({
           userId: actor.userId ?? null,
@@ -4909,6 +5105,7 @@ export class OrdersService {
           at,
           kind: 'cross_sell',
           teamId,
+          teamName,
         });
       }
       if (nextIncentiveFlags.upsell && !prevFlags?.upsell) {
@@ -4918,6 +5115,7 @@ export class OrdersService {
           at,
           kind: 'upsell',
           teamId,
+          teamName,
         });
       }
     }
@@ -4929,6 +5127,45 @@ export class OrdersService {
             eventCreditAdds,
           )
         : undefined;
+
+    const nextAssignedUserId =
+      input.assignedUserId !== undefined
+        ? input.assignedUserId
+        : existing.assignedUserId;
+    const nextAssignedAgentName =
+      input.assignedAgentName !== undefined
+        ? input.assignedAgentName
+        : existing.assignedAgentName;
+    const updateTeamByUserId = await this.resolveUserTeamMap(organizationId, [
+      nextAssignedUserId,
+      (existing as { logisticAssignedUserId?: string | null })
+        .logisticAssignedUserId,
+      (existing as { orderCreditUserId?: string | null }).orderCreditUserId,
+      actor.userId,
+    ]);
+    const nextEmployeeTouches = this.buildEmployeeTouches({
+      assignedUserId: nextAssignedUserId,
+      assignedAgentName: nextAssignedAgentName,
+      logisticAssignedUserId: (
+        existing as { logisticAssignedUserId?: string | null }
+      ).logisticAssignedUserId,
+      logisticAssignedAgentName: (
+        existing as { logisticAssignedAgentName?: string | null }
+      ).logisticAssignedAgentName,
+      orderCreditUserId: (
+        existing as { orderCreditUserId?: string | null }
+      ).orderCreditUserId,
+      orderCreditAgentName: (
+        existing as { orderCreditAgentName?: string | null }
+      ).orderCreditAgentName,
+      eventCredits:
+        nextEventCredits ??
+        this.readIncentiveEventCredits(
+          (existing as { incentiveEventCredits?: unknown })
+            .incentiveEventCredits,
+        ),
+      teamByUserId: updateTeamByUserId,
+    });
 
     const activityCreates: Array<{
       organizationId: string;
@@ -5412,34 +5649,7 @@ export class OrdersService {
           ...(nextEventCredits
             ? { incentiveEventCredits: nextEventCredits }
             : {}),
-          employeeTouches: this.buildEmployeeTouches({
-            assignedUserId:
-              input.assignedUserId !== undefined
-                ? input.assignedUserId
-                : existing.assignedUserId,
-            assignedAgentName:
-              input.assignedAgentName !== undefined
-                ? input.assignedAgentName
-                : existing.assignedAgentName,
-            logisticAssignedUserId: (
-              existing as { logisticAssignedUserId?: string | null }
-            ).logisticAssignedUserId,
-            logisticAssignedAgentName: (
-              existing as { logisticAssignedAgentName?: string | null }
-            ).logisticAssignedAgentName,
-            orderCreditUserId: (
-              existing as { orderCreditUserId?: string | null }
-            ).orderCreditUserId,
-            orderCreditAgentName: (
-              existing as { orderCreditAgentName?: string | null }
-            ).orderCreditAgentName,
-            eventCredits:
-              nextEventCredits ??
-              this.readIncentiveEventCredits(
-                (existing as { incentiveEventCredits?: unknown })
-                  .incentiveEventCredits,
-              ),
-          }),
+          employeeTouches: nextEmployeeTouches,
           pathaoCity:
             input.pathaoCity !== undefined
               ? input.pathaoCity.trim() || null
@@ -6839,6 +7049,11 @@ export class OrdersService {
       followUpSetAt?: string;
     },
     courierShop?: CourierShopStats,
+    teamByUserId?: Map<
+      string,
+      { teamId: string | null; teamName: string | null }
+    >,
+    teamNameById?: Map<string, string>,
   ): OrderListItem {
     return {
       id: row.id,
@@ -6913,12 +7128,8 @@ export class OrdersService {
         if (opened) return 'opened' as const;
         return undefined;
       })(),
-      employeeTouches: (() => {
-        const raw = (row as { employeeTouches?: unknown }).employeeTouches;
-        if (Array.isArray(raw) && raw.length) {
-          return raw as OrderEmployeeTouch[];
-        }
-        return this.buildEmployeeTouches({
+      employeeTouches: this.resolveEmployeeTouchesForRow(
+        {
           assignedUserId: (row as { assignedUserId?: string | null })
             .assignedUserId,
           assignedAgentName: row.assignedAgentName,
@@ -6934,11 +7145,14 @@ export class OrdersService {
           orderCreditAgentName: (
             row as { orderCreditAgentName?: string | null }
           ).orderCreditAgentName,
-          eventCredits: this.readIncentiveEventCredits(
-            (row as { incentiveEventCredits?: unknown }).incentiveEventCredits,
-          ),
-        });
-      })(),
+          incentiveEventCredits: (row as { incentiveEventCredits?: unknown })
+            .incentiveEventCredits,
+          employeeTouches: (row as { employeeTouches?: unknown })
+            .employeeTouches,
+        },
+        teamByUserId,
+        teamNameById,
+      ),
       courierSubmitFailed: Boolean(
         (row as { courierSubmitFailedAt?: Date | null })
           .courierSubmitFailedAt ||
@@ -7054,6 +7268,11 @@ export class OrdersService {
       }>;
     },
     imageByProductId?: Map<string, string | undefined>,
+    teamByUserId?: Map<
+      string,
+      { teamId: string | null; teamName: string | null }
+    >,
+    teamNameById?: Map<string, string>,
   ): OrderDetail {
     const names = row.attachmentNames ?? [];
     const urls = row.attachmentUrls ?? [];
@@ -7064,7 +7283,15 @@ export class OrdersService {
     }));
 
     return {
-      ...this.toListItem(row),
+      ...this.toListItem(
+        row,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        teamByUserId,
+        teamNameById,
+      ),
       customerEmail: row.customerEmail ?? undefined,
       shippingAddress: row.shippingAddress ?? '',
       deliveryCharge: row.deliveryCharge,
@@ -7204,12 +7431,8 @@ export class OrdersService {
           ? (raw as IncentiveEventCredit[])
           : undefined;
       })(),
-      employeeTouches: (() => {
-        const raw = (row as { employeeTouches?: unknown }).employeeTouches;
-        if (Array.isArray(raw) && raw.length) {
-          return raw as OrderEmployeeTouch[];
-        }
-        return this.buildEmployeeTouches({
+      employeeTouches: this.resolveEmployeeTouchesForRow(
+        {
           assignedUserId: (row as { assignedUserId?: string | null })
             .assignedUserId,
           assignedAgentName: row.assignedAgentName,
@@ -7225,11 +7448,14 @@ export class OrdersService {
           orderCreditAgentName: (
             row as { orderCreditAgentName?: string | null }
           ).orderCreditAgentName,
-          eventCredits: this.readIncentiveEventCredits(
-            (row as { incentiveEventCredits?: unknown }).incentiveEventCredits,
-          ),
-        });
-      })(),
+          incentiveEventCredits: (row as { incentiveEventCredits?: unknown })
+            .incentiveEventCredits,
+          employeeTouches: (row as { employeeTouches?: unknown })
+            .employeeTouches,
+        },
+        teamByUserId,
+        teamNameById,
+      ),
       lineItems: row.lineItems.map((l) => ({
         id: l.id,
         productName: l.productName,
@@ -7282,25 +7508,48 @@ export class OrdersService {
       productImages.map((p) => [p.id, p.imageUrl ?? undefined]),
     );
 
-    const [followup, followUpActivity] = await Promise.all([
-      this.prisma.followup.findFirst({
-        where: { organizationId, orderId: row.id },
-        select: { scheduleDate: true },
-        orderBy: { scheduleDate: 'desc' },
-      }),
-      this.prisma.orderActivity.findFirst({
-        where: {
-          organizationId,
-          orderId: row.id,
-          label: 'Follow-up scheduled',
-        },
-        orderBy: { createdAt: 'desc' },
-        select: { createdAt: true },
-      }),
-    ]);
+    const eventCredits = this.readIncentiveEventCredits(
+      (row as { incentiveEventCredits?: unknown }).incentiveEventCredits,
+    );
+    const storedTouches = Array.isArray(
+      (row as { employeeTouches?: unknown }).employeeTouches,
+    )
+      ? ((row as { employeeTouches?: unknown }).employeeTouches as OrderEmployeeTouch[])
+      : [];
+    const [followup, followUpActivity, teamByUserId, teamNameById] =
+      await Promise.all([
+        this.prisma.followup.findFirst({
+          where: { organizationId, orderId: row.id },
+          select: { scheduleDate: true },
+          orderBy: { scheduleDate: 'desc' },
+        }),
+        this.prisma.orderActivity.findFirst({
+          where: {
+            organizationId,
+            orderId: row.id,
+            label: 'Follow-up scheduled',
+          },
+          orderBy: { createdAt: 'desc' },
+          select: { createdAt: true },
+        }),
+        this.resolveUserTeamMap(organizationId, [
+          (row as { assignedUserId?: string | null }).assignedUserId,
+          (row as { logisticAssignedUserId?: string | null })
+            .logisticAssignedUserId,
+          (row as { orderCreditUserId?: string | null }).orderCreditUserId,
+          ...(eventCredits ?? []).map((credit) => credit.userId),
+          ...storedTouches.map((touch) => touch.userId),
+        ]),
+        this.resolveTeamNameById(organizationId, [
+          ...(eventCredits ?? []).map((credit) => credit.teamId),
+          ...storedTouches.map((touch) => touch.teamId),
+        ]),
+      ]);
 
     const [detail, timelinePage] = await Promise.all([
-      Promise.resolve(this.toDetail(row, imageByProductId)),
+      Promise.resolve(
+        this.toDetail(row, imageByProductId, teamByUserId, teamNameById),
+      ),
       this.listTimeline(organizationId, row.id, {
         limit: 5,
         orderId: row.id,
