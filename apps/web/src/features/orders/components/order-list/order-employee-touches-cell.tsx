@@ -54,7 +54,9 @@ export function OrderEmployeeTouchesCell({
 
   const primary = touches[0]!;
   const extra = Math.max(0, touches.length - 1);
-  const copyValue = touches.map((t) => t.name).join(', ');
+  const copyValue = touches
+    .map((t) => (t.teamName ? `${t.name} (${t.teamName})` : t.name))
+    .join(', ');
 
   return (
     <>
@@ -65,7 +67,12 @@ export function OrderEmployeeTouchesCell({
           className="min-w-0 flex-1"
         >
           <DataTableEmployeeCell label={primary.name} />
-          {extra > 0 ? (
+          {primary.teamName ? (
+            <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+              {primary.teamName}
+              {extra > 0 ? ` · +${extra} more` : null}
+            </p>
+          ) : extra > 0 ? (
             <p className="mt-0.5 text-[11px] text-muted-foreground">
               +{extra} more
             </p>
@@ -98,6 +105,11 @@ export function OrderEmployeeTouchesCell({
                 className="rounded-md border px-3 py-2"
               >
                 <p className="text-sm font-medium leading-snug">{touch.name}</p>
+                {touch.teamName ? (
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {touch.teamName}
+                  </p>
+                ) : null}
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {touch.roles.map((role) => (
                     <span

@@ -127,7 +127,9 @@ export const incentiveEventCreditSchema = z.object({
   agentName: z.string(),
   at: z.string(),
   kind: z.enum(['order', 'cross_sell', 'upsell', 'recovery']),
+  /** Org Team at credit time (survives later team leave/join). */
   teamId: z.string().nullable().optional(),
+  teamName: z.string().nullable().optional(),
 });
 
 export type IncentiveEventCredit = z.infer<typeof incentiveEventCreditSchema>;
@@ -139,6 +141,9 @@ export const orderEmployeeTouchSchema = z.object({
   roles: z.array(
     z.enum(['assignee', 'logistic', 'credit', 'actor', 'cross_sell', 'upsell', 'recovery']),
   ),
+  /** Best-known org team for this person on the order. */
+  teamId: z.string().nullable().optional(),
+  teamName: z.string().nullable().optional(),
 });
 
 export type OrderEmployeeTouch = z.infer<typeof orderEmployeeTouchSchema>;
