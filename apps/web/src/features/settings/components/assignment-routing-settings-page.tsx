@@ -510,22 +510,29 @@ export function AssignmentRoutingSettingsPage() {
           mode: orderRouting.mode,
           teamIds: orderRouting.teamIds,
           disabledUserIds: orderRouting.disabledUserIds,
+          // Empty string tells API to clear when auto_split (backend also
+          // clears by mode). Keep specific member id only in that mode.
           assigneeUserId:
-            orderRouting.mode === 'specific_member' ? orderRouting.assigneeUserId : undefined,
+            orderRouting.mode === 'specific_member'
+              ? orderRouting.assigneeUserId
+              : '',
         },
         courierRouting: {
           mode: courierRouting.mode,
           teamIds: courierRouting.teamIds,
           disabledUserIds: courierRouting.disabledUserIds,
           assigneeUserId:
-            courierRouting.mode === 'specific_member' ? courierRouting.assigneeUserId : undefined,
+            courierRouting.mode === 'specific_member'
+              ? courierRouting.assigneeUserId
+              : '',
         },
         statusRules: statusRules.map((rule) => ({
           status: rule.status,
           mode: rule.mode,
           teamIds: rule.teamIds,
           disabledUserIds: rule.disabledUserIds,
-          assigneeUserId: rule.mode === 'specific_member' ? rule.assigneeUserId : undefined,
+          assigneeUserId:
+            rule.mode === 'specific_member' ? rule.assigneeUserId : '',
         })),
       };
       const saved = await ordersApi.updateRoutingConfig(payload);

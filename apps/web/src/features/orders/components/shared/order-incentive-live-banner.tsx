@@ -60,10 +60,10 @@ export function OrderIncentiveLiveBanner({
         : 'Upsell';
   const detail =
     preview.kind === 'both'
-      ? 'New product added and quantity increased vs customer submit'
+      ? 'New product added and same-product qty/variant upgraded vs customer submit'
       : preview.kind === 'cross_sell'
         ? 'New product vs customer-submit cart'
-        : 'Higher quantity on an existing product';
+        : 'Same product qty/variant upgraded vs customer-submit cart';
 
   return (
     <div

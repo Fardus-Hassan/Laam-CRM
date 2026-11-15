@@ -567,11 +567,19 @@ export class OrdersService {
   ): Promise<Array<{ id: string; name: string; teamId: string | null }>> {
     const normalized = this.normalizeTeamIds(teamIds);
     if (!normalized.length) return [];
+    const teams = await this.prisma.team.findMany({
+      where: { organizationId, id: { in: normalized } },
+      select: { id: true, leaderUserId: true },
+    });
+    const leaderIds = teams.map((team) => team.leaderUserId);
     const members = await this.prisma.user.findMany({
       where: {
         organizationId,
-        teamId: { in: normalized },
         status: 'active',
+        OR: [
+          { teamId: { in: normalized } },
+          ...(leaderIds.length ? [{ id: { in: leaderIds } }] : []),
+        ],
       },
       select: { id: true, name: true, teamId: true },
     });
@@ -708,10 +716,13 @@ export class OrdersService {
         select: { id: true, teamId: true },
       });
       if (!user) throw new BadRequestException(`${label} assignee not found`);
-      if (teamIds.length && (!user.teamId || !teamIds.includes(user.teamId))) {
-        throw new BadRequestException(
-          `${label} assignee must be a member of selected team(s)`,
-        );
+      if (teamIds.length) {
+        const pool = await this.resolveTeamMemberPool(organizationId, teamIds);
+        if (!pool.some((member) => member.id === user.id)) {
+          throw new BadRequestException(
+            `${label} assignee must be a member of selected team(s)`,
+          );
+        }
       }
       if (disabledUserIds.includes(user.id)) {
         throw new BadRequestException(
@@ -719,6 +730,25 @@ export class OrdersService {
         );
       }
       return user.id;
+    };
+
+    const resolveAssigneeForMode = async (
+      mode: AssignmentMode,
+      teamIds: string[],
+      requestedAssignee: string | null | undefined,
+      fallbackAssignee: string | null | undefined,
+      label: string,
+      disabledUserIds: string[],
+    ) => {
+      // Auto-split never keeps a specific assignee — clear stale DB values so
+      // saves from status rules / pool toggles are not blocked.
+      if (mode === 'auto_split') return null;
+      return validateMember(
+        teamIds,
+        requestedAssignee || fallbackAssignee,
+        label,
+        disabledUserIds,
+      );
     };
 
     const normalizeDisabled = async (
@@ -758,15 +788,19 @@ export class OrdersService {
       nextCourierMode,
     );
 
-    const orderAssigneeUserId = await validateMember(
+    const orderAssigneeUserId = await resolveAssigneeForMode(
+      nextOrderMode,
       nextOrderTeams,
-      input.orderRouting?.assigneeUserId ?? current.orderAssigneeUserId,
+      input.orderRouting?.assigneeUserId,
+      current.orderAssigneeUserId,
       'Order routing',
       orderDisabledUserIds,
     );
-    const courierAssigneeUserId = await validateMember(
+    const courierAssigneeUserId = await resolveAssigneeForMode(
+      nextCourierMode,
       nextCourierTeams,
-      input.courierRouting?.assigneeUserId ?? current.courierAssigneeUserId,
+      input.courierRouting?.assigneeUserId,
+      current.courierAssigneeUserId,
       'Courier routing',
       courierDisabledUserIds,
     );
