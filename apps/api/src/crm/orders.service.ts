@@ -32,7 +32,9 @@ import {
   deriveInboundIncentiveFlags as deriveInboundIncentiveFlagsShared,
   INCOMPLETE_ORDER_STATUS,
   incompleteReasonSchema,
+  isSurveyCompletedOrderTag,
   orgStatusRoutingRuleSchema,
+  SURVEY_COMPLETED_ORDER_TAG,
   UNASSIGNED_EMPLOYEE_FILTER,
   type IncentiveEventCredit,
   type OrderEmployeeTouch,
@@ -1047,14 +1049,17 @@ export class OrdersService {
     const prev = this.readIncentiveEventCredits(existing) ?? [];
     const next = [...prev];
     for (const credit of credits) {
-      const already = next.some(
-        (row) =>
-          row.kind === credit.kind &&
-          ((credit.userId && row.userId === credit.userId) ||
-            (!credit.userId &&
-              row.agentName.trim().toLowerCase() ===
-                credit.agentName.trim().toLowerCase())),
-      );
+      const already =
+        credit.kind === 'survey'
+          ? next.some((row) => row.kind === 'survey')
+          : next.some(
+              (row) =>
+                row.kind === credit.kind &&
+                ((credit.userId && row.userId === credit.userId) ||
+                  (!credit.userId &&
+                    row.agentName.trim().toLowerCase() ===
+                      credit.agentName.trim().toLowerCase())),
+            );
       if (!already) next.push(credit);
     }
     return next;
@@ -1209,13 +1214,126 @@ export class OrdersService {
             ? 'upsell'
             : credit.kind === 'recovery'
               ? 'recovery'
-              : 'actor';
+              : credit.kind === 'survey'
+                ? 'survey'
+                : 'actor';
       upsert(credit.userId, credit.agentName, role, {
         teamId: credit.teamId,
         teamName: credit.teamName,
       });
     }
     return [...byKey.values()];
+  }
+
+  /** Active survey_count assignment = Relationship structure member. */
+  private async userHasSurveyStructure(
+    organizationId: string,
+    userId?: string | null,
+  ): Promise<boolean> {
+    const id = userId?.trim();
+    if (!id) return false;
+    const today = new Date();
+    const day = new Date(
+      Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()),
+    );
+    const row = await this.prisma.incentiveAssignment.findFirst({
+      where: {
+        organizationId,
+        userId: id,
+        isActive: true,
+        startsOn: { lte: day },
+        OR: [{ endsOn: null }, { endsOn: { gte: day } }],
+        plan: { isActive: true, metricType: 'survey_count' },
+      },
+      select: { id: true },
+    });
+    return Boolean(row);
+  }
+
+  private async ensureSurveyCompletedOrderTag(
+    organizationId: string,
+  ): Promise<void> {
+    await this.ensureFormOptions(organizationId);
+    const rows = await this.prisma.orderFormOption.findMany({
+      where: { organizationId, kind: 'order_tag' },
+      select: { id: true, value: true, label: true, isActive: true },
+    });
+    const existing = rows.find((row) => isSurveyCompletedOrderTag(row.value));
+    if (existing) {
+      if (
+        !existing.isActive ||
+        existing.value !== SURVEY_COMPLETED_ORDER_TAG ||
+        existing.label !== SURVEY_COMPLETED_ORDER_TAG
+      ) {
+        await this.prisma.orderFormOption.update({
+          where: { id: existing.id },
+          data: {
+            value: SURVEY_COMPLETED_ORDER_TAG,
+            label: SURVEY_COMPLETED_ORDER_TAG,
+            isActive: true,
+          },
+        });
+      }
+      return;
+    }
+    const sortRow = await this.prisma.orderFormOption.findFirst({
+      where: { organizationId, kind: 'order_tag' },
+      orderBy: { sortOrder: 'desc' },
+      select: { sortOrder: true },
+    });
+    await this.prisma.orderFormOption.create({
+      data: {
+        organizationId,
+        kind: 'order_tag',
+        value: SURVEY_COMPLETED_ORDER_TAG,
+        label: SURVEY_COMPLETED_ORDER_TAG,
+        sortOrder: (sortRow?.sortOrder ?? 0) + 1,
+        isActive: true,
+      },
+    });
+  }
+
+  private async assertCanSetSurveyCompletedTag(
+    organizationId: string,
+    actor: ActorLabel,
+    nextTag: string | null | undefined,
+    prevTag?: string | null,
+  ): Promise<void> {
+    if (!isSurveyCompletedOrderTag(nextTag)) return;
+    if (isSurveyCompletedOrderTag(prevTag)) return;
+    const allowed = await this.userHasSurveyStructure(
+      organizationId,
+      actor.userId,
+    );
+    if (!allowed) {
+      throw new BadRequestException(
+        `"${SURVEY_COMPLETED_ORDER_TAG}" is only for members on a Relationship survey KPI structure`,
+      );
+    }
+  }
+
+  private async buildSurveyEventCredit(
+    organizationId: string,
+    actor: ActorLabel,
+    existingCredits: unknown,
+  ): Promise<IncentiveEventCredit[] | null> {
+    if (!actor.userId?.trim()) return null;
+    const prev = this.readIncentiveEventCredits(existingCredits) ?? [];
+    if (prev.some((row) => row.kind === 'survey')) return null;
+    const actorUser = await this.prisma.user.findFirst({
+      where: { id: actor.userId, organizationId },
+      select: { teamId: true, team: { select: { name: true } } },
+    });
+    return [
+      {
+        userId: actor.userId,
+        agentName: actor.name?.trim() || 'Member',
+        at: new Date().toISOString(),
+        kind: 'survey',
+        teamId: actorUser?.teamId ?? null,
+        teamName: actorUser?.team?.name?.trim() || null,
+      },
+    ];
   }
 
   private resolveEmployeeTouchesForRow(
@@ -1337,17 +1455,29 @@ export class OrdersService {
 
   async getFormOptions(
     organizationId: string,
+    viewerUserId?: string | null,
   ): Promise<OrderFormOptionsResponse> {
     await this.ensureFormOptions(organizationId);
+    await this.ensureSurveyCompletedOrderTag(organizationId);
     await this.orgOrderStatuses.ensureSeeded(organizationId);
     const rows = await this.prisma.orderFormOption.findMany({
       where: { organizationId, isActive: true },
       orderBy: [{ kind: 'asc' }, { sortOrder: 'asc' }],
     });
 
+    const canSurveyTag = await this.userHasSurveyStructure(
+      organizationId,
+      viewerUserId,
+    );
     const pick = (kind: string) =>
       rows
         .filter((r) => r.kind === kind)
+        .filter(
+          (r) =>
+            kind !== 'order_tag' ||
+            canSurveyTag ||
+            !isSurveyCompletedOrderTag(r.value),
+        )
         .map((r) => ({ value: r.value, label: r.label }));
 
     const noteRow = rows.find((r) => r.kind === 'default_courier_note');
@@ -3644,6 +3774,16 @@ export class OrdersService {
       status,
     );
 
+    await this.assertCanSetSurveyCompletedTag(
+      organizationId,
+      actor,
+      input.orderTag,
+      null,
+    );
+    const createSurveyCredits = isSurveyCompletedOrderTag(input.orderTag)
+      ? await this.buildSurveyEventCredit(organizationId, actor, null)
+      : null;
+
     const created = await this.prisma.$transaction(async (tx) => {
       const customer = await this.customers.ensureFromOrder(
         organizationId,
@@ -3772,6 +3912,9 @@ export class OrdersService {
               }
             : Prisma.DbNull,
           incentiveFlags: Prisma.DbNull,
+          ...(createSurveyCredits
+            ? { incentiveEventCredits: createSurveyCredits }
+            : {}),
           clientIp: clientIp ?? null,
           externalStatus: input.externalStatus?.trim().slice(0, 64) || null,
           ...(status === INCOMPLETE_ORDER_STATUS
@@ -5151,6 +5294,26 @@ export class OrdersService {
           teamId,
           teamName,
         });
+      }
+    }
+    if (input.orderTag !== undefined) {
+      await this.assertCanSetSurveyCompletedTag(
+        organizationId,
+        actor,
+        input.orderTag,
+        existing.orderTag,
+      );
+      if (
+        isSurveyCompletedOrderTag(input.orderTag) &&
+        !isSurveyCompletedOrderTag(existing.orderTag)
+      ) {
+        const surveyAdds = await this.buildSurveyEventCredit(
+          organizationId,
+          actor,
+          (existing as { incentiveEventCredits?: unknown })
+            .incentiveEventCredits,
+        );
+        if (surveyAdds?.length) eventCreditAdds.push(...surveyAdds);
       }
     }
     const nextEventCredits =

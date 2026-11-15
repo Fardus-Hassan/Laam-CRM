@@ -26,6 +26,7 @@ const ROLE_LABEL: Record<string, string> = {
   cross_sell: 'Cross-sell',
   upsell: 'Upsell',
   recovery: 'Recovery',
+  survey: 'Survey',
 };
 
 function roleLabel(role: string) {
