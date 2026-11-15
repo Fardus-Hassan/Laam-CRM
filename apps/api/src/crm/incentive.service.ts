@@ -80,6 +80,14 @@ const PLAN_TEAM_INCLUDE = {
   orgTeam: { select: { id: true, name: true } },
 };
 
+type IncentiveEventCreditRow = {
+  userId?: string | null;
+  agentName: string;
+  at: string;
+  kind: 'order' | 'cross_sell' | 'upsell' | 'recovery';
+  teamId?: string | null;
+};
+
 type IncentiveOrderRow = {
   id: string;
   assignedAgentName: string | null;
@@ -94,6 +102,7 @@ type IncentiveOrderRow = {
   orderTag: string | null;
   source: string;
   incentiveFlags: Prisma.JsonValue | null;
+  incentiveEventCredits: Prisma.JsonValue | null;
   orderDate: Date;
 };
 
@@ -856,10 +865,10 @@ export class IncentiveService {
     const periodStart = monthStart;
     const periodEnd = monthEnd;
 
+    // Include ended stints that overlap the month (multi-team month-end payout).
     const assignments = await this.prisma.incentiveAssignment.findMany({
       where: {
         organizationId,
-        isActive: true,
         startsOn: { lte: periodEnd },
         OR: [{ endsOn: null }, { endsOn: { gte: periodStart } }],
       },
@@ -935,6 +944,7 @@ export class IncentiveService {
               orderTag: true,
               source: true,
               incentiveFlags: true,
+              incentiveEventCredits: true,
               orderDate: true,
             },
           }),
@@ -1010,7 +1020,59 @@ export class IncentiveService {
       }),
     ]);
 
-    const orderIds = orders.map((o) => o.id);
+    // Actor attribution: pull orders with event credits even when assignee/credit differs.
+    let mergedOrders = orders as IncentiveOrderRow[];
+    if (userIds.length || agentNames.length) {
+      const actorCandidates = await this.prisma.order.findMany({
+        where: {
+          organizationId,
+          deletedAt: null,
+          status: { not: 'incomplete' },
+          incentiveEventCredits: { not: PrismaRuntime.DbNull },
+          OR: [
+            { orderDate: { gte: historyStart, lte: window.end } },
+            { orderCreditedAt: { gte: historyStart, lte: window.end } },
+          ],
+        },
+        select: {
+          id: true,
+          assignedAgentName: true,
+          assignedUserId: true,
+          logisticAssignedAgentName: true,
+          logisticAssignedUserId: true,
+          orderCreditAgentName: true,
+          orderCreditUserId: true,
+          orderCreditedAt: true,
+          status: true,
+          itemsCount: true,
+          orderTag: true,
+          source: true,
+          incentiveFlags: true,
+          incentiveEventCredits: true,
+          orderDate: true,
+        },
+      });
+      const userIdSet = new Set(userIds);
+      const nameKeySet = new Set(
+        agentNames.map((name) => normalizeAgentKey(name)).filter(Boolean),
+      );
+      const seen = new Set(mergedOrders.map((o) => o.id));
+      for (const row of actorCandidates) {
+        if (seen.has(row.id)) continue;
+        const credits = this.parseEventCredits(row.incentiveEventCredits);
+        const matches = credits.some((credit) => {
+          if (credit.userId && userIdSet.has(credit.userId)) return true;
+          const nameKey = normalizeAgentKey(credit.agentName);
+          return Boolean(nameKey && nameKeySet.has(nameKey));
+        });
+        if (!matches) continue;
+        seen.add(row.id);
+        mergedOrders.push(row);
+      }
+    }
+    const ordersForCalc = mergedOrders;
+
+    const orderIds = ordersForCalc.map((o) => o.id);
     const statusActivities: IncentiveStatusActivity[] =
       orderIds.length === 0
         ? []
@@ -1034,7 +1096,7 @@ export class IncentiveService {
           });
 
     const ordersByKey = new Map<string, IncentiveOrderRow[]>();
-    for (const o of orders) {
+    for (const o of ordersForCalc) {
       const keySet = new Set<string>([
         ...orderMatchKeys(o),
         ...assignmentMatchKeys({
@@ -1045,6 +1107,12 @@ export class IncentiveService {
           userId: o.orderCreditUserId,
           agentName: o.orderCreditAgentName ?? '',
         }),
+        ...this.parseEventCredits(o.incentiveEventCredits).flatMap((credit) =>
+          assignmentMatchKeys({
+            userId: credit.userId,
+            agentName: credit.agentName,
+          }),
+        ),
       ]);
       for (const key of keySet) {
         const list = ordersByKey.get(key) ?? [];
@@ -1817,22 +1885,108 @@ export class IncentiveService {
 
   // --- calc helpers ---
 
+  private parseEventCredits(
+    raw: Prisma.JsonValue | null | undefined,
+  ): IncentiveEventCreditRow[] {
+    if (!Array.isArray(raw)) return [];
+    const out: IncentiveEventCreditRow[] = [];
+    for (const row of raw) {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+      const rec = row as Record<string, unknown>;
+      const kind = rec.kind;
+      if (
+        kind !== 'order' &&
+        kind !== 'cross_sell' &&
+        kind !== 'upsell' &&
+        kind !== 'recovery'
+      ) {
+        continue;
+      }
+      const agentName =
+        typeof rec.agentName === 'string' ? rec.agentName.trim() : '';
+      if (!agentName && typeof rec.userId !== 'string') continue;
+      out.push({
+        userId: typeof rec.userId === 'string' ? rec.userId : null,
+        agentName: agentName || 'Member',
+        at: typeof rec.at === 'string' ? rec.at : '',
+        kind,
+        teamId: typeof rec.teamId === 'string' ? rec.teamId : null,
+      });
+    }
+    return out;
+  }
+
+  private matchesAssignmentKeys(
+    assignment: { userId?: string | null; agentName: string },
+    candidate: { userId?: string | null; agentName?: string | null },
+  ): boolean {
+    const candidateKeys = assignmentMatchKeys({
+      userId: candidate.userId,
+      agentName: candidate.agentName ?? '',
+    });
+    if (!candidateKeys.length) return false;
+    return assignmentMatchKeys(assignment).some((key) =>
+      candidateKeys.includes(key),
+    );
+  }
+
   private matchesOrderCredit(
     assignment: { userId?: string | null; agentName: string },
     order: IncentiveOrderRow,
   ): boolean {
-    const creditKeys = assignmentMatchKeys({
+    return this.matchesAssignmentKeys(assignment, {
       userId: order.orderCreditUserId,
-      agentName: order.orderCreditAgentName ?? '',
+      agentName: order.orderCreditAgentName,
     });
-    if (!creditKeys.length) return false;
-    return assignmentMatchKeys(assignment).some((key) => creditKeys.includes(key));
+  }
+
+  private matchesEventCredit(
+    assignment: { userId?: string | null; agentName: string },
+    order: IncentiveOrderRow,
+    kinds: Array<IncentiveEventCreditRow['kind']>,
+  ): boolean {
+    const kindSet = new Set(kinds);
+    return this.parseEventCredits(order.incentiveEventCredits).some(
+      (credit) =>
+        kindSet.has(credit.kind) &&
+        this.matchesAssignmentKeys(assignment, {
+          userId: credit.userId,
+          agentName: credit.agentName,
+        }),
+    );
+  }
+
+  private attributionModeOf(
+    config: IncentiveMetricConfig,
+  ): 'assignee' | 'actor' {
+    return config.attributionMode === 'actor' ? 'actor' : 'assignee';
   }
 
   private kpiEventDate(
     metricType: IncentiveMetricType,
     order: IncentiveOrderRow,
+    assignment?: { userId?: string | null; agentName: string },
   ): Date {
+    if (assignment && (metricType === 'order_count' || metricType === 'cross_sell_count' || metricType === 'recovery_count')) {
+      const kinds: Array<IncentiveEventCreditRow['kind']> =
+        metricType === 'order_count'
+          ? ['order']
+          : metricType === 'cross_sell_count'
+            ? ['cross_sell', 'upsell']
+            : ['recovery'];
+      const match = this.parseEventCredits(order.incentiveEventCredits).find(
+        (credit) =>
+          kinds.includes(credit.kind) &&
+          this.matchesAssignmentKeys(assignment, {
+            userId: credit.userId,
+            agentName: credit.agentName,
+          }),
+      );
+      if (match?.at) {
+        const parsed = new Date(match.at);
+        if (!Number.isNaN(parsed.getTime())) return parsed;
+      }
+    }
     if (metricType === 'order_count' || metricType === 'cross_sell_count') {
       return order.orderCreditedAt ?? order.orderDate;
     }
@@ -1840,7 +1994,7 @@ export class IncentiveService {
   }
 
   private ordersForAssignment(
-    assignment: { userId?: string | null; agentName: string },
+    assignment: AssignmentRow & { userId?: string | null; agentName: string },
     month: string,
     ordersByKey: Map<string, IncentiveOrderRow[]>,
     metricType: IncentiveMetricType,
@@ -1856,19 +2010,26 @@ export class IncentiveService {
   }
 
   private ordersForAssignmentRange(
-    assignment: { userId?: string | null; agentName: string },
+    assignment: AssignmentRow & { userId?: string | null; agentName: string },
     start: Date,
     end: Date,
     ordersByKey: Map<string, IncentiveOrderRow[]>,
     metricType: IncentiveMetricType,
   ): IncentiveOrderRow[] {
+    const windowStart =
+      assignment.startsOn > start ? assignment.startsOn : start;
+    const windowEnd =
+      assignment.endsOn && assignment.endsOn < end
+        ? assignment.endsOn
+        : end;
+    if (windowStart > windowEnd) return [];
     const seen = new Set<string>();
     const out: IncentiveOrderRow[] = [];
     for (const key of assignmentMatchKeys(assignment)) {
       for (const order of ordersByKey.get(key) ?? []) {
         if (seen.has(order.id)) continue;
-        const eventAt = this.kpiEventDate(metricType, order);
-        if (eventAt < start || eventAt > end) continue;
+        const eventAt = this.kpiEventDate(metricType, order, assignment);
+        if (eventAt < windowStart || eventAt > windowEnd) continue;
         seen.add(order.id);
         out.push(order);
       }
@@ -2048,14 +2209,35 @@ export class IncentiveService {
       const orderTags = new Set(
         (config.orderTags ?? []).map((tag) => tag.toLowerCase()),
       );
+      const attribution = this.attributionModeOf(config);
       actualValue = orders.filter((o) => {
-        if (!this.matchesOrderCredit(assignment, o)) return false;
         const source = o.source.toLowerCase();
         if (source !== 'website' && source !== 'ecommerce') return false;
         const st = o.status.toLowerCase();
         if (exclude.has(st)) return false;
         if (include?.length && !include.includes(st)) return false;
-        const flags = o.incentiveFlags as { crossSell?: boolean; upsell?: boolean } | null;
+        if (attribution === 'actor') {
+          if (this.matchesEventCredit(assignment, o, ['cross_sell', 'upsell'])) {
+            return true;
+          }
+          // Back-compat: older orders with flags but no event credits.
+          if (
+            this.parseEventCredits(o.incentiveEventCredits).length === 0 &&
+            this.matchesOrderCredit(assignment, o)
+          ) {
+            const flags = o.incentiveFlags as {
+              crossSell?: boolean;
+              upsell?: boolean;
+            } | null;
+            return Boolean(flags?.crossSell || flags?.upsell);
+          }
+          return false;
+        }
+        if (!this.matchesOrderCredit(assignment, o)) return false;
+        const flags = o.incentiveFlags as {
+          crossSell?: boolean;
+          upsell?: boolean;
+        } | null;
         const flagged = Boolean(flags?.crossSell || flags?.upsell);
         if (flagged) return true;
         return (
@@ -2074,18 +2256,30 @@ export class IncentiveService {
         config.recoveryFromStatuses,
         ['pending', 'hold', 'hold_followup', 'incomplete', 'pending_incomplete'],
       );
-      const tags = new Map(
-        orders.map((o) => [o.id, o.orderTag] as const),
-      );
-      actualValue = countRecoveries({
-        orderIds: orders.map((o) => o.id),
-        activities: statusActivities,
-        successStatuses,
-        recoveryFromStatuses,
-        periodStart,
-        periodEnd,
-        orderTagsById: tags,
-      });
+      const attribution = this.attributionModeOf(config);
+      if (attribution === 'actor') {
+        const success = new Set(successStatuses.map((s) => s.toLowerCase()));
+        actualValue = orders.filter((o) => {
+          if (!success.has(o.status.toLowerCase())) return false;
+          return this.matchesEventCredit(assignment, o, ['recovery']);
+        }).length;
+      } else {
+        const creditedOrders = orders.filter((o) =>
+          this.matchesOrderCredit(assignment, o),
+        );
+        const tags = new Map(
+          creditedOrders.map((o) => [o.id, o.orderTag] as const),
+        );
+        actualValue = countRecoveries({
+          orderIds: creditedOrders.map((o) => o.id),
+          activities: statusActivities,
+          successStatuses,
+          recoveryFromStatuses,
+          periodStart,
+          periodEnd,
+          orderTagsById: tags,
+        });
+      }
     } else if (metricType !== 'manual') {
       // order_count
       const exclude = new Set(
@@ -2102,11 +2296,19 @@ export class IncentiveService {
         'completed',
         'in_courier',
       ]);
+      const attribution = this.attributionModeOf(config);
       actualValue = orders.filter((o) => {
-        if (!this.matchesOrderCredit(assignment, o)) return false;
         const st = o.status.toLowerCase();
         if (exclude.has(st)) return false;
-        return include.includes(st);
+        if (!include.includes(st)) return false;
+        if (attribution === 'actor') {
+          if (this.matchesEventCredit(assignment, o, ['order'])) return true;
+          return (
+            this.parseEventCredits(o.incentiveEventCredits).length === 0 &&
+            this.matchesOrderCredit(assignment, o)
+          );
+        }
+        return this.matchesOrderCredit(assignment, o);
       }).length;
     }
 
@@ -2998,8 +3200,12 @@ export class IncentiveService {
       },
       select: { id: true, orgTeamId: true },
     });
+    const now = new Date();
     const startsOn = new Date(
-      Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1),
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
+    );
+    const endsOnToday = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
     );
 
     for (const plan of plans) {
@@ -3023,12 +3229,21 @@ export class IncentiveService {
 
       const existing = await this.prisma.incentiveAssignment.findMany({
         where: { organizationId, planId: plan.id },
+        orderBy: [{ startsOn: 'desc' }, { createdAt: 'desc' }],
       });
-      const byUserId = new Map(
-        existing
-          .filter((row) => row.userId)
-          .map((row) => [row.userId as string, row]),
-      );
+      const byUserId = new Map<string, (typeof existing)[number]>();
+      for (const row of existing) {
+        if (!row.userId) continue;
+        const prev = byUserId.get(row.userId);
+        if (!prev) {
+          byUserId.set(row.userId, row);
+          continue;
+        }
+        // Prefer active stint over ended history (rows are newest-first).
+        if (row.isActive && !prev.isActive) {
+          byUserId.set(row.userId, row);
+        }
+      }
 
       for (const user of users.values()) {
         const current = byUserId.get(user.id);
@@ -3044,21 +3259,31 @@ export class IncentiveService {
             continue;
           }
 
-          const data: {
-            agentName?: string;
-            isActive?: boolean;
-            endsOn?: null;
-          } = {};
-          if (current.agentName !== user.name) data.agentName = user.name;
-          // Re-join Users team → reactivate, but keep miss streak / HR status.
+          // Re-join after leave → new stint row so month-end keeps prior team history.
           if (!current.isActive) {
-            data.isActive = true;
-            data.endsOn = null;
+            if (current.agentName !== user.name) {
+              await this.prisma.incentiveAssignment.update({
+                where: { id: current.id },
+                data: { agentName: user.name },
+              });
+            }
+            await this.prisma.incentiveAssignment.create({
+              data: {
+                organizationId,
+                planId: plan.id,
+                agentName: user.name,
+                userId: user.id,
+                startsOn,
+                isActive: true,
+                hrStatus: 'active',
+              },
+            });
+            continue;
           }
-          if (Object.keys(data).length) {
+          if (current.agentName !== user.name) {
             await this.prisma.incentiveAssignment.update({
               where: { id: current.id },
-              data,
+              data: { agentName: user.name },
             });
           }
           continue;
@@ -3076,9 +3301,27 @@ export class IncentiveService {
             });
             continue;
           }
+          if (!nameMatch.isActive) {
+            await this.prisma.incentiveAssignment.update({
+              where: { id: nameMatch.id },
+              data: { userId: user.id, agentName: user.name },
+            });
+            await this.prisma.incentiveAssignment.create({
+              data: {
+                organizationId,
+                planId: plan.id,
+                agentName: user.name,
+                userId: user.id,
+                startsOn,
+                isActive: true,
+                hrStatus: 'active',
+              },
+            });
+            continue;
+          }
           await this.prisma.incentiveAssignment.update({
             where: { id: nameMatch.id },
-            data: { userId: user.id, isActive: true, agentName: user.name },
+            data: { userId: user.id, agentName: user.name },
           });
           continue;
         }
@@ -3099,7 +3342,10 @@ export class IncentiveService {
         if (row.userId && !users.has(row.userId) && row.isActive) {
           await this.prisma.incentiveAssignment.update({
             where: { id: row.id },
-            data: { isActive: false },
+            data: {
+              isActive: false,
+              endsOn: endsOnToday,
+            },
           });
         }
       }

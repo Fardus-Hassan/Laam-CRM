@@ -6,7 +6,6 @@ import type { CrmColumnDef } from '@/components/data-table';
 import {
   DataTableCourierStats,
   DataTableCopyableText,
-  DataTableEmployeeCell,
   DataTableEmptyValue,
   DataTableMoneySummary,
   DataTablePersonCell,
@@ -14,6 +13,7 @@ import {
 } from '@/components/data-table/cells';
 import { StatusBadge } from '@/components/dashboard/status-badge';
 import { IncompleteReasonBadge } from '@/features/orders/components/order-list/incomplete-reason-badge';
+import { OrderEmployeeTouchesCell } from '@/features/orders/components/order-list/order-employee-touches-cell';
 import { RecoveredBadge } from '@/features/orders/components/order-list/recovered-badge';
 import { FormPhoneInput } from '@/components/form/form-phone-input';
 import { Button } from '@/components/ui/button';
@@ -273,17 +273,7 @@ export function buildOrderTableColumns(options?: {
         cellClassName: 'min-w-[130px] overflow-hidden whitespace-normal',
         align: 'top',
       },
-      cell: ({ row }) =>
-        row.original.assignedAgentName ? (
-          <DataTableCopyableText
-            copyValue={row.original.assignedAgentName}
-            copyToastMessage="Employee copied"
-          >
-            <DataTableEmployeeCell label={row.original.assignedAgentName} />
-          </DataTableCopyableText>
-        ) : (
-          <DataTableEmptyValue />
-        ),
+      cell: ({ row }) => <OrderEmployeeTouchesCell row={row.original} />,
     },
     {
       id: 'summary',

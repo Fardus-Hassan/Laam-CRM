@@ -123,6 +123,26 @@ export const orderListItemSchema = z.object({
   courierShop: courierShopStatsSchema.optional(),
   /** Network lifetime To/Su/Fa + % — bottom row + bar. */
   courier: orderCourierStatsSchema.optional(),
+  /** Members who were assigned or did KPI work (list Employee column). */
+  employeeTouches: z
+    .array(
+      z.object({
+        userId: z.string().nullable().optional(),
+        name: z.string(),
+        roles: z.array(
+          z.enum([
+            'assignee',
+            'logistic',
+            'credit',
+            'actor',
+            'cross_sell',
+            'upsell',
+            'recovery',
+          ]),
+        ),
+      }),
+    )
+    .optional(),
 });
 
 export type OrderListItem = z.infer<typeof orderListItemSchema>;
@@ -265,7 +285,57 @@ export const orderDetailSchema = orderListItemSchema.extend({
     .object({
       crossSell: z.boolean().optional(),
       upsell: z.boolean().optional(),
+      originalAmount: z.number().optional(),
+      currentAmount: z.number().optional(),
     })
+    .optional(),
+  /** Customer-submit cart snapshot for live CS/US preview. */
+  inboundOriginalSnapshot: z
+    .object({
+      amount: z.number(),
+      lines: z.array(
+        z.object({
+          productId: z.string().nullable().optional(),
+          variantId: z.string().nullable().optional(),
+          sku: z.string().nullable().optional(),
+          quantity: z.number().optional(),
+          productName: z.string().optional(),
+        }),
+      ),
+    })
+    .nullable()
+    .optional(),
+  /** Actor-level KPI credits (CS then US by different members, etc.). */
+  incentiveEventCredits: z
+    .array(
+      z.object({
+        userId: z.string().nullable().optional(),
+        agentName: z.string(),
+        at: z.string(),
+        kind: z.enum(['order', 'cross_sell', 'upsell', 'recovery']),
+        teamId: z.string().nullable().optional(),
+      }),
+    )
+    .optional(),
+  /** Compact employee touches for list Employee column. */
+  employeeTouches: z
+    .array(
+      z.object({
+        userId: z.string().nullable().optional(),
+        name: z.string(),
+        roles: z.array(
+          z.enum([
+            'assignee',
+            'logistic',
+            'credit',
+            'actor',
+            'cross_sell',
+            'upsell',
+            'recovery',
+          ]),
+        ),
+      }),
+    )
     .optional(),
 });
 

@@ -658,6 +658,10 @@ model Order {
   inboundOriginalSnapshot Json?
   /// Derived incentive flags (cross_sell / upsell metadata).
   incentiveFlags     Json?
+  /// Actor-level KPI event credits (multi-member CS/US, recovery, etc.).
+  incentiveEventCredits Json?
+  /// Compact employee touch summary for list Employee column.
+  employeeTouches    Json?
   shippingArea       String
   shippingAddress    String?
   district           String?

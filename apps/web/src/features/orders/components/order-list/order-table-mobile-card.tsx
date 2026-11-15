@@ -17,8 +17,6 @@ import { toast } from 'sonner';
 import {
   DataTableCopyableText,
   DataTableCourierStats,
-  DataTableEmployeeCell,
-  DataTableEmptyValue,
   DataTableMoneySummary,
   DataTablePersonCell,
   DataTableProductList,
@@ -30,6 +28,7 @@ import { crmRowSerialNumber } from '@/components/data-table/use-crm-data-table';
 import { StatusBadge } from '@/components/dashboard/status-badge';
 import { FormPhoneInput } from '@/components/form/form-phone-input';
 import { Button } from '@/components/ui/button';
+import { OrderEmployeeTouchesCell } from '@/features/orders/components/order-list/order-employee-touches-cell';
 import { placeClickToCall } from '@/features/orders/lib/place-click-to-call';
 import {
   Tooltip,
@@ -337,16 +336,7 @@ export function OrderTableMobileCard({
         </LabeledSection>
 
         <LabeledSection title="Employee">
-          {row.assignedAgentName ? (
-            <DataTableCopyableText
-              copyValue={row.assignedAgentName}
-              copyToastMessage="Employee copied"
-            >
-              <DataTableEmployeeCell label={row.assignedAgentName} />
-            </DataTableCopyableText>
-          ) : (
-            <DataTableEmptyValue />
-          )}
+          <OrderEmployeeTouchesCell row={row} />
         </LabeledSection>
 
         <LabeledSection title="Address">

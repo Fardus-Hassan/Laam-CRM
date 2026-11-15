@@ -11,6 +11,7 @@ export * from './lib/dashboard.js';
 export * from './lib/dashboard-mocks/index.js';
 export * from './lib/tenant.js';
 export * from './lib/orders.js';
+export * from './lib/order-incentive-flags.js';
 export * from './lib/leads.js';
 export * from './lib/contacts.js';
 export * from './lib/companies.js';

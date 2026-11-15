@@ -726,8 +726,9 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
               id: 'settings-assignment-routing',
               title: 'Assignment routing',
               url: '/dashboard/settings/assignment-routing',
+              // Either permission is enough — editor need not belong to a pool team.
               permissions: ['settings.manage', 'orders.assign'],
-              permissionMatch: 'all',
+              permissionMatch: 'any',
             },
             {
               id: 'settings-sms',

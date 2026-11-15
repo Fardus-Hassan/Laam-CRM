@@ -72,6 +72,7 @@ type Draft = {
   maxAgentReturnRatioPct: string;
   channels: string[];
   recoveryFromStatuses: string[];
+  attributionMode: 'assignee' | 'actor';
 };
 
 function toDraft(plan?: IncentivePlan | null): Draft {
@@ -106,6 +107,7 @@ function toDraft(plan?: IncentivePlan | null): Draft {
         : String(plan.metricConfig.maxAgentReturnRatioPct),
     channels: plan?.metricConfig?.channels ?? [],
     recoveryFromStatuses: plan?.metricConfig?.recoveryFromStatuses ?? [],
+    attributionMode: plan?.metricConfig?.attributionMode === 'actor' ? 'actor' : 'assignee',
   };
 }
 
@@ -264,6 +266,11 @@ export function PlanFormDialog({
       ...(draft.metricType === 'channel_activity'
         ? { channels: draft.channels as IncentiveMetricConfig['channels'] }
         : {}),
+      ...(draft.metricType === 'order_count' ||
+      draft.metricType === 'cross_sell_count' ||
+      draft.metricType === 'recovery_count'
+        ? { attributionMode: draft.attributionMode }
+        : {}),
     };
     const payload: CreateIncentivePlanPayload = {
       name: draft.name.trim(),
@@ -350,6 +357,24 @@ export function PlanFormDialog({
           draft.metricType === 'cross_sell_count' ||
           draft.metricType === 'recovery_count' ? (
             <>
+              <FormField
+                label="KPI credit goes to"
+                hint="Assignee = order credit / assigned agent. Actor = member who did the work (CS then US can both score)."
+              >
+                <FormSearchSelect
+                  value={draft.attributionMode}
+                  onChange={(value) =>
+                    patch({
+                      attributionMode: value === 'actor' ? 'actor' : 'assignee',
+                    })
+                  }
+                  options={[
+                    { value: 'assignee', label: 'Assigned / order credit' },
+                    { value: 'actor', label: 'Who did the work' },
+                  ]}
+                  searchable={false}
+                />
+              </FormField>
               {draft.metricType !== 'recovery_count' ? (
                 <div className="grid gap-3 sm:grid-cols-2">
                   <FormField label="Entry daily target" hint="Optional first-warning threshold">
