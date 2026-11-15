@@ -15,7 +15,8 @@ import {
 } from '@/features/leads/data/mock-leads';
 import { mapLeadPrefillToOrderLineItems } from '@/features/leads/lib/lead-order-prefill';
 import { CreateOrderOtherSection } from '@/features/orders/components/create-order/create-order-other-section';
-import { CreateOrderAssignmentSection } from '@/features/orders/components/create-order/create-order-assignment-section';
+/** Hidden for now — default stays Me (creator). Re-enable import + section below when needed. */
+// import { CreateOrderAssignmentSection } from '@/features/orders/components/create-order/create-order-assignment-section';
 import { CreateOrderStepIndicator } from '@/features/orders/components/create-order/create-order-step-indicator';
 import {
   ORDER_PAGE_GAP,
@@ -291,9 +292,7 @@ export function CreateOrderPage() {
             <div id="create-order-customer" onBlur={handleMobileCheck} className="scroll-mt-24">
               <CustomerBlock mode="create" form={form} />
             </div>
-            <div id="create-order-assignment" className="scroll-mt-24">
-              <CreateOrderAssignmentSection form={form} />
-            </div>
+            {/* Sales assignment UI hidden — form still defaults to Me (creator). */}
             <div id="create-order-products" className="scroll-mt-24">
               <ProductPicker mode="create" form={form} />
             </div>
