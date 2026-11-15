@@ -53,11 +53,14 @@ function describe(pref: RosterPreference | null, data: MyRosterSelection) {
 export function MyRosterCard({
   canEditShift,
   canEditOffDays,
+  canEditBoard,
   onSaved,
   employeeId,
 }: {
   canEditShift: boolean;
   canEditOffDays: boolean;
+  /** Day-by-day month calendar on My roster (self-service field). */
+  canEditBoard?: boolean;
   onSaved: () => void;
   /** HR mode: edit this employee's pick; self-service limits don't apply. */
   employeeId?: string;
@@ -156,10 +159,10 @@ export function MyRosterCard({
         </CardTitle>
         <div className="flex gap-2">
           {byHr ? null : (
-            <Button type="button" size="sm" variant="ghost" asChild>
-              <Link href="/dashboard/hr/my-roster">
+            <Button type="button" size="sm" variant="outline" asChild>
+              <Link href="/dashboard/hr/my-roster" className="gap-1.5">
                 <CalendarDays className="size-3.5" />
-                My roster
+                {canEditBoard ? 'Paint my roster' : 'View my roster'}
               </Link>
             </Button>
           )}
@@ -275,7 +278,9 @@ export function MyRosterCard({
             <p className="text-xs text-muted-foreground">
               {byHr
                 ? 'Changes start tomorrow and show in the employee’s change history. Use the Roster page to override a specific day.'
-                : 'Changes start tomorrow. HR can still set a different shift for a specific day on the roster.'}
+                : canEditBoard
+                  ? 'Weekly pick starts tomorrow. For different shifts on different days, open My roster and paint the month calendar (today and future).'
+                  : 'Changes start tomorrow. HR can unlock day-by-day editing on My roster, or set specific days on the team roster board.'}
             </p>
           </>
         ) : (
@@ -291,6 +296,18 @@ export function MyRosterCard({
                   {next.shift} · Off: {next.off}
                 </p>
               </div>
+            ) : null}
+            {!byHr && canEditBoard ? (
+              <p className="text-xs text-muted-foreground sm:col-span-2">
+                HR opened day-by-day painting — use{' '}
+                <Link
+                  href="/dashboard/hr/my-roster"
+                  className="font-medium text-primary underline-offset-2 hover:underline"
+                >
+                  My roster
+                </Link>{' '}
+                to set shifts per day (today and future).
+              </p>
             ) : null}
           </div>
         )}

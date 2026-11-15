@@ -67,23 +67,27 @@ function formatYmd(ymd: string | null | undefined): string {
   return `${String(d).padStart(2, '0')}-${MONTHS[m - 1].slice(0, 3)}-${y}`;
 }
 
-/** "1 yr 3 mo" from joining date to the end of the pay period. */
+/** "0Y 9M 14D" from joining date to the end of the pay period. */
 export function jobDuration(joiningDate: string | null, asOf: string): string {
   if (!joiningDate || !/^\d{4}-\d{2}-\d{2}/.test(joiningDate) || joiningDate > asOf) {
     return '';
   }
   const [jy, jm, jd] = joiningDate.slice(0, 10).split('-').map(Number);
   const [ay, am, ad] = asOf.slice(0, 10).split('-').map(Number);
-  let months = (ay - jy) * 12 + (am - jm);
-  if (ad < jd) months -= 1;
-  if (months < 1) {
-    const days =
-      (Date.UTC(ay, am - 1, ad) - Date.UTC(jy, jm - 1, jd)) / 86_400_000 + 1;
-    return `${days} day${days === 1 ? '' : 's'}`;
+  let years = ay - jy;
+  let months = am - jm;
+  let days = ad - jd;
+  if (days < 0) {
+    months -= 1;
+    // Days in the month before `asOf` (JS Date day 0 = last day of previous month).
+    days += new Date(Date.UTC(ay, am - 1, 0)).getUTCDate();
   }
-  const years = Math.floor(months / 12);
-  const rest = months % 12;
-  return [years ? `${years} yr` : '', rest ? `${rest} mo` : ''].filter(Boolean).join(' ');
+  if (months < 0) {
+    years -= 1;
+    months += 12;
+  }
+  if (years < 0) return '';
+  return `${years}Y ${months}M ${days}D`;
 }
 
 function breakdownOf(line: PayrollLine): Record<string, unknown> {
@@ -145,7 +149,7 @@ function buildColumns(input: SalarySheetInput): Column[] {
       value: (l) => incentiveDetails(l).find((d) => d.teamName)?.teamName ?? l.department ?? '',
     },
     { group: 'employee', header: 'Joining Date', width: 13, format: 'text', value: (l) => formatYmd(emp(l)?.joiningDate) },
-    { group: 'employee', header: 'Job Duration', width: 13, format: 'text', value: (l) => jobDuration(emp(l)?.joiningDate ?? null, periodEnd) },
+    { group: 'employee', header: 'Job Duration', width: 14, format: 'text', value: (l) => jobDuration(emp(l)?.joiningDate ?? null, periodEnd) },
 
     { group: 'attendance', header: 'Working Days', width: 9, format: 'days', value: (l) => l.expectedWorkingDays },
     { group: 'attendance', header: 'Present', width: 9, format: 'days', value: (l) => num(breakdownOf(l).presentDays) },
@@ -316,15 +320,26 @@ export async function buildSalarySheetXlsx(input: SalarySheetInput): Promise<Buf
   lines.forEach((line, idx) => {
     const row = ws.getRow(headerRow + 1 + idx);
     cols.forEach((c, i) => {
-      const v = c.value(line, idx);
+      const raw = c.value(line, idx);
       const cell = row.getCell(i + 1);
-      cell.value = v === '' ? null : v;
+      // Blank empty/zero cells — never show "-" for missing data.
+      let v: string | number | null = raw === '' || raw == null ? null : raw;
+      if (typeof v === 'number' && v === 0 && (c.format === 'days' || c.format === 'money')) {
+        v = null;
+      }
+      cell.value = v;
       cell.border = BORDER;
       cell.font = { size: 9 };
-      if (c.format === 'money') cell.numFmt = '#,##0;[Red]-#,##0;-';
-      if (c.format === 'days') cell.numFmt = '0.##;-0.##;-';
+      if (c.format === 'money' && v != null) {
+        // Positive; negative red; zero section left empty (blank).
+        cell.numFmt = '#,##0;[Red]-#,##0;';
+      }
+      if (c.format === 'days' && v != null) {
+        // Whole numbers as "24" (no trailing dot); fractions only when needed.
+        cell.numFmt = Number.isInteger(v) ? '0' : '#0.##';
+      }
       if (c.format === 'text') cell.alignment = { vertical: 'middle' };
-      if (c.total && typeof v === 'number') totals[i] += v;
+      if (c.total && typeof raw === 'number') totals[i] += raw;
     });
   });
 
@@ -335,8 +350,9 @@ export async function buildSalarySheetXlsx(input: SalarySheetInput): Promise<Buf
   cols.forEach((c, i) => {
     const cell = totalRow.getCell(i + 1);
     if (c.total) {
-      cell.value = Math.round(totals[i] * 100) / 100;
-      cell.numFmt = '#,##0;[Red]-#,##0;-';
+      const sum = Math.round(totals[i] * 100) / 100;
+      cell.value = sum === 0 ? null : sum;
+      if (sum !== 0) cell.numFmt = '#,##0;[Red]-#,##0;';
     }
     cell.font = { bold: true, size: 9 };
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F2F2' } };

@@ -1,4 +1,5 @@
 import type {
+  BulkUpsertMyRosterDayPayload,
   BulkUpsertRosterAssignmentsPayload,
   CopyRosterWeekPayload,
   CreateShiftTemplatePayload,
@@ -9,6 +10,7 @@ import type {
   RosterTodayCoverage,
   ShiftTemplate,
   UpdateShiftTemplatePayload,
+  UpsertMyRosterDayPayload,
   UpsertRosterAssignmentPayload,
 } from '@laam/types';
 
@@ -98,5 +100,22 @@ export const rosterApi = {
   myAssignments: (from: string, to: string) =>
     apiRequest<RosterAssignment[]>(
       `${base}/me/assignments?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+    ),
+  myActiveTemplates: () =>
+    apiRequest<ShiftTemplate[]>(`${base}/me/templates`),
+  upsertMyDay: (payload: UpsertMyRosterDayPayload) =>
+    apiRequest<RosterAssignment>(`${base}/me/assignments`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  bulkUpsertMyDays: (payload: BulkUpsertMyRosterDayPayload) =>
+    apiRequest<{ upserted: number }>(`${base}/me/assignments/bulk`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteMyDay: (date: string) =>
+    apiRequest<{ deleted: boolean }>(
+      `${base}/me/assignments/${encodeURIComponent(date)}`,
+      { method: 'DELETE' },
     ),
 };

@@ -1,10 +1,12 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import type {
+  BulkUpsertMyRosterDayPayload,
   BulkUpsertRosterAssignmentsPayload,
   CopyRosterWeekPayload,
   CreateShiftTemplatePayload,
@@ -14,6 +16,7 @@ import type {
   RosterOnDutyItem,
   ShiftTemplate,
   UpdateShiftTemplatePayload,
+  UpsertMyRosterDayPayload,
   UpsertRosterAssignmentPayload,
 } from '@laam/types';
 import { isOvernightShift } from '@laam/types';
@@ -79,6 +82,7 @@ type AssignmentRow = {
   startTime: string | null;
   endTime: string | null;
   note: string | null;
+  source: string;
   createdAt: Date;
   updatedAt: Date;
   employee: {
@@ -171,7 +175,7 @@ export class RosterService {
       effectiveStartTime: hours.start,
       effectiveEndTime: hours.end,
       note: row.note,
-      source: 'hr',
+      source: row.source === 'employee' ? 'employee' : 'hr',
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
@@ -504,6 +508,7 @@ export class RosterService {
       create: {
         organizationId,
         ...data,
+        source: 'hr',
       },
       update: {
         shiftTemplateId: data.shiftTemplateId,
@@ -511,10 +516,145 @@ export class RosterService {
         startTime: data.startTime,
         endTime: data.endTime,
         note: data.note,
+        source: 'hr',
       },
       include: this.assignmentInclude,
     });
     return this.mapAssignment(row as AssignmentRow);
+  }
+
+  private todayYmd(): string {
+    return formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
+  }
+
+  private assertFutureAssignmentDate(date: string): void {
+    const today = this.todayYmd();
+    if (date < today) {
+      throw new BadRequestException(
+        'Past days are locked — attendance has already been recorded',
+      );
+    }
+  }
+
+  private async assertOwnAssignmentEditable(
+    organizationId: string,
+    employeeId: string,
+    date: string,
+  ): Promise<void> {
+    const existing = await this.prisma.rosterAssignment.findFirst({
+      where: { organizationId, employeeId, date },
+      select: { source: true },
+    });
+    if (existing && existing.source !== 'employee') {
+      throw new ForbiddenException(
+        'HR set this day on the roster board — ask HR to change it',
+      );
+    }
+  }
+
+  private async normalizeMyDayInput(
+    organizationId: string,
+    payload: UpsertMyRosterDayPayload,
+  ): Promise<{
+    date: string;
+    shiftTemplateId: string | null;
+    isOff: boolean;
+  }> {
+    this.assertFutureAssignmentDate(payload.date);
+    const isOff = payload.isOff === true;
+    let shiftTemplateId: string | null = null;
+    if (!isOff) {
+      shiftTemplateId = payload.shiftTemplateId?.trim() ?? null;
+      if (!shiftTemplateId) {
+        throw new BadRequestException('Pick a shift or mark the day off');
+      }
+      await this.assertTemplate(organizationId, shiftTemplateId);
+    }
+    return { date: payload.date, shiftTemplateId, isOff };
+  }
+
+  async listActiveTemplates(organizationId: string): Promise<ShiftTemplate[]> {
+    const rows = await this.prisma.shiftTemplate.findMany({
+      where: { organizationId, isActive: true },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+    });
+    return rows.map((r) => this.mapTemplate(r));
+  }
+
+  async upsertMyDayAssignment(
+    organizationId: string,
+    employeeId: string,
+    payload: UpsertMyRosterDayPayload,
+  ): Promise<RosterAssignment> {
+    const data = await this.normalizeMyDayInput(organizationId, payload);
+    await this.assertOwnAssignmentEditable(
+      organizationId,
+      employeeId,
+      data.date,
+    );
+    const row = await this.prisma.rosterAssignment.upsert({
+      where: {
+        organizationId_employeeId_date: {
+          organizationId,
+          employeeId,
+          date: data.date,
+        },
+      },
+      create: {
+        organizationId,
+        employeeId,
+        date: data.date,
+        shiftTemplateId: data.shiftTemplateId,
+        isOff: data.isOff,
+        startTime: null,
+        endTime: null,
+        note: null,
+        source: 'employee',
+      },
+      update: {
+        shiftTemplateId: data.shiftTemplateId,
+        isOff: data.isOff,
+        startTime: null,
+        endTime: null,
+        note: null,
+        source: 'employee',
+      },
+      include: this.assignmentInclude,
+    });
+    return this.mapAssignment(row as AssignmentRow);
+  }
+
+  async bulkUpsertMyDayAssignments(
+    organizationId: string,
+    employeeId: string,
+    payload: BulkUpsertMyRosterDayPayload,
+  ): Promise<{ upserted: number }> {
+    let upserted = 0;
+    for (const item of payload.items) {
+      await this.upsertMyDayAssignment(organizationId, employeeId, item);
+      upserted += 1;
+    }
+    return { upserted };
+  }
+
+  async deleteMyDayAssignment(
+    organizationId: string,
+    employeeId: string,
+    date: string,
+  ): Promise<{ deleted: boolean }> {
+    this.assertFutureAssignmentDate(date);
+    const existing = await this.prisma.rosterAssignment.findFirst({
+      where: { organizationId, employeeId, date },
+      select: { id: true, source: true },
+    });
+    if (!existing) return { deleted: false };
+    if (existing.source !== 'employee') {
+      throw new ForbiddenException(
+        'HR set this day on the roster board — ask HR to clear it',
+      );
+    }
+    await this.prisma.rosterAssignment.delete({ where: { id: existing.id } });
+    return { deleted: true };
   }
 
   async bulkUpsert(
@@ -964,6 +1104,7 @@ export class RosterService {
           startTime: row.startTime,
           endTime: row.endTime,
           note: row.note,
+          source: 'hr',
         },
         update: {
           shiftTemplateId: row.shiftTemplateId,
@@ -971,6 +1112,7 @@ export class RosterService {
           startTime: row.startTime,
           endTime: row.endTime,
           note: row.note,
+          source: 'hr',
         },
       });
       copied += 1;

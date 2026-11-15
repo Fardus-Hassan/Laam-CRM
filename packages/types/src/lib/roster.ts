@@ -176,6 +176,79 @@ export type UpsertRosterAssignmentPayload = z.infer<
   typeof upsertRosterAssignmentPayloadSchema
 >;
 
+/** Employee self-service: one calendar day (shift template or off only). */
+export const upsertMyRosterDayPayloadSchema = z
+  .object({
+    date: ymd,
+    shiftTemplateId: z.string().min(1).optional().nullable(),
+    isOff: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    const isOff = v.isOff === true;
+    if (isOff) {
+      if (v.shiftTemplateId) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Day off cannot include a shift template',
+          path: ['shiftTemplateId'],
+        });
+      }
+      return;
+    }
+    if (!v.shiftTemplateId?.trim()) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Pick a shift or mark the day off',
+        path: ['shiftTemplateId'],
+      });
+    }
+  });
+export type UpsertMyRosterDayPayload = z.infer<
+  typeof upsertMyRosterDayPayloadSchema
+>;
+
+export const bulkUpsertMyRosterDayPayloadSchema = z
+  .object({
+    items: z
+      .array(
+        z
+          .object({
+            date: ymd,
+            shiftTemplateId: z.string().min(1).optional().nullable(),
+            isOff: z.boolean().optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(93),
+  })
+  .superRefine((payload, ctx) => {
+    payload.items.forEach((item, i) => {
+      const isOff = item.isOff === true;
+      if (isOff) {
+        if (item.shiftTemplateId) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'Day off cannot include a shift template',
+            path: ['items', i, 'shiftTemplateId'],
+          });
+        }
+        return;
+      }
+      if (!item.shiftTemplateId?.trim()) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Pick a shift or mark the day off',
+          path: ['items', i, 'shiftTemplateId'],
+        });
+      }
+    });
+  });
+export type BulkUpsertMyRosterDayPayload = z.infer<
+  typeof bulkUpsertMyRosterDayPayloadSchema
+>;
+
 export const bulkUpsertRosterAssignmentsPayloadSchema = z
   .object({
     items: z.array(assignmentBodyBase).min(1).max(500),

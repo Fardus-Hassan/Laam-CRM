@@ -7,6 +7,7 @@ import type {
   SelfServiceFieldModes,
 } from '@laam/types';
 import {
+  SELF_SERVICE_BANK_FIELDS,
   SELF_SERVICE_FIELD_LABELS,
   SELF_SERVICE_FIELD_RISKS,
   SELF_SERVICE_JOB_FIELDS,
@@ -223,18 +224,30 @@ export function SelfServiceSettingsCard({ canEdit }: { canEdit: boolean }) {
                 [
                   ['Personal details', SELF_SERVICE_PERSONAL_FIELDS],
                   ['Job & payroll — sensitive, locked until you open them', SELF_SERVICE_JOB_FIELDS],
-                  ['Roster — own shift and weekly off days (start the next day)', SELF_SERVICE_ROSTER_FIELDS],
+                  [
+                    'Bank / payment — salary sheet uses account number only',
+                    SELF_SERVICE_BANK_FIELDS,
+                  ],
+                  [
+                    'Roster — shift preference, weekly offs, and day-by-day board paint',
+                    SELF_SERVICE_ROSTER_FIELDS,
+                  ],
                 ] as const
               ).map(([heading, fields]) => (
                 <React.Fragment key={heading}>
                   <div className="flex items-center gap-1.5 border-b bg-muted/20 px-3 py-1.5 text-[11px] font-medium text-muted-foreground">
-                    {fields === SELF_SERVICE_JOB_FIELDS ? <Lock className="size-3" /> : null}
+                    {fields === SELF_SERVICE_JOB_FIELDS ||
+                    fields === SELF_SERVICE_BANK_FIELDS ? (
+                      <Lock className="size-3" />
+                    ) : null}
                     {heading}
                   </div>
                   {fields.map((field) => {
                     const risk = SELF_SERVICE_FIELD_RISKS[field];
                     const opened =
-                      modes[field] !== 'locked' && fields === SELF_SERVICE_JOB_FIELDS;
+                      modes[field] !== 'locked' &&
+                      (fields === SELF_SERVICE_JOB_FIELDS ||
+                        fields === SELF_SERVICE_BANK_FIELDS);
                     return (
                       <div
                         key={field}

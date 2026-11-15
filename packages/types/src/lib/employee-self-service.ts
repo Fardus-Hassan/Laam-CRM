@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
-import { employeeGenderSchema, employmentTypeSchema } from './attendance.js';
+import {
+  employeeGenderSchema,
+  employmentTypeSchema,
+  salaryPaymentMethodSchema,
+} from './attendance.js';
 
 /** Personal fields — safe to open for employees. */
 export const SELF_SERVICE_PERSONAL_FIELDS = [
@@ -29,23 +33,46 @@ export const SELF_SERVICE_JOB_FIELDS = [
   'salary',
 ] as const;
 
-/** Employee picks their own roster shift and weekly off days (applies from tomorrow). */
-export const SELF_SERVICE_ROSTER_FIELDS = ['rosterShift', 'offDays'] as const;
+/** Employee picks shift/off days (tomorrow+) and paints their own day-by-day roster board. */
+export const SELF_SERVICE_ROSTER_FIELDS = [
+  'rosterShift',
+  'offDays',
+  'rosterBoard',
+] as const;
+
+/**
+ * Salary payout details on My profile.
+ * Full details are stored; salary sheet uses account number only.
+ */
+export const SELF_SERVICE_BANK_FIELDS = [
+  'paymentMethod',
+  'bankName',
+  'bankBranch',
+  'bankRoutingNumber',
+  'bankAccount',
+] as const;
 
 /** Every profile field HR can open for self-service. */
 export const SELF_SERVICE_PROFILE_FIELDS = [
   ...SELF_SERVICE_PERSONAL_FIELDS,
   ...SELF_SERVICE_JOB_FIELDS,
+  ...SELF_SERVICE_BANK_FIELDS,
   ...SELF_SERVICE_ROSTER_FIELDS,
 ] as const;
 export const selfServiceProfileFieldSchema = z.enum(SELF_SERVICE_PROFILE_FIELDS);
 export type SelfServiceProfileField = z.infer<typeof selfServiceProfileFieldSchema>;
 
 /** Fields that can appear in change history (shift = employee hours, now HR only). */
-export const profileChangeFieldSchema = z.enum([...SELF_SERVICE_PROFILE_FIELDS, 'shift']);
+export const profileChangeFieldSchema = z.enum([
+  ...SELF_SERVICE_PROFILE_FIELDS.filter((f) => f !== 'rosterBoard'),
+  'shift',
+]);
 export type ProfileChangeField = z.infer<typeof profileChangeFieldSchema>;
 
-export const SELF_SERVICE_FIELD_LABELS: Record<ProfileChangeField, string> = {
+export const SELF_SERVICE_FIELD_LABELS: Record<
+  SelfServiceProfileField | 'shift',
+  string
+> = {
   phone: 'Phone',
   address: 'Address',
   emergencyContactName: 'Emergency contact name',
@@ -66,8 +93,14 @@ export const SELF_SERVICE_FIELD_LABELS: Record<ProfileChangeField, string> = {
   manager: 'Line manager',
   shift: 'Shift hours',
   salary: 'Gross salary',
+  paymentMethod: 'Payment method',
+  bankName: 'Bank name',
+  bankBranch: 'Bank branch',
+  bankRoutingNumber: 'Routing number',
+  bankAccount: 'Account / wallet number',
   rosterShift: 'Roster shift',
   offDays: 'Weekly off days',
+  rosterBoard: 'Day-by-day roster board',
 };
 
 /** What can go wrong when HR lets employees edit a job field themselves. */
@@ -82,8 +115,15 @@ export const SELF_SERVICE_FIELD_RISKS: Partial<Record<SelfServiceProfileField, s
   devicePin: 'Attendance machine ID — a wrong PIN moves punches to someone else.',
   manager: 'Changes who approves their leave.',
   salary: 'Employee sets their own gross salary. Works only when the salary structure is on.',
+  paymentMethod: 'How salary is paid (bank / bKash / Nagad / Rocket / cash).',
+  bankName: 'Shown on HR profile; salary sheet uses account number only.',
+  bankBranch: 'Shown on HR profile; salary sheet uses account number only.',
+  bankRoutingNumber: 'BEFTN 9-digit routing number for bank transfers.',
+  bankAccount: 'Goes on the salary sheet Bank Account column (account / wallet number only).',
   rosterShift: 'Pick from your roster shifts. Applies from the next day; HR roster entries still win.',
   offDays: 'Replaces the office weekend for this employee. Applies from the next day.',
+  rosterBoard:
+    'Paint your own month calendar (today and future). HR-painted days still win until HR clears them.',
 };
 
 /** locked = read-only · direct = employee edits and it saves immediately */
@@ -113,8 +153,14 @@ export const DEFAULT_SELF_SERVICE_FIELD_MODES: Record<
   devicePin: 'locked',
   manager: 'locked',
   salary: 'locked',
+  paymentMethod: 'locked',
+  bankName: 'locked',
+  bankBranch: 'locked',
+  bankRoutingNumber: 'locked',
+  bankAccount: 'locked',
   rosterShift: 'direct',
   offDays: 'direct',
+  rosterBoard: 'locked',
 };
 
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
@@ -225,7 +271,13 @@ export function dateOfBirthError(value: string, today: string = todayInDhaka()):
  */
 type TextInputField = Exclude<
   SelfServiceProfileField,
-  'photo' | 'gender' | 'employmentType' | 'rosterShift' | 'offDays'
+  | 'photo'
+  | 'gender'
+  | 'employmentType'
+  | 'paymentMethod'
+  | 'rosterShift'
+  | 'offDays'
+  | 'rosterBoard'
 >;
 
 export function selfServiceFieldError(
@@ -265,6 +317,16 @@ export function selfServiceFieldError(
     case 'devicePin':
       if (v.length > 40) return 'Device PIN is too long (max 40)';
       return /^[A-Za-z0-9_-]+$/.test(v) ? null : 'Device PIN: letters and digits only';
+    case 'bankName':
+    case 'bankBranch':
+      return v.length > 80 ? 'Too long (max 80)' : null;
+    case 'bankRoutingNumber':
+      return /^\d{9}$/.test(v) ? null : 'Routing number must be 9 digits';
+    case 'bankAccount':
+      if (v.length > 40) return 'Account number is too long (max 40)';
+      return /^[0-9A-Za-z\- ]+$/.test(v)
+        ? null
+        : 'Account number: digits, letters, dashes only';
     default:
       return null;
   }
@@ -392,6 +454,11 @@ export const updateMyProfilePayloadSchema = z
       .positive('Gross salary must be more than 0')
       .max(10_000_000)
       .optional(),
+    paymentMethod: salaryPaymentMethodSchema.nullable().optional(),
+    bankName: checkedText('bankName', 80),
+    bankBranch: checkedText('bankBranch', 80),
+    bankRoutingNumber: checkedText('bankRoutingNumber', 20),
+    bankAccount: checkedText('bankAccount', 40),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -401,6 +468,13 @@ export const updateMyProfilePayloadSchema = z
         message: 'Last working date must be on or after joining date',
         path: ['lastWorkingDate'],
       });
+    }
+    const method = v.paymentMethod;
+    if (method === 'bank' && v.bankRoutingNumber) {
+      const err = selfServiceFieldError('bankRoutingNumber', v.bankRoutingNumber);
+      if (err) {
+        ctx.addIssue({ code: 'custom', message: err, path: ['bankRoutingNumber'] });
+      }
     }
   });
 export type UpdateMyProfilePayload = z.input<typeof updateMyProfilePayloadSchema>;

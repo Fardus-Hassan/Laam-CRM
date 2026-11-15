@@ -71,8 +71,9 @@ describe('pay items', () => {
 
 describe('salary sheet', () => {
   it('works out job duration as of period end', () => {
-    expect(jobDuration('2025-07-26', '2026-10-25')).toBe('1 yr 2 mo');
-    expect(jobDuration('2026-10-20', '2026-10-25')).toBe('6 days');
+    expect(jobDuration('2025-07-26', '2026-10-25')).toBe('1Y 2M 29D');
+    expect(jobDuration('2026-01-01', '2026-10-15')).toBe('0Y 9M 14D');
+    expect(jobDuration('2026-10-20', '2026-10-25')).toBe('0Y 0M 5D');
     expect(jobDuration(null, '2026-10-25')).toBe('');
   });
 
