@@ -14,6 +14,8 @@ import {
   CalendarDays,
   Copy,
   Eraser,
+  Eye,
+  EyeOff,
   Moon,
   Paintbrush,
   Pencil,
@@ -155,6 +157,7 @@ export function HrRosterPage() {
   const [savingEdit, setSavingEdit] = React.useState(false);
   const [inUseTarget, setInUseTarget] = React.useState<ShiftTemplate | null>(null);
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
+  const [showHiddenShifts, setShowHiddenShifts] = React.useState(false);
   const { confirm, confirmDialog } = useConfirmDialog();
 
   const { from, to } = monthRange(yearMonth);
@@ -302,12 +305,12 @@ export function HrRosterPage() {
         const kept = saved.pickedByEmployees ?? 0;
         toast.success(
           kept > 0
-            ? `${t.name} deactivated — ${kept} employee${kept === 1 ? '' : 's'} who picked it keep it until they change`
-            : `${t.name} deactivated`,
+            ? `${t.name} hidden — already-used days stay; ${kept} employee pick${kept === 1 ? '' : 's'} keep it until they change`
+            : `${t.name} hidden — won’t appear for new assignments`,
         );
       } else {
         await rosterApi.updateTemplate(t.id, { isActive: true });
-        toast.success(`${t.name} restored`);
+        toast.success(`${t.name} unhidden`);
       }
       await refresh();
     } catch (err) {
@@ -380,6 +383,8 @@ export function HrRosterPage() {
   }
 
   const activeTemplates = templates.filter((t) => t.isActive);
+  const hiddenTemplates = templates.filter((t) => !t.isActive);
+  const visibleTemplates = showHiddenShifts ? templates : activeTemplates;
 
   return (
     <PageShell
@@ -890,15 +895,53 @@ export function HrRosterPage() {
         {tab === 'shifts' ? (
           <div className="grid gap-3 lg:grid-cols-[1fr_320px]">
             <Card className={ORDER_CARD_CLASS}>
-              <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-                <CardTitle className="text-base">Shift templates</CardTitle>
+              <CardHeader
+                className={cn(
+                  ORDER_SECTION_HEADER_CLASS,
+                  'flex flex-row flex-wrap items-center justify-between gap-2 space-y-0',
+                )}
+              >
+                <div>
+                  <CardTitle className="text-base">Shift templates</CardTitle>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Hide = stop new use; past roster days keep the shift.
+                  </p>
+                </div>
+                {hiddenTemplates.length > 0 ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5"
+                    onClick={() => setShowHiddenShifts((v) => !v)}
+                  >
+                    {showHiddenShifts ? (
+                      <EyeOff className="size-3.5" />
+                    ) : (
+                      <Eye className="size-3.5" />
+                    )}
+                    {showHiddenShifts
+                      ? 'Hide hidden'
+                      : `Show hidden (${hiddenTemplates.length})`}
+                  </Button>
+                ) : null}
               </CardHeader>
               <CardContent className={ORDER_SECTION_BODY_CLASS}>
+                {visibleTemplates.length === 0 ? (
+                  <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">
+                    {hiddenTemplates.length > 0
+                      ? 'All shifts are hidden. Click “Show hidden” to unhide one.'
+                      : 'No shift templates yet.'}
+                  </p>
+                ) : (
                 <ul className="divide-y rounded-lg border">
-                  {templates.map((t) => (
+                  {visibleTemplates.map((t) => (
                     <li
                       key={t.id}
-                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+                      className={cn(
+                        'flex flex-wrap items-center justify-between gap-2 px-3 py-2.5',
+                        !t.isActive && 'opacity-70',
+                      )}
                     >
                       <div className="flex items-center gap-2">
                         <span
@@ -916,7 +959,7 @@ export function HrRosterPage() {
                             {formatHmAmPm(t.startTime)} –{' '}
                             {formatHmAmPm(t.endTime)}
                             {t.isOvernight ? ' · overnight' : ''}
-                            {!t.isActive ? ' · inactive' : ''}
+                            {!t.isActive ? ' · hidden' : ''}
                             {(t.usedInRosterDays ?? 0) + (t.usedInEmployeePrefs ?? 0) > 0
                               ? ` · in use`
                               : ''}
@@ -939,9 +982,20 @@ export function HrRosterPage() {
                             type="button"
                             size="sm"
                             variant="outline"
+                            className="gap-1"
                             onClick={() => void toggleTemplateActive(t)}
                           >
-                            {t.isActive ? 'Deactivate' : 'Restore'}
+                            {t.isActive ? (
+                              <>
+                                <EyeOff className="size-3.5" />
+                                Hide
+                              </>
+                            ) : (
+                              <>
+                                <Eye className="size-3.5" />
+                                Unhide
+                              </>
+                            )}
                           </Button>
                           <Button
                             type="button"
@@ -959,6 +1013,7 @@ export function HrRosterPage() {
                     </li>
                   ))}
                 </ul>
+                )}
               </CardContent>
             </Card>
 
@@ -1192,12 +1247,12 @@ export function HrRosterPage() {
           </ul>
           <p className="text-sm text-muted-foreground">
             Replace it with another shift everywhere first, then delete. If you
-            only want to stop using it, deactivate it instead.
+            only want to stop new use, hide it instead — past days stay as-is.
           </p>
           {inUseTarget?.usedOnPastDays ? (
             <p className="text-xs text-muted-foreground">
-              Past days use this shift for attendance history, so
-              deactivating is usually the right choice.
+              Past days use this shift for attendance history, so hiding is
+              usually the right choice.
             </p>
           ) : null}
           <DialogFooter>
@@ -1205,13 +1260,15 @@ export function HrRosterPage() {
               <Button
                 type="button"
                 variant="outline"
+                className="gap-1.5"
                 onClick={() => {
                   const t = inUseTarget;
                   setInUseTarget(null);
                   if (t) void toggleTemplateActive(t);
                 }}
               >
-                Deactivate instead
+                <EyeOff className="size-3.5" />
+                Hide instead
               </Button>
             ) : null}
             <Button type="button" onClick={() => setInUseTarget(null)}>
