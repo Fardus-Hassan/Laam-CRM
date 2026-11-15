@@ -29,10 +29,14 @@ import type {
   PaymentStatus,
 } from '@laam/types';
 import {
+  deriveInboundIncentiveFlags as deriveInboundIncentiveFlagsShared,
   INCOMPLETE_ORDER_STATUS,
   incompleteReasonSchema,
   orgStatusRoutingRuleSchema,
   UNASSIGNED_EMPLOYEE_FILTER,
+  type IncentiveEventCredit,
+  type OrderEmployeeTouch,
+  type OrderIncentiveFlags,
 } from '@laam/types';
 
 import {
@@ -991,67 +995,84 @@ export class OrdersService {
       unitPrice: number;
     }>;
     nextAmount: number;
-  }): { crossSell: boolean; upsell: boolean } | null {
-    const source = (input.source || '').toLowerCase();
-    if (source !== 'website' && source !== 'ecommerce') return null;
-    const snap = input.snapshot as
-      | {
-          amount?: number;
-          lines?: Array<{
-            productId?: string | null;
-            variantId?: string | null;
-            sku?: string | null;
-            quantity?: number;
-          }>;
-        }
-      | null
-      | undefined;
-    if (!snap?.lines?.length || !Number.isFinite(snap.amount ?? NaN))
-      return null;
+  }): OrderIncentiveFlags | null {
+    return deriveInboundIncentiveFlagsShared(input);
+  }
 
-    const originalAmount = Number(snap.amount ?? 0);
-    if (!(input.nextAmount > originalAmount)) {
-      return { crossSell: false, upsell: false };
+  private readIncentiveEventCredits(
+    existing: unknown,
+  ): IncentiveEventCredit[] | null {
+    if (!Array.isArray(existing)) return null;
+    return existing as IncentiveEventCredit[];
+  }
+
+  private appendIncentiveEventCredits(
+    existing: unknown,
+    credits: IncentiveEventCredit[],
+  ): IncentiveEventCredit[] {
+    const prev = this.readIncentiveEventCredits(existing) ?? [];
+    const next = [...prev];
+    for (const credit of credits) {
+      const already = next.some(
+        (row) =>
+          row.kind === credit.kind &&
+          ((credit.userId && row.userId === credit.userId) ||
+            (!credit.userId &&
+              row.agentName.trim().toLowerCase() ===
+                credit.agentName.trim().toLowerCase())),
+      );
+      if (!already) next.push(credit);
     }
+    return next;
+  }
 
-    const normalizeKey = (line: {
-      productId?: string | null;
-      variantId?: string | null;
-      sku?: string | null;
-    }) => {
-      if (line.variantId) return `v:${line.variantId}`;
-      if (line.productId) return `p:${line.productId}`;
-      const sku = line.sku?.trim().toLowerCase();
-      return sku ? `s:${sku}` : '';
+  private buildEmployeeTouches(input: {
+    assignedUserId?: string | null;
+    assignedAgentName?: string | null;
+    logisticAssignedUserId?: string | null;
+    logisticAssignedAgentName?: string | null;
+    orderCreditUserId?: string | null;
+    orderCreditAgentName?: string | null;
+    eventCredits?: IncentiveEventCredit[] | null;
+  }): OrderEmployeeTouch[] {
+    const byKey = new Map<string, OrderEmployeeTouch>();
+    const upsert = (
+      userId: string | null | undefined,
+      name: string | null | undefined,
+      role: OrderEmployeeTouch['roles'][number],
+    ) => {
+      const trimmed = name?.trim();
+      if (!trimmed && !userId) return;
+      const key = userId?.trim() || `n:${trimmed!.toLowerCase()}`;
+      const current = byKey.get(key) ?? {
+        userId: userId?.trim() || null,
+        name: trimmed || 'Member',
+        roles: [],
+      };
+      if (!current.roles.includes(role)) current.roles.push(role);
+      if (trimmed) current.name = trimmed;
+      byKey.set(key, current);
     };
 
-    const originalMap = new Map<string, number>();
-    for (const line of snap.lines) {
-      const key = normalizeKey(line);
-      if (!key) continue;
-      originalMap.set(
-        key,
-        (originalMap.get(key) ?? 0) + Math.max(0, Number(line.quantity ?? 0)),
-      );
+    upsert(input.assignedUserId, input.assignedAgentName, 'assignee');
+    upsert(
+      input.logisticAssignedUserId,
+      input.logisticAssignedAgentName,
+      'logistic',
+    );
+    upsert(input.orderCreditUserId, input.orderCreditAgentName, 'credit');
+    for (const credit of input.eventCredits ?? []) {
+      const role =
+        credit.kind === 'cross_sell'
+          ? 'cross_sell'
+          : credit.kind === 'upsell'
+            ? 'upsell'
+            : credit.kind === 'recovery'
+              ? 'recovery'
+              : 'actor';
+      upsert(credit.userId, credit.agentName, role);
     }
-    const nextMap = new Map<string, number>();
-    for (const line of input.nextLines) {
-      const key = normalizeKey(line);
-      if (!key) continue;
-      nextMap.set(
-        key,
-        (nextMap.get(key) ?? 0) + Math.max(0, Number(line.quantity ?? 0)),
-      );
-    }
-
-    let crossSell = false;
-    let upsell = false;
-    for (const [key, qty] of nextMap.entries()) {
-      const originalQty = originalMap.get(key) ?? 0;
-      if (originalQty === 0 && qty > 0) crossSell = true;
-      if (qty > originalQty) upsell = true;
-    }
-    return { crossSell, upsell };
+    return [...byKey.values()];
   }
 
   async ensureFormOptions(organizationId: string): Promise<void> {
@@ -3756,6 +3777,89 @@ export class OrdersService {
       statusRouted = await this.statusRoutingPick(organizationId, status);
     }
 
+    const willSnapshotOrderCredit =
+      (await this.shouldSnapshotOrderCredit(organizationId, status)) &&
+      !existing.orderCreditedAt;
+    // Recovery event credit = rescued from incomplete / hold / cancel — not a
+    // normal pending→confirmed sale (that is order_count only).
+    const recoveryFromStatuses = new Set([
+      'hold',
+      'hold_followup',
+      'incomplete',
+      'pending_incomplete',
+      'cancelled',
+      'canceled',
+    ]);
+    const willCreditRecovery =
+      !customerSubmitted &&
+      Boolean(actor.userId?.trim()) &&
+      recoveryFromStatuses.has(prev.trim().toLowerCase()) &&
+      (await this.shouldSnapshotOrderCredit(organizationId, status));
+    const statusEventCredits: IncentiveEventCredit[] = [];
+    if (
+      !customerSubmitted &&
+      actor.userId?.trim() &&
+      (willSnapshotOrderCredit || willCreditRecovery)
+    ) {
+      const actorUser = await this.prisma.user.findFirst({
+        where: { id: actor.userId, organizationId },
+        select: { teamId: true },
+      });
+      const teamId = actorUser?.teamId ?? null;
+      const at = new Date().toISOString();
+      const agentName = actor.name?.trim() || 'Member';
+      if (willSnapshotOrderCredit) {
+        statusEventCredits.push({
+          userId: actor.userId,
+          agentName,
+          at,
+          kind: 'order',
+          teamId,
+        });
+      }
+      if (willCreditRecovery) {
+        statusEventCredits.push({
+          userId: actor.userId,
+          agentName,
+          at,
+          kind: 'recovery',
+          teamId,
+        });
+      }
+    }
+    const nextStatusEventCredits =
+      statusEventCredits.length > 0
+        ? this.appendIncentiveEventCredits(
+            (existing as { incentiveEventCredits?: unknown })
+              .incentiveEventCredits,
+            statusEventCredits,
+          )
+        : null;
+    const nextStatusEmployeeTouches = this.buildEmployeeTouches({
+      assignedUserId: statusRouted?.userId ?? existing.assignedUserId,
+      assignedAgentName:
+        statusRouted?.userName ?? existing.assignedAgentName,
+      logisticAssignedUserId: (
+        existing as { logisticAssignedUserId?: string | null }
+      ).logisticAssignedUserId,
+      logisticAssignedAgentName: (
+        existing as { logisticAssignedAgentName?: string | null }
+      ).logisticAssignedAgentName,
+      orderCreditUserId: willSnapshotOrderCredit
+        ? (statusRouted?.userId ?? existing.assignedUserId ?? null)
+        : (existing as { orderCreditUserId?: string | null }).orderCreditUserId,
+      orderCreditAgentName: willSnapshotOrderCredit
+        ? (statusRouted?.userName ?? existing.assignedAgentName ?? null)
+        : (existing as { orderCreditAgentName?: string | null })
+            .orderCreditAgentName,
+      eventCredits:
+        nextStatusEventCredits ??
+        this.readIncentiveEventCredits(
+          (existing as { incentiveEventCredits?: unknown })
+            .incentiveEventCredits,
+        ),
+    });
+
     const updated = await this.prisma.$transaction(async (tx) => {
       if (shouldCut && cutWarehouseId) {
         await this.inventory.applyOrderStockDeltas(
@@ -3842,8 +3946,7 @@ export class OrdersService {
                 assignedAgentName: statusRouted.userName,
               }
             : {}),
-          ...((await this.shouldSnapshotOrderCredit(organizationId, status)) &&
-          !existing.orderCreditedAt
+          ...(willSnapshotOrderCredit
             ? {
                 orderCreditUserId:
                   statusRouted?.userId ?? existing.assignedUserId ?? null,
@@ -3852,6 +3955,10 @@ export class OrdersService {
                 orderCreditedAt: new Date(),
               }
             : {}),
+          ...(nextStatusEventCredits
+            ? { incentiveEventCredits: nextStatusEventCredits }
+            : {}),
+          employeeTouches: nextStatusEmployeeTouches,
           stockDeductedAt: shouldCut
             ? new Date()
             : shouldRestock
@@ -4782,6 +4889,47 @@ export class OrdersService {
           })
         : undefined;
 
+    const prevFlags = (existing as { incentiveFlags?: OrderIncentiveFlags | null })
+      .incentiveFlags;
+    const eventCreditAdds: IncentiveEventCredit[] = [];
+    const isStaffForCredits = Boolean(actor.userId?.trim());
+    if (isStaffForCredits && nextIncentiveFlags) {
+      const at = new Date().toISOString();
+      const actorUser = actor.userId
+        ? await this.prisma.user.findFirst({
+            where: { id: actor.userId, organizationId },
+            select: { teamId: true },
+          })
+        : null;
+      const teamId = actorUser?.teamId ?? null;
+      if (nextIncentiveFlags.crossSell && !prevFlags?.crossSell) {
+        eventCreditAdds.push({
+          userId: actor.userId ?? null,
+          agentName: actor.name?.trim() || 'Member',
+          at,
+          kind: 'cross_sell',
+          teamId,
+        });
+      }
+      if (nextIncentiveFlags.upsell && !prevFlags?.upsell) {
+        eventCreditAdds.push({
+          userId: actor.userId ?? null,
+          agentName: actor.name?.trim() || 'Member',
+          at,
+          kind: 'upsell',
+          teamId,
+        });
+      }
+    }
+    const nextEventCredits =
+      eventCreditAdds.length > 0
+        ? this.appendIncentiveEventCredits(
+            (existing as { incentiveEventCredits?: unknown })
+              .incentiveEventCredits,
+            eventCreditAdds,
+          )
+        : undefined;
+
     const activityCreates: Array<{
       organizationId: string;
       type: string;
@@ -5261,6 +5409,37 @@ export class OrdersService {
               : nextIncentiveFlags === null
                 ? Prisma.DbNull
                 : nextIncentiveFlags,
+          ...(nextEventCredits
+            ? { incentiveEventCredits: nextEventCredits }
+            : {}),
+          employeeTouches: this.buildEmployeeTouches({
+            assignedUserId:
+              input.assignedUserId !== undefined
+                ? input.assignedUserId
+                : existing.assignedUserId,
+            assignedAgentName:
+              input.assignedAgentName !== undefined
+                ? input.assignedAgentName
+                : existing.assignedAgentName,
+            logisticAssignedUserId: (
+              existing as { logisticAssignedUserId?: string | null }
+            ).logisticAssignedUserId,
+            logisticAssignedAgentName: (
+              existing as { logisticAssignedAgentName?: string | null }
+            ).logisticAssignedAgentName,
+            orderCreditUserId: (
+              existing as { orderCreditUserId?: string | null }
+            ).orderCreditUserId,
+            orderCreditAgentName: (
+              existing as { orderCreditAgentName?: string | null }
+            ).orderCreditAgentName,
+            eventCredits:
+              nextEventCredits ??
+              this.readIncentiveEventCredits(
+                (existing as { incentiveEventCredits?: unknown })
+                  .incentiveEventCredits,
+              ),
+          }),
           pathaoCity:
             input.pathaoCity !== undefined
               ? input.pathaoCity.trim() || null
@@ -6734,6 +6913,32 @@ export class OrdersService {
         if (opened) return 'opened' as const;
         return undefined;
       })(),
+      employeeTouches: (() => {
+        const raw = (row as { employeeTouches?: unknown }).employeeTouches;
+        if (Array.isArray(raw) && raw.length) {
+          return raw as OrderEmployeeTouch[];
+        }
+        return this.buildEmployeeTouches({
+          assignedUserId: (row as { assignedUserId?: string | null })
+            .assignedUserId,
+          assignedAgentName: row.assignedAgentName,
+          logisticAssignedUserId: (
+            row as { logisticAssignedUserId?: string | null }
+          ).logisticAssignedUserId,
+          logisticAssignedAgentName: (
+            row as { logisticAssignedAgentName?: string | null }
+          ).logisticAssignedAgentName,
+          orderCreditUserId: (
+            row as { orderCreditUserId?: string | null }
+          ).orderCreditUserId,
+          orderCreditAgentName: (
+            row as { orderCreditAgentName?: string | null }
+          ).orderCreditAgentName,
+          eventCredits: this.readIncentiveEventCredits(
+            (row as { incentiveEventCredits?: unknown }).incentiveEventCredits,
+          ),
+        });
+      })(),
       courierSubmitFailed: Boolean(
         (row as { courierSubmitFailedAt?: Date | null })
           .courierSubmitFailedAt ||
@@ -6953,14 +7158,77 @@ export class OrdersService {
         ).orderCreditedAt?.toISOString() || undefined,
       incentiveFlags: (() => {
         const raw = (row as { incentiveFlags?: unknown }).incentiveFlags as
-          | { crossSell?: boolean; upsell?: boolean }
+          | OrderIncentiveFlags
           | null
           | undefined;
         if (!raw) return undefined;
         return {
           crossSell: Boolean(raw.crossSell),
           upsell: Boolean(raw.upsell),
+          originalAmount:
+            typeof raw.originalAmount === 'number'
+              ? raw.originalAmount
+              : undefined,
+          currentAmount:
+            typeof raw.currentAmount === 'number'
+              ? raw.currentAmount
+              : undefined,
         };
+      })(),
+      inboundOriginalSnapshot: (() => {
+        const snap = (row as { inboundOriginalSnapshot?: unknown })
+          .inboundOriginalSnapshot;
+        if (!snap || typeof snap !== 'object') return undefined;
+        const s = snap as {
+          amount?: number;
+          lines?: Array<Record<string, unknown>>;
+        };
+        if (!Array.isArray(s.lines) || !Number.isFinite(s.amount ?? NaN)) {
+          return undefined;
+        }
+        return {
+          amount: Number(s.amount),
+          lines: s.lines.map((l) => ({
+            productId: (l.productId as string | null | undefined) ?? null,
+            variantId: (l.variantId as string | null | undefined) ?? null,
+            sku: (l.sku as string | null | undefined) ?? null,
+            quantity: Number(l.quantity ?? 0),
+            productName: (l.productName as string | undefined) || undefined,
+          })),
+        };
+      })(),
+      incentiveEventCredits: (() => {
+        const raw = (row as { incentiveEventCredits?: unknown })
+          .incentiveEventCredits;
+        return Array.isArray(raw)
+          ? (raw as IncentiveEventCredit[])
+          : undefined;
+      })(),
+      employeeTouches: (() => {
+        const raw = (row as { employeeTouches?: unknown }).employeeTouches;
+        if (Array.isArray(raw) && raw.length) {
+          return raw as OrderEmployeeTouch[];
+        }
+        return this.buildEmployeeTouches({
+          assignedUserId: (row as { assignedUserId?: string | null })
+            .assignedUserId,
+          assignedAgentName: row.assignedAgentName,
+          logisticAssignedUserId: (
+            row as { logisticAssignedUserId?: string | null }
+          ).logisticAssignedUserId,
+          logisticAssignedAgentName: (
+            row as { logisticAssignedAgentName?: string | null }
+          ).logisticAssignedAgentName,
+          orderCreditUserId: (
+            row as { orderCreditUserId?: string | null }
+          ).orderCreditUserId,
+          orderCreditAgentName: (
+            row as { orderCreditAgentName?: string | null }
+          ).orderCreditAgentName,
+          eventCredits: this.readIncentiveEventCredits(
+            (row as { incentiveEventCredits?: unknown }).incentiveEventCredits,
+          ),
+        });
       })(),
       lineItems: row.lineItems.map((l) => ({
         id: l.id,

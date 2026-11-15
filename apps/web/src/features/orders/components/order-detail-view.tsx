@@ -30,6 +30,7 @@ import { OrderReturnItemsButton } from '@/features/orders/components/shared/orde
 import { OrderStatusDialog } from '@/features/orders/components/shared/order-status-dialog';
 import { OrderTimeline } from '@/features/orders/components/shared/order-timeline';
 import { PrintPreviewDialog } from '@/features/orders/components/shared/print-preview-dialog';
+import { OrderIncentiveLiveBanner } from '@/features/orders/components/shared/order-incentive-live-banner';
 import { ProductPicker } from '@/features/orders/components/shared/product-picker';
 import { ordersApi } from '@/features/orders/api/orders-api';
 import { useCreateOrderForm } from '@/features/orders/hooks/use-create-order-form';
@@ -346,6 +347,7 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
               </div>
               )}
               <ProductPicker mode="create" form={form} />
+              <OrderIncentiveLiveBanner order={order} form={form} />
             </div>
             <div id="order-detail-other" className="scroll-mt-24">
               <CreateOrderOtherSection

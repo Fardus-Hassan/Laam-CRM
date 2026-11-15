@@ -45,6 +45,13 @@ export const incentiveMetricConfigSchema = z.object({
    * reaches includeStatuses (recovery_count). Defaults applied in calc.
    */
   recoveryFromStatuses: z.array(z.string()).optional(),
+  /**
+   * Who gets KPI for order_count / cross_sell_count / recovery_count:
+   * - assignee = order credit / assigned agent (default)
+   * - actor = member who performed the action (supports multi-actor CS then US)
+   * Ignored for return_ratio (always logistic assign).
+   */
+  attributionMode: z.enum(['assignee', 'actor']).optional(),
 });
 export type IncentiveMetricConfig = z.infer<typeof incentiveMetricConfigSchema>;
 

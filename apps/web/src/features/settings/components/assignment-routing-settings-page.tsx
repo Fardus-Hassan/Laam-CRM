@@ -149,33 +149,49 @@ function RoutingRuleCard({
     });
   }, [employeeCodeByUserId, memberQuery, poolMembers]);
 
-  const memberOptions = React.useMemo(
-    () =>
-      (value.teamIds.length > 0 ? poolMembers : users)
-        .filter((user) => !value.disabledUserIds.includes(user.id))
-        .map((user) => {
-          const code = employeeCodeByUserId.get(user.id);
-          return {
-            value: user.id,
-            label: [user.name, code, user.email].filter(Boolean).join(' · '),
-          };
-        }),
-    [
-      employeeCodeByUserId,
-      poolMembers,
-      users,
-      value.disabledUserIds,
-      value.teamIds.length,
-    ],
-  );
+  // Specific member = any active org user (no need to be on a selected team).
+  // Auto-split assignee list stays limited to the team pool (minus disabled).
+  const memberOptions = React.useMemo(() => {
+    const source =
+      value.mode === 'specific_member'
+        ? users.filter((u) => u.status === 'active')
+        : value.teamIds.length > 0
+          ? poolMembers
+          : users;
+    return source
+      .filter((user) => !value.disabledUserIds.includes(user.id))
+      .map((user) => {
+        const code = employeeCodeByUserId.get(user.id);
+        return {
+          value: user.id,
+          label: [user.name, code, user.email].filter(Boolean).join(' · '),
+        };
+      });
+  }, [
+    employeeCodeByUserId,
+    poolMembers,
+    users,
+    value.disabledUserIds,
+    value.mode,
+    value.teamIds.length,
+  ]);
 
   function setTeamIds(nextTeamIds: string[]) {
     const nextMembers = usersInTeams(users, teams, nextTeamIds);
     const disabledUserIds = pruneDisabled(value.disabledUserIds, nextMembers);
+    // Keep specific-member pick even if they are outside the new team pool.
     const assigneeStillValid =
-      value.assigneeUserId &&
-      nextMembers.some((m) => m.id === value.assigneeUserId) &&
-      !disabledUserIds.includes(value.assigneeUserId);
+      value.mode === 'specific_member'
+        ? Boolean(
+            value.assigneeUserId &&
+              !disabledUserIds.includes(value.assigneeUserId) &&
+              users.some((u) => u.id === value.assigneeUserId),
+          )
+        : Boolean(
+            value.assigneeUserId &&
+              nextMembers.some((m) => m.id === value.assigneeUserId) &&
+              !disabledUserIds.includes(value.assigneeUserId),
+          );
     onChange({
       ...value,
       teamIds: nextTeamIds,
@@ -312,13 +328,18 @@ function RoutingRuleCard({
           </FormField>
         ) : null}
         {value.mode === 'specific_member' ? (
-          <FormField label="Default member">
+          <FormField
+            label="Default member"
+            hint="Any active org member — they do not need to be on the team pool above."
+          >
             <FormSearchSelect
               portal
               value={value.assigneeUserId}
               onChange={(assigneeUserId) => onChange({ ...value, assigneeUserId })}
               options={memberOptions}
-              placeholder={memberOptions.length ? 'Search member' : 'No members on'}
+              placeholder={
+                memberOptions.length ? 'Search any member' : 'No active members'
+              }
             />
           </FormField>
         ) : null}
@@ -532,7 +553,7 @@ export function AssignmentRoutingSettingsPage() {
   return (
     <PageShell
       title="Assignment routing"
-      description="Default sales assignment for website ingest and logistic assignment at courier booking."
+      description="Default sales assignment for website ingest and logistic assignment at courier booking. Anyone with Settings manage or Orders assign can edit — they do not need to be on a pool team."
       breadcrumbs={[
         { label: 'Settings', href: '/dashboard/settings' },
         { label: 'Assignment routing' },
@@ -631,7 +652,7 @@ export function AssignmentRoutingSettingsPage() {
               ))
             )}
           </div>
-          <Can permission={['settings.manage', 'orders.assign']}>
+          <Can permission={['settings.manage', 'orders.assign']} match="any">
             <Button type="button" onClick={() => void handleSave()} disabled={saving}>
               <Save className="size-4" />
               {saving ? 'Saving…' : 'Save routing'}
