@@ -334,6 +334,7 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
               />
             </div>
             <div id="order-detail-products" className="scroll-mt-24 space-y-2">
+              <OrderIncentiveLiveBanner order={order} form={form} />
               {courierLocked ? null : (
               <div className="flex justify-end">
                 <OrderReturnItemsButton
@@ -347,7 +348,6 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
               </div>
               )}
               <ProductPicker mode="create" form={form} />
-              <OrderIncentiveLiveBanner order={order} form={form} />
             </div>
             <div id="order-detail-other" className="scroll-mt-24">
               <CreateOrderOtherSection

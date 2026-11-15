@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-/** Line key for comparing original inbound cart vs current cart. */
+/** Exact line key (variant-aware) — used for inventory / line identity. */
 export function orderLineMatchKey(line: {
   productId?: string | null;
   variantId?: string | null;
@@ -8,6 +8,22 @@ export function orderLineMatchKey(line: {
 }): string {
   if (line.variantId) return `v:${line.variantId}`;
   if (line.productId) return `p:${line.productId}`;
+  const sku = line.sku?.trim().toLowerCase();
+  return sku ? `s:${sku}` : '';
+}
+
+/**
+ * Product-level key for CS/US detection.
+ * Same product, different variant (500gm → 1kg) counts as ONE product = upsell,
+ * not cross-sell.
+ */
+export function orderProductMatchKey(line: {
+  productId?: string | null;
+  variantId?: string | null;
+  sku?: string | null;
+}): string {
+  if (line.productId) return `p:${line.productId}`;
+  if (line.variantId) return `v:${line.variantId}`;
   const sku = line.sku?.trim().toLowerCase();
   return sku ? `s:${sku}` : '';
 }
@@ -53,8 +69,9 @@ export type DeriveIncentiveFlagsInput = {
 };
 
 /**
- * Cross-sell = new product/variant vs customer-submit snapshot.
- * Upsell = same product qty increased (not a brand-new line).
+ * Cross-sell = brand-new productId vs customer-submit snapshot.
+ * Upsell = same product qty up, OR same product switched to a higher-value
+ * variant (variant change alone is NOT cross-sell).
  * Only when current amount > original amount (website/ecommerce).
  */
 export function deriveInboundIncentiveFlags(
@@ -76,28 +93,56 @@ export function deriveInboundIncentiveFlags(
     };
   }
 
-  const originalMap = new Map<string, number>();
+  const originalQtyByProduct = new Map<string, number>();
+  const originalVariantsByProduct = new Map<string, Set<string>>();
   for (const line of snap.lines) {
-    const key = orderLineMatchKey(line);
+    const key = orderProductMatchKey(line);
     if (!key) continue;
-    originalMap.set(
-      key,
-      (originalMap.get(key) ?? 0) + Math.max(0, Number(line.quantity ?? 0)),
-    );
+    const qty = Math.max(0, Number(line.quantity ?? 0));
+    originalQtyByProduct.set(key, (originalQtyByProduct.get(key) ?? 0) + qty);
+    const variants = originalVariantsByProduct.get(key) ?? new Set<string>();
+    const variantKey = line.variantId?.trim() || orderLineMatchKey(line);
+    if (variantKey) variants.add(variantKey);
+    originalVariantsByProduct.set(key, variants);
+  }
+
+  const nextQtyByProduct = new Map<string, number>();
+  const nextVariantsByProduct = new Map<string, Set<string>>();
+  for (const line of input.nextLines) {
+    const key = orderProductMatchKey(line);
+    if (!key) continue;
+    const qty = Math.max(0, Number(line.quantity ?? 0));
+    nextQtyByProduct.set(key, (nextQtyByProduct.get(key) ?? 0) + qty);
+    const variants = nextVariantsByProduct.get(key) ?? new Set<string>();
+    const variantKey = line.variantId?.trim() || orderLineMatchKey(line);
+    if (variantKey) variants.add(variantKey);
+    nextVariantsByProduct.set(key, variants);
   }
 
   let crossSell = false;
   let upsell = false;
-  for (const line of input.nextLines) {
-    const key = orderLineMatchKey(line);
-    if (!key) continue;
-    const qty = Math.max(0, Number(line.quantity ?? 0));
-    const originalQty = originalMap.get(key) ?? 0;
+  for (const [key, qty] of nextQtyByProduct) {
+    const originalQty = originalQtyByProduct.get(key) ?? 0;
     if (originalQty === 0 && qty > 0) {
       crossSell = true;
       continue;
     }
-    if (originalQty > 0 && qty > originalQty) {
+    if (qty > originalQty) {
+      upsell = true;
+      continue;
+    }
+    // Same product qty, but different variant(s) while order amount rose
+    // (e.g. 500gm → 1kg) = upsell, not cross-sell.
+    const originalVariants = originalVariantsByProduct.get(key) ?? new Set();
+    const nextVariants = nextVariantsByProduct.get(key) ?? new Set();
+    let variantChanged = false;
+    for (const variant of nextVariants) {
+      if (!originalVariants.has(variant)) {
+        variantChanged = true;
+        break;
+      }
+    }
+    if (variantChanged || nextVariants.size !== originalVariants.size) {
       upsell = true;
     }
   }
