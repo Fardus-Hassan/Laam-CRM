@@ -748,7 +748,7 @@ export class OrdersController {
   })
   formOptions(@CurrentUser() user: AuthUserPayload) {
     this.orders.requireOrg(user.organizationId);
-    return this.orders.getFormOptions(user.organizationId!);
+    return this.orders.getFormOptions(user.organizationId!, user.userId);
   }
 
   @Get('meta/status-counts')

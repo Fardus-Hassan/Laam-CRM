@@ -363,7 +363,8 @@ export const LAAM_INCENTIVE_SEED = {
         name: 'Relationship surveys',
         slug: 'relationship-surveys',
         metricType: 'survey_count',
-        description: 'Count verified survey completions logged for the month.',
+        description:
+          'Count Survey Completed order tags (plus optional Ops survey log) for the month.',
         slabs: [
           { label: 'Entry', monthlyTarget: 200, incentiveBdt: 1000 },
           { label: 'Good', monthlyTarget: 350, incentiveBdt: 2500 },

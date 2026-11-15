@@ -84,7 +84,7 @@ type IncentiveEventCreditRow = {
   userId?: string | null;
   agentName: string;
   at: string;
-  kind: 'order' | 'cross_sell' | 'upsell' | 'recovery';
+  kind: 'order' | 'cross_sell' | 'upsell' | 'recovery' | 'survey';
   teamId?: string | null;
   teamName?: string | null;
 };
@@ -1899,7 +1899,8 @@ export class IncentiveService {
         kind !== 'order' &&
         kind !== 'cross_sell' &&
         kind !== 'upsell' &&
-        kind !== 'recovery'
+        kind !== 'recovery' &&
+        kind !== 'survey'
       ) {
         continue;
       }
@@ -1970,13 +1971,21 @@ export class IncentiveService {
     order: IncentiveOrderRow,
     assignment?: { userId?: string | null; agentName: string },
   ): Date {
-    if (assignment && (metricType === 'order_count' || metricType === 'cross_sell_count' || metricType === 'recovery_count')) {
+    if (
+      assignment &&
+      (metricType === 'order_count' ||
+        metricType === 'cross_sell_count' ||
+        metricType === 'recovery_count' ||
+        metricType === 'survey_count')
+    ) {
       const kinds: Array<IncentiveEventCreditRow['kind']> =
         metricType === 'order_count'
           ? ['order']
           : metricType === 'cross_sell_count'
             ? ['cross_sell', 'upsell']
-            : ['recovery'];
+            : metricType === 'survey_count'
+              ? ['survey']
+              : ['recovery'];
       const match = this.parseEventCredits(order.incentiveEventCredits).find(
         (credit) =>
           kinds.includes(credit.kind) &&
@@ -2060,6 +2069,7 @@ export class IncentiveService {
       'cross_sell_count',
       'return_ratio',
       'recovery_count',
+      'survey_count',
     ]);
     const points: IncentiveDailyPoint[] = [];
     for (const assignment of assignments) {
@@ -2145,7 +2155,11 @@ export class IncentiveService {
     }
 
     if (metricType === 'survey_count') {
-      actualValue = surveyCount;
+      const taggedSurveys = orders.filter((o) =>
+        this.matchesEventCredit(assignment, o, ['survey']),
+      ).length;
+      // Ops manual log still allowed; tag-based Survey Completed credits add on top.
+      actualValue = taggedSurveys + surveyCount;
     } else if (metricType === 'channel_activity') {
       const configuredChannels = config.channels?.length
         ? new Set(config.channels)

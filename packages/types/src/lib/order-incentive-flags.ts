@@ -166,12 +166,22 @@ export function describeIncentivePreview(
   return 'none';
 }
 
+/**
+ * Order tag that Relationship survey structure members can set.
+ * Setting this tag writes a `survey` event credit for KPI.
+ */
+export const SURVEY_COMPLETED_ORDER_TAG = 'Survey Completed';
+
+export function isSurveyCompletedOrderTag(tag?: string | null): boolean {
+  return (tag ?? '').trim().toLowerCase() === SURVEY_COMPLETED_ORDER_TAG.toLowerCase();
+}
+
 /** Event-level KPI credits (actor attribution). */
 export const incentiveEventCreditSchema = z.object({
   userId: z.string().nullable().optional(),
   agentName: z.string(),
   at: z.string(),
-  kind: z.enum(['order', 'cross_sell', 'upsell', 'recovery']),
+  kind: z.enum(['order', 'cross_sell', 'upsell', 'recovery', 'survey']),
   /** Org Team at credit time (survives later team leave/join). */
   teamId: z.string().nullable().optional(),
   teamName: z.string().nullable().optional(),
@@ -184,7 +194,16 @@ export const orderEmployeeTouchSchema = z.object({
   userId: z.string().nullable().optional(),
   name: z.string(),
   roles: z.array(
-    z.enum(['assignee', 'logistic', 'credit', 'actor', 'cross_sell', 'upsell', 'recovery']),
+    z.enum([
+      'assignee',
+      'logistic',
+      'credit',
+      'actor',
+      'cross_sell',
+      'upsell',
+      'recovery',
+      'survey',
+    ]),
   ),
   /** Best-known org team for this person on the order. */
   teamId: z.string().nullable().optional(),

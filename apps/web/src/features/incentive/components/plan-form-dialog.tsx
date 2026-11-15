@@ -32,8 +32,6 @@ const CORE_METRICS: Array<{ value: IncentiveMetricType; label: string }> = [
   { value: 'return_ratio', label: 'Return ratio %' },
   { value: 'recovery_count', label: 'Recovery count' },
   { value: 'survey_count', label: 'Survey count' },
-  { value: 'channel_activity', label: 'Channel activity' },
-  { value: 'manual', label: 'Manual' },
 ];
 
 type SlabDraft = {

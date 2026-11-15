@@ -237,10 +237,17 @@ export function OrderExtrasCard({
     value: t.value,
     label: t.label,
   }));
-  const orderTagOptions = (options?.orderTags ?? []).map((t) => ({
-    value: t.value,
-    label: t.label,
-  }));
+  const orderTagOptions = React.useMemo(() => {
+    const base = (options?.orderTags ?? []).map((t) => ({
+      value: t.value,
+      label: t.label,
+    }));
+    const current = draft.orderTag.trim();
+    if (current && !base.some((t) => t.value === current)) {
+      return [...base, { value: current, label: current }];
+    }
+    return base;
+  }, [options?.orderTags, draft.orderTag]);
 
   function patchDraft(partial: Partial<Draft>) {
     setDraft((prev) => ({ ...prev, ...partial }));

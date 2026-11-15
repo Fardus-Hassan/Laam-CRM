@@ -44,7 +44,6 @@ import { incentiveApi } from '@/features/incentive/api/incentive-api';
 import { FormSearchSelect } from '@/components/form/form-search-select';
 import { AssignmentFormDialog } from '@/features/incentive/components/assignment-form-dialog';
 import { PlanFormDialog } from '@/features/incentive/components/plan-form-dialog';
-import { IncentiveOpsPanel } from '@/features/incentive/components/incentive-ops-panel';
 import { SalaryFormDialog } from '@/features/incentive/components/salary-form-dialog';
 import {
   ORDER_CARD_CLASS,
@@ -94,7 +93,7 @@ function formatMetricValue(metricType: IncentiveMetricType, value: number) {
   return metricType === 'return_ratio' ? `${value}%` : String(value);
 }
 
-type HubTab = 'teams' | 'structure' | 'performance' | 'ops';
+type HubTab = 'teams' | 'structure' | 'performance';
 type PeriodMode = 'month' | 'range';
 
 const FILTER_METRICS: Array<{ value: IncentiveMetricType; label: string }> = [
@@ -103,9 +102,12 @@ const FILTER_METRICS: Array<{ value: IncentiveMetricType; label: string }> = [
   { value: 'return_ratio', label: 'Return ratio %' },
   { value: 'recovery_count', label: 'Recovery count' },
   { value: 'survey_count', label: 'Survey count' },
-  { value: 'channel_activity', label: 'Channel activity' },
-  { value: 'manual', label: 'Manual' },
 ];
+
+function parseHubTab(raw: string | undefined, fallback: HubTab): HubTab {
+  if (raw === 'teams' || raw === 'structure' || raw === 'performance') return raw;
+  return fallback;
+}
 
 export function IncentiveHubPage() {
   const { confirm, confirmDialog } = useConfirmDialog();
@@ -129,7 +131,7 @@ export function IncentiveHubPage() {
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
   const [tab, setTab] = React.useState<HubTab>(
-    (queryParam(searchParams, 'tab', defaultTab) as HubTab) || defaultTab,
+    parseHubTab(queryParam(searchParams, 'tab', defaultTab), defaultTab),
   );
   const [selectedTeamId, setSelectedTeamId] = React.useState(queryParam(searchParams, 'team'));
   const [selectedMemberId, setSelectedMemberId] = React.useState(
@@ -154,7 +156,7 @@ export function IncentiveHubPage() {
       setPeriodMode(next.mode === 'range' ? 'range' : 'month');
       setDateFrom(next.from || '');
       setDateTo(next.to || '');
-      setTab((next.tab || defaultTab) as HubTab);
+      setTab(parseHubTab(next.tab, defaultTab));
       setSelectedTeamId(next.team || '');
       setSelectedMemberId(next.member || '');
       setSelectedMetric((next.metric || '') as IncentiveMetricType | '');
@@ -374,7 +376,6 @@ export function IncentiveHubPage() {
                       ['teams', 'Teams'],
                       ['structure', 'Structure'],
                       ['performance', 'Performance'],
-                      ['ops', 'Ops & payroll'],
                     ] as const)
                   : ([
                       ['teams', 'My team'],
@@ -1057,15 +1058,6 @@ export function IncentiveHubPage() {
           </div>
         ) : null}
 
-        {tab === 'ops' && canManage ? (
-          <IncentiveOpsPanel
-            yearMonth={yearMonth}
-            onYearMonthChange={setYearMonth}
-            assignments={data?.assignments ?? []}
-            canManage={canManage}
-            onChanged={load}
-          />
-        ) : null}
       </div>
 
       <AssignmentFormDialog

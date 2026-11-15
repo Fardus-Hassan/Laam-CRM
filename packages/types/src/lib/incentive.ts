@@ -6,7 +6,7 @@ export const incentiveMetricTypeSchema = z.enum([
   'cross_sell_count',
   'return_ratio',
   'recovery_count',
-  /** Relationship surveys — auto from survey logs. */
+  /** Relationship surveys — Survey Completed order tag + optional Ops log. */
   'survey_count',
   /** Night-shift channel activity (call / FB / messenger / WA). */
   'channel_activity',
