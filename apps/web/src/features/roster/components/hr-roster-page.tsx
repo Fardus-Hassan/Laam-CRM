@@ -215,7 +215,11 @@ export function HrRosterPage() {
       toast.message('Pick a paint tool (shift / off / clear) first');
       return;
     }
-    if (paintMode === 'clear' && current?.source === 'employee') {
+    if (
+      paintMode === 'clear' &&
+      current?.source === 'employee' &&
+      current.id.startsWith('pref:')
+    ) {
       toast.message(
         "This is the employee's own pick from My profile. Paint a shift or Off to override this day.",
       );

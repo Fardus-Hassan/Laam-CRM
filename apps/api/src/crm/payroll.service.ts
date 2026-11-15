@@ -65,7 +65,6 @@ import {
   roundMoney,
   type SalaryStructureRule,
 } from './payroll-line-calc.util';
-import { formatSalaryAccount } from './employee-salary-account.util';
 import { describeChanges, PayrollActivityService } from './payroll-activity.service';
 import { buildBankAdviceXlsx } from './payroll-bank-file.util';
 import { PayrollLoanService } from './payroll-loan.service';
@@ -3046,7 +3045,8 @@ export class PayrollService {
           {
             designation: e.designation,
             joiningDate: e.joiningDate,
-            bankAccount: formatSalaryAccount(e) || null,
+            // Salary sheet Bank Account column = account / wallet number only.
+            bankAccount: e.bankAccount?.trim() || null,
           },
         ]),
       ),

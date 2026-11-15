@@ -7,6 +7,7 @@ import type {
   EmployeeGender,
   EmployeeProfileChangeRequest,
   EmployeeSelfServiceSettings,
+  SalaryPaymentMethod,
   SelfServiceMeOptions,
   SelfServiceProfileField,
   UpdateMyProfilePayload,
@@ -14,12 +15,15 @@ import type {
 import {
   NID_FORMAT_HINT,
   PHONE_FORMAT_HINT,
+  SALARY_PAYMENT_METHOD_LABEL,
+  SELF_SERVICE_BANK_FIELDS,
   SELF_SERVICE_FIELD_LABELS,
   SELF_SERVICE_JOB_FIELDS,
   selfServiceFieldError,
 } from '@laam/types';
 import {
   Briefcase,
+  Building2,
   CalendarDays,
   Camera,
   Hash,
@@ -134,6 +138,33 @@ type JobDraft = {
   grossSalary: string;
 };
 type JobErrors = Partial<Record<keyof JobDraft, string>>;
+
+type BankDraft = {
+  paymentMethod: string;
+  bankName: string;
+  bankBranch: string;
+  bankRoutingNumber: string;
+  bankAccount: string;
+};
+type BankField = keyof BankDraft;
+type BankErrors = Partial<Record<BankField, string>>;
+
+const PAYMENT_OPTIONS: Array<{ value: SalaryPaymentMethod | ''; label: string }> = [
+  { value: '', label: 'Not set' },
+  ...(Object.entries(SALARY_PAYMENT_METHOD_LABEL) as Array<
+    [SalaryPaymentMethod, string]
+  >).map(([value, label]) => ({ value, label })),
+];
+
+function toBankDraft(employee: AttendanceEmployee | null): BankDraft {
+  return {
+    paymentMethod: employee?.paymentMethod ?? '',
+    bankName: employee?.bankName ?? '',
+    bankBranch: employee?.bankBranch ?? '',
+    bankRoutingNumber: employee?.bankRoutingNumber ?? '',
+    bankAccount: employee?.bankAccount ?? '',
+  };
+}
 
 function toJobDraft(
   employee: AttendanceEmployee | null,
@@ -286,6 +317,8 @@ export function MyProfilePage() {
   );
   const [job, setJob] = React.useState<JobDraft>(() => toJobDraft(null, null));
   const [jobErrors, setJobErrors] = React.useState<JobErrors>({});
+  const [bank, setBank] = React.useState<BankDraft>(() => toBankDraft(null));
+  const [bankErrors, setBankErrors] = React.useState<BankErrors>({});
   const [loading, setLoading] = React.useState(true);
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState<Draft>(() => toDraft(null));
@@ -316,6 +349,7 @@ export function MyProfilePage() {
       ]);
       setEmployee(profileRes.employee);
       setDraft(toDraft(profileRes.employee));
+      setBank(toBankDraft(profileRes.employee));
       setSettings(meRes.settings);
       setRequests(meRes.requests);
       setOptions(meRes.options);
@@ -347,12 +381,55 @@ export function MyProfilePage() {
   const anyJobEditable = SELF_SERVICE_JOB_FIELDS.some((f) =>
     f === 'salary' ? salaryEditable : canEditField(f),
   );
-  const anyEditable = TEXT_FIELDS.some(canEditField) || anyJobEditable;
+  const anyBankEditable = SELF_SERVICE_BANK_FIELDS.some((f) => canEditField(f));
+  const anyEditable =
+    TEXT_FIELDS.some(canEditField) || anyJobEditable || anyBankEditable;
   const notice = windowNotice(settings, today);
+  const needsBankFields =
+    bank.paymentMethod === 'bank' ||
+    bank.paymentMethod === '' ||
+    !bank.paymentMethod;
+  const needsWalletField =
+    bank.paymentMethod === 'bkash' ||
+    bank.paymentMethod === 'nagad' ||
+    bank.paymentMethod === 'rocket';
 
   function patchJob(key: keyof JobDraft, value: string) {
     setJob((j) => ({ ...j, [key]: value }));
     if (jobErrors[key]) setJobErrors((e) => ({ ...e, [key]: undefined }));
+  }
+
+  function patchBank(key: BankField, value: string) {
+    setBank((b) => ({ ...b, [key]: value }));
+    if (bankErrors[key]) setBankErrors((e) => ({ ...e, [key]: undefined }));
+  }
+
+  function buildBankPayload(): {
+    payload: UpdateMyProfilePayload;
+    errors: BankErrors;
+  } {
+    const original = toBankDraft(employee);
+    const payload: UpdateMyProfilePayload = {};
+    const errs: BankErrors = {};
+    const changed = (k: BankField) => bank[k].trim() !== original[k].trim();
+
+    if (canEditField('paymentMethod') && changed('paymentMethod')) {
+      payload.paymentMethod = (bank.paymentMethod ||
+        null) as UpdateMyProfilePayload['paymentMethod'];
+    }
+    for (const field of [
+      'bankName',
+      'bankBranch',
+      'bankRoutingNumber',
+      'bankAccount',
+    ] as const) {
+      if (!canEditField(field) || !changed(field)) continue;
+      const v = bank[field].trim();
+      const err = v ? selfServiceFieldError(field, v) : null;
+      if (err) errs[field] = err;
+      else payload[field] = v || null;
+    }
+    return { payload, errors: errs };
   }
 
   /** Changed, unlocked job fields → payload, or errors keyed by input. */
@@ -441,12 +518,15 @@ export function MyProfilePage() {
       }
     }
     const jobResult = buildJobPayload();
-    Object.assign(payload, jobResult.payload);
+    const bankResult = buildBankPayload();
+    Object.assign(payload, jobResult.payload, bankResult.payload);
     setErrors(nextErrors);
     setJobErrors(jobResult.errors);
+    setBankErrors(bankResult.errors);
     if (
       Object.keys(nextErrors).length ||
-      Object.keys(jobResult.errors).length
+      Object.keys(jobResult.errors).length ||
+      Object.keys(bankResult.errors).length
     ) {
       toast.error('Fix the highlighted fields and save again');
       return;
@@ -626,6 +706,34 @@ export function MyProfilePage() {
     );
   }
 
+  function bankField(
+    field: Extract<SelfServiceProfileField, BankField>,
+    label: string,
+    value: React.ReactNode,
+    input: () => React.ReactNode,
+    hint?: string,
+  ) {
+    const editable = canEditField(field);
+    if (editing && editable) {
+      return (
+        <FormField
+          key={field}
+          label={label}
+          error={bankErrors[field]}
+          hint={hint}
+        >
+          {input()}
+        </FormField>
+      );
+    }
+    return (
+      <div key={field} className="flex items-start gap-1.5">
+        <InfoRow label={label} value={value} />
+        <LockedMark show={editing && !editable} />
+      </div>
+    );
+  }
+
   /** HR options plus the current value (so an old label still shows selected). */
   function optionList(list: string[] | undefined, current: string) {
     const labels = [...(list ?? [])];
@@ -653,6 +761,8 @@ export function MyProfilePage() {
           setErrors({});
           setJob(toJobDraft(employee, options));
           setJobErrors({});
+          setBank(toBankDraft(employee));
+          setBankErrors({});
           setEditing(false);
         }}
       >
@@ -1075,13 +1185,138 @@ export function MyProfilePage() {
 
         {employee ? (
           <div className="grid gap-4 xl:grid-cols-2">
+            <Card className={ORDER_CARD_CLASS}>
+              <CardHeader
+                className={cn(
+                  ORDER_SECTION_HEADER_CLASS,
+                  'flex-row flex-wrap items-center justify-between gap-2',
+                )}
+              >
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-sm">
+                    <Building2 className="size-4 text-primary" aria-hidden />
+                    Bank / payment details
+                  </CardTitle>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Full details stay on your profile. Salary sheet uses only
+                    the account / wallet number.
+                  </p>
+                </div>
+                {!anyBankEditable ? (
+                  <Badge variant="outline" className="text-[10px] font-normal">
+                    <Lock className="mr-1 size-3" />
+                    HR only
+                  </Badge>
+                ) : null}
+              </CardHeader>
+              <CardContent className={ORDER_SECTION_BODY_CLASS}>
+                <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+                  {bankField(
+                    'paymentMethod',
+                    'Payment method',
+                    bank.paymentMethod
+                      ? SALARY_PAYMENT_METHOD_LABEL[
+                          bank.paymentMethod as SalaryPaymentMethod
+                        ] ?? bank.paymentMethod
+                      : null,
+                    () => (
+                      <FormSelect
+                        value={bank.paymentMethod}
+                        onChange={(v) => patchBank('paymentMethod', v)}
+                        options={PAYMENT_OPTIONS}
+                        placeholder="Select method"
+                      />
+                    ),
+                  )}
+                  {needsBankFields || bank.paymentMethod === 'bank'
+                    ? bankField(
+                        'bankName',
+                        'Bank name',
+                        employee.bankName,
+                        () => (
+                          <Input
+                            maxLength={80}
+                            value={bank.bankName}
+                            onChange={(e) =>
+                              patchBank('bankName', e.target.value)
+                            }
+                            placeholder="e.g. Dutch-Bangla Bank"
+                          />
+                        ),
+                      )
+                    : null}
+                  {bank.paymentMethod === 'bank' || needsBankFields
+                    ? bankField(
+                        'bankBranch',
+                        'Branch',
+                        employee.bankBranch,
+                        () => (
+                          <Input
+                            maxLength={80}
+                            value={bank.bankBranch}
+                            onChange={(e) =>
+                              patchBank('bankBranch', e.target.value)
+                            }
+                            placeholder="Branch name"
+                          />
+                        ),
+                      )
+                    : null}
+                  {bank.paymentMethod === 'bank'
+                    ? bankField(
+                        'bankRoutingNumber',
+                        'Routing number',
+                        employee.bankRoutingNumber,
+                        () => (
+                          <Input
+                            inputMode="numeric"
+                            maxLength={9}
+                            value={bank.bankRoutingNumber}
+                            onChange={(e) =>
+                              patchBank('bankRoutingNumber', e.target.value)
+                            }
+                            placeholder="9 digits"
+                          />
+                        ),
+                        'BEFTN 9-digit routing number',
+                      )
+                    : null}
+                  {bank.paymentMethod !== 'cash'
+                    ? bankField(
+                        'bankAccount',
+                        needsWalletField
+                          ? 'Wallet number'
+                          : 'Account number',
+                        employee.bankAccount,
+                        () => (
+                          <Input
+                            maxLength={40}
+                            value={bank.bankAccount}
+                            onChange={(e) =>
+                              patchBank('bankAccount', e.target.value)
+                            }
+                            placeholder={
+                              needsWalletField
+                                ? '01XXXXXXXXX'
+                                : 'Account number'
+                            }
+                          />
+                        ),
+                        'This number appears on the salary sheet',
+                      )
+                    : null}
+                </div>
+              </CardContent>
+            </Card>
+
             <MyRosterCard
               canEditShift={canEditField('rosterShift')}
               canEditOffDays={canEditField('offDays')}
+              canEditBoard={canEditField('rosterBoard')}
               onSaved={() => void refresh()}
             />
 
-            <Card className={ORDER_CARD_CLASS}>
+            <Card className={cn(ORDER_CARD_CLASS, 'xl:col-span-2')}>
               <CardHeader
                 className={cn(
                   ORDER_SECTION_HEADER_CLASS,

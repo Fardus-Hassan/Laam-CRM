@@ -68,6 +68,7 @@ describe('normalizeFieldModes', () => {
     }
     expect(out.rosterShift).toBe('direct');
     expect(out.offDays).toBe('direct');
+    expect(out.rosterBoard).toBe('locked');
     expect(normalizeFieldModes({ salary: 'direct' }).salary).toBe('direct');
   });
 

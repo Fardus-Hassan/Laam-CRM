@@ -52,7 +52,8 @@ type NonColumnField =
   | 'manager'
   | 'salary'
   | 'rosterShift'
-  | 'offDays';
+  | 'offDays'
+  | 'rosterBoard';
 type ColumnField = Exclude<SelfServiceProfileField, NonColumnField>;
 
 const NON_COLUMN_FIELDS: readonly string[] = [
@@ -61,6 +62,7 @@ const NON_COLUMN_FIELDS: readonly string[] = [
   'salary',
   'rosterShift',
   'offDays',
+  'rosterBoard',
 ] satisfies NonColumnField[];
 
 export const SELF_SERVICE_TEXT_FIELDS: ColumnField[] =
@@ -70,7 +72,11 @@ export const SELF_SERVICE_TEXT_FIELDS: ColumnField[] =
 
 /** Fields recorded when HR edits the employee record (salary / roster live elsewhere). */
 const HR_DIFF_FIELDS: ProfileChangeField[] = SELF_SERVICE_PROFILE_FIELDS.filter(
-  (f) => f !== 'salary' && f !== 'rosterShift' && f !== 'offDays',
+  (f) =>
+    f !== 'salary' &&
+    f !== 'rosterShift' &&
+    f !== 'offDays' &&
+    f !== 'rosterBoard',
 );
 
 const JOB_FIELDS = new Set<ProfileChangeField>(SELF_SERVICE_JOB_FIELDS);
@@ -436,6 +442,18 @@ export class EmployeeSelfServiceService {
     return settings;
   }
 
+  /** Self-service day-by-day roster board (My roster page). */
+  async ensureMyRosterBoardEdit(organizationId: string, userId: string) {
+    const settings = await this.requireOpen(organizationId);
+    if (settings.fieldModes.rosterBoard !== 'direct') {
+      throw new ForbiddenException(
+        `${SELF_SERVICE_FIELD_LABELS.rosterBoard} can't be changed here — ask HR.`,
+      );
+    }
+    const employee = await this.requireMyEmployee(organizationId, userId);
+    return { settings, employee };
+  }
+
   async updateMyProfile(
     organizationId: string,
     userId: string,
@@ -532,6 +550,9 @@ export class EmployeeSelfServiceService {
         } else if (c.field === 'employmentType') {
           patch.employmentType = (c.to ??
             null) as UpdateAttendanceEmployeePayload['employmentType'];
+        } else if (c.field === 'paymentMethod') {
+          patch.paymentMethod = (c.to ??
+            null) as UpdateAttendanceEmployeePayload['paymentMethod'];
         } else if (c.field !== 'photo' && c.field !== 'salary') {
           (patch as Record<string, string | null>)[c.field] = c.to;
         }

@@ -2,9 +2,10 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import type { RosterAssignment } from '@laam/types';
+import type { RosterAssignment, ShiftTemplate } from '@laam/types';
 import {
   CalendarDays,
+  Lock,
   Moon,
   RefreshCw,
   Sunrise,
@@ -12,10 +13,19 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { FormSelect } from '@/components/form/form-select';
 import { PageShell } from '@/components/layout/page-shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import {
   AttendanceMonthPicker,
   currentYearMonth,
@@ -30,6 +40,7 @@ import {
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { rosterApi } from '@/features/roster/api/roster-api';
+import { selfServiceApi } from '@/features/self-service/api/self-service-api';
 import { cn } from '@/lib/utils';
 
 /** Default BD weekend (Fri=5, Sat=6) — matches attendance/roster board. */
@@ -82,13 +93,29 @@ function hoursLabel(a: RosterAssignment | undefined): string | null {
   return null;
 }
 
+function isHrPainted(a: RosterAssignment | undefined): boolean {
+  return Boolean(a && a.source !== 'employee' && !a.id.startsWith('pref:'));
+}
+
+type DayDialogState = {
+  date: string;
+  assignment?: RosterAssignment;
+};
+
 export function MyRosterPage() {
   const [yearMonth, setYearMonth] = React.useState(currentYearMonth);
   const [rows, setRows] = React.useState<RosterAssignment[]>([]);
+  const [templates, setTemplates] = React.useState<ShiftTemplate[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const [selfOpen, setSelfOpen] = React.useState(false);
+  const [boardUnlocked, setBoardUnlocked] = React.useState(false);
+  const [dayDialog, setDayDialog] = React.useState<DayDialogState | null>(null);
+  const [pick, setPick] = React.useState('');
+  const [savingDay, setSavingDay] = React.useState(false);
   const { from, to } = monthRange(yearMonth);
   const today = todayInTimeZone();
   const monthDays = React.useMemo(() => eachYmd(from, to), [from, to]);
+  const canEditBoard = selfOpen && boardUnlocked;
 
   const byDate = React.useMemo(() => {
     const map = new Map<string, RosterAssignment>();
@@ -99,8 +126,18 @@ export function MyRosterPage() {
   const refresh = React.useCallback(async () => {
     setLoading(true);
     try {
-      const data = await rosterApi.myAssignments(from, to);
+      const [data, me] = await Promise.all([
+        rosterApi.myAssignments(from, to),
+        selfServiceApi.me(),
+      ]);
       setRows(data);
+      setSelfOpen(me.settings.isOpenNow);
+      setBoardUnlocked(me.settings.fieldModes.rosterBoard === 'direct');
+      if (me.settings.isOpenNow && me.settings.fieldModes.rosterBoard === 'direct') {
+        setTemplates(await rosterApi.myActiveTemplates());
+      } else {
+        setTemplates([]);
+      }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to load my roster');
     } finally {
@@ -134,17 +171,68 @@ export function MyRosterPage() {
     return out;
   }, [today, from, to, byDate]);
 
-  /** Pad leading blanks so the 1st aligns under the correct weekday. */
   const leadingBlanks = utcWeekday(from);
   const calendarCells: Array<string | null> = [
     ...Array.from({ length: leadingBlanks }, () => null),
     ...monthDays,
   ];
 
+  function openDay(date: string, assignment?: RosterAssignment) {
+    if (!canEditBoard || date < today) return;
+    if (isHrPainted(assignment)) {
+      toast.message('HR set this day — ask HR to change it');
+      return;
+    }
+    const current =
+      assignment && !assignment.id.startsWith('pref:')
+        ? assignment.isOff
+          ? '__off__'
+          : assignment.shiftTemplateId || ''
+        : '';
+    setPick(current);
+    setDayDialog({ date, assignment });
+  }
+
+  async function applyDayChoice(mode: 'shift' | 'off' | 'clear') {
+    if (!dayDialog) return;
+    const { date } = dayDialog;
+    setSavingDay(true);
+    try {
+      if (mode === 'clear') {
+        await rosterApi.deleteMyDay(date);
+        toast.success('Cleared — falls back to your profile pick or office hours');
+      } else if (mode === 'off') {
+        await rosterApi.upsertMyDay({ date, isOff: true });
+        toast.success('Marked off');
+      } else {
+        if (!pick) {
+          toast.error('Pick a shift');
+          return;
+        }
+        await rosterApi.upsertMyDay({
+          date,
+          shiftTemplateId: pick,
+          isOff: false,
+        });
+        toast.success('Shift saved');
+      }
+      setDayDialog(null);
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not save');
+    } finally {
+      setSavingDay(false);
+    }
+  }
+
   return (
     <PageShell
       title="My roster"
-      description="Your scheduled shifts for the month. Pick your own shift and weekly off days from My profile — they fill in here from the next day."
+      description={
+        canEditBoard
+          ? 'Your scheduled shifts for the month. Click a day (today or later) to paint a shift, mark off, or clear.'
+          : 'Your scheduled shifts for the month. Pick your own shift and weekly off days from My profile — they fill in here from the next day.'
+      }
       breadcrumbs={[
         { label: 'HR', href: '/dashboard/hr/attendance' },
         { label: 'My roster' },
@@ -159,7 +247,19 @@ export function MyRosterPage() {
             )}
           >
             <AttendanceMonthPicker value={yearMonth} onChange={setYearMonth} />
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {!canEditBoard ? (
+                <Badge variant="outline" className="gap-1 text-[10px] font-normal">
+                  <Lock className="size-3" />
+                  {!selfOpen
+                    ? 'Self-service closed'
+                    : 'Day edit locked by HR'}
+                </Badge>
+              ) : (
+                <Badge variant="secondary" className="text-[10px] font-normal">
+                  Day edit open
+                </Badge>
+              )}
               <Button
                 type="button"
                 variant="outline"
@@ -175,6 +275,9 @@ export function MyRosterPage() {
               </Button>
               <Button type="button" variant="ghost" size="sm" asChild>
                 <Link href="/dashboard/hr/roster">Team roster</Link>
+              </Button>
+              <Button type="button" variant="ghost" size="sm" asChild>
+                <Link href="/dashboard/hr/my-profile">My profile</Link>
               </Button>
             </div>
           </CardContent>
@@ -249,7 +352,9 @@ export function MyRosterPage() {
                 <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
                   <CardTitle className="text-sm">Month calendar</CardTitle>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    Color = shift · grey = off · dashed = unassigned
+                    {canEditBoard
+                      ? 'Click today or a future day to edit · grey = off · dashed = unassigned'
+                      : 'Color = shift · grey = off · dashed = unassigned'}
                   </p>
                 </CardHeader>
                 <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2')}>
@@ -274,14 +379,20 @@ export function MyRosterPage() {
                       const isToday = ymd === today;
                       const weekend = WEEKEND_DAYS.has(utcWeekday(ymd));
                       const hours = hoursLabel(a);
+                      const past = ymd < today;
+                      const hrLocked = isHrPainted(a);
+                      const editable =
+                        canEditBoard && !past && !hrLocked;
+                      const cellTitle = a
+                        ? `${ymd} · ${shiftLabel(a)}${hours ? ` · ${hours}` : ''}${a.note ? ` · ${a.note}` : ''}${hrLocked ? ' · HR' : ''}`
+                        : `${ymd} · Unassigned`;
                       return (
-                        <div
+                        <button
                           key={ymd}
-                          title={
-                            a
-                              ? `${ymd} · ${shiftLabel(a)}${hours ? ` · ${hours}` : ''}${a.note ? ` · ${a.note}` : ''}`
-                              : `${ymd} · Unassigned`
-                          }
+                          type="button"
+                          title={cellTitle}
+                          disabled={!editable}
+                          onClick={() => openDay(ymd, a)}
                           className={cn(
                             'flex min-h-[72px] flex-col rounded-lg border px-1.5 py-1.5 text-left transition-colors',
                             weekend && !a && 'bg-muted/30',
@@ -292,6 +403,10 @@ export function MyRosterPage() {
                               !a.isOff &&
                               'border-transparent text-white shadow-sm',
                             isToday && 'ring-2 ring-[var(--brand-primary,#127a3b)]/50',
+                            editable &&
+                              'cursor-pointer hover:ring-2 hover:ring-primary/30',
+                            !editable && 'cursor-default',
+                            past && 'opacity-75',
                           )}
                           style={
                             a && !a.isOff
@@ -312,7 +427,11 @@ export function MyRosterPage() {
                             >
                               {dayNum(ymd)}
                             </span>
-                            {isToday ? (
+                            {hrLocked ? (
+                              <span className="rounded bg-black/15 px-1 text-[8px] font-medium uppercase text-white/90">
+                                HR
+                              </span>
+                            ) : isToday ? (
                               <span
                                 className={cn(
                                   'rounded px-1 text-[9px] font-medium uppercase',
@@ -349,7 +468,7 @@ export function MyRosterPage() {
                               {hours}
                             </p>
                           ) : null}
-                        </div>
+                        </button>
                       );
                     })}
                   </div>
@@ -421,8 +540,9 @@ export function MyRosterPage() {
                   )}
                   {rows.length === 0 ? (
                     <p className="mt-3 text-xs text-muted-foreground">
-                      No roster assignments yet. Ask HR to paint your shifts, or
-                      link your CRM user to an attendance employee.
+                      No roster assignments yet. Ask HR to paint your shifts, set
+                      your weekly pick on My profile, or link your CRM user to an
+                      attendance employee.
                     </p>
                   ) : null}
                 </CardContent>
@@ -431,6 +551,61 @@ export function MyRosterPage() {
           </>
         )}
       </div>
+
+      <Dialog
+        open={dayDialog != null}
+        onOpenChange={(open) => !open && setDayDialog(null)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit {dayDialog?.date}</DialogTitle>
+            <DialogDescription>
+              Pick a shift, mark off, or clear to use your profile / office
+              default. Past days and HR-painted cells cannot be changed here.
+            </DialogDescription>
+          </DialogHeader>
+          <FormSelect
+            value={pick}
+            onChange={setPick}
+            options={[
+              { value: '', label: '— Pick a shift —' },
+              ...templates.map((t) => ({
+                value: t.id,
+                label: `${t.name} (${formatHmAmPm(t.startTime)} – ${formatHmAmPm(t.endTime)})`,
+              })),
+            ]}
+          />
+          <DialogFooter className="flex-col gap-2 sm:flex-col sm:space-x-0">
+            <Button
+              type="button"
+              disabled={savingDay || !pick}
+              onClick={() => void applyDayChoice('shift')}
+            >
+              Save shift
+            </Button>
+            <div className="flex w-full flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                className="flex-1"
+                disabled={savingDay}
+                onClick={() => void applyDayChoice('off')}
+              >
+                Mark off
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="flex-1"
+                disabled={savingDay}
+                onClick={() => void applyDayChoice('clear')}
+              >
+                Clear day
+              </Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </PageShell>
   );
 }

@@ -2406,6 +2406,8 @@ model RosterAssignment {
   startTime       String?
   endTime         String?
   note            String?
+  /// hr = roster board · employee = self-service day paint
+  source          String            @default("hr")
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
 

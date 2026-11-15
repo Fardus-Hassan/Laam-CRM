@@ -10,10 +10,12 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
+  bulkUpsertMyRosterDayPayloadSchema,
   bulkUpsertRosterAssignmentsPayloadSchema,
   copyRosterWeekPayloadSchema,
   createShiftTemplatePayloadSchema,
   updateShiftTemplatePayloadSchema,
+  upsertMyRosterDayPayloadSchema,
   upsertRosterAssignmentPayloadSchema,
 } from '@laam/types';
 
@@ -27,6 +29,7 @@ import {
   formatDateInTimeZone,
 } from './attendance-daily.util';
 import { AttendanceService } from './attendance.service';
+import { EmployeeSelfServiceService } from './employee-self-service.service';
 import { RosterService } from './roster.service';
 
 function parseBody<T>(schema: { parse: (data: unknown) => T }, body: unknown): T {
@@ -39,6 +42,7 @@ export class RosterController {
   constructor(
     private readonly roster: RosterService,
     private readonly attendance: AttendanceService,
+    private readonly selfService: EmployeeSelfServiceService,
   ) {}
 
   @Get('templates')
@@ -282,5 +286,65 @@ export class RosterController {
       from,
       to,
     );
+  }
+
+  @Get('me/templates')
+  @RequirePermissions('attendance.self')
+  myActiveTemplates(@CurrentUser() user: AuthUserPayload) {
+    this.roster.requireOrg(user.organizationId);
+    return this.roster.listActiveTemplates(user.organizationId!);
+  }
+
+  @Put('me/assignments')
+  @RequirePermissions('attendance.self')
+  async upsertMyAssignment(
+    @CurrentUser() user: AuthUserPayload,
+    @Body() body: unknown,
+  ) {
+    this.roster.requireOrg(user.organizationId);
+    const orgId = user.organizationId!;
+    const { employee } = await this.selfService.ensureMyRosterBoardEdit(
+      orgId,
+      user.userId,
+    );
+    return this.roster.upsertMyDayAssignment(
+      orgId,
+      employee.id,
+      parseBody(upsertMyRosterDayPayloadSchema, body),
+    );
+  }
+
+  @Post('me/assignments/bulk')
+  @RequirePermissions('attendance.self')
+  async bulkUpsertMyAssignments(
+    @CurrentUser() user: AuthUserPayload,
+    @Body() body: unknown,
+  ) {
+    this.roster.requireOrg(user.organizationId);
+    const orgId = user.organizationId!;
+    const { employee } = await this.selfService.ensureMyRosterBoardEdit(
+      orgId,
+      user.userId,
+    );
+    return this.roster.bulkUpsertMyDayAssignments(
+      orgId,
+      employee.id,
+      parseBody(bulkUpsertMyRosterDayPayloadSchema, body),
+    );
+  }
+
+  @Delete('me/assignments/:date')
+  @RequirePermissions('attendance.self')
+  async deleteMyAssignment(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('date') date: string,
+  ) {
+    this.roster.requireOrg(user.organizationId);
+    const orgId = user.organizationId!;
+    const { employee } = await this.selfService.ensureMyRosterBoardEdit(
+      orgId,
+      user.userId,
+    );
+    return this.roster.deleteMyDayAssignment(orgId, employee.id, date);
   }
 }
