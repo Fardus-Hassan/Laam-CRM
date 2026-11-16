@@ -12,6 +12,8 @@ type SemiGaugeChartProps = {
   summary: TargetSummary;
   className?: string;
   height?: number;
+  /** Smaller gauge + legend for dashboard cards. */
+  compact?: boolean;
   totalLabel?: string;
   achievedLabel?: string;
   remainingLabel?: string;
@@ -23,6 +25,7 @@ export function SemiGaugeChart({
   summary,
   className,
   height = 160,
+  compact = false,
   totalLabel = 'Total Budget',
   achievedLabel = 'Spent',
   remainingLabel = 'Remaining',
@@ -46,7 +49,8 @@ export function SemiGaugeChart({
   return (
     <div
       className={cn(
-        'flex flex-col items-center gap-4',
+        'flex flex-col items-center',
+        compact ? 'gap-2' : 'gap-4',
         onClick && 'cursor-pointer',
         className,
       )}
@@ -82,18 +86,35 @@ export function SemiGaugeChart({
             </Pie>
           </PieChart>
         </ResponsiveContainer>
-        <div className="pointer-events-none absolute inset-x-0 bottom-2 text-center">
-          <p className="text-xl font-bold text-foreground sm:text-2xl">
+        <div
+          className={cn(
+            'pointer-events-none absolute inset-x-0 text-center',
+            compact ? 'bottom-1' : 'bottom-2',
+          )}
+        >
+          <p
+            className={cn(
+              'font-bold text-foreground',
+              compact ? 'text-base sm:text-lg' : 'text-xl sm:text-2xl',
+            )}
+          >
             {formatCurrency(summary.target, { compact: true })}
           </p>
-          <p className="text-xs text-muted-foreground">{totalLabel}</p>
+          <p className={cn('text-muted-foreground', compact ? 'text-[10px]' : 'text-xs')}>
+            {totalLabel}
+          </p>
         </div>
       </div>
 
-      <dl className="grid w-full grid-cols-3 gap-2 text-center text-xs sm:text-sm">
+      <dl
+        className={cn(
+          'grid w-full grid-cols-3 gap-2 text-center',
+          compact ? 'text-[10px] leading-tight' : 'text-xs sm:text-sm',
+        )}
+      >
         <div>
           <dt className="text-muted-foreground">{achievedLabel}</dt>
-          <dd className="mt-0.5 font-semibold text-primary">
+          <dd className={cn('font-semibold text-primary', compact ? 'mt-0' : 'mt-0.5')}>
             {formatCurrency(summary.achieved, { compact: true })}
           </dd>
         </div>

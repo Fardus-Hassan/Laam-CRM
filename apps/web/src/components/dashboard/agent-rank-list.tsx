@@ -9,6 +9,8 @@ type AgentRankListProps = {
   className?: string;
   highlightId?: string;
   showScore?: boolean;
+  /** Tighter rows for dashboard cards. */
+  dense?: boolean;
   onRowClick?: (row: AgentRankRow) => void;
 };
 
@@ -26,32 +28,47 @@ export function AgentRankList({
   className,
   highlightId,
   showScore = true,
+  dense = false,
   onRowClick,
 }: AgentRankListProps) {
   return (
-    <ul className={cn('space-y-3', className)}>
+    <ul className={cn(dense ? 'space-y-0' : 'space-y-3', className)}>
       {rows.map((row) => (
         <li
           key={row.id}
           className={cn(
-            'flex items-center gap-2 rounded-lg border border-border/60 p-2.5 sm:gap-3 sm:p-3',
-            highlightId === row.id &&
+            'flex items-center gap-2',
+            dense
+              ? 'border-b border-border/60 py-1.5 last:border-0 last:pb-0'
+              : 'rounded-lg border border-border/60 p-2.5 sm:gap-3 sm:p-3',
+            !dense &&
+              highlightId === row.id &&
               'border-[color:var(--brand-primary)] bg-[color:color-mix(in_oklab,var(--brand-primary)_8%,transparent)]',
+            dense &&
+              highlightId === row.id &&
+              'rounded-md bg-[color:color-mix(in_oklab,var(--brand-primary)_8%,transparent)] px-1',
             onRowClick && 'cursor-pointer hover:bg-muted/40',
           )}
           onClick={onRowClick ? () => onRowClick(row) : undefined}
         >
-          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
+          <span
+            className={cn(
+              'flex shrink-0 items-center justify-center rounded-full bg-primary/10 font-bold text-primary',
+              dense ? 'size-5 text-[10px]' : 'size-6 text-xs',
+            )}
+          >
             {row.rank}
           </span>
-          <Avatar className="size-9">
-            <AvatarFallback className="bg-muted text-xs">
+          <Avatar className={dense ? 'size-6' : 'size-9'}>
+            <AvatarFallback className="bg-muted text-[10px]">
               {initials(row.name)}
             </AvatarFallback>
           </Avatar>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium">{row.name}</p>
-            <p className="text-xs text-muted-foreground">
+            <p className={cn('truncate font-medium', dense ? 'text-xs' : 'text-sm')}>
+              {row.name}
+            </p>
+            <p className={cn('text-muted-foreground', dense ? 'text-[10px]' : 'text-[11px]')}>
               {row.orders} orders · {formatCurrency(row.revenue, { compact: true })}
             </p>
           </div>
