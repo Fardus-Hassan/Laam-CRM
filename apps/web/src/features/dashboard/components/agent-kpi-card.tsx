@@ -14,6 +14,7 @@ import { env } from '@/config/env';
 import { apiRequest } from '@/lib/api/client';
 import { crmEndpoints } from '@/lib/api/endpoints';
 import { formatCurrency, formatNumber } from '@/lib/format';
+import { cn } from '@/lib/utils';
 
 const SAMPLE: AgentKpiSnapshot = {
   sample: true,
@@ -33,6 +34,30 @@ const SAMPLE: AgentKpiSnapshot = {
   remainingToNext: 22,
   nextPayoutDate: '2026-11-05',
 };
+
+function MetricTile({
+  label,
+  value,
+  accent,
+}: {
+  label: string;
+  value: string;
+  accent?: boolean;
+}) {
+  return (
+    <div className="rounded-lg border border-border/50 bg-muted/20 px-2.5 py-2">
+      <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p
+        className={cn(
+          'mt-0.5 truncate text-sm font-semibold tabular-nums',
+          accent && 'text-primary',
+        )}
+      >
+        {value}
+      </p>
+    </div>
+  );
+}
 
 export function AgentKpiCard() {
   const [data, setData] = React.useState<AgentKpiSnapshot>(EMPTY_AGENT_KPI);
@@ -71,6 +96,8 @@ export function AgentKpiCard() {
   const achieved = payable;
   const remaining = Math.max(0, target - achieved);
   const progress = target ? Math.round((achieved / target) * 1000) / 10 : 0;
+  const progressLabel =
+    progress % 1 === 0 ? `${progress}%` : `${progress.toFixed(1)}%`;
 
   return (
     <DashboardChartFrame
@@ -97,50 +124,58 @@ export function AgentKpiCard() {
           </p>
         </div>
       ) : (
-        <div className="grid items-center gap-3 sm:grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)]">
-          <SemiGaugeChart
-            compact
-            hideLegend
-            summary={{
-              target,
-              achieved,
-              remaining,
-              achievementPercent: progress,
-            }}
-            totalLabel="Payable target"
-            height={112}
-          />
-          <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs sm:text-sm">
-            <div>
-              <dt className="text-muted-foreground">Actions</dt>
-              <dd className="font-semibold tabular-nums">{formatNumber(actions)}</dd>
+        <div className="grid items-stretch gap-3 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]">
+          <div className="flex flex-col justify-center rounded-xl border border-border/60 bg-gradient-to-b from-primary/10 via-muted/20 to-transparent px-3 pb-2.5 pt-3">
+            <SemiGaugeChart
+              compact
+              hideLegend
+              summary={{
+                target,
+                achieved,
+                remaining,
+                achievementPercent: progress,
+              }}
+              centerValue={progressLabel}
+              centerLabel="Progress"
+            />
+            <p className="mt-1 text-center text-[10px] leading-tight text-muted-foreground">
+              Target{' '}
+              <span className="font-medium text-foreground">
+                {formatCurrency(target, { compact: true })}
+              </span>
+            </p>
+          </div>
+
+          <div className="flex min-w-0 flex-col gap-2">
+            <div className="grid grid-cols-2 gap-2">
+              <MetricTile label="Actions" value={formatNumber(actions)} />
+              <MetricTile
+                label="Payable"
+                value={
+                  data.monthlyTarget != null
+                    ? `${formatNumber(payable)} / ${formatNumber(data.monthlyTarget)}`
+                    : formatNumber(payable)
+                }
+              />
+              <MetricTile
+                label="Rank"
+                value={
+                  data.rank != null && data.teamSize
+                    ? `${data.rank} of ${data.teamSize}`
+                    : '—'
+                }
+              />
+              <MetricTile
+                label="Incentive"
+                value={formatCurrency(data.incentiveBdt)}
+                accent
+              />
             </div>
-            <div>
-              <dt className="text-muted-foreground">Payable</dt>
-              <dd className="font-semibold tabular-nums">
-                {formatNumber(payable)}
-                {data.monthlyTarget != null
-                  ? ` / ${formatNumber(data.monthlyTarget)}`
-                  : ''}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Rank</dt>
-              <dd className="font-semibold tabular-nums">
-                {data.rank != null && data.teamSize
-                  ? `${data.rank} of ${data.teamSize}`
-                  : '—'}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Incentive</dt>
-              <dd className="font-semibold tabular-nums">
-                {formatCurrency(data.incentiveBdt)}
-              </dd>
-            </div>
-            <div className="col-span-2 border-t border-border/60 pt-2">
-              <dt className="text-muted-foreground">Next slab</dt>
-              <dd className="font-medium text-foreground">
+            <div className="rounded-lg border border-dashed border-border/70 bg-muted/10 px-2.5 py-2">
+              <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                Next slab
+              </p>
+              <p className="mt-0.5 truncate text-xs font-medium text-foreground sm:text-sm">
                 {data.nextSlabLabel
                   ? `${data.nextSlabLabel}${
                       data.remainingToNext != null
@@ -148,9 +183,9 @@ export function AgentKpiCard() {
                         : ''
                     }`
                   : 'Top slab reached'}
-              </dd>
+              </p>
             </div>
-          </dl>
+          </div>
         </div>
       )}
     </DashboardChartFrame>
