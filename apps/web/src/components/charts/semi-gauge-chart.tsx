@@ -14,6 +14,8 @@ type SemiGaugeChartProps = {
   height?: number;
   /** Smaller gauge + legend for dashboard cards. */
   compact?: boolean;
+  /** Hide the 3-col legend under the arc (stats live elsewhere). */
+  hideLegend?: boolean;
   totalLabel?: string;
   achievedLabel?: string;
   remainingLabel?: string;
@@ -26,6 +28,7 @@ export function SemiGaugeChart({
   className,
   height = 160,
   compact = false,
+  hideLegend = false,
   totalLabel = 'Total Budget',
   achievedLabel = 'Spent',
   remainingLabel = 'Remaining',
@@ -106,29 +109,31 @@ export function SemiGaugeChart({
         </div>
       </div>
 
-      <dl
-        className={cn(
-          'grid w-full grid-cols-3 gap-2 text-center',
-          compact ? 'text-[10px] leading-tight' : 'text-xs sm:text-sm',
-        )}
-      >
-        <div>
-          <dt className="text-muted-foreground">{achievedLabel}</dt>
-          <dd className={cn('font-semibold text-primary', compact ? 'mt-0' : 'mt-0.5')}>
-            {formatCurrency(summary.achieved, { compact: true })}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground">{usedLabel}</dt>
-          <dd className="mt-0.5 font-semibold">{summary.achievementPercent}%</dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground">{remainingLabel}</dt>
-          <dd className="mt-0.5 font-semibold">
-            {formatCurrency(summary.remaining, { compact: true })}
-          </dd>
-        </div>
-      </dl>
+      {hideLegend ? null : (
+        <dl
+          className={cn(
+            'grid w-full grid-cols-3 gap-2 text-center',
+            compact ? 'text-[10px] leading-tight' : 'text-xs sm:text-sm',
+          )}
+        >
+          <div>
+            <dt className="text-muted-foreground">{achievedLabel}</dt>
+            <dd className={cn('font-semibold text-primary', compact ? 'mt-0' : 'mt-0.5')}>
+              {formatCurrency(summary.achieved, { compact: true })}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">{usedLabel}</dt>
+            <dd className="mt-0.5 font-semibold">{summary.achievementPercent}%</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">{remainingLabel}</dt>
+            <dd className="mt-0.5 font-semibold">
+              {formatCurrency(summary.remaining, { compact: true })}
+            </dd>
+          </div>
+        </dl>
+      )}
     </div>
   );
 }
