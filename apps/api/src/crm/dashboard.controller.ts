@@ -579,12 +579,12 @@ export class DashboardController {
   @Get('agent-team-rank')
   @RequirePermissions('dashboard.view', 'incentive.view')
   @ApiOperation({
-    summary: 'CRM team ranked by KPI payable / incentive (same rule every team)',
+    summary:
+      'CRM team ranked by KPI payable / incentive for the current month (same as My KPI)',
   })
   async getAgentTeamRank(
     @CurrentUser() user: AuthUserPayload,
-    @Query('from') from?: string,
-    @Query('to') to?: string,
+    @Query('yearMonth') yearMonth?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -592,7 +592,7 @@ export class DashboardController {
     return this.incentive.teamKpiRank(
       user.organizationId,
       { userId: user.userId, name: user.name },
-      { from, to },
+      yearMonth,
     );
   }
 
