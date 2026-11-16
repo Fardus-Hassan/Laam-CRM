@@ -70,18 +70,19 @@ export function AgentKpiCard() {
   const target = data.monthlyTarget ?? data.nextSlabTarget ?? 0;
   const achieved = payable;
   const remaining = Math.max(0, target - achieved);
+  const progress = target ? Math.round((achieved / target) * 1000) / 10 : 0;
 
   return (
     <DashboardChartFrame
       loading={loading}
       title="My KPI"
-      subtitle={data.planName ?? 'No incentive plan assigned'}
+      description={data.planName ?? 'No incentive plan assigned'}
       compact
       className="h-full"
       showSample={showSample}
     >
       {!data.hasPlan ? (
-        <div className="space-y-2 px-1 py-4 text-center text-xs text-muted-foreground">
+        <div className="space-y-2 py-8 text-center text-sm text-muted-foreground">
           <p>
             No personal KPI assignment. Assign this user on an Incentive structure,
             or open Incentive hub for team performance.
@@ -96,62 +97,60 @@ export function AgentKpiCard() {
           </p>
         </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,9.5rem)_minmax(0,1fr)] sm:items-center">
+        <div className="grid items-center gap-3 sm:grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)]">
           <SemiGaugeChart
             compact
+            hideLegend
             summary={{
               target,
               achieved,
               remaining,
-              achievementPercent: target
-                ? Math.round((achieved / target) * 1000) / 10
-                : 0,
+              achievementPercent: progress,
             }}
             totalLabel="Payable target"
-            achievedLabel="Payable"
-            remainingLabel="To next"
-            usedLabel="Progress"
-            height={96}
+            height={112}
           />
-          <div className="space-y-1 text-xs leading-snug">
-            <p>
-              <span className="text-muted-foreground">Actions </span>
-              <span className="font-semibold tabular-nums">{formatNumber(actions)}</span>
-            </p>
-            <p>
-              <span className="text-muted-foreground">Payable </span>
-              <span className="font-semibold tabular-nums">
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs sm:text-sm">
+            <div>
+              <dt className="text-muted-foreground">Actions</dt>
+              <dd className="font-semibold tabular-nums">{formatNumber(actions)}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Payable</dt>
+              <dd className="font-semibold tabular-nums">
                 {formatNumber(payable)}
-              </span>
-              {data.monthlyTarget != null ? (
-                <span className="text-muted-foreground">
-                  {' '}
-                  / {formatNumber(data.monthlyTarget)} slab
-                </span>
-              ) : null}
-            </p>
-            {data.rank != null && data.teamSize != null && data.teamSize > 0 ? (
-              <p className="text-muted-foreground">
-                Rank {data.rank} of {data.teamSize}
-              </p>
-            ) : null}
-            <p>
-              <span className="text-muted-foreground">Incentive </span>
-              <span className="font-semibold tabular-nums">
-                {formatCurrency(data.incentiveBdt)}
-              </span>
-            </p>
-            {data.nextSlabLabel ? (
-              <p className="text-muted-foreground">
-                Next {data.nextSlabLabel}
-                {data.remainingToNext != null
-                  ? ` · ${formatNumber(data.remainingToNext)} left`
+                {data.monthlyTarget != null
+                  ? ` / ${formatNumber(data.monthlyTarget)}`
                   : ''}
-              </p>
-            ) : (
-              <p className="text-muted-foreground">Top slab reached</p>
-            )}
-          </div>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Rank</dt>
+              <dd className="font-semibold tabular-nums">
+                {data.rank != null && data.teamSize
+                  ? `${data.rank} of ${data.teamSize}`
+                  : '—'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Incentive</dt>
+              <dd className="font-semibold tabular-nums">
+                {formatCurrency(data.incentiveBdt)}
+              </dd>
+            </div>
+            <div className="col-span-2 border-t border-border/60 pt-2">
+              <dt className="text-muted-foreground">Next slab</dt>
+              <dd className="font-medium text-foreground">
+                {data.nextSlabLabel
+                  ? `${data.nextSlabLabel}${
+                      data.remainingToNext != null
+                        ? ` · ${formatNumber(data.remainingToNext)} left`
+                        : ''
+                    }`
+                  : 'Top slab reached'}
+              </dd>
+            </div>
+          </dl>
         </div>
       )}
     </DashboardChartFrame>

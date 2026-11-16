@@ -40,7 +40,7 @@ const SAMPLE: AgentTeamRank = {
   ],
 };
 
-/** Keep dashboard height consistent with other list cards (5 rows + you if needed). */
+/** Same preview depth as Agent Leader Board (5) — keep you visible if outside top. */
 function previewRankRows(rows: AgentTeamRank['rows']) {
   const top = previewRows(rows, DASHBOARD_PREVIEW_ROWS);
   const me = rows.find((row) => row.isMe);
@@ -100,7 +100,7 @@ export function AgentTeamRankCard() {
     <DashboardChartFrame
       loading={loading}
       title="Team rank"
-      subtitle={
+      description={
         data.teamName
           ? `${data.teamName} · avg ${formatNumber(data.teamAverageOrders)} orders`
           : 'No team assigned — only you'
@@ -110,11 +110,11 @@ export function AgentTeamRankCard() {
       showSample={showSample}
     >
       {!data.rows.length ? (
-        <p className="text-xs text-muted-foreground">No teammates in this range</p>
+        <p className="py-8 text-center text-sm text-muted-foreground">No teammates in this range</p>
       ) : (
-        <div className="space-y-2">
+        <>
           <AgentRankList
-            dense
+            className="space-y-2"
             highlightId={meId}
             showScore={false}
             rows={shown.map((row) => ({
@@ -135,12 +135,12 @@ export function AgentTeamRankCard() {
           {data.rows.length > shown.length || data.teamSize > shown.length ? (
             <PreviewSafeLink
               href={incentiveHref}
-              className="block text-xs font-medium text-primary underline-offset-4 hover:underline"
+              className="mt-3 block text-center text-xs font-medium text-primary hover:underline"
             >
               {dashboardMoreLabel(data.teamSize || data.rows.length, shown.length, 'Open Incentive')}
             </PreviewSafeLink>
           ) : null}
-        </div>
+        </>
       )}
     </DashboardChartFrame>
   );
