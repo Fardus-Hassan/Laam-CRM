@@ -603,7 +603,7 @@ export class DashboardController {
   }
 
   @Get('agent-kpi')
-  @RequirePermissions('dashboard.view')
+  @RequirePermissions('dashboard.view', 'incentive.view')
   @ApiOperation({ summary: 'Signed-in agent KPI and incentive slab progress' })
   async getAgentKpi(@CurrentUser() user: AuthUserPayload) {
     if (!user.organizationId) {
