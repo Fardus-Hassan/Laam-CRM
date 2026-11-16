@@ -56,7 +56,9 @@ import {
   matchIncentiveSlab,
   normalizeAgentKey,
   orderMatchKeys,
+  passesStatusFilters,
   pickOpsRowForAssignment,
+  splitActionPayableCount,
   statusListOrDefault,
 } from './incentive-calc';
 import { LAAM_INCENTIVE_SEED } from './incentive-seed';
@@ -1312,21 +1314,25 @@ export class IncentiveService {
         orgTeamId: plan?.orgTeamId ?? null,
         teamMonthlyTarget: plan?.teamMonthlyTarget ?? null,
         actualTotal: 0,
+        actionTotal: 0,
         _agentCount: 0,
         _ratioSum: 0,
         _isReturnRatio: isReturnRatio,
       };
+      const lineAction = line.actionValue ?? line.actualValue;
       if (isReturnRatio) {
         // Averaging % is honest; summing return ratios is meaningless.
         current._agentCount += 1;
         current._ratioSum += line.actualValue;
         current.actualTotal =
           Math.round((current._ratioSum / current._agentCount) * 100) / 100;
+        current.actionTotal = current.actualTotal;
         if (current.teamMonthlyTarget != null) {
           current.met = current.actualTotal <= current.teamMonthlyTarget;
         }
       } else {
         current.actualTotal += line.actualValue;
+        current.actionTotal = (current.actionTotal ?? 0) + lineAction;
         if (current.teamMonthlyTarget != null) {
           current.met = current.actualTotal >= current.teamMonthlyTarget;
         }
@@ -1723,6 +1729,10 @@ export class IncentiveService {
     planName: string | null;
     metricType: string | null;
     actualValue: number;
+    actionValue?: number;
+    payableValue?: number;
+    rank?: number | null;
+    teamSize?: number;
     monthlyTarget: number | null;
     incentiveBdt: number;
     nextSlabLabel: string | null;
@@ -1785,21 +1795,47 @@ export class IncentiveService {
     });
     const direction = line.metricType === 'return_ratio' ? 'lower' : 'higher';
     const slabs = plan?.slabs ?? [];
+    const payableValue = line.actualValue;
+    const actionValue = line.actionValue ?? line.actualValue;
     const next =
       direction === 'higher'
-        ? slabs.find((slab) => slab.monthlyTarget > line.actualValue) ?? null
+        ? slabs.find((slab) => slab.monthlyTarget > payableValue) ?? null
         : null;
     const remainingToNext =
       next != null
-        ? Math.max(0, next.monthlyTarget - line.actualValue)
+        ? Math.max(0, next.monthlyTarget - payableValue)
         : null;
+
+    const peers = report.lines
+      .filter((row) => row.planId === line.planId)
+      .slice()
+      .sort((a, b) => {
+        if (direction === 'lower') {
+          if (a.actualValue !== b.actualValue) {
+            return a.actualValue - b.actualValue;
+          }
+          return (b.incentiveBdt ?? 0) - (a.incentiveBdt ?? 0);
+        }
+        if (a.actualValue !== b.actualValue) {
+          return b.actualValue - a.actualValue;
+        }
+        return (b.incentiveBdt ?? 0) - (a.incentiveBdt ?? 0);
+      });
+    const rankIndex = peers.findIndex(
+      (row) => row.assignmentId === line.assignmentId,
+    );
+    const rank = rankIndex >= 0 ? rankIndex + 1 : null;
 
     return {
       hasPlan: true,
       yearMonth: ym,
       planName: line.planName,
       metricType: line.metricType,
-      actualValue: line.actualValue,
+      actualValue: payableValue,
+      actionValue,
+      payableValue,
+      rank,
+      teamSize: peers.length,
       monthlyTarget: line.monthlyTarget ?? next?.monthlyTarget ?? null,
       incentiveBdt: line.totalPayBdt ?? line.incentiveBdt,
       nextSlabLabel: next?.label ?? (next ? `Target ${next.monthlyTarget}` : null),
@@ -2105,7 +2141,8 @@ export class IncentiveService {
           dayStart,
           dayEnd,
         );
-        if (metricType !== 'return_ratio' && point.actualValue === 0) continue;
+        const dayAction = point.actionValue ?? point.actualValue;
+        if (metricType !== 'return_ratio' && dayAction === 0) continue;
         points.push({
           date,
           assignmentId: assignment.id,
@@ -2115,7 +2152,8 @@ export class IncentiveService {
           teamName: assignment.plan.orgTeam?.name ?? assignment.plan.team?.name,
           orgTeamId: assignment.plan.orgTeamId ?? null,
           metricType,
-          actualValue: point.actualValue,
+          actualValue: dayAction,
+          actionValue: dayAction,
           dailyTarget,
         });
       }
@@ -2142,6 +2180,8 @@ export class IncentiveService {
     const direction = this.directionFor(metricType, config);
 
     let actualValue = 0;
+    /** Action KPI — credits without includeStatuses (where applicable). */
+    let actionValue = 0;
     let notes: string | undefined;
     /** return_ratio with zero delivered+returned must not pay the best slab. */
     let returnRatioNoVolume = false;
@@ -2155,11 +2195,28 @@ export class IncentiveService {
     }
 
     if (metricType === 'survey_count') {
-      const taggedSurveys = orders.filter((o) =>
-        this.matchesEventCredit(assignment, o, ['survey']),
-      ).length;
+      const exclude = new Set(
+        statusListOrDefault(config.excludeStatuses, [
+          'cancelled',
+          'canceled',
+          'failed',
+          'duplicate',
+        ]),
+      );
+      const include = config.includeStatuses?.length
+        ? config.includeStatuses.map((s) => s.toLowerCase())
+        : null;
+      const surveyCredit = (o: IncentiveOrderRow, payableOnly: boolean) => {
+        if (!this.matchesEventCredit(assignment, o, ['survey'])) return false;
+        const gate = passesStatusFilters(o.status, { exclude, include });
+        if (gate === 'none') return false;
+        return payableOnly ? gate === 'payable' : true;
+      };
+      const taggedPayable = orders.filter((o) => surveyCredit(o, true)).length;
+      const taggedAction = orders.filter((o) => surveyCredit(o, false)).length;
       // Ops manual log still allowed; tag-based Survey Completed credits add on top.
-      actualValue = taggedSurveys + surveyCount;
+      actualValue = taggedPayable + surveyCount;
+      actionValue = taggedAction + surveyCount;
     } else if (metricType === 'channel_activity') {
       const configuredChannels = config.channels?.length
         ? new Set(config.channels)
@@ -2210,6 +2267,7 @@ export class IncentiveService {
       } else {
         actualValue = computeReturnRatioPct({ delivered, returned });
       }
+      actionValue = actualValue;
     } else if (metricType === 'cross_sell_count') {
       const minItems = config.minItems ?? 2;
       const exclude = new Set(
@@ -2227,17 +2285,21 @@ export class IncentiveService {
         (config.orderTags ?? []).map((tag) => tag.toLowerCase()),
       );
       const attribution = this.attributionModeOf(config);
-      actualValue = orders.filter((o) => {
+      const qualifiesCrossSell = (
+        o: IncentiveOrderRow,
+        requireInclude: boolean,
+      ) => {
         const source = o.source.toLowerCase();
         if (source !== 'website' && source !== 'ecommerce') return false;
         const st = o.status.toLowerCase();
         if (exclude.has(st)) return false;
-        if (include?.length && !include.includes(st)) return false;
+        if (requireInclude && include?.length && !include.includes(st)) {
+          return false;
+        }
         if (attribution === 'actor') {
           if (this.matchesEventCredit(assignment, o, ['cross_sell', 'upsell'])) {
             return true;
           }
-          // Back-compat: older orders with flags but no event credits.
           if (
             this.parseEventCredits(o.incentiveEventCredits).length === 0 &&
             this.matchesOrderCredit(assignment, o)
@@ -2261,7 +2323,14 @@ export class IncentiveService {
           o.itemsCount >= minItems ||
           (!!o.orderTag && orderTags.has(o.orderTag.toLowerCase()))
         );
-      }).length;
+      };
+      const split = splitActionPayableCount(
+        orders,
+        (o) => qualifiesCrossSell(o, false),
+        (o) => qualifiesCrossSell(o, true),
+      );
+      actionValue = split.actionValue;
+      actualValue = split.payableValue;
     } else if (metricType === 'recovery_count') {
       const successStatuses = statusListOrDefault(config.includeStatuses, [
         'confirmed',
@@ -2273,13 +2342,24 @@ export class IncentiveService {
         config.recoveryFromStatuses,
         ['pending', 'hold', 'hold_followup', 'incomplete', 'pending_incomplete'],
       );
+      const exclude = statusListOrDefault(config.excludeStatuses, [
+        'cancelled',
+        'canceled',
+        'failed',
+        'duplicate',
+      ]);
       const attribution = this.attributionModeOf(config);
       if (attribution === 'actor') {
         const success = new Set(successStatuses.map((s) => s.toLowerCase()));
-        actualValue = orders.filter((o) => {
-          if (!success.has(o.status.toLowerCase())) return false;
-          return this.matchesEventCredit(assignment, o, ['recovery']);
-        }).length;
+        const split = splitActionPayableCount(
+          orders,
+          (o) => this.matchesEventCredit(assignment, o, ['recovery']),
+          (o) =>
+            success.has(o.status.toLowerCase()) &&
+            this.matchesEventCredit(assignment, o, ['recovery']),
+        );
+        actionValue = split.actionValue;
+        actualValue = split.payableValue;
       } else {
         const creditedOrders = orders.filter((o) =>
           this.matchesOrderCredit(assignment, o),
@@ -2287,7 +2367,7 @@ export class IncentiveService {
         const tags = new Map(
           creditedOrders.map((o) => [o.id, o.orderTag] as const),
         );
-        actualValue = countRecoveries({
+        const base = {
           orderIds: creditedOrders.map((o) => o.id),
           activities: statusActivities,
           successStatuses,
@@ -2295,6 +2375,12 @@ export class IncentiveService {
           periodStart,
           periodEnd,
           orderTagsById: tags,
+        };
+        actualValue = countRecoveries(base);
+        actionValue = countRecoveries({
+          ...base,
+          relaxSuccessFilter: true,
+          excludeStatuses: exclude,
         });
       }
     } else if (metricType !== 'manual') {
@@ -2314,10 +2400,10 @@ export class IncentiveService {
         'in_courier',
       ]);
       const attribution = this.attributionModeOf(config);
-      actualValue = orders.filter((o) => {
+      const qualifiesOrder = (o: IncentiveOrderRow, requireInclude: boolean) => {
         const st = o.status.toLowerCase();
         if (exclude.has(st)) return false;
-        if (!include.includes(st)) return false;
+        if (requireInclude && !include.includes(st)) return false;
         if (attribution === 'actor') {
           if (this.matchesEventCredit(assignment, o, ['order'])) return true;
           return (
@@ -2326,7 +2412,22 @@ export class IncentiveService {
           );
         }
         return this.matchesOrderCredit(assignment, o);
-      }).length;
+      };
+      const split = splitActionPayableCount(
+        orders,
+        (o) => qualifiesOrder(o, false),
+        (o) => qualifiesOrder(o, true),
+      );
+      actionValue = split.actionValue;
+      actualValue = split.payableValue;
+    }
+
+    if (
+      metricType === 'manual' ||
+      metricType === 'channel_activity' ||
+      metricType === 'return_ratio'
+    ) {
+      actionValue = actualValue;
     }
 
     let match = matchIncentiveSlab(
@@ -2422,6 +2523,7 @@ export class IncentiveService {
       orgTeamId: plan.orgTeamId ?? null,
       metricType,
       actualValue,
+      actionValue,
       matchedSlabId: match.slab?.id ?? null,
       matchedSlabLabel: match.slab?.label ?? null,
       monthlyTarget: match.slab?.monthlyTarget ?? null,

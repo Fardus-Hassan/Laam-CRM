@@ -235,6 +235,8 @@ export const incentivePerformanceLineSchema = z.object({
   orgTeamId: z.string().nullable().optional(),
   metricType: incentiveMetricTypeSchema,
   actualValue: z.number(),
+  /** KPI actions taken (may exceed payable before include statuses). */
+  actionValue: z.number().optional(),
   rangeActualValue: z.number().nullable().optional(),
   matchedSlabId: z.string().nullable().optional(),
   matchedSlabLabel: z.string().nullable().optional(),
@@ -266,6 +268,7 @@ export const incentiveDailyPointSchema = z.object({
   orgTeamId: z.string().nullable().optional(),
   metricType: incentiveMetricTypeSchema,
   actualValue: z.number(),
+  actionValue: z.number().optional(),
   dailyTarget: z.number().nullable().optional(),
 });
 export type IncentiveDailyPoint = z.infer<typeof incentiveDailyPointSchema>;
@@ -291,6 +294,7 @@ export const incentivePerformanceReportSchema = z.object({
         orgTeamId: z.string().nullable().optional(),
         teamMonthlyTarget: z.number().nullable().optional(),
         actualTotal: z.number(),
+        actionTotal: z.number().optional(),
         met: z.boolean().optional(),
       }),
     )

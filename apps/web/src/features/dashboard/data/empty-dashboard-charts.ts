@@ -165,6 +165,8 @@ export const EMPTY_AGENT_KPI: AgentKpiSnapshot = {
   planName: null,
   metricType: null,
   actualValue: 0,
+  actionValue: 0,
+  payableValue: 0,
   monthlyTarget: null,
   incentiveBdt: 0,
   nextSlabLabel: null,

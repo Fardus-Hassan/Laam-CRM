@@ -7,6 +7,8 @@ import {
   countRecoveries,
   parseStatusFromActivity,
   pickOpsRowForAssignment,
+  passesStatusFilters,
+  splitActionPayableCount,
   statusListOrDefault,
 } from './incentive-calc';
 
@@ -249,6 +251,45 @@ describe('countRecoveries', () => {
       orderTagsById: new Map([['o3', 'recovery']]),
     });
     expect(n).toBe(1);
+  });
+});
+
+describe('passesStatusFilters / splitActionPayableCount', () => {
+  const exclude = new Set(['cancelled', 'failed']);
+  const include = ['delivered', 'completed'];
+
+  it('counts confirmed as action only when include is delivered/completed', () => {
+    expect(passesStatusFilters('confirmed', { exclude, include })).toBe('action');
+    expect(passesStatusFilters('delivered', { exclude, include })).toBe('payable');
+    expect(passesStatusFilters('cancelled', { exclude, include })).toBe('none');
+  });
+
+  it('splits order rows for CS credit + status gates', () => {
+    const orders = [
+      { status: 'confirmed', hasCsCredit: true },
+      { status: 'delivered', hasCsCredit: true },
+    ];
+    const predicate = (requireInclude: boolean) => (o: (typeof orders)[number]) => {
+      const gate = passesStatusFilters(o.status, { exclude, include });
+      if (gate === 'none') return false;
+      if (!o.hasCsCredit) return false;
+      return requireInclude ? gate === 'payable' : true;
+    };
+    const confirmedOnly = splitActionPayableCount(
+      orders.slice(0, 1),
+      predicate(false),
+      predicate(true),
+    );
+    expect(confirmedOnly.actionValue).toBe(1);
+    expect(confirmedOnly.payableValue).toBe(0);
+
+    const delivered = splitActionPayableCount(
+      orders,
+      predicate(false),
+      predicate(true),
+    );
+    expect(delivered.actionValue).toBe(2);
+    expect(delivered.payableValue).toBe(1);
   });
 });
 

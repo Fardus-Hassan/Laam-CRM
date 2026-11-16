@@ -105,6 +105,34 @@ export function statusListOrDefault(
   return configured.map((s) => s.toLowerCase());
 }
 
+/** Payable counts honor include + exclude status lists. */
+export function passesStatusFilters(
+  status: string,
+  input: { exclude: Set<string>; include?: string[] | null },
+): 'action' | 'payable' | 'none' {
+  const st = status.toLowerCase();
+  if (input.exclude.has(st)) return 'none';
+  if (input.include?.length && !input.include.includes(st)) return 'action';
+  return 'payable';
+}
+
+/**
+ * Split order rows into action vs payable counts using separate predicates.
+ */
+export function splitActionPayableCount<T>(
+  items: T[],
+  predicateForAction: (item: T) => boolean,
+  predicateForPayable: (item: T) => boolean,
+): { actionValue: number; payableValue: number } {
+  let actionValue = 0;
+  let payableValue = 0;
+  for (const item of items) {
+    if (predicateForAction(item)) actionValue += 1;
+    if (predicateForPayable(item)) payableValue += 1;
+  }
+  return { actionValue, payableValue };
+}
+
 /**
  * Parse status from CRM activity rows.
  * Real status changes write `type: confirmed|cancelled|note` and
@@ -142,8 +170,12 @@ export function countRecoveries(input: {
   periodStart: Date;
   periodEnd: Date;
   orderTagsById?: Map<string, string | null | undefined>;
+  /** When true, any forward status after incomplete in-period counts (action KPI). */
+  relaxSuccessFilter?: boolean;
+  excludeStatuses?: string[];
 }): number {
   const success = new Set(input.successStatuses.map((s) => s.toLowerCase()));
+  const exclude = new Set((input.excludeStatuses ?? []).map((s) => s.toLowerCase()));
   const from = new Set(input.recoveryFromStatuses.map((s) => s.toLowerCase()));
   const byOrder = new Map<string, StatusActivityLike[]>();
   for (const a of input.activities) {
@@ -168,9 +200,20 @@ export function countRecoveries(input: {
       if (from.has(status)) sawIncomplete = true;
       const inPeriod =
         ev.createdAt >= input.periodStart && ev.createdAt <= input.periodEnd;
-      if (inPeriod && sawIncomplete && success.has(status)) {
-        recoveredInPeriod = true;
-        break;
+      if (inPeriod && sawIncomplete) {
+        if (input.relaxSuccessFilter) {
+          if (
+            !from.has(status) &&
+            !exclude.has(status) &&
+            status.length > 0
+          ) {
+            recoveredInPeriod = true;
+            break;
+          }
+        } else if (success.has(status)) {
+          recoveredInPeriod = true;
+          break;
+        }
       }
     }
     if (recoveredInPeriod) count += 1;
