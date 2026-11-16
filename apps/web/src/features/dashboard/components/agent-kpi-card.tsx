@@ -7,6 +7,7 @@ import {
 } from '@laam/types';
 
 import { SemiGaugeChart } from '@/components/charts/semi-gauge-chart';
+import { PreviewSafeLink } from '@/features/dashboard/components/preview-safe-link';
 import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-chart-frame';
 import { EMPTY_AGENT_KPI } from '@/features/dashboard/data/empty-dashboard-charts';
 import { env } from '@/config/env';
@@ -80,9 +81,20 @@ export function AgentKpiCard() {
       showSample={showSample}
     >
       {!data.hasPlan ? (
-        <p className="py-8 text-center text-sm text-muted-foreground">
-          No incentive plan on your user. Ask admin to assign one.
-        </p>
+        <div className="space-y-2 px-2 py-8 text-center text-sm text-muted-foreground">
+          <p>
+            No personal KPI assignment. Assign this user on an Incentive structure,
+            or open Incentive hub for team performance.
+          </p>
+          <p>
+            <PreviewSafeLink
+              href="/dashboard/incentive"
+              className="font-medium text-primary underline-offset-4 hover:underline"
+            >
+              Open Incentive hub
+            </PreviewSafeLink>
+          </p>
+        </div>
       ) : (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] lg:items-center">
           <SemiGaugeChart

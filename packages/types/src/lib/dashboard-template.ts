@@ -44,7 +44,7 @@ export const ROLE_DASHBOARD_TEMPLATE: Record<UserRole, DashboardTemplate> = {
 
 /** Widget sections gated by permission keys. */
 export const DASHBOARD_WIDGET_PERMISSIONS = {
-  kpis: 'dashboard.view',
+  kpis: 'incentive.view',
   revenue: 'dashboard.widget.revenue',
   orders: 'dashboard.widget.orders',
   leads: 'dashboard.widget.leads',
