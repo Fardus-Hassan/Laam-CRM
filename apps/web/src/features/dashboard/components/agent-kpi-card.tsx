@@ -155,10 +155,11 @@ export function AgentKpiCard() {
         </div>
       ) : (
         <div className="space-y-3">
-          <div className="grid items-stretch gap-3 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]">
-            <div className="flex flex-col justify-center rounded-xl border border-border/60 bg-gradient-to-b from-primary/10 via-muted/20 to-transparent px-3 pb-2.5 pt-3">
+          <div className="grid items-stretch gap-3 sm:grid-cols-[minmax(0,15.5rem)_minmax(0,1fr)]">
+            <div className="flex flex-col justify-center rounded-xl border border-border/60 bg-gradient-to-b from-primary/15 via-muted/25 to-transparent px-4 pb-3 pt-4">
               <SemiGaugeChart
                 compact
+                prominent
                 hideLegend
                 summary={{
                   target,
@@ -169,9 +170,9 @@ export function AgentKpiCard() {
                 centerValue={progressLabel}
                 centerLabel="Progress"
               />
-              <p className="mt-1 text-center text-[10px] leading-tight text-muted-foreground">
+              <p className="mt-2 text-center text-xs leading-tight text-muted-foreground">
                 Target{' '}
-                <span className="font-medium tabular-nums text-foreground">
+                <span className="font-semibold tabular-nums text-foreground">
                   {formatNumber(target)}
                 </span>
               </p>

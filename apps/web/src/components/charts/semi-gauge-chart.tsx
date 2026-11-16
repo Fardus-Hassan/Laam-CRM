@@ -20,6 +20,8 @@ type SemiGaugeChartProps = {
   centerValue?: string;
   /** Override the small caption under the center value. */
   centerLabel?: string;
+  /** Larger percent and a thicker arc, for the KPI card. */
+  prominent?: boolean;
   totalLabel?: string;
   achievedLabel?: string;
   remainingLabel?: string;
@@ -35,6 +37,7 @@ export function SemiGaugeChart({
   hideLegend = false,
   centerValue,
   centerLabel,
+  prominent = false,
   totalLabel = 'Total Budget',
   achievedLabel = 'Spent',
   remainingLabel = 'Remaining',
@@ -92,13 +95,13 @@ export function SemiGaugeChart({
               dataKey="value"
               startAngle={180}
               endAngle={0}
-              innerRadius={compact ? '72%' : '68%'}
+              innerRadius={prominent ? '62%' : compact ? '72%' : '68%'}
               outerRadius={compact ? '96%' : '100%'}
-              paddingAngle={2}
+              paddingAngle={prominent ? 3 : 2}
               strokeWidth={0}
               cx="50%"
               cy="100%"
-              cornerRadius={compact ? 6 : 0}
+              cornerRadius={compact || prominent ? 8 : 0}
             >
               {segments.map((segment) => (
                 <Cell key={segment.id} fill={segment.color} />
@@ -115,15 +118,19 @@ export function SemiGaugeChart({
           <p
             className={cn(
               'font-bold leading-none tabular-nums text-foreground',
-              compact ? 'text-lg sm:text-xl' : 'text-xl sm:text-2xl',
+              prominent
+                ? 'text-3xl'
+                : compact
+                  ? 'text-lg sm:text-xl'
+                  : 'text-xl sm:text-2xl',
             )}
           >
             {displayValue}
           </p>
           <p
             className={cn(
-              'mt-0.5 text-muted-foreground',
-              compact ? 'text-[10px] leading-tight' : 'text-xs',
+              'mt-1 text-muted-foreground',
+              prominent ? 'text-xs' : compact ? 'text-[10px] leading-tight' : 'text-xs',
             )}
           >
             {displayLabel}
