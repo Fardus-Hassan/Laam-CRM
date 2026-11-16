@@ -16,6 +16,10 @@ type SemiGaugeChartProps = {
   compact?: boolean;
   /** Hide the 3-col legend under the arc (stats live elsewhere). */
   hideLegend?: boolean;
+  /** Override the big label inside the arc (defaults to target currency). */
+  centerValue?: string;
+  /** Override the small caption under the center value. */
+  centerLabel?: string;
   totalLabel?: string;
   achievedLabel?: string;
   remainingLabel?: string;
@@ -29,6 +33,8 @@ export function SemiGaugeChart({
   height = 160,
   compact = false,
   hideLegend = false,
+  centerValue,
+  centerLabel,
   totalLabel = 'Total Budget',
   achievedLabel = 'Spent',
   remainingLabel = 'Remaining',
@@ -36,24 +42,31 @@ export function SemiGaugeChart({
   onClick,
 }: SemiGaugeChartProps) {
   const theme = useChartTheme();
+  const achieved = Math.max(0, summary.achieved);
+  const remaining = Math.max(0, summary.remaining);
+  // Keep a visible track even when both values are 0.
   const segments = [
     {
       id: 'spent',
-      value: summary.achieved,
+      value: achieved > 0 ? achieved : 0,
       color: CHART_COLORS.primary,
     },
     {
       id: 'remaining',
-      value: summary.remaining,
+      value: remaining > 0 || achieved <= 0 ? Math.max(remaining, 1) : remaining,
       color: theme.donutTrack,
     },
   ];
 
+  const displayValue =
+    centerValue ?? formatCurrency(summary.target, { compact: true });
+  const displayLabel = centerLabel ?? totalLabel;
+
   return (
     <div
       className={cn(
-        'flex flex-col items-center',
-        compact ? 'gap-2' : 'gap-4',
+        'flex w-full flex-col items-center',
+        compact ? 'gap-1.5' : 'gap-4',
         onClick && 'cursor-pointer',
         className,
       )}
@@ -68,20 +81,24 @@ export function SemiGaugeChart({
       role={onClick ? 'button' : undefined}
       tabIndex={onClick ? 0 : undefined}
     >
-      <div className="relative w-full" style={{ height }}>
+      <div
+        className={cn('relative w-full', compact && 'aspect-[2/1]')}
+        style={compact ? undefined : { height }}
+      >
         <ResponsiveContainer width="100%" height="100%">
-          <PieChart>
+          <PieChart margin={{ top: 0, right: 0, bottom: 0, left: 0 }}>
             <Pie
               data={segments}
               dataKey="value"
               startAngle={180}
               endAngle={0}
-              innerRadius="68%"
-              outerRadius="100%"
+              innerRadius={compact ? '72%' : '68%'}
+              outerRadius={compact ? '96%' : '100%'}
               paddingAngle={2}
               strokeWidth={0}
               cx="50%"
               cy="100%"
+              cornerRadius={compact ? 6 : 0}
             >
               {segments.map((segment) => (
                 <Cell key={segment.id} fill={segment.color} />
@@ -92,19 +109,24 @@ export function SemiGaugeChart({
         <div
           className={cn(
             'pointer-events-none absolute inset-x-0 text-center',
-            compact ? 'bottom-1' : 'bottom-2',
+            compact ? 'bottom-0' : 'bottom-2',
           )}
         >
           <p
             className={cn(
-              'font-bold text-foreground',
-              compact ? 'text-base sm:text-lg' : 'text-xl sm:text-2xl',
+              'font-bold leading-none tabular-nums text-foreground',
+              compact ? 'text-lg sm:text-xl' : 'text-xl sm:text-2xl',
             )}
           >
-            {formatCurrency(summary.target, { compact: true })}
+            {displayValue}
           </p>
-          <p className={cn('text-muted-foreground', compact ? 'text-[10px]' : 'text-xs')}>
-            {totalLabel}
+          <p
+            className={cn(
+              'mt-0.5 text-muted-foreground',
+              compact ? 'text-[10px] leading-tight' : 'text-xs',
+            )}
+          >
+            {displayLabel}
           </p>
         </div>
       </div>
