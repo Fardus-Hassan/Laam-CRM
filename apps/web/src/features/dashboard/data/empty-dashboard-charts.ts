@@ -125,7 +125,9 @@ export const EMPTY_AGENT_TEAM: AgentTeamRank = {
   teamName: null,
   teamSize: 0,
   myRank: null,
-  teamAverageOrders: 0,
+  teamAveragePayable: 0,
+  planName: null,
+  metricType: null,
   rows: [],
 };
 
@@ -173,6 +175,7 @@ export const EMPTY_AGENT_KPI: AgentKpiSnapshot = {
   nextSlabTarget: null,
   remainingToNext: null,
   nextPayoutDate: '',
+  slabs: [],
 };
 
 export const EMPTY_TODAY_FLOOR: AttendanceTodayAlerts = {
