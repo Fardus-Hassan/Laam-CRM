@@ -21,22 +21,16 @@ const SAMPLE: AgentKpiSnapshot = {
   planName: 'Telesales confirmation',
   metricType: 'order_count',
   actualValue: 158,
+  actionValue: 172,
+  payableValue: 158,
+  rank: 3,
+  teamSize: 12,
   monthlyTarget: 180,
   incentiveBdt: 8_500,
   nextSlabLabel: '180 confirms',
   nextSlabTarget: 180,
   remainingToNext: 22,
   nextPayoutDate: '2026-11-05',
-};
-
-const METRIC_LABEL: Record<string, string> = {
-  order_count: 'Orders',
-  cross_sell_count: 'Cross-sell',
-  return_ratio: 'Return %',
-  recovery_count: 'Recoveries',
-  survey_count: 'Surveys',
-  channel_activity: 'Channel activity',
-  manual: 'Manual KPI',
 };
 
 export function AgentKpiCard() {
@@ -70,8 +64,10 @@ export function AgentKpiCard() {
   }, []);
 
   const showSample = Boolean(data.sample);
+  const payable = data.payableValue ?? data.actualValue;
+  const actions = data.actionValue ?? payable;
   const target = data.monthlyTarget ?? data.nextSlabTarget ?? 0;
-  const achieved = data.actualValue;
+  const achieved = payable;
   const remaining = Math.max(0, target - achieved);
 
   return (
@@ -98,27 +94,37 @@ export function AgentKpiCard() {
                 ? Math.round((achieved / target) * 1000) / 10
                 : 0,
             }}
-            totalLabel="Monthly target"
-            achievedLabel={METRIC_LABEL[data.metricType ?? ''] ?? 'Actual'}
+            totalLabel="Payable target"
+            achievedLabel="Payable"
             remainingLabel="To next slab"
             usedLabel="Progress"
             height={140}
           />
           <div className="space-y-2 text-sm">
             <p>
-              <span className="text-muted-foreground">This month </span>
+              <span className="text-muted-foreground">Actions </span>
+              <span className="font-semibold tabular-nums">{formatNumber(actions)}</span>
+              <span className="text-muted-foreground"> · work credited now</span>
+            </p>
+            <p>
+              <span className="text-muted-foreground">Payable </span>
               <span className="font-semibold tabular-nums">
-                {formatNumber(data.actualValue)}
+                {formatNumber(payable)}
               </span>
               {data.monthlyTarget != null ? (
                 <span className="text-muted-foreground">
                   {' '}
-                  / {formatNumber(data.monthlyTarget)}
+                  / {formatNumber(data.monthlyTarget)} slab
                 </span>
               ) : null}
             </p>
+            {data.rank != null && data.teamSize != null && data.teamSize > 0 ? (
+              <p className="text-muted-foreground">
+                Rank {data.rank} of {data.teamSize} on this plan (by payable)
+              </p>
+            ) : null}
             <p>
-              <span className="text-muted-foreground">Qualifying pay </span>
+              <span className="text-muted-foreground">Incentive </span>
               <span className="font-semibold tabular-nums">
                 {formatCurrency(data.incentiveBdt)}
               </span>

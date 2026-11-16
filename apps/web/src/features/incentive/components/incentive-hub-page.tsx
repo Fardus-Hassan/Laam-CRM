@@ -51,7 +51,7 @@ import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
-import { formatCurrency } from '@/lib/format';
+import { formatCurrency, formatNumber } from '@/lib/format';
 import { ExportMenu } from '@/components/export-menu';
 import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
 import { downloadCsvText } from '@/lib/export-csv';
@@ -91,6 +91,33 @@ function monthWindow(yearMonth: string): { from: string; to: string } {
 
 function formatMetricValue(metricType: IncentiveMetricType, value: number) {
   return metricType === 'return_ratio' ? `${value}%` : String(value);
+}
+
+function payableRankByAssignment(lines: IncentivePerformanceReport['lines']) {
+  const byPlan = new Map<string, typeof lines>();
+  for (const line of lines) {
+    const bucket = byPlan.get(line.planId) ?? [];
+    bucket.push(line);
+    byPlan.set(line.planId, bucket);
+  }
+  const ranks = new Map<string, number>();
+  for (const planLines of byPlan.values()) {
+    const lowerBetter = planLines[0]?.metricType === 'return_ratio';
+    const sorted = [...planLines].sort((a, b) => {
+      if (lowerBetter) {
+        if (a.actualValue !== b.actualValue) return a.actualValue - b.actualValue;
+      } else if (a.actualValue !== b.actualValue) {
+        return b.actualValue - a.actualValue;
+      }
+      return (b.incentiveBdt ?? 0) - (a.incentiveBdt ?? 0);
+    });
+    sorted.forEach((line, index) => ranks.set(line.assignmentId, index + 1));
+  }
+  return ranks;
+}
+
+function lineActionValue(line: IncentivePerformanceReport['lines'][number]) {
+  return line.actionValue ?? line.actualValue;
 }
 
 type HubTab = 'teams' | 'structure' | 'performance';
@@ -285,17 +312,43 @@ export function IncentiveHubPage() {
     return row.agentName.trim().toLocaleLowerCase() === currentUserName;
   }
 
-  const visiblePerformanceLines = (performance?.lines ?? []).filter((line) => {
-    if (!isOwnAgent(line)) return false;
-    if (selectedMemberId && line.assignmentId !== selectedMemberId) return false;
-    if (selectedMetric && line.metricType !== selectedMetric) return false;
-    if (!selectedTeamId) return true;
-    if (line.orgTeamId === selectedTeamId) return true;
-    const plan = (data?.plans ?? []).find((row) => row.id === line.planId);
-    if (plan?.teamId === selectedTeamId) return true;
-    const team = (data?.teams ?? []).find((row) => row.id === selectedTeamId);
-    return Boolean(team && line.teamName === team.name);
-  });
+  const visiblePerformanceLines = React.useMemo(() => {
+    const filtered = (performance?.lines ?? []).filter((line) => {
+      if (!isOwnAgent(line)) return false;
+      if (selectedMemberId && line.assignmentId !== selectedMemberId) return false;
+      if (selectedMetric && line.metricType !== selectedMetric) return false;
+      if (!selectedTeamId) return true;
+      if (line.orgTeamId === selectedTeamId) return true;
+      const plan = (data?.plans ?? []).find((row) => row.id === line.planId);
+      if (plan?.teamId === selectedTeamId) return true;
+      const team = (data?.teams ?? []).find((row) => row.id === selectedTeamId);
+      return Boolean(team && line.teamName === team.name);
+    });
+    return [...filtered].sort((a, b) => {
+      if (a.metricType === 'return_ratio' || b.metricType === 'return_ratio') {
+        if (a.metricType === 'return_ratio' && b.metricType === 'return_ratio') {
+          return a.actualValue - b.actualValue;
+        }
+      }
+      if (b.actualValue !== a.actualValue) return b.actualValue - a.actualValue;
+      return b.incentiveBdt - a.incentiveBdt;
+    });
+  }, [
+    performance?.lines,
+    selectedMemberId,
+    selectedMetric,
+    selectedTeamId,
+    data?.plans,
+    data?.teams,
+    data?.assignments,
+    selfOnly,
+    currentUserId,
+    currentUserName,
+  ]);
+  const performanceLineRanks = React.useMemo(
+    () => payableRankByAssignment(visiblePerformanceLines),
+    [visiblePerformanceLines],
+  );
   const visibleRollups = (performance?.teamRollups ?? []).filter((rollup) => {
     if (!selectedTeamId) return true;
     if (rollup.orgTeamId === selectedTeamId) return true;
@@ -436,7 +489,8 @@ export function IncentiveHubPage() {
             <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
               <CardTitle className="text-base">Users teams</CardTitle>
               <p className="mt-1 text-xs text-muted-foreground">
-                Teams come from the Users page. Set KPI structure here, then view performance.
+                Each team keeps its own KPI structure. Actions count when work is done;
+                payable ৳ unlocks on Include statuses.
               </p>
             </CardHeader>
             <CardContent className={ORDER_SECTION_BODY_CLASS}>
@@ -451,35 +505,88 @@ export function IncentiveHubPage() {
                   .
                 </p>
               ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Team</TableHead>
-                      <TableHead>Members</TableHead>
-                      <TableHead>KPI structure</TableHead>
-                      <TableHead />
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {(data?.teams ?? []).map((team) => (
-                      <TableRow key={team.id}>
-                        <TableCell className="font-medium">{team.name}</TableCell>
-                        <TableCell>{team.memberCount ?? '—'}</TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap gap-1">
-                            {(team.metricTypes ?? []).length ? (
-                              (team.metricTypes ?? []).map((metric) => (
-                                <Badge key={metric} variant="success">
-                                  {METRIC_LABELS[metric]}
-                                </Badge>
-                              ))
-                            ) : (
-                              <Badge variant="secondary">Not set</Badge>
-                            )}
+                <div className="grid gap-3">
+                  <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                    {(data?.teams ?? []).map((team) => {
+                      const teamLines = (performance?.lines ?? []).filter(
+                        (line) =>
+                          line.orgTeamId === team.id || line.teamName === team.name,
+                      );
+                      const actions = teamLines.reduce(
+                        (sum, line) => sum + (line.actionValue ?? line.actualValue),
+                        0,
+                      );
+                      const payable = teamLines.reduce(
+                        (sum, line) => sum + line.actualValue,
+                        0,
+                      );
+                      const incentive = teamLines.reduce(
+                        (sum, line) => sum + line.incentiveBdt,
+                        0,
+                      );
+                      const top = [...teamLines].sort(
+                        (a, b) => b.incentiveBdt - a.incentiveBdt,
+                      )[0];
+                      return (
+                        <div
+                          key={team.id}
+                          className="rounded-lg border border-border/70 bg-card/40 p-3 shadow-sm"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <p className="text-sm font-semibold">{team.name}</p>
+                              <p className="text-xs text-muted-foreground">
+                                {team.memberCount ?? 0} members
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap justify-end gap-1">
+                              {(team.metricTypes ?? []).length ? (
+                                (team.metricTypes ?? []).map((metric) => (
+                                  <Badge key={metric} variant="success">
+                                    {METRIC_LABELS[metric]}
+                                  </Badge>
+                                ))
+                              ) : (
+                                <Badge variant="secondary">Not set</Badge>
+                              )}
+                            </div>
                           </div>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex justify-end gap-1">
+                          <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                            <div className="rounded-md bg-muted/40 px-2 py-1.5">
+                              <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                                Actions
+                              </p>
+                              <p className="text-sm font-semibold tabular-nums">
+                                {formatNumber(actions)}
+                              </p>
+                            </div>
+                            <div className="rounded-md bg-muted/40 px-2 py-1.5">
+                              <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                                Payable
+                              </p>
+                              <p className="text-sm font-semibold tabular-nums">
+                                {formatNumber(payable)}
+                              </p>
+                            </div>
+                            <div className="rounded-md bg-muted/40 px-2 py-1.5">
+                              <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                                Incentive
+                              </p>
+                              <p className="text-sm font-semibold tabular-nums">
+                                {formatCurrency(incentive)}
+                              </p>
+                            </div>
+                          </div>
+                          {top ? (
+                            <p className="mt-2 text-xs text-muted-foreground">
+                              Top · {top.agentName} · {formatCurrency(top.incentiveBdt)}
+                            </p>
+                          ) : (
+                            <p className="mt-2 text-xs text-muted-foreground">
+                              No scored members yet this month
+                            </p>
+                          )}
+                          <div className="mt-3 flex justify-end gap-1">
                             {canManage ? (
                               <Button
                                 type="button"
@@ -498,11 +605,11 @@ export function IncentiveHubPage() {
                               Performance
                             </Button>
                           </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
               )}
             </CardContent>
           </Card>
@@ -709,8 +816,13 @@ export function IncentiveHubPage() {
                       </div>
                       <p className="mt-1 text-xs text-muted-foreground">{rollup.teamName ?? 'No team'}</p>
                       <p className="mt-2 text-sm tabular-nums">
-                        {rollup.actualTotal} / {rollup.teamMonthlyTarget ?? '—'}
+                        Payable {rollup.actualTotal} / {rollup.teamMonthlyTarget ?? '—'}
                       </p>
+                      {rollup.actionTotal != null ? (
+                        <p className="text-xs text-muted-foreground tabular-nums">
+                          Actions {rollup.actionTotal}
+                        </p>
+                      ) : null}
                     </div>
                   ))}
                 </CardContent>
@@ -729,13 +841,13 @@ export function IncentiveHubPage() {
                 </div>
                 <ExportMenu
                   filename={`incentive-daily-${performance?.periodStart ?? yearMonth}`}
-                  headers={['Date', 'Team', 'Member', 'Metric', 'Actual', 'Daily target']}
+                  headers={['Date', 'Team', 'Member', 'Metric', 'Actions', 'Daily target']}
                   rows={visibleDaily.map((point) => [
                     point.date,
                     point.teamName ?? '',
                     point.agentName,
                     METRIC_LABELS[point.metricType],
-                    point.actualValue,
+                    point.actionValue ?? point.actualValue,
                     point.dailyTarget ?? '',
                   ])}
                 />
@@ -755,7 +867,7 @@ export function IncentiveHubPage() {
                         <TableHead>Team</TableHead>
                         <TableHead>Member</TableHead>
                         <TableHead>Metric</TableHead>
-                        <TableHead className="text-right">Actual</TableHead>
+                        <TableHead className="text-right">Actions</TableHead>
                         <TableHead className="text-right">Daily target</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -790,19 +902,23 @@ export function IncentiveHubPage() {
                 <ExportMenu
                   filename={`incentive-performance-${yearMonth}`}
                   headers={[
+                    'Rank',
                     'Agent',
                     'Plan',
                     'Metric',
                     ...(rangeMode ? ['In range'] : []),
-                    'Month actual',
+                    'Actions',
+                    'Payable',
                     'Slab',
                     'Incentive',
                   ]}
                   rows={visiblePerformanceLines.map((line) => [
+                    performanceLineRanks.get(line.assignmentId) ?? '',
                     line.agentName,
                     line.planName,
                     METRIC_LABELS[line.metricType],
                     ...(rangeMode ? [line.rangeActualValue ?? ''] : []),
+                    lineActionValue(line),
                     line.actualValue,
                     line.matchedSlabLabel,
                     line.incentiveBdt,
@@ -818,18 +934,33 @@ export function IncentiveHubPage() {
                   <Table>
                     <TableHeader>
                       <TableRow>
+                        <TableHead className="w-12">Rank</TableHead>
                         <TableHead>Agent</TableHead>
                         <TableHead>Plan</TableHead>
                         {rangeMode ? <TableHead>In range</TableHead> : null}
-                        <TableHead>Month actual</TableHead>
+                        <TableHead className="text-right">
+                          Actions
+                          <span className="block text-[10px] font-normal text-muted-foreground">
+                            When work is done
+                          </span>
+                        </TableHead>
+                        <TableHead className="text-right">
+                          Payable
+                          <span className="block text-[10px] font-normal text-muted-foreground">
+                            Status qualifies · slabs
+                          </span>
+                        </TableHead>
                         <TableHead>Slab</TableHead>
-                        <TableHead className="text-right">Incentive</TableHead>
+                        <TableHead className="text-right">Incentive ৳</TableHead>
                         {canManage ? <TableHead /> : null}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {visiblePerformanceLines.map((line) => (
                         <TableRow key={line.assignmentId}>
+                          <TableCell className="tabular-nums text-muted-foreground">
+                            {performanceLineRanks.get(line.assignmentId) ?? '—'}
+                          </TableCell>
                           <TableCell>
                             <p className="font-medium">{line.agentName}</p>
                           </TableCell>
@@ -847,9 +978,18 @@ export function IncentiveHubPage() {
                               )}
                             </TableCell>
                           ) : null}
-                          <TableCell>
+                          <TableCell className="text-right">
+                            {line.metricType === 'manual' ? (
+                              <span className="tabular-nums text-muted-foreground">—</span>
+                            ) : (
+                              <span className="tabular-nums">
+                                {formatMetricValue(line.metricType, lineActionValue(line))}
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-right">
                             {line.metricType === 'manual' && canManage ? (
-                              <div className="flex min-w-36 items-center gap-1">
+                              <div className="flex min-w-36 items-center justify-end gap-1">
                                 <Input
                                   type="number"
                                   className="h-8 w-24"
