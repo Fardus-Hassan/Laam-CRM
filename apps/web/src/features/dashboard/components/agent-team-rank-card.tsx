@@ -8,12 +8,18 @@ import {
 } from '@laam/types';
 
 import { AgentRankList } from '@/components/dashboard/agent-rank-list';
+import { PreviewSafeLink } from '@/features/dashboard/components/preview-safe-link';
 import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-chart-frame';
 import { EMPTY_AGENT_TEAM } from '@/features/dashboard/data/empty-dashboard-charts';
 import { ordersListHref } from '@/features/dashboard/hooks/use-dashboard-breakdown';
 import { useAuth } from '@/features/auth/hooks/use-auth';
 import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
 import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
+import {
+  DASHBOARD_PREVIEW_ROWS,
+  dashboardMoreLabel,
+  previewRows,
+} from '@/features/dashboard/lib/dashboard-preview';
 import { env } from '@/config/env';
 import { apiRequest } from '@/lib/api/client';
 import { crmEndpoints } from '@/lib/api/endpoints';
@@ -33,6 +39,16 @@ const SAMPLE: AgentTeamRank = {
     { id: 'a5', rank: 5, name: 'Sakib', orders: 6, amount: 22_000, isMe: false },
   ],
 };
+
+/** Keep dashboard height consistent with other list cards (5 rows + you if needed). */
+function previewRankRows(rows: AgentTeamRank['rows']) {
+  const top = previewRows(rows, DASHBOARD_PREVIEW_ROWS);
+  const me = rows.find((row) => row.isMe);
+  if (me && !top.some((row) => row.id === me.id)) {
+    return [...top.slice(0, Math.max(0, DASHBOARD_PREVIEW_ROWS - 1)), me];
+  }
+  return top;
+}
 
 export function AgentTeamRankCard() {
   const router = useRouter();
@@ -69,14 +85,16 @@ export function AgentTeamRankCard() {
       .catch(() => {
         if (!controller.signal.aborted) setData(EMPTY_AGENT_TEAM);
       })
-    .finally(() => {
-      if (!controller.signal.aborted) setLoading(false);
-    });
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
     return () => controller.abort();
   }, [from, to, storeKey]);
 
   const showSample = Boolean(data.sample);
   const meId = data.rows.find((row) => row.isMe)?.id ?? user?.id;
+  const shown = previewRankRows(data.rows);
+  const incentiveHref = '/dashboard/incentive?tab=performance';
 
   return (
     <DashboardChartFrame
@@ -92,21 +110,14 @@ export function AgentTeamRankCard() {
       showSample={showSample}
     >
       {!data.rows.length ? (
-        <p className="py-8 text-center text-sm text-muted-foreground">
-          No teammates in this range
-        </p>
+        <p className="text-xs text-muted-foreground">No teammates in this range</p>
       ) : (
         <div className="space-y-2">
-          {data.myRank ? (
-            <p className="text-sm text-muted-foreground">
-              You are #{data.myRank} of {data.teamSize}
-            </p>
-          ) : null}
           <AgentRankList
-            className="space-y-2"
+            dense
             highlightId={meId}
             showScore={false}
-            rows={data.rows.map((row) => ({
+            rows={shown.map((row) => ({
               id: row.id,
               rank: row.rank,
               name: row.isMe ? `${row.name} (you)` : row.name,
@@ -121,6 +132,14 @@ export function AgentTeamRankCard() {
               router.push(ordersListHref({ from, to, storeIds }));
             }}
           />
+          {data.rows.length > shown.length || data.teamSize > shown.length ? (
+            <PreviewSafeLink
+              href={incentiveHref}
+              className="block text-xs font-medium text-primary underline-offset-4 hover:underline"
+            >
+              {dashboardMoreLabel(data.teamSize || data.rows.length, shown.length, 'Open Incentive')}
+            </PreviewSafeLink>
+          ) : null}
         </div>
       )}
     </DashboardChartFrame>

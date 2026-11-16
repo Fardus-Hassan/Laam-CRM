@@ -41,7 +41,7 @@ export const LIVE_DASHBOARD_WIDGETS = [
     label: 'My KPI',
     description: 'Actions, payable, slabs, incentive, and rank',
     kind: 'card' as const,
-    defaultW: 12,
+    defaultW: 7,
     permissionKey: 'kpis' as const,
   },
   {

@@ -58,9 +58,9 @@ export function AgentKpiCard() {
       .catch(() => {
         if (!controller.signal.aborted) setData(EMPTY_AGENT_KPI);
       })
-    .finally(() => {
-      if (!controller.signal.aborted) setLoading(false);
-    });
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
     return () => controller.abort();
   }, []);
 
@@ -81,7 +81,7 @@ export function AgentKpiCard() {
       showSample={showSample}
     >
       {!data.hasPlan ? (
-        <div className="space-y-2 px-2 py-8 text-center text-sm text-muted-foreground">
+        <div className="space-y-2 px-1 py-4 text-center text-xs text-muted-foreground">
           <p>
             No personal KPI assignment. Assign this user on an Incentive structure,
             or open Incentive hub for team performance.
@@ -96,8 +96,9 @@ export function AgentKpiCard() {
           </p>
         </div>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] lg:items-center">
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,9.5rem)_minmax(0,1fr)] sm:items-center">
           <SemiGaugeChart
+            compact
             summary={{
               target,
               achieved,
@@ -108,15 +109,14 @@ export function AgentKpiCard() {
             }}
             totalLabel="Payable target"
             achievedLabel="Payable"
-            remainingLabel="To next slab"
+            remainingLabel="To next"
             usedLabel="Progress"
-            height={140}
+            height={96}
           />
-          <div className="space-y-2 text-sm">
+          <div className="space-y-1 text-xs leading-snug">
             <p>
               <span className="text-muted-foreground">Actions </span>
               <span className="font-semibold tabular-nums">{formatNumber(actions)}</span>
-              <span className="text-muted-foreground"> · work credited now</span>
             </p>
             <p>
               <span className="text-muted-foreground">Payable </span>
@@ -132,7 +132,7 @@ export function AgentKpiCard() {
             </p>
             {data.rank != null && data.teamSize != null && data.teamSize > 0 ? (
               <p className="text-muted-foreground">
-                Rank {data.rank} of {data.teamSize} on this plan (by payable)
+                Rank {data.rank} of {data.teamSize}
               </p>
             ) : null}
             <p>
@@ -143,19 +143,14 @@ export function AgentKpiCard() {
             </p>
             {data.nextSlabLabel ? (
               <p className="text-muted-foreground">
-                Next slab {data.nextSlabLabel}
+                Next {data.nextSlabLabel}
                 {data.remainingToNext != null
-                  ? ` · ${formatNumber(data.remainingToNext)} remaining`
+                  ? ` · ${formatNumber(data.remainingToNext)} left`
                   : ''}
               </p>
             ) : (
-              <p className="text-muted-foreground">Top slab reached for this plan</p>
+              <p className="text-muted-foreground">Top slab reached</p>
             )}
-            {data.nextPayoutDate ? (
-              <p className="text-xs text-muted-foreground">
-                Next payout date {data.nextPayoutDate}
-              </p>
-            ) : null}
           </div>
         </div>
       )}
