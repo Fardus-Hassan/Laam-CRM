@@ -31,7 +31,7 @@ export const LIVE_DASHBOARD_WIDGETS = [
   {
     id: 'agent-team',
     label: 'Team rank',
-    description: 'Team ranking for KPI / orders this range',
+    description: 'Your team ranked by KPI payable / incentive',
     kind: 'list' as const,
     defaultW: 6,
     permissionKey: 'kpis' as const,
@@ -39,7 +39,7 @@ export const LIVE_DASHBOARD_WIDGETS = [
   {
     id: 'agent-kpi',
     label: 'My KPI',
-    description: 'Actions, payable, slabs, incentive, and rank',
+    description: 'Actions, payable, all slabs, incentive, and rank',
     kind: 'card' as const,
     defaultW: 6,
     permissionKey: 'kpis' as const,

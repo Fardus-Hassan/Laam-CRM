@@ -434,8 +434,12 @@ export const agentTeamRankRowSchema = z.object({
   id: z.string(),
   rank: z.number().int().positive(),
   name: z.string(),
-  orders: z.number().int().nonnegative(),
-  amount: z.number().nonnegative(),
+  /** KPI actions credited (work done now). */
+  actionValue: z.number().nonnegative(),
+  /** Payable KPI value used for slabs / rank. */
+  payableValue: z.number().nonnegative(),
+  incentiveBdt: z.number().nonnegative(),
+  matchedSlabLabel: z.string().nullable().optional(),
   isMe: z.boolean(),
 });
 export type AgentTeamRankRow = z.infer<typeof agentTeamRankRowSchema>;
@@ -444,11 +448,29 @@ export const agentTeamRankSchema = z.object({
   teamName: z.string().nullable(),
   teamSize: z.number().int().nonnegative(),
   myRank: z.number().int().positive().nullable(),
-  teamAverageOrders: z.number().nonnegative(),
+  /** Average payable across ranked teammates. */
+  teamAveragePayable: z.number().nonnegative(),
+  planName: z.string().nullable().optional(),
+  metricType: z.string().nullable().optional(),
+  yearMonth: z.string().optional(),
   rows: z.array(agentTeamRankRowSchema),
   sample: z.boolean().optional(),
 });
 export type AgentTeamRank = z.infer<typeof agentTeamRankSchema>;
+
+export const agentKpiSlabSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  monthlyTarget: z.number(),
+  incentiveBdt: z.number(),
+  /** Payable already meets this slab. */
+  reached: z.boolean(),
+  /** Currently matched payout slab. */
+  isCurrent: z.boolean(),
+  /** Next milestone to chase. */
+  isNext: z.boolean(),
+});
+export type AgentKpiSlab = z.infer<typeof agentKpiSlabSchema>;
 
 export const agentKpiSnapshotSchema = z.object({
   hasPlan: z.boolean(),
@@ -466,6 +488,8 @@ export const agentKpiSnapshotSchema = z.object({
   nextSlabTarget: z.number().nullable(),
   remainingToNext: z.number().nullable(),
   nextPayoutDate: z.string(),
+  /** Full slab ladder for milestone motivation. */
+  slabs: z.array(agentKpiSlabSchema).optional(),
   sample: z.boolean().optional(),
 });
 export type AgentKpiSnapshot = z.infer<typeof agentKpiSnapshotSchema>;

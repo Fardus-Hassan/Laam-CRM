@@ -1739,6 +1739,15 @@ export class IncentiveService {
     nextSlabTarget: number | null;
     remainingToNext: number | null;
     nextPayoutDate: string;
+    slabs: Array<{
+      id: string;
+      label: string;
+      monthlyTarget: number;
+      incentiveBdt: number;
+      reached: boolean;
+      isCurrent: boolean;
+      isNext: boolean;
+    }>;
   }> {
     const summary = await this.mySummary(organizationId, actor, yearMonth);
     const ym = summary.periodLabel;
@@ -1754,6 +1763,15 @@ export class IncentiveService {
       nextSlabTarget: null as number | null,
       remainingToNext: null as number | null,
       nextPayoutDate: summary.nextPayoutDate,
+      slabs: [] as Array<{
+        id: string;
+        label: string;
+        monthlyTarget: number;
+        incentiveBdt: number;
+        reached: boolean;
+        isCurrent: boolean;
+        isNext: boolean;
+      }>,
     };
     const report = await this.performance(organizationId, ym);
     const assignments = await this.prisma.incentiveAssignment.findMany({
@@ -1826,6 +1844,24 @@ export class IncentiveService {
     );
     const rank = rankIndex >= 0 ? rankIndex + 1 : null;
 
+    const matchedId = line.matchedSlabId ?? null;
+    const nextId = next?.id ?? null;
+    const slabsOut = slabs.map((slab) => {
+      const reached =
+        direction === 'higher'
+          ? payableValue >= slab.monthlyTarget
+          : payableValue > 0 && payableValue <= slab.monthlyTarget;
+      return {
+        id: slab.id,
+        label: slab.label?.trim() || `Target ${slab.monthlyTarget}`,
+        monthlyTarget: slab.monthlyTarget,
+        incentiveBdt: slab.incentiveBdt,
+        reached,
+        isCurrent: matchedId != null ? slab.id === matchedId : false,
+        isNext: nextId != null ? slab.id === nextId : false,
+      };
+    });
+
     return {
       hasPlan: true,
       yearMonth: ym,
@@ -1842,6 +1878,268 @@ export class IncentiveService {
       nextSlabTarget: next?.monthlyTarget ?? null,
       remainingToNext,
       nextPayoutDate: summary.nextPayoutDate,
+      slabs: slabsOut,
+    };
+  }
+
+  /**
+   * CRM team leaderboard by KPI payable (then incentive) — same rule for every team.
+   */
+  async teamKpiRank(
+    organizationId: string,
+    actor: { userId: string; name?: string | null },
+    range?: { from?: string; to?: string },
+  ): Promise<{
+    teamName: string | null;
+    teamSize: number;
+    myRank: number | null;
+    teamAveragePayable: number;
+    planName: string | null;
+    metricType: string | null;
+    yearMonth: string;
+    rows: Array<{
+      id: string;
+      rank: number;
+      name: string;
+      actionValue: number;
+      payableValue: number;
+      incentiveBdt: number;
+      matchedSlabLabel: string | null;
+      isMe: boolean;
+    }>;
+  }> {
+    const me = await this.prisma.user.findFirst({
+      where: { id: actor.userId, organizationId },
+      select: {
+        id: true,
+        name: true,
+        teamId: true,
+        team: { select: { id: true, name: true, leaderUserId: true } },
+        ledTeams: { select: { id: true, name: true, leaderUserId: true } },
+      },
+    });
+    const team = me?.team ?? me?.ledTeams[0] ?? null;
+    const toRaw = range?.to?.trim() || '';
+    const ym =
+      /^\d{4}-\d{2}-\d{2}$/.test(toRaw)
+        ? toRaw.slice(0, 7)
+        : this.toYearMonth(new Date());
+    const empty = {
+      teamName: team?.name ?? null,
+      teamSize: team ? 0 : 1,
+      myRank: team ? null : 1,
+      teamAveragePayable: 0,
+      planName: null as string | null,
+      metricType: null as string | null,
+      yearMonth: ym,
+      rows: [] as Array<{
+        id: string;
+        rank: number;
+        name: string;
+        actionValue: number;
+        payableValue: number;
+        incentiveBdt: number;
+        matchedSlabLabel: string | null;
+        isMe: boolean;
+      }>,
+    };
+
+    if (!team) {
+      const solo = await this.myKpi(organizationId, actor, ym);
+      if (!solo.hasPlan) {
+        return {
+          ...empty,
+          teamSize: 1,
+          myRank: 1,
+          rows: [
+            {
+              id: actor.userId,
+              rank: 1,
+              name: me?.name?.trim() || 'You',
+              actionValue: 0,
+              payableValue: 0,
+              incentiveBdt: 0,
+              matchedSlabLabel: null,
+              isMe: true,
+            },
+          ],
+        };
+      }
+      return {
+        teamName: null,
+        teamSize: 1,
+        myRank: 1,
+        teamAveragePayable: solo.payableValue ?? solo.actualValue,
+        planName: solo.planName,
+        metricType: solo.metricType,
+        yearMonth: ym,
+        rows: [
+          {
+            id: actor.userId,
+            rank: 1,
+            name: me?.name?.trim() || 'You',
+            actionValue: solo.actionValue ?? solo.actualValue,
+            payableValue: solo.payableValue ?? solo.actualValue,
+            incentiveBdt: solo.incentiveBdt,
+            matchedSlabLabel: solo.nextSlabLabel,
+            isMe: true,
+          },
+        ],
+      };
+    }
+
+    const members = await this.prisma.user.findMany({
+      where: {
+        organizationId,
+        status: { not: 'suspended' },
+        OR: [{ teamId: team.id }, { id: team.leaderUserId }],
+      },
+      select: { id: true, name: true },
+    });
+    const memberIds = new Set(members.map((row) => row.id));
+    const nameById = new Map(
+      members.map((row) => [row.id, row.name.trim() || 'Agent'] as const),
+    );
+    const nameKeys = new Map(
+      members.map(
+        (row) =>
+          [row.name.trim().toLowerCase(), row.id] as const,
+      ),
+    );
+
+    const report = await this.performance(organizationId, ym, undefined, {
+      from: range?.from,
+      to: range?.to,
+    });
+
+    type Agg = {
+      userId: string;
+      actionValue: number;
+      payableValue: number;
+      incentiveBdt: number;
+      matchedSlabLabel: string | null;
+      planName: string;
+      metricType: string;
+    };
+    const byUser = new Map<string, Agg>();
+
+    for (const line of report.lines) {
+      let userId =
+        line.userId && memberIds.has(line.userId) ? line.userId : null;
+      if (!userId && line.orgTeamId === team.id) {
+        const byName = nameKeys.get(line.agentName.trim().toLowerCase());
+        if (byName) userId = byName;
+      }
+      if (!userId) {
+        const byName = nameKeys.get(line.agentName.trim().toLowerCase());
+        if (byName) userId = byName;
+      }
+      if (!userId) continue;
+
+      const payable = line.actualValue;
+      const action = line.actionValue ?? line.actualValue;
+      const pay = line.totalPayBdt ?? line.incentiveBdt;
+      const prev = byUser.get(userId);
+      if (
+        !prev ||
+        payable > prev.payableValue ||
+        (payable === prev.payableValue && pay > prev.incentiveBdt)
+      ) {
+        byUser.set(userId, {
+          userId,
+          actionValue: action,
+          payableValue: payable,
+          incentiveBdt: pay,
+          matchedSlabLabel: line.matchedSlabLabel ?? null,
+          planName: line.planName,
+          metricType: line.metricType,
+        });
+      }
+    }
+
+    const direction =
+      [...byUser.values()][0]?.metricType === 'return_ratio' ? 'lower' : 'higher';
+
+    const ranked = members
+      .map((member) => {
+        const agg = byUser.get(member.id);
+        return {
+          id: member.id,
+          name: nameById.get(member.id) || 'Agent',
+          actionValue: agg?.actionValue ?? 0,
+          payableValue: agg?.payableValue ?? 0,
+          incentiveBdt: agg?.incentiveBdt ?? 0,
+          matchedSlabLabel: agg?.matchedSlabLabel ?? null,
+          isMe: member.id === actor.userId,
+          planName: agg?.planName ?? null,
+          metricType: agg?.metricType ?? null,
+        };
+      })
+      .sort((a, b) => {
+        if (direction === 'lower') {
+          if (a.payableValue !== b.payableValue) {
+            // Unscored (0) sink to bottom for lower-is-better metrics.
+            if (a.payableValue === 0) return 1;
+            if (b.payableValue === 0) return -1;
+            return a.payableValue - b.payableValue;
+          }
+        } else if (a.payableValue !== b.payableValue) {
+          return b.payableValue - a.payableValue;
+        }
+        if (a.incentiveBdt !== b.incentiveBdt) {
+          return b.incentiveBdt - a.incentiveBdt;
+        }
+        return a.name.localeCompare(b.name);
+      })
+      .map((row, index) => ({
+        id: row.id,
+        rank: index + 1,
+        name: row.name,
+        actionValue: row.actionValue,
+        payableValue: row.payableValue,
+        incentiveBdt: row.incentiveBdt,
+        matchedSlabLabel: row.matchedSlabLabel,
+        isMe: row.isMe,
+        planName: row.planName,
+        metricType: row.metricType,
+      }));
+
+    const mine = ranked.find((row) => row.isMe);
+    const top = ranked.find((row) => row.planName) ?? ranked[0];
+    const totalPayable = ranked.reduce((sum, row) => sum + row.payableValue, 0);
+
+    return {
+      teamName: team.name,
+      teamSize: ranked.length,
+      myRank: mine?.rank ?? null,
+      teamAveragePayable:
+        ranked.length > 0
+          ? Math.round((totalPayable / ranked.length) * 10) / 10
+          : 0,
+      planName: top?.planName ?? null,
+      metricType: top?.metricType ?? null,
+      yearMonth: ym,
+      rows: ranked.map(
+        ({
+          id,
+          rank,
+          name,
+          actionValue,
+          payableValue,
+          incentiveBdt,
+          matchedSlabLabel,
+          isMe,
+        }) => ({
+          id,
+          rank,
+          name,
+          actionValue,
+          payableValue,
+          incentiveBdt,
+          matchedSlabLabel,
+          isMe,
+        }),
+      ),
     };
   }
 

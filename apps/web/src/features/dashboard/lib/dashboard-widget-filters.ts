@@ -14,7 +14,7 @@ const WEBSITE_ONLY: DashboardWidgetFilterCaps = { website: true };
 const WIDGET_FILTER_CAPS: Record<string, DashboardWidgetFilterCaps> = {
   'agent-me': WEBSITE_ONLY,
   'agent-compare': DATE_AND_WEBSITE,
-  'agent-team': DATE_AND_WEBSITE,
+  'agent-team': { date: true },
   'order-trend': DATE_AND_WEBSITE,
   'order-status': DATE_AND_WEBSITE,
   'order-source': DATE_AND_WEBSITE,
