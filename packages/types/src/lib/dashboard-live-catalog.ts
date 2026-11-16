@@ -340,6 +340,8 @@ export const LIVE_DASHBOARD_WIDGET_ORDER: readonly string[] =
  * hidden until someone turns it on in layout settings.
  */
 export const DEFAULT_DASHBOARD_VISIBLE_IDS: ReadonlySet<string> = new Set([
+  'agent-team',
+  'agent-kpi',
   'order-trend',
   'order-status',
   'order-source',

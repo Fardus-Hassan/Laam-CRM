@@ -6,16 +6,10 @@ import {
   type AgentTeamRank,
 } from '@laam/types';
 
-import { PreviewSafeLink } from '@/features/dashboard/components/preview-safe-link';
 import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-chart-frame';
 import { EMPTY_AGENT_TEAM } from '@/features/dashboard/data/empty-dashboard-charts';
 import { useAuth } from '@/features/auth/hooks/use-auth';
-import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
-import {
-  DASHBOARD_PREVIEW_ROWS,
-  dashboardMoreLabel,
-  previewRows,
-} from '@/features/dashboard/lib/dashboard-preview';
+import { DASHBOARD_PREVIEW_ROWS } from '@/features/dashboard/lib/dashboard-preview';
 import { env } from '@/config/env';
 import { apiRequest } from '@/lib/api/client';
 import { crmEndpoints } from '@/lib/api/endpoints';
@@ -95,24 +89,12 @@ function initials(name: string) {
     .toUpperCase();
 }
 
-/** Top N by KPI; keep you visible if outside the window. */
-function previewRankRows(rows: AgentTeamRank['rows']) {
-  const top = previewRows(rows, DASHBOARD_PREVIEW_ROWS);
-  const me = rows.find((row) => row.isMe);
-  if (me && !top.some((row) => row.id === me.id)) {
-    return [...top.slice(0, Math.max(0, DASHBOARD_PREVIEW_ROWS - 1)), me];
-  }
-  return top;
-}
-
 export function AgentTeamRankCard() {
   const { user } = useAuth();
-  const { isoRange } = useDashboardDate();
   const [data, setData] = React.useState<AgentTeamRank>(EMPTY_AGENT_TEAM);
-  const from = isoRange?.from;
-  const to = isoRange?.to;
-
+  const [expanded, setExpanded] = React.useState(false);
   const [loading, setLoading] = React.useState(env.useApi);
+  const listRef = React.useRef<HTMLUListElement | null>(null);
 
   React.useEffect(() => {
     if (!env.useApi) {
@@ -120,14 +102,11 @@ export function AgentTeamRankCard() {
       setData(SAMPLE);
       return;
     }
-    if (!from || !to) return;
     const controller = new AbortController();
     setLoading(true);
-    const params = new URLSearchParams({ from, to });
-    apiRequest<unknown>(
-      `${crmEndpoints.dashboard}/agent-team-rank?${params.toString()}`,
-      { signal: controller.signal },
-    )
+    apiRequest<unknown>(`${crmEndpoints.dashboard}/agent-team-rank`, {
+      signal: controller.signal,
+    })
       .then((payload) => {
         const parsed = agentTeamRankSchema.safeParse(payload);
         if (!parsed.success) throw new Error('bad payload');
@@ -140,37 +119,54 @@ export function AgentTeamRankCard() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [from, to]);
+  }, []);
 
   const showSample = Boolean(data.sample);
   const meRow = data.rows.find((row) => row.isMe);
   const meId = meRow?.id ?? user?.id;
-  const shown = previewRankRows(data.rows);
-  const incentiveHref = '/dashboard/incentive?tab=performance';
+  const hasMore = data.rows.length > DASHBOARD_PREVIEW_ROWS;
+  const shown = expanded
+    ? data.rows
+    : (() => {
+        const top = data.rows.slice(0, DASHBOARD_PREVIEW_ROWS);
+        if (meRow && !top.some((row) => row.id === meRow.id)) {
+          return [
+            ...top.slice(0, Math.max(0, DASHBOARD_PREVIEW_ROWS - 1)),
+            meRow,
+          ];
+        }
+        return top;
+      })();
+
   const meDetached =
+    !expanded &&
     Boolean(meRow) &&
     shown.length > 1 &&
     shown[shown.length - 1]?.id === meRow?.id &&
     !shown.slice(0, -1).some((row) => row.id === meRow?.id) &&
     (meRow?.rank ?? 0) > (shown[shown.length - 2]?.rank ?? 0) + 1;
 
-  const subtitle = data.teamName
-    ? [
-        data.teamName,
-        data.myRank != null && data.teamSize
-          ? `You #${data.myRank} of ${data.teamSize}`
-          : null,
-        `avg payable ${formatNumber(data.teamAveragePayable)}`,
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : 'No team assigned — only you';
+  React.useEffect(() => {
+    if (!expanded || !listRef.current) return;
+    listRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [expanded]);
+
+  const subtitle = [
+    data.teamName ?? 'No team assigned',
+    data.myRank != null && data.teamSize
+      ? `You #${data.myRank} of ${data.teamSize}`
+      : null,
+    data.yearMonth ? data.yearMonth : null,
+    `avg payable ${formatNumber(data.teamAveragePayable)}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <DashboardChartFrame
       loading={loading}
       title="Team rank"
-      description="Your CRM team, ranked by KPI payable then incentive — same rule for every team. Green row is you. Open View all for the full Incentive performance list."
+      description="Your CRM team for this incentive month, ranked by KPI payable then incentive — same peer set as My KPI rank. Green row is you. View all scrolls inside this card."
       subtitle={subtitle}
       compact
       className="h-full"
@@ -181,8 +177,14 @@ export function AgentTeamRankCard() {
           No teammates on a KPI plan this month
         </p>
       ) : (
-        <>
-          <ul className="space-y-2">
+        <div className="flex flex-col gap-2">
+          <ul
+            ref={listRef}
+            className={cn(
+              'space-y-2',
+              expanded && 'max-h-[22rem] overflow-y-auto pr-1',
+            )}
+          >
             {shown.map((row) => (
               <li key={row.id} className="list-none">
                 {meDetached && row.id === meRow?.id ? (
@@ -230,19 +232,18 @@ export function AgentTeamRankCard() {
               </li>
             ))}
           </ul>
-          {data.rows.length > shown.length || data.teamSize > shown.length ? (
-            <PreviewSafeLink
-              href={incentiveHref}
-              className="mt-3 block text-center text-xs font-medium text-primary hover:underline"
+          {hasMore ? (
+            <button
+              type="button"
+              className="block w-full text-center text-xs font-medium text-primary hover:underline"
+              onClick={() => setExpanded((value) => !value)}
             >
-              {dashboardMoreLabel(
-                data.teamSize || data.rows.length,
-                shown.length,
-                'Open Incentive',
-              )}
-            </PreviewSafeLink>
+              {expanded
+                ? 'Show less'
+                : `View all ${data.teamSize || data.rows.length}`}
+            </button>
           ) : null}
-        </>
+        </div>
       )}
     </DashboardChartFrame>
   );

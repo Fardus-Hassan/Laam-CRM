@@ -190,7 +190,7 @@ export function AgentKpiCard() {
                   }
                 />
                 <MetricTile
-                  label="Rank"
+                  label="Team rank"
                   value={
                     data.rank != null && data.teamSize
                       ? `${data.rank} of ${data.teamSize}`

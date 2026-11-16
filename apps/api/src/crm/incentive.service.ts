@@ -1824,25 +1824,10 @@ export class IncentiveService {
         ? Math.max(0, next.monthlyTarget - payableValue)
         : null;
 
-    const peers = report.lines
-      .filter((row) => row.planId === line.planId)
-      .slice()
-      .sort((a, b) => {
-        if (direction === 'lower') {
-          if (a.actualValue !== b.actualValue) {
-            return a.actualValue - b.actualValue;
-          }
-          return (b.incentiveBdt ?? 0) - (a.incentiveBdt ?? 0);
-        }
-        if (a.actualValue !== b.actualValue) {
-          return b.actualValue - a.actualValue;
-        }
-        return (b.incentiveBdt ?? 0) - (a.incentiveBdt ?? 0);
-      });
-    const rankIndex = peers.findIndex(
-      (row) => row.assignmentId === line.assignmentId,
-    );
-    const rank = rankIndex >= 0 ? rankIndex + 1 : null;
+    // Same peer set as Team rank (CRM team), not whole plan roster.
+    const teamBoard = await this.teamKpiRank(organizationId, actor, ym);
+    const rank = teamBoard.myRank;
+    const teamSize = teamBoard.teamSize;
 
     const matchedId = line.matchedSlabId ?? null;
     const nextId = next?.id ?? null;
@@ -1871,7 +1856,7 @@ export class IncentiveService {
       actionValue,
       payableValue,
       rank,
-      teamSize: peers.length,
+      teamSize,
       monthlyTarget: line.monthlyTarget ?? next?.monthlyTarget ?? null,
       incentiveBdt: line.totalPayBdt ?? line.incentiveBdt,
       nextSlabLabel: next?.label ?? (next ? `Target ${next.monthlyTarget}` : null),
@@ -1883,12 +1868,13 @@ export class IncentiveService {
   }
 
   /**
-   * CRM team leaderboard by KPI payable (then incentive) — same rule for every team.
+   * CRM team leaderboard by KPI payable (then incentive) for the incentive month.
+   * Same rule for every team; peer set matches My KPI rank.
    */
   async teamKpiRank(
     organizationId: string,
     actor: { userId: string; name?: string | null },
-    range?: { from?: string; to?: string },
+    yearMonth?: string,
   ): Promise<{
     teamName: string | null;
     teamSize: number;
@@ -1908,6 +1894,9 @@ export class IncentiveService {
       isMe: boolean;
     }>;
   }> {
+    const ym = yearMonth?.trim()
+      ? this.validateYearMonth(yearMonth.trim())
+      : this.toYearMonth(new Date());
     const me = await this.prisma.user.findFirst({
       where: { id: actor.userId, organizationId },
       select: {
@@ -1919,69 +1908,77 @@ export class IncentiveService {
       },
     });
     const team = me?.team ?? me?.ledTeams[0] ?? null;
-    const toRaw = range?.to?.trim() || '';
-    const ym =
-      /^\d{4}-\d{2}-\d{2}$/.test(toRaw)
-        ? toRaw.slice(0, 7)
-        : this.toYearMonth(new Date());
-    const empty = {
-      teamName: team?.name ?? null,
-      teamSize: team ? 0 : 1,
-      myRank: team ? null : 1,
-      teamAveragePayable: 0,
-      planName: null as string | null,
-      metricType: null as string | null,
-      yearMonth: ym,
-      rows: [] as Array<{
-        id: string;
-        rank: number;
-        name: string;
-        actionValue: number;
-        payableValue: number;
-        incentiveBdt: number;
-        matchedSlabLabel: string | null;
-        isMe: boolean;
-      }>,
+    const emptyRow = {
+      id: actor.userId,
+      rank: 1,
+      name: me?.name?.trim() || 'You',
+      actionValue: 0,
+      payableValue: 0,
+      incentiveBdt: 0,
+      matchedSlabLabel: null as string | null,
+      isMe: true,
     };
 
+    const report = await this.performance(organizationId, ym);
+
+    const nameKey = (actor.name ?? me?.name ?? '').trim().toLowerCase();
+    const myLines = report.lines.filter((line) => {
+      if (line.userId && line.userId === actor.userId) return true;
+      return nameKey && line.agentName.trim().toLowerCase() === nameKey;
+    });
+    const preferredPlanId =
+      myLines
+        .slice()
+        .sort(
+          (a, b) =>
+            (b.totalPayBdt ?? b.incentiveBdt) - (a.totalPayBdt ?? a.incentiveBdt),
+        )[0]?.planId ?? null;
+    const preferredMetric =
+      myLines.find((line) => line.planId === preferredPlanId)?.metricType ??
+      myLines[0]?.metricType ??
+      null;
+
     if (!team) {
-      const solo = await this.myKpi(organizationId, actor, ym);
-      if (!solo.hasPlan) {
+      const line =
+        myLines
+          .slice()
+          .sort(
+            (a, b) =>
+              (b.totalPayBdt ?? b.incentiveBdt) -
+              (a.totalPayBdt ?? a.incentiveBdt),
+          )[0] ?? null;
+      if (!line) {
         return {
-          ...empty,
+          teamName: null,
           teamSize: 1,
           myRank: 1,
-          rows: [
-            {
-              id: actor.userId,
-              rank: 1,
-              name: me?.name?.trim() || 'You',
-              actionValue: 0,
-              payableValue: 0,
-              incentiveBdt: 0,
-              matchedSlabLabel: null,
-              isMe: true,
-            },
-          ],
+          teamAveragePayable: 0,
+          planName: null,
+          metricType: null,
+          yearMonth: ym,
+          rows: [emptyRow],
         };
       }
+      const payable = line.actualValue;
+      const action = line.actionValue ?? line.actualValue;
+      const pay = line.totalPayBdt ?? line.incentiveBdt;
       return {
         teamName: null,
         teamSize: 1,
         myRank: 1,
-        teamAveragePayable: solo.payableValue ?? solo.actualValue,
-        planName: solo.planName,
-        metricType: solo.metricType,
+        teamAveragePayable: payable,
+        planName: line.planName,
+        metricType: line.metricType,
         yearMonth: ym,
         rows: [
           {
             id: actor.userId,
             rank: 1,
             name: me?.name?.trim() || 'You',
-            actionValue: solo.actionValue ?? solo.actualValue,
-            payableValue: solo.payableValue ?? solo.actualValue,
-            incentiveBdt: solo.incentiveBdt,
-            matchedSlabLabel: solo.nextSlabLabel,
+            actionValue: action,
+            payableValue: payable,
+            incentiveBdt: pay,
+            matchedSlabLabel: line.matchedSlabLabel ?? null,
             isMe: true,
           },
         ],
@@ -2001,16 +1998,8 @@ export class IncentiveService {
       members.map((row) => [row.id, row.name.trim() || 'Agent'] as const),
     );
     const nameKeys = new Map(
-      members.map(
-        (row) =>
-          [row.name.trim().toLowerCase(), row.id] as const,
-      ),
+      members.map((row) => [row.name.trim().toLowerCase(), row.id] as const),
     );
-
-    const report = await this.performance(organizationId, ym, undefined, {
-      from: range?.from,
-      to: range?.to,
-    });
 
     type Agg = {
       userId: string;
@@ -2020,45 +2009,55 @@ export class IncentiveService {
       matchedSlabLabel: string | null;
       planName: string;
       metricType: string;
+      planId: string;
+      preferred: boolean;
     };
     const byUser = new Map<string, Agg>();
 
+    const resolveMemberId = (line: (typeof report.lines)[number]) => {
+      if (line.userId && memberIds.has(line.userId)) return line.userId;
+      const byName = nameKeys.get(line.agentName.trim().toLowerCase());
+      return byName ?? null;
+    };
+
     for (const line of report.lines) {
-      let userId =
-        line.userId && memberIds.has(line.userId) ? line.userId : null;
-      if (!userId && line.orgTeamId === team.id) {
-        const byName = nameKeys.get(line.agentName.trim().toLowerCase());
-        if (byName) userId = byName;
-      }
-      if (!userId) {
-        const byName = nameKeys.get(line.agentName.trim().toLowerCase());
-        if (byName) userId = byName;
-      }
+      const userId = resolveMemberId(line);
       if (!userId) continue;
 
       const payable = line.actualValue;
       const action = line.actionValue ?? line.actualValue;
       const pay = line.totalPayBdt ?? line.incentiveBdt;
+      const preferred = preferredPlanId
+        ? line.planId === preferredPlanId
+        : preferredMetric
+          ? line.metricType === preferredMetric
+          : true;
       const prev = byUser.get(userId);
+      if (prev?.preferred && !preferred) continue;
+      const betterPayable =
+        payable > (prev?.payableValue ?? -1) ||
+        (payable === prev?.payableValue && pay > (prev?.incentiveBdt ?? -1));
       if (
-        !prev ||
-        payable > prev.payableValue ||
-        (payable === prev.payableValue && pay > prev.incentiveBdt)
+        prev &&
+        !(preferred && !prev.preferred) &&
+        !(preferred === prev.preferred && betterPayable)
       ) {
-        byUser.set(userId, {
-          userId,
-          actionValue: action,
-          payableValue: payable,
-          incentiveBdt: pay,
-          matchedSlabLabel: line.matchedSlabLabel ?? null,
-          planName: line.planName,
-          metricType: line.metricType,
-        });
+        continue;
       }
+      byUser.set(userId, {
+        userId,
+        actionValue: action,
+        payableValue: payable,
+        incentiveBdt: pay,
+        matchedSlabLabel: line.matchedSlabLabel ?? null,
+        planName: line.planName,
+        metricType: line.metricType,
+        planId: line.planId,
+        preferred,
+      });
     }
 
-    const direction =
-      [...byUser.values()][0]?.metricType === 'return_ratio' ? 'lower' : 'higher';
+    const direction = preferredMetric === 'return_ratio' ? 'lower' : 'higher';
 
     const ranked = members
       .map((member) => {
@@ -2078,7 +2077,6 @@ export class IncentiveService {
       .sort((a, b) => {
         if (direction === 'lower') {
           if (a.payableValue !== b.payableValue) {
-            // Unscored (0) sink to bottom for lower-is-better metrics.
             if (a.payableValue === 0) return 1;
             if (b.payableValue === 0) return -1;
             return a.payableValue - b.payableValue;
@@ -2105,7 +2103,10 @@ export class IncentiveService {
       }));
 
     const mine = ranked.find((row) => row.isMe);
-    const top = ranked.find((row) => row.planName) ?? ranked[0];
+    const top =
+      ranked.find((row) => row.planName && row.isMe) ??
+      ranked.find((row) => row.planName) ??
+      ranked[0];
     const totalPayable = ranked.reduce((sum, row) => sum + row.payableValue, 0);
 
     return {
@@ -2117,7 +2118,7 @@ export class IncentiveService {
           ? Math.round((totalPayable / ranked.length) * 10) / 10
           : 0,
       planName: top?.planName ?? null,
-      metricType: top?.metricType ?? null,
+      metricType: top?.metricType ?? preferredMetric,
       yearMonth: ym,
       rows: ranked.map(
         ({
