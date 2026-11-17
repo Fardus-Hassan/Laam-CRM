@@ -1,0 +1,552 @@
+'use client';
+
+import * as React from 'react';
+import type {
+  CreateLeaveRequestPayload,
+  LeaveApplicationContext,
+  LeaveBalance,
+  LeaveRequest,
+  LeaveType,
+} from '@laam/types';
+import { FileText, UserRound } from 'lucide-react';
+
+import { FormField } from '@/components/form/form-field';
+import { FormSelect } from '@/components/form/form-select';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import {
+  ORDER_CARD_CLASS,
+  ORDER_SECTION_BODY_CLASS,
+  ORDER_SECTION_HEADER_CLASS,
+} from '@/features/orders/components/create-order/section-layout';
+import { cn } from '@/lib/utils';
+
+function ReadOnlyField({
+  label,
+  value,
+}: {
+  label: string;
+  value: string | null | undefined;
+}) {
+  return (
+    <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
+      <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+        {label}
+      </p>
+      <p className="mt-0.5 truncate text-sm font-medium text-foreground">
+        {value?.trim() ? value : '—'}
+      </p>
+    </div>
+  );
+}
+
+function SectionTitle({
+  step,
+  title,
+  hint,
+}: {
+  step: string;
+  title: string;
+  hint?: string;
+}) {
+  return (
+    <div className="mb-3 flex items-start gap-3 border-b border-border/60 pb-3">
+      <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-bold text-primary">
+        {step}
+      </span>
+      <div className="min-w-0">
+        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+        {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+      </div>
+    </div>
+  );
+}
+
+export type LeaveApplicationFormProps = {
+  context: LeaveApplicationContext | null;
+  types: LeaveType[];
+  balances: LeaveBalance[];
+  submitting?: boolean;
+  uploading?: boolean;
+  editingRequestId?: string | null;
+  initial?: LeaveRequest | null;
+  onCancelEdit?: () => void;
+  onSubmit: (payload: CreateLeaveRequestPayload) => Promise<void> | void;
+  /** Upload file and return stored name/url for the form attachment list. */
+  onUpload: (
+    file: File,
+  ) => Promise<{ name: string; url: string } | null> | { name: string; url: string } | null;
+};
+
+export function LeaveApplicationForm({
+  context,
+  types,
+  balances,
+  submitting,
+  uploading,
+  editingRequestId,
+  initial,
+  onCancelEdit,
+  onSubmit,
+  onUpload,
+}: LeaveApplicationFormProps) {
+  const employee = context?.employee;
+  const [leaveTypeId, setLeaveTypeId] = React.useState('');
+  const [fromDate, setFromDate] = React.useState('');
+  const [toDate, setToDate] = React.useState('');
+  const [dayPart, setDayPart] = React.useState<'full' | 'am' | 'pm'>('full');
+  const [reasonKind, setReasonKind] = React.useState<'planned' | 'unplanned'>(
+    'planned',
+  );
+  const [reason, setReason] = React.useState('');
+  const [handoverName, setHandoverName] = React.useState('');
+  const [handoverDesignation, setHandoverDesignation] = React.useState('');
+  const [handoverMobile, setHandoverMobile] = React.useState('');
+  const [leaveAddress, setLeaveAddress] = React.useState('');
+  const [emergencyName, setEmergencyName] = React.useState('');
+  const [emergencyRelation, setEmergencyRelation] = React.useState('');
+  const [emergencyMobile, setEmergencyMobile] = React.useState('');
+  const [attachments, setAttachments] = React.useState<
+    Array<{ name: string; url: string }>
+  >([]);
+
+  const activeTypes = React.useMemo(
+    () => types.filter((t) => t.isActive),
+    [types],
+  );
+  const selectedBalance = balances.find((b) => b.leaveTypeId === leaveTypeId);
+
+  React.useEffect(() => {
+    if (!leaveTypeId && activeTypes[0]) setLeaveTypeId(activeTypes[0].id);
+  }, [activeTypes, leaveTypeId]);
+
+  React.useEffect(() => {
+    if (!employee || initial) return;
+    setLeaveAddress(employee.address ?? '');
+    setEmergencyName(employee.emergencyContactName ?? '');
+    setEmergencyMobile(employee.emergencyContactPhone ?? '');
+  }, [employee, initial]);
+
+  React.useEffect(() => {
+    if (!initial) return;
+    setLeaveTypeId(initial.leaveTypeId);
+    setFromDate(initial.fromDate);
+    setToDate(initial.toDate);
+    setDayPart(
+      initial.dayPart === 'am' || initial.dayPart === 'pm'
+        ? initial.dayPart
+        : 'full',
+    );
+    setReasonKind(initial.reasonKind === 'unplanned' ? 'unplanned' : 'planned');
+    setReason(initial.reason);
+    setHandoverName(initial.handoverName ?? '');
+    setHandoverDesignation(initial.handoverDesignation ?? '');
+    setHandoverMobile(initial.handoverMobile ?? '');
+    setLeaveAddress(initial.leaveAddress ?? '');
+    setEmergencyName(initial.emergencyName ?? '');
+    setEmergencyRelation(initial.emergencyRelation ?? '');
+    setEmergencyMobile(initial.emergencyMobile ?? '');
+    setAttachments(
+      (initial.attachmentUrls ?? []).map((url, index) => ({
+        url,
+        name: initial.attachmentNames?.[index] ?? `File ${index + 1}`,
+      })),
+    );
+  }, [initial]);
+
+  function resetNew() {
+    setFromDate('');
+    setToDate('');
+    setDayPart('full');
+    setReasonKind('planned');
+    setReason('');
+    setHandoverName('');
+    setHandoverDesignation('');
+    setHandoverMobile('');
+    setLeaveAddress(employee?.address ?? '');
+    setEmergencyName(employee?.emergencyContactName ?? '');
+    setEmergencyRelation('');
+    setEmergencyMobile(employee?.emergencyContactPhone ?? '');
+    setAttachments([]);
+  }
+
+  async function handleSubmit() {
+    await onSubmit({
+      leaveTypeId,
+      fromDate,
+      toDate: dayPart === 'full' ? toDate || fromDate : fromDate,
+      dayPart,
+      reason: reason.trim(),
+      reasonKind,
+      handoverName: handoverName.trim() || null,
+      handoverDesignation: handoverDesignation.trim() || null,
+      handoverMobile: handoverMobile.trim() || null,
+      leaveAddress: leaveAddress.trim() || null,
+      emergencyName: emergencyName.trim() || null,
+      emergencyRelation: emergencyRelation.trim() || null,
+      emergencyMobile: emergencyMobile.trim() || null,
+      attachmentNames: attachments.map((a) => a.name),
+      attachmentUrls: attachments.map((a) => a.url),
+    });
+    if (!editingRequestId) resetNew();
+  }
+
+  const canSubmit =
+    Boolean(leaveTypeId) &&
+    Boolean(fromDate) &&
+    reason.trim().length >= 3 &&
+    (dayPart !== 'full' || Boolean(toDate || fromDate));
+
+  return (
+    <Card className={ORDER_CARD_CLASS}>
+      <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="flex size-10 items-center justify-center rounded-xl bg-primary/15 text-primary">
+              <FileText className="size-5" />
+            </div>
+            <div>
+              <CardTitle className="text-base">
+                {editingRequestId
+                  ? 'Edit leave application'
+                  : 'Leave application'}
+              </CardTitle>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Digital LA&apos;AM leave form — profile fields autofill;
+                signature is your name + employee ID.
+              </p>
+            </div>
+          </div>
+          <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-1.5 text-right">
+            <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
+              Application date
+            </p>
+            <p className="text-sm font-semibold tabular-nums">
+              {context?.today ?? '—'}
+            </p>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-6')}>
+        {!context?.linked || !employee ? (
+          <div className="rounded-xl border border-dashed border-amber-500/40 bg-amber-500/5 px-4 py-6 text-center">
+            <UserRound className="mx-auto size-8 text-amber-600" />
+            <p className="mt-2 text-sm font-medium">
+              Your login is not linked to an HR employee profile
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Ask HR to link your CRM user before applying for leave.
+            </p>
+          </div>
+        ) : (
+          <>
+            <section>
+              <SectionTitle
+                step="1"
+                title="Applicant details"
+                hint="Auto-filled from your HR profile"
+              />
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                <ReadOnlyField label="Name" value={employee.name} />
+                <ReadOnlyField label="ID no." value={employee.employeeCode} />
+                <ReadOnlyField label="Department" value={employee.department} />
+                <ReadOnlyField label="Designation" value={employee.designation} />
+                <ReadOnlyField
+                  label="Reporting manager"
+                  value={employee.managerName}
+                />
+                <ReadOnlyField label="Joining date" value={employee.joiningDate} />
+              </div>
+            </section>
+
+            <section>
+              <SectionTitle
+                step="2"
+                title="Leave details"
+                hint="Type, dates, and reason"
+              />
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <FormField label="Leave type" required>
+                  <FormSelect
+                    value={leaveTypeId}
+                    onChange={setLeaveTypeId}
+                    options={activeTypes.map((t) => ({
+                      value: t.id,
+                      label: `${t.name} (${t.code})`,
+                    }))}
+                    placeholder="Select type"
+                  />
+                </FormField>
+                <div className="rounded-lg border bg-muted/30 px-3 py-2">
+                  <p className="text-[11px] text-muted-foreground">
+                    Available balance
+                  </p>
+                  <p className="text-lg font-semibold tabular-nums">
+                    {selectedBalance?.remainingDays ?? '—'}
+                    <span className="ml-1 text-xs font-normal text-muted-foreground">
+                      days
+                    </span>
+                  </p>
+                </div>
+                <FormField label="Nature of leave" required>
+                  <FormSelect
+                    value={reasonKind}
+                    onChange={(v) =>
+                      setReasonKind(v === 'unplanned' ? 'unplanned' : 'planned')
+                    }
+                    options={[
+                      { value: 'planned', label: 'Planned' },
+                      { value: 'unplanned', label: 'Unplanned (emergency)' },
+                    ]}
+                  />
+                </FormField>
+                <FormField label="From" required>
+                  <Input
+                    type="date"
+                    value={fromDate}
+                    onChange={(e) => {
+                      setFromDate(e.target.value);
+                      if (dayPart !== 'full') setToDate(e.target.value);
+                    }}
+                  />
+                </FormField>
+                <FormField label="To" required>
+                  <Input
+                    type="date"
+                    value={dayPart === 'full' ? toDate : fromDate}
+                    disabled={dayPart !== 'full'}
+                    onChange={(e) => setToDate(e.target.value)}
+                  />
+                </FormField>
+                <FormField label="Day part">
+                  <FormSelect
+                    value={dayPart}
+                    onChange={(v) => {
+                      const next = v as 'full' | 'am' | 'pm';
+                      setDayPart(next);
+                      if (next !== 'full') setToDate(fromDate);
+                    }}
+                    options={[
+                      { value: 'full', label: 'Full day(s)' },
+                      { value: 'am', label: 'Half day — AM' },
+                      { value: 'pm', label: 'Half day — PM' },
+                    ]}
+                  />
+                </FormField>
+                <ReadOnlyField
+                  label="Date of last leave taken"
+                  value={
+                    initial?.lastLeaveTakenDate ?? context?.lastLeaveTakenDate
+                  }
+                />
+              </div>
+              <div className="mt-3">
+                <FormField
+                  label={
+                    reasonKind === 'unplanned'
+                      ? 'Emergency reason'
+                      : 'Planned reason'
+                  }
+                  required
+                >
+                  <textarea
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    placeholder="Describe why you need leave (min 3 characters)"
+                    className="border-input bg-background ring-offset-background placeholder:text-muted-foreground focus-visible:ring-ring flex min-h-[88px] w-full rounded-md border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  />
+                </FormField>
+              </div>
+            </section>
+
+            <section>
+              <SectionTitle
+                step="3"
+                title="Handover & contact"
+                hint="Who covers your work and how to reach you"
+              />
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <FormField label="Colleague in charge — name">
+                  <Input
+                    value={handoverName}
+                    onChange={(e) => setHandoverName(e.target.value)}
+                    placeholder="Colleague name"
+                  />
+                </FormField>
+                <FormField label="Colleague — designation">
+                  <Input
+                    value={handoverDesignation}
+                    onChange={(e) => setHandoverDesignation(e.target.value)}
+                    placeholder="Designation"
+                  />
+                </FormField>
+                <FormField label="Colleague — mobile">
+                  <Input
+                    value={handoverMobile}
+                    onChange={(e) => setHandoverMobile(e.target.value)}
+                    placeholder="01XXXXXXXXX"
+                  />
+                </FormField>
+                <FormField
+                  label="Address during leave"
+                  className="sm:col-span-2 lg:col-span-3"
+                >
+                  <textarea
+                    value={leaveAddress}
+                    onChange={(e) => setLeaveAddress(e.target.value)}
+                    placeholder="Where you will stay during leave"
+                    className="border-input bg-background ring-offset-background placeholder:text-muted-foreground focus-visible:ring-ring flex min-h-[72px] w-full rounded-md border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
+                  />
+                </FormField>
+                <FormField label="Emergency contact — name">
+                  <Input
+                    value={emergencyName}
+                    onChange={(e) => setEmergencyName(e.target.value)}
+                    placeholder="Contact name"
+                  />
+                </FormField>
+                <FormField label="Relationship">
+                  <Input
+                    value={emergencyRelation}
+                    onChange={(e) => setEmergencyRelation(e.target.value)}
+                    placeholder="e.g. Spouse, Parent"
+                  />
+                </FormField>
+                <FormField label="Emergency mobile">
+                  <Input
+                    value={emergencyMobile}
+                    onChange={(e) => setEmergencyMobile(e.target.value)}
+                    placeholder="01XXXXXXXXX"
+                  />
+                </FormField>
+              </div>
+            </section>
+
+            <section>
+              <SectionTitle
+                step="4"
+                title="Attachments"
+                hint="Optional — medical certificate for sick leave, etc."
+              />
+              <FormField label="Upload files (max 5)">
+                <div className="space-y-2">
+                  <Input
+                    type="file"
+                    disabled={uploading || attachments.length >= 5}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] ?? null;
+                      e.target.value = '';
+                      if (!file) return;
+                      void (async () => {
+                        const uploaded = await onUpload(file);
+                        if (!uploaded) return;
+                        setAttachments((prev) =>
+                          prev.some((a) => a.url === uploaded.url)
+                            ? prev
+                            : [...prev, uploaded],
+                        );
+                      })();
+                    }}
+                  />
+                  {attachments.length ? (
+                    <ul className="space-y-1 text-xs text-muted-foreground">
+                      {attachments.map((a) => (
+                        <li
+                          key={a.url}
+                          className="flex items-center justify-between gap-2"
+                        >
+                          <span className="truncate">{a.name}</span>
+                          <button
+                            type="button"
+                            className="text-[11px] underline"
+                            onClick={() =>
+                              setAttachments((prev) =>
+                                prev.filter((x) => x.url !== a.url),
+                              )
+                            }
+                          >
+                            Remove
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      No attachments yet.
+                    </p>
+                  )}
+                </div>
+              </FormField>
+            </section>
+
+            <section>
+              <SectionTitle
+                step="5"
+                title="Applicant signature"
+                hint="Submitting records your name and employee ID as the digital signature"
+              />
+              <div className="rounded-xl border border-dashed border-border/80 bg-muted/15 px-4 py-3">
+                <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Signed by
+                </p>
+                <p className="mt-1 text-sm font-semibold text-foreground">
+                  {employee.name?.trim() || '—'}
+                </p>
+                <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                  Employee ID: {employee.employeeCode?.trim() || '—'}
+                </p>
+              </div>
+            </section>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/15 px-4 py-3">
+              <div className="text-xs text-muted-foreground">
+                <p>
+                  Flow: Manager review → HR balance check → Final approve.
+                  Weekends/holidays are excluded automatically.
+                </p>
+                {!employee.managerName ? (
+                  <p className="mt-1 text-amber-600">
+                    No reporting manager set — request will go straight to HR.
+                  </p>
+                ) : (
+                  <p className="mt-1">
+                    First reviewer:{' '}
+                    <span className="font-medium text-foreground">
+                      {employee.managerName}
+                    </span>
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {editingRequestId ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={submitting}
+                    onClick={onCancelEdit}
+                  >
+                    Cancel edit
+                  </Button>
+                ) : null}
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={submitting || !canSubmit}
+                  onClick={() => void handleSubmit()}
+                >
+                  {submitting
+                    ? 'Saving…'
+                    : editingRequestId
+                      ? 'Save changes'
+                      : 'Submit application'}
+                </Button>
+              </div>
+            </div>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

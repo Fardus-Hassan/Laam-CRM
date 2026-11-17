@@ -2929,6 +2929,19 @@ model LeaveRequest {
   /// Revoke restores from this map so holiday/weekend policy drift cannot desync balances.
   daysByYear        Json?
   reason            String
+  /// planned | unplanned
+  reasonKind        String             @default("planned")
+  /// Snapshot of last approved leave end date at apply time
+  lastLeaveTakenDate String?
+  handoverName      String?
+  handoverDesignation String?
+  handoverMobile    String?
+  leaveAddress      String?
+  emergencyName     String?
+  emergencyRelation String?
+  emergencyMobile   String?
+  /// Set by manager/HR on review — unpaid portion of this request
+  withoutPayDays    Float?
   attachmentNames   String[]           @default([])
   attachmentUrls    String[]           @default([])
   /// pending_manager | pending | approved | rejected | cancelled

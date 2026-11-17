@@ -21,6 +21,7 @@ import { FormSelect } from '@/components/form/form-select';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { useAuthContext } from '@/features/auth/providers/auth-provider';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import {
   AttendanceMonthPicker,
@@ -33,6 +34,7 @@ import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
 import { downloadCsvText, type TableExportFormat } from '@/lib/export-csv';
 import {
   LeaveBalanceCards,
+  LeaveDigitalSignature,
   LeaveEmptyState,
   LeaveKpiStrip,
   LeaveMonthCalendar,
@@ -40,6 +42,8 @@ import {
   LeaveSegmentedControl,
   LeaveStatusBadge,
 } from '@/features/leave/components/leave-ui';
+import { useLeavePrintOrg } from '@/features/leave/hooks/use-leave-print-org';
+import { printLeaveApplication } from '@/features/leave/lib/leave-application-print';
 import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
@@ -53,10 +57,15 @@ type HrTab = 'inbox' | 'calendar' | 'balances' | 'audit';
 
 export function HrLeavePage() {
   const searchParams = useSearchParams();
+  const { user } = useAuthContext();
   const { can } = usePermissions();
   const leaveBrand = useReportBrand('Leave requests');
+  const printOrg = useLeavePrintOrg();
   const canManageLeave = can('leave.manage');
   const canReviewAsManager = can('leave.view') || canManageLeave;
+  const [actorEmployeeCode, setActorEmployeeCode] = React.useState<string | null>(
+    null,
+  );
   const [yearMonth, setYearMonth] = React.useState(
     queryParam(searchParams, 'month', currentYearMonth()),
   );
@@ -114,6 +123,7 @@ export function HrLeavePage() {
   const [debouncedBalanceQuery, setDebouncedBalanceQuery] = React.useState('');
   const [remainingTotal, setRemainingTotal] = React.useState(0);
   const [reviewNote, setReviewNote] = React.useState('');
+  const [withoutPayDays, setWithoutPayDays] = React.useState('');
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [dayPart, setDayPart] = React.useState<'full' | 'am' | 'pm'>('full');
   const [calendarTypeId, setCalendarTypeId] = React.useState('');
@@ -131,6 +141,22 @@ export function HrLeavePage() {
     const t = window.setTimeout(() => setDebouncedBalanceQuery(balanceQuery.trim()), 300);
     return () => window.clearTimeout(t);
   }, [balanceQuery]);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    void leaveApi
+      .applicationContext()
+      .then((ctx) => {
+        if (cancelled) return;
+        setActorEmployeeCode(ctx.employee?.employeeCode?.trim() || null);
+      })
+      .catch(() => {
+        if (!cancelled) setActorEmployeeCode(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   React.useEffect(() => {
     setInboxPage(1);
@@ -225,7 +251,13 @@ export function HrLeavePage() {
   async function review(id: string, decision: 'approve' | 'reject', note?: string) {
     setBusyId(id);
     try {
-      const payload = note?.trim() ? { reviewNote: note.trim() } : {};
+      const unpaid = Number(withoutPayDays);
+      const payload = {
+        ...(note?.trim() ? { reviewNote: note.trim() } : {}),
+        ...(Number.isFinite(unpaid) && unpaid > 0
+          ? { withoutPayDays: unpaid }
+          : {}),
+      };
       const result =
         decision === 'approve'
           ? await leaveApi.approve(id, payload)
@@ -235,12 +267,13 @@ export function HrLeavePage() {
       } else if (result.status === 'approved') {
         toast.success('Leave approved');
       } else if (result.status === 'pending') {
-        toast.success('Sent to HR for final approval');
+        toast.success('Recommended — sent to HR for final approval');
       } else {
         toast.success('Leave updated');
       }
       setReviewTarget(null);
       setReviewNote('');
+      setWithoutPayDays('');
       await refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Action failed');
@@ -637,8 +670,31 @@ export function HrLeavePage() {
                             </div>
                             <LeaveStatusBadge status={r.status} />
                           </div>
-                          {canActOnRow || canManageLeave ? (
-                            <div className="mt-2 flex flex-wrap gap-2">
+                          <div className="mt-2 flex flex-wrap gap-2">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  try {
+                                    printLeaveApplication(
+                                      r,
+                                      printOrg,
+                                      balances.filter(
+                                        (b) => b.employeeId === r.employeeId,
+                                      ),
+                                    );
+                                  } catch (e) {
+                                    toast.error(
+                                      e instanceof Error
+                                        ? e.message
+                                        : 'Could not open report',
+                                    );
+                                  }
+                                }}
+                              >
+                                Download
+                              </Button>
                               {canManageLeave ? (
                                 <Button
                                   type="button"
@@ -688,8 +744,7 @@ export function HrLeavePage() {
                                   </Button>
                                 </>
                               ) : null}
-                            </div>
-                          ) : null}
+                          </div>
                           {r.status === 'pending_manager' ? (
                             <p className="mt-1 text-[11px] text-muted-foreground">
                               {canManageLeave
@@ -701,12 +756,84 @@ export function HrLeavePage() {
                               Stage: awaiting HR final approval.
                             </p>
                           ) : null}
+                          <div className="mt-2 grid gap-1 text-[11px] text-muted-foreground sm:grid-cols-2">
+                            {r.department || r.designation ? (
+                              <p>
+                                {[r.department, r.designation]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </p>
+                            ) : null}
+                            {r.managerName ? <p>Manager: {r.managerName}</p> : null}
+                            {r.reasonKind === 'unplanned' ? (
+                              <p className="text-amber-700 dark:text-amber-300">
+                                Unplanned / emergency
+                              </p>
+                            ) : null}
+                            {r.handoverName ? (
+                              <p>
+                                Handover: {r.handoverName}
+                                {r.handoverMobile ? ` · ${r.handoverMobile}` : ''}
+                              </p>
+                            ) : null}
+                            {r.emergencyName || r.emergencyMobile ? (
+                              <p>
+                                Emergency: {r.emergencyName || '—'}
+                                {r.emergencyRelation
+                                  ? ` (${r.emergencyRelation})`
+                                  : ''}
+                                {r.emergencyMobile
+                                  ? ` · ${r.emergencyMobile}`
+                                  : ''}
+                              </p>
+                            ) : null}
+                            {r.leaveAddress ? (
+                              <p className="sm:col-span-2">
+                                Leave address: {r.leaveAddress}
+                              </p>
+                            ) : null}
+                          </div>
+                          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                            <LeaveDigitalSignature
+                              label="Applicant signature"
+                              name={r.employeeName}
+                              employeeId={r.employeeCode}
+                            />
+                            {r.reviewedByUserId ? (
+                              <LeaveDigitalSignature
+                                label="Reviewer signature"
+                                name={r.reviewedByName || 'Reviewer'}
+                                employeeId={r.reviewedByEmployeeCode}
+                              />
+                            ) : null}
+                          </div>
                           {canActOnRow && reviewTarget?.id === r.id ? (
                             <div className="mt-2 space-y-2 rounded-md border bg-muted/30 p-2">
                               <Input
                                 value={reviewNote}
                                 onChange={(e) => setReviewNote(e.target.value)}
                                 placeholder="Optional note for the employee"
+                              />
+                              {reviewTarget.decision === 'approve' ? (
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  step="0.5"
+                                  value={withoutPayDays}
+                                  onChange={(e) =>
+                                    setWithoutPayDays(e.target.value)
+                                  }
+                                  placeholder="Without pay days (optional)"
+                                />
+                              ) : null}
+                              <LeaveDigitalSignature
+                                label={
+                                  reviewTarget.decision === 'approve'
+                                    ? 'Your signature (approve)'
+                                    : 'Your signature (reject)'
+                                }
+                                name={user?.name}
+                                employeeId={actorEmployeeCode}
                               />
                               <div className="flex gap-2">
                                 <Button
@@ -723,7 +850,9 @@ export function HrLeavePage() {
                                 >
                                   Confirm{' '}
                                   {reviewTarget.decision === 'approve'
-                                    ? 'approve'
+                                    ? canManageLeave
+                                      ? 'approve'
+                                      : 'recommend'
                                     : 'reject'}
                                 </Button>
                                 <Button
@@ -733,6 +862,7 @@ export function HrLeavePage() {
                                   onClick={() => {
                                     setReviewTarget(null);
                                     setReviewNote('');
+                                    setWithoutPayDays('');
                                   }}
                                 >
                                   Cancel
@@ -803,17 +933,43 @@ export function HrLeavePage() {
                               {r.days}d
                             </p>
                           </div>
-                          <Can permission="leave.manage">
+                          <div className="flex flex-wrap gap-2">
                             <Button
                               type="button"
                               size="sm"
                               variant="outline"
-                              disabled={busyId === r.id}
-                              onClick={() => void revoke(r.id)}
+                              onClick={() => {
+                                try {
+                                  printLeaveApplication(
+                                    r,
+                                    printOrg,
+                                    balances.filter(
+                                      (b) => b.employeeId === r.employeeId,
+                                    ),
+                                  );
+                                } catch (e) {
+                                  toast.error(
+                                    e instanceof Error
+                                      ? e.message
+                                      : 'Could not open report',
+                                  );
+                                }
+                              }}
                             >
-                              Revoke
+                              Download
                             </Button>
-                          </Can>
+                            <Can permission="leave.manage">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={busyId === r.id}
+                                onClick={() => void revoke(r.id)}
+                              >
+                                Revoke
+                              </Button>
+                            </Can>
+                          </div>
                         </div>
                       ))
                     )}
