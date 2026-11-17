@@ -20,6 +20,7 @@ import type {
   HoldLeftoverChart,
   BookFailRetryChart,
   TodayOutcomeChart,
+  TeamKpiPerformance,
   OrderAgingChart,
   OrderBookFailChart,
   OrderCodChart,
@@ -128,7 +129,25 @@ export const EMPTY_AGENT_TEAM: AgentTeamRank = {
   teamAveragePayable: 0,
   planName: null,
   metricType: null,
+  selectedTeamId: null,
+  canPickTeam: false,
+  selectableTeams: [],
   rows: [],
+};
+
+export const EMPTY_TEAM_KPI_PERFORMANCE: TeamKpiPerformance = {
+  teamName: null,
+  selectedTeamId: null,
+  canPickTeam: false,
+  selectableTeams: [],
+  yearMonth: '',
+  planName: null,
+  metricType: null,
+  agentCount: 0,
+  totalActions: 0,
+  totalPayable: 0,
+  totalIncentiveBdt: 0,
+  points: [],
 };
 
 export const EMPTY_NEXT_CALLS: NextCallsList = {

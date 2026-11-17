@@ -6,6 +6,7 @@ import { AgentCompareChartWidget } from '@/features/dashboard/components/agent-c
 import { AgentKpiCard } from '@/features/dashboard/components/agent-kpi-card';
 import { AgentMeCard } from '@/features/dashboard/components/agent-me-card';
 import { AgentTeamRankCard } from '@/features/dashboard/components/agent-team-rank-card';
+import { TeamKpiPerformanceCard } from '@/features/dashboard/components/team-kpi-performance-card';
 import { DashboardLayoutBody } from '@/features/dashboard/components/dashboard-layout-body';
 import { DistrictSalesMap } from '@/features/dashboard/components/district-sales-map';
 import { DistrictTopTable } from '@/features/dashboard/components/district-top-table';
@@ -55,6 +56,7 @@ export function DashboardLiveStrip() {
     'agent-compare': <AgentCompareChartWidget />,
     'agent-team': <AgentTeamRankCard />,
     'agent-kpi': <AgentKpiCard />,
+    'team-kpi-performance': <TeamKpiPerformanceCard />,
     'order-trend': <OrderTrendChart />,
     'order-status': <OrderStatusChart />,
     'order-source': <OrderSourceChart />,

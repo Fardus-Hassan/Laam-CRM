@@ -444,6 +444,14 @@ export const agentTeamRankRowSchema = z.object({
 });
 export type AgentTeamRankRow = z.infer<typeof agentTeamRankRowSchema>;
 
+export const agentTeamRankSelectableTeamSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+});
+export type AgentTeamRankSelectableTeam = z.infer<
+  typeof agentTeamRankSelectableTeamSchema
+>;
+
 export const agentTeamRankSchema = z.object({
   teamName: z.string().nullable(),
   teamSize: z.number().int().nonnegative(),
@@ -453,6 +461,11 @@ export const agentTeamRankSchema = z.object({
   planName: z.string().nullable().optional(),
   metricType: z.string().nullable().optional(),
   yearMonth: z.string().optional(),
+  /** Currently ranked CRM team (null when no team). */
+  selectedTeamId: z.string().nullable().optional(),
+  /** True when viewer may switch teams (management or multi-team lead). */
+  canPickTeam: z.boolean().optional(),
+  selectableTeams: z.array(agentTeamRankSelectableTeamSchema).optional(),
   rows: z.array(agentTeamRankRowSchema),
   sample: z.boolean().optional(),
 });
@@ -471,6 +484,35 @@ export const agentKpiSlabSchema = z.object({
   isNext: z.boolean(),
 });
 export type AgentKpiSlab = z.infer<typeof agentKpiSlabSchema>;
+
+/** Date-wise team KPI Actions (management team performance chart). */
+export const teamKpiPerformancePointSchema = z.object({
+  date: z.string(),
+  label: z.string(),
+  actions: z.number().nonnegative(),
+});
+export type TeamKpiPerformancePoint = z.infer<
+  typeof teamKpiPerformancePointSchema
+>;
+
+export const teamKpiPerformanceSchema = z.object({
+  teamName: z.string().nullable(),
+  selectedTeamId: z.string().nullable(),
+  canPickTeam: z.boolean(),
+  selectableTeams: z.array(agentTeamRankSelectableTeamSchema),
+  yearMonth: z.string(),
+  planName: z.string().nullable(),
+  metricType: z.string().nullable(),
+  agentCount: z.number().int().nonnegative(),
+  /** Sum of KPI actions for the selected team's primary plan. */
+  totalActions: z.number().nonnegative(),
+  totalPayable: z.number().nonnegative(),
+  /** Sum of employee incentive / total pay for the month. */
+  totalIncentiveBdt: z.number().nonnegative(),
+  points: z.array(teamKpiPerformancePointSchema),
+  sample: z.boolean().optional(),
+});
+export type TeamKpiPerformance = z.infer<typeof teamKpiPerformanceSchema>;
 
 export const agentKpiSnapshotSchema = z.object({
   hasPlan: z.boolean(),
