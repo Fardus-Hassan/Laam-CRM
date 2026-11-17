@@ -580,19 +580,22 @@ export class DashboardController {
   @RequirePermissions('dashboard.view', 'incentive.view')
   @ApiOperation({
     summary:
-      'CRM team ranked by KPI payable / incentive for the current month (same as My KPI)',
+      'CRM team ranked by KPI payable / incentive for the current month (same as My KPI). Optional teamId for managers / multi-team leaders.',
   })
   async getAgentTeamRank(
     @CurrentUser() user: AuthUserPayload,
     @Query('yearMonth') yearMonth?: string,
+    @Query('teamId') teamId?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
     }
+    const perms = await this.permissions.resolveForUserId(user.userId);
+    const allowAnyTeam = perms.includes('incentive.manage');
     return this.incentive.teamKpiRank(
       user.organizationId,
       { userId: user.userId, name: user.name },
-      yearMonth,
+      { yearMonth, teamId, allowAnyTeam },
     );
   }
 
@@ -607,6 +610,29 @@ export class DashboardController {
       userId: user.userId,
       name: user.name,
     });
+  }
+
+  @Get('team-kpi-performance')
+  @RequirePermissions('dashboard.view', 'incentive.view')
+  @ApiOperation({
+    summary:
+      'Team date-wise KPI Actions + month incentive totals (management team picker)',
+  })
+  async getTeamKpiPerformance(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('yearMonth') yearMonth?: string,
+    @Query('teamId') teamId?: string,
+  ) {
+    if (!user.organizationId) {
+      throw new BadRequestException('Organization context required');
+    }
+    const perms = await this.permissions.resolveForUserId(user.userId);
+    const allowAnyTeam = perms.includes('incentive.manage');
+    return this.incentive.teamKpiPerformance(
+      user.organizationId,
+      { userId: user.userId, name: user.name },
+      { yearMonth, teamId, allowAnyTeam },
+    );
   }
 
   @Get('pending-aging')

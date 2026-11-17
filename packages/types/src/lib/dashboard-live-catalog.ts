@@ -45,6 +45,22 @@ export const LIVE_DASHBOARD_WIDGETS = [
     permissionKey: 'kpis' as const,
   },
   {
+    id: 'team-kpi-performance',
+    label: 'Team performance',
+    description:
+      'Pick a team — date-wise Actions and total incentive for the month',
+    kind: 'chart' as const,
+    defaultW: 12,
+    permissionKey: 'kpis' as const,
+    templates: [
+      'executive',
+      'sales_head',
+      'team_leader',
+      'default',
+      'platform',
+    ] as const,
+  },
+  {
     id: 'order-trend',
     label: 'Order trend',
     description: 'Orders and amount over the selected dates',
@@ -342,6 +358,7 @@ export const LIVE_DASHBOARD_WIDGET_ORDER: readonly string[] =
 export const DEFAULT_DASHBOARD_VISIBLE_IDS: ReadonlySet<string> = new Set([
   'agent-team',
   'agent-kpi',
+  'team-kpi-performance',
   'order-trend',
   'order-status',
   'order-source',

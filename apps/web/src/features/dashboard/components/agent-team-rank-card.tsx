@@ -26,6 +26,13 @@ const SAMPLE: AgentTeamRank = {
   planName: 'Telesales confirmation',
   metricType: 'order_count',
   yearMonth: '2026-10',
+  selectedTeamId: 'team-a',
+  canPickTeam: true,
+  selectableTeams: [
+    { id: 'team-a', name: 'Telesales A' },
+    { id: 'team-b', name: 'Telesales B' },
+    { id: 'team-c', name: 'Support' },
+  ],
   rows: [
     {
       id: 'a1',
@@ -92,6 +99,7 @@ function initials(name: string) {
 export function AgentTeamRankCard() {
   const { user } = useAuth();
   const [data, setData] = React.useState<AgentTeamRank>(EMPTY_AGENT_TEAM);
+  const [teamId, setTeamId] = React.useState<string>('');
   const [expanded, setExpanded] = React.useState(false);
   const [loading, setLoading] = React.useState(env.useApi);
   const listRef = React.useRef<HTMLUListElement | null>(null);
@@ -104,7 +112,10 @@ export function AgentTeamRankCard() {
     }
     const controller = new AbortController();
     setLoading(true);
-    apiRequest<unknown>(`${crmEndpoints.dashboard}/agent-team-rank`, {
+    const qs = new URLSearchParams();
+    if (teamId) qs.set('teamId', teamId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    apiRequest<unknown>(`${crmEndpoints.dashboard}/agent-team-rank${suffix}`, {
       signal: controller.signal,
     })
       .then((payload) => {
@@ -119,12 +130,14 @@ export function AgentTeamRankCard() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [teamId]);
 
   const showSample = Boolean(data.sample);
   const meRow = data.rows.find((row) => row.isMe);
   const meId = meRow?.id ?? user?.id;
   const hasMore = data.rows.length > DASHBOARD_PREVIEW_ROWS;
+  const teams = data.selectableTeams ?? [];
+  const showTeamPicker = Boolean(data.canPickTeam) && teams.length > 0;
   const shown = expanded
     ? data.rows
     : (() => {
@@ -155,7 +168,9 @@ export function AgentTeamRankCard() {
     data.teamName ?? 'No team assigned',
     data.myRank != null && data.teamSize
       ? `You #${data.myRank} of ${data.teamSize}`
-      : null,
+      : data.teamSize
+        ? `${data.teamSize} agents`
+        : null,
     data.yearMonth ? data.yearMonth : null,
     `avg payable ${formatNumber(data.teamAveragePayable)}`,
   ]
@@ -166,83 +181,117 @@ export function AgentTeamRankCard() {
     <DashboardChartFrame
       loading={loading}
       title="Team rank"
-      description="Your CRM team for this incentive month, ranked by KPI payable then incentive — same peer set as My KPI rank. Green row is you. View all scrolls inside this card."
+      description="Your CRM team for this incentive month, ranked by KPI payable then incentive — same peer set as My KPI rank. Managers can switch teams above the list. Green row is you. View all scrolls inside this card."
       subtitle={subtitle}
       compact
       className="h-full"
       showSample={showSample}
     >
-      {!data.rows.length ? (
+      {!data.rows.length && !showTeamPicker ? (
         <p className="py-8 text-center text-sm text-muted-foreground">
           No teammates on a KPI plan this month
         </p>
       ) : (
         <div className="flex flex-col gap-2">
-          <ul
-            ref={listRef}
-            className={cn(
-              'space-y-2',
-              expanded && 'max-h-[22rem] overflow-y-auto pr-1',
-            )}
-          >
-            {shown.map((row) => (
-              <li key={row.id} className="list-none">
-                {meDetached && row.id === meRow?.id ? (
-                  <p
-                    className="mb-2 px-1 text-center text-[10px] font-medium tracking-[0.2em] text-muted-foreground"
-                    aria-hidden
-                  >
-                    · · ·
-                  </p>
-                ) : null}
-                <div
-                  className={cn(
-                    'flex items-center gap-2 rounded-lg border border-border/60 p-2.5 sm:gap-3 sm:p-3',
-                    row.id === meId &&
-                      'border-[color:var(--brand-primary)] bg-[color:color-mix(in_oklab,var(--brand-primary)_8%,transparent)]',
-                  )}
-                >
-                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
-                    {row.rank}
-                  </span>
-                  <Avatar className="size-9">
-                    <AvatarFallback className="bg-muted text-xs">
-                      {initials(row.name)}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">
-                      {row.isMe ? `${row.name} (you)` : row.name}
-                    </p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      Actions {formatNumber(row.actionValue)} · Payable{' '}
-                      {formatNumber(row.payableValue)}
-                      {row.matchedSlabLabel
-                        ? ` · ${row.matchedSlabLabel}`
-                        : ''}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-sm font-semibold tabular-nums text-primary">
-                      {formatCurrency(row.incentiveBdt)}
-                    </p>
-                    <p className="text-[10px] text-muted-foreground">incentive</p>
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ul>
-          {hasMore ? (
-            <button
-              type="button"
-              className="block w-full text-center text-xs font-medium text-primary hover:underline"
-              onClick={() => setExpanded((value) => !value)}
-            >
-              {expanded
-                ? 'Show less'
-                : `View all ${data.teamSize || data.rows.length}`}
-            </button>
+          {showTeamPicker ? (
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium text-muted-foreground">
+                Team
+              </span>
+              <select
+                className="h-8 w-full rounded-md border border-input bg-background px-2 text-sm"
+                value={teamId || data.selectedTeamId || ''}
+                disabled={loading}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setExpanded(false);
+                  setTeamId(next);
+                }}
+                aria-label="Select team for rank"
+              >
+                {teams.map((team) => (
+                  <option key={team.id} value={team.id}>
+                    {team.name}
+                  </option>
+                ))}
+              </select>
+            </label>
           ) : null}
+          {!data.rows.length ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              No teammates on a KPI plan this month
+            </p>
+          ) : (
+            <>
+              <ul
+                ref={listRef}
+                className={cn(
+                  'space-y-2',
+                  expanded && 'max-h-[22rem] overflow-y-auto pr-1',
+                )}
+              >
+                {shown.map((row) => (
+                  <li key={row.id} className="list-none">
+                    {meDetached && row.id === meRow?.id ? (
+                      <p
+                        className="mb-2 px-1 text-center text-[10px] font-medium tracking-[0.2em] text-muted-foreground"
+                        aria-hidden
+                      >
+                        · · ·
+                      </p>
+                    ) : null}
+                    <div
+                      className={cn(
+                        'flex items-center gap-2 rounded-lg border border-border/60 p-2.5 sm:gap-3 sm:p-3',
+                        row.id === meId &&
+                          'border-[color:var(--brand-primary)] bg-[color:color-mix(in_oklab,var(--brand-primary)_8%,transparent)]',
+                      )}
+                    >
+                      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
+                        {row.rank}
+                      </span>
+                      <Avatar className="size-9">
+                        <AvatarFallback className="bg-muted text-xs">
+                          {initials(row.name)}
+                        </AvatarFallback>
+                      </Avatar>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">
+                          {row.isMe ? `${row.name} (you)` : row.name}
+                        </p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          Actions {formatNumber(row.actionValue)} · Payable{' '}
+                          {formatNumber(row.payableValue)}
+                          {row.matchedSlabLabel
+                            ? ` · ${row.matchedSlabLabel}`
+                            : ''}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-sm font-semibold tabular-nums text-primary">
+                          {formatCurrency(row.incentiveBdt)}
+                        </p>
+                        <p className="text-[10px] text-muted-foreground">
+                          incentive
+                        </p>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              {hasMore ? (
+                <button
+                  type="button"
+                  className="block w-full text-center text-xs font-medium text-primary hover:underline"
+                  onClick={() => setExpanded((value) => !value)}
+                >
+                  {expanded
+                    ? 'Show less'
+                    : `View all ${data.teamSize || data.rows.length}`}
+                </button>
+              ) : null}
+            </>
+          )}
         </div>
       )}
     </DashboardChartFrame>

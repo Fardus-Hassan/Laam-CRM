@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -1825,7 +1826,9 @@ export class IncentiveService {
         : null;
 
     // Same peer set as Team rank (CRM team), not whole plan roster.
-    const teamBoard = await this.teamKpiRank(organizationId, actor, ym);
+    const teamBoard = await this.teamKpiRank(organizationId, actor, {
+      yearMonth: ym,
+    });
     const rank = teamBoard.myRank;
     const teamSize = teamBoard.teamSize;
 
@@ -1870,11 +1873,16 @@ export class IncentiveService {
   /**
    * CRM team leaderboard by KPI payable (then incentive) for the incentive month.
    * Same rule for every team; peer set matches My KPI rank.
+   * Management (`allowAnyTeam`) / multi-team leaders can pass `teamId` to switch teams.
    */
   async teamKpiRank(
     organizationId: string,
     actor: { userId: string; name?: string | null },
-    yearMonth?: string,
+    options?: {
+      yearMonth?: string;
+      teamId?: string;
+      allowAnyTeam?: boolean;
+    },
   ): Promise<{
     teamName: string | null;
     teamSize: number;
@@ -1883,6 +1891,9 @@ export class IncentiveService {
     planName: string | null;
     metricType: string | null;
     yearMonth: string;
+    selectedTeamId: string | null;
+    canPickTeam: boolean;
+    selectableTeams: Array<{ id: string; name: string }>;
     rows: Array<{
       id: string;
       rank: number;
@@ -1894,6 +1905,9 @@ export class IncentiveService {
       isMe: boolean;
     }>;
   }> {
+    const yearMonth = options?.yearMonth;
+    const allowAnyTeam = Boolean(options?.allowAnyTeam);
+    const requestedTeamId = options?.teamId?.trim() || null;
     const ym = yearMonth?.trim()
       ? this.validateYearMonth(yearMonth.trim())
       : this.toYearMonth(new Date());
@@ -1907,7 +1921,48 @@ export class IncentiveService {
         ledTeams: { select: { id: true, name: true, leaderUserId: true } },
       },
     });
-    const team = me?.team ?? me?.ledTeams[0] ?? null;
+    const orgTeams = await this.prisma.team.findMany({
+      where: { organizationId },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, leaderUserId: true },
+    });
+    const ledIds = new Set((me?.ledTeams ?? []).map((row) => row.id));
+    const selectableTeams = (
+      allowAnyTeam
+        ? orgTeams
+        : orgTeams.filter(
+            (row) =>
+              row.id === me?.teamId ||
+              ledIds.has(row.id) ||
+              row.leaderUserId === actor.userId,
+          )
+    ).map((row) => ({ id: row.id, name: row.name }));
+    const canPickTeam = allowAnyTeam
+      ? orgTeams.length > 0
+      : selectableTeams.length > 1;
+
+    let team: { id: string; name: string; leaderUserId: string } | null = null;
+    if (requestedTeamId) {
+      const found = orgTeams.find((row) => row.id === requestedTeamId) ?? null;
+      if (!found) {
+        throw new NotFoundException('Team not found');
+      }
+      if (
+        !allowAnyTeam &&
+        !selectableTeams.some((row) => row.id === found.id)
+      ) {
+        throw new ForbiddenException('Not allowed to view this team rank');
+      }
+      team = found;
+    } else {
+      team = me?.team ?? me?.ledTeams[0] ?? null;
+    }
+
+    const emptyMeta = {
+      selectedTeamId: team?.id ?? null,
+      canPickTeam,
+      selectableTeams,
+    };
     const emptyRow = {
       id: actor.userId,
       rank: 1,
@@ -1926,17 +1981,6 @@ export class IncentiveService {
       if (line.userId && line.userId === actor.userId) return true;
       return nameKey && line.agentName.trim().toLowerCase() === nameKey;
     });
-    const preferredPlanId =
-      myLines
-        .slice()
-        .sort(
-          (a, b) =>
-            (b.totalPayBdt ?? b.incentiveBdt) - (a.totalPayBdt ?? a.incentiveBdt),
-        )[0]?.planId ?? null;
-    const preferredMetric =
-      myLines.find((line) => line.planId === preferredPlanId)?.metricType ??
-      myLines[0]?.metricType ??
-      null;
 
     if (!team) {
       const line =
@@ -1956,6 +2000,7 @@ export class IncentiveService {
           planName: null,
           metricType: null,
           yearMonth: ym,
+          ...emptyMeta,
           rows: [emptyRow],
         };
       }
@@ -1970,6 +2015,7 @@ export class IncentiveService {
         planName: line.planName,
         metricType: line.metricType,
         yearMonth: ym,
+        ...emptyMeta,
         rows: [
           {
             id: actor.userId,
@@ -2001,6 +2047,29 @@ export class IncentiveService {
       members.map((row) => [row.name.trim().toLowerCase(), row.id] as const),
     );
 
+    const resolveMemberId = (line: (typeof report.lines)[number]) => {
+      if (line.userId && memberIds.has(line.userId)) return line.userId;
+      const byName = nameKeys.get(line.agentName.trim().toLowerCase());
+      return byName ?? null;
+    };
+
+    const actorOnTeam = memberIds.has(actor.userId);
+    const preferenceSource = actorOnTeam
+      ? myLines
+      : report.lines.filter((line) => resolveMemberId(line) != null);
+    const preferredPlanId =
+      preferenceSource
+        .slice()
+        .sort(
+          (a, b) =>
+            (b.totalPayBdt ?? b.incentiveBdt) - (a.totalPayBdt ?? a.incentiveBdt),
+        )[0]?.planId ?? null;
+    const preferredMetric =
+      preferenceSource.find((line) => line.planId === preferredPlanId)
+        ?.metricType ??
+      preferenceSource[0]?.metricType ??
+      null;
+
     type Agg = {
       userId: string;
       actionValue: number;
@@ -2013,12 +2082,6 @@ export class IncentiveService {
       preferred: boolean;
     };
     const byUser = new Map<string, Agg>();
-
-    const resolveMemberId = (line: (typeof report.lines)[number]) => {
-      if (line.userId && memberIds.has(line.userId)) return line.userId;
-      const byName = nameKeys.get(line.agentName.trim().toLowerCase());
-      return byName ?? null;
-    };
 
     for (const line of report.lines) {
       const userId = resolveMemberId(line);
@@ -2120,6 +2183,9 @@ export class IncentiveService {
       planName: top?.planName ?? null,
       metricType: top?.metricType ?? preferredMetric,
       yearMonth: ym,
+      selectedTeamId: team.id,
+      canPickTeam,
+      selectableTeams,
       rows: ranked.map(
         ({
           id,
@@ -2141,6 +2207,233 @@ export class IncentiveService {
           isMe,
         }),
       ),
+    };
+  }
+
+  /**
+   * Management team performance: date-wise Actions + month incentive totals.
+   * Same team picker rules as Team rank (`allowAnyTeam` / led teams).
+   */
+  async teamKpiPerformance(
+    organizationId: string,
+    actor: { userId: string; name?: string | null },
+    options?: {
+      yearMonth?: string;
+      teamId?: string;
+      allowAnyTeam?: boolean;
+    },
+  ): Promise<{
+    teamName: string | null;
+    selectedTeamId: string | null;
+    canPickTeam: boolean;
+    selectableTeams: Array<{ id: string; name: string }>;
+    yearMonth: string;
+    planName: string | null;
+    metricType: string | null;
+    agentCount: number;
+    totalActions: number;
+    totalPayable: number;
+    totalIncentiveBdt: number;
+    points: Array<{ date: string; label: string; actions: number }>;
+  }> {
+    const allowAnyTeam = Boolean(options?.allowAnyTeam);
+    const requestedTeamId = options?.teamId?.trim() || null;
+    const ym = options?.yearMonth?.trim()
+      ? this.validateYearMonth(options.yearMonth.trim())
+      : this.toYearMonth(new Date());
+
+    const me = await this.prisma.user.findFirst({
+      where: { id: actor.userId, organizationId },
+      select: {
+        id: true,
+        teamId: true,
+        team: { select: { id: true, name: true, leaderUserId: true } },
+        ledTeams: { select: { id: true, name: true, leaderUserId: true } },
+      },
+    });
+    const orgTeams = await this.prisma.team.findMany({
+      where: { organizationId },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, leaderUserId: true },
+    });
+    const ledIds = new Set((me?.ledTeams ?? []).map((row) => row.id));
+    const selectableTeams = (
+      allowAnyTeam
+        ? orgTeams
+        : orgTeams.filter(
+            (row) =>
+              row.id === me?.teamId ||
+              ledIds.has(row.id) ||
+              row.leaderUserId === actor.userId,
+          )
+    ).map((row) => ({ id: row.id, name: row.name }));
+    const canPickTeam = allowAnyTeam
+      ? orgTeams.length > 0
+      : selectableTeams.length > 1;
+
+    let team: { id: string; name: string; leaderUserId: string } | null = null;
+    if (requestedTeamId) {
+      const found = orgTeams.find((row) => row.id === requestedTeamId) ?? null;
+      if (!found) {
+        throw new NotFoundException('Team not found');
+      }
+      if (
+        !allowAnyTeam &&
+        !selectableTeams.some((row) => row.id === found.id)
+      ) {
+        throw new ForbiddenException('Not allowed to view this team performance');
+      }
+      team = found;
+    } else {
+      const fallbackId =
+        me?.team?.id ?? me?.ledTeams[0]?.id ?? selectableTeams[0]?.id ?? null;
+      team = fallbackId
+        ? (orgTeams.find((row) => row.id === fallbackId) ?? null)
+        : null;
+    }
+
+    const empty = {
+      teamName: team?.name ?? null,
+      selectedTeamId: team?.id ?? null,
+      canPickTeam,
+      selectableTeams,
+      yearMonth: ym,
+      planName: null as string | null,
+      metricType: null as string | null,
+      agentCount: 0,
+      totalActions: 0,
+      totalPayable: 0,
+      totalIncentiveBdt: 0,
+      points: [] as Array<{ date: string; label: string; actions: number }>,
+    };
+
+    if (!team) {
+      return empty;
+    }
+
+    const members = await this.prisma.user.findMany({
+      where: {
+        organizationId,
+        status: { not: 'suspended' },
+        OR: [{ teamId: team.id }, { id: team.leaderUserId }],
+      },
+      select: { id: true, name: true },
+    });
+    const memberIds = new Set(members.map((row) => row.id));
+    const memberNameKeys = new Set(
+      members.map((row) => row.name.trim().toLowerCase()).filter(Boolean),
+    );
+
+    const report = await this.performance(organizationId, ym);
+
+    const matchesTeam = (row: {
+      orgTeamId?: string | null;
+      userId?: string | null;
+      agentName: string;
+      teamName?: string;
+      planId: string;
+    }) => {
+      if (row.orgTeamId && row.orgTeamId === team!.id) return true;
+      if (row.userId && memberIds.has(row.userId)) return true;
+      const nameKey = row.agentName.trim().toLowerCase();
+      if (nameKey && memberNameKeys.has(nameKey)) return true;
+      if (row.teamName && row.teamName === team!.name) return true;
+      return false;
+    };
+
+    const teamLines = report.lines.filter((line) => matchesTeam(line));
+    if (!teamLines.length) {
+      return { ...empty, agentCount: members.length };
+    }
+
+    const planScores = new Map<
+      string,
+      { planId: string; planName: string; metricType: string; pay: number; agents: number }
+    >();
+    for (const line of teamLines) {
+      const prev = planScores.get(line.planId);
+      const pay = line.totalPayBdt ?? line.incentiveBdt;
+      if (!prev) {
+        planScores.set(line.planId, {
+          planId: line.planId,
+          planName: line.planName,
+          metricType: line.metricType,
+          pay,
+          agents: 1,
+        });
+      } else {
+        prev.pay += pay;
+        prev.agents += 1;
+      }
+    }
+    const preferred =
+      [...planScores.values()].sort(
+        (a, b) => b.pay - a.pay || b.agents - a.agents,
+      )[0] ?? null;
+
+    const scopedLines = preferred
+      ? teamLines.filter((line) => line.planId === preferred.planId)
+      : teamLines;
+
+    const totalActions = scopedLines.reduce(
+      (sum, line) => sum + (line.actionValue ?? line.actualValue),
+      0,
+    );
+    const totalPayable = scopedLines.reduce(
+      (sum, line) => sum + line.actualValue,
+      0,
+    );
+    const totalIncentiveBdt = scopedLines.reduce(
+      (sum, line) => sum + (line.totalPayBdt ?? line.incentiveBdt),
+      0,
+    );
+    const agentKeys = new Set(
+      scopedLines.map(
+        (line) =>
+          line.userId?.trim() ||
+          line.agentName.trim().toLowerCase() ||
+          line.assignmentId,
+      ),
+    );
+
+    const daily = (report.daily ?? []).filter(
+      (point) =>
+        matchesTeam(point) &&
+        (!preferred || point.planId === preferred.planId),
+    );
+    const byDate = new Map<string, number>();
+    for (const point of daily) {
+      const actions = point.actionValue ?? point.actualValue;
+      byDate.set(point.date, (byDate.get(point.date) ?? 0) + actions);
+    }
+
+    const points: Array<{ date: string; label: string; actions: number }> = [];
+    if (byDate.size) {
+      const ordered = [...byDate.keys()].sort();
+      const firstDate = this.parseDate(ordered[0]!)!;
+      const lastDate = this.parseDate(ordered[ordered.length - 1]!)!;
+      for (const date of this.eachUtcDate(firstDate, lastDate)) {
+        points.push({
+          date,
+          label: date.slice(5),
+          actions: byDate.get(date) ?? 0,
+        });
+      }
+    }
+
+    return {
+      teamName: team.name,
+      selectedTeamId: team.id,
+      canPickTeam,
+      selectableTeams,
+      yearMonth: ym,
+      planName: preferred?.planName ?? scopedLines[0]?.planName ?? null,
+      metricType: preferred?.metricType ?? scopedLines[0]?.metricType ?? null,
+      agentCount: agentKeys.size || members.length,
+      totalActions: Math.round(totalActions * 10) / 10,
+      totalPayable: Math.round(totalPayable * 10) / 10,
+      totalIncentiveBdt: Math.round(totalIncentiveBdt),
+      points,
     };
   }
 
