@@ -118,11 +118,19 @@ export type CreatePublicLeaveRequestPayload = z.infer<
   typeof createPublicLeaveRequestPayloadSchema
 >;
 
+export const leaveReasonKindSchema = z.enum(['planned', 'unplanned']);
+export type LeaveReasonKind = z.infer<typeof leaveReasonKindSchema>;
+
 export const leaveRequestSchema = z.object({
   id: z.string(),
   employeeId: z.string(),
   employeeName: z.string(),
   devicePin: z.string(),
+  employeeCode: z.string().nullable().optional(),
+  department: z.string().nullable().optional(),
+  designation: z.string().nullable().optional(),
+  joiningDate: z.string().nullable().optional(),
+  managerName: z.string().nullable().optional(),
   leaveTypeId: z.string(),
   leaveTypeName: z.string(),
   leaveTypeCode: z.string(),
@@ -134,16 +142,55 @@ export const leaveRequestSchema = z.object({
   /** Frozen year→days map after approve; used on revoke. */
   daysByYear: z.record(z.string(), z.number()).nullable().optional(),
   reason: z.string(),
+  reasonKind: leaveReasonKindSchema.optional(),
+  lastLeaveTakenDate: z.string().nullable().optional(),
+  handoverName: z.string().nullable().optional(),
+  handoverDesignation: z.string().nullable().optional(),
+  handoverMobile: z.string().nullable().optional(),
+  leaveAddress: z.string().nullable().optional(),
+  emergencyName: z.string().nullable().optional(),
+  emergencyRelation: z.string().nullable().optional(),
+  emergencyMobile: z.string().nullable().optional(),
+  withoutPayDays: z.number().nonnegative().nullable().optional(),
   attachmentNames: z.array(z.string()),
   attachmentUrls: z.array(z.string()),
   status: leaveRequestStatusSchema,
   reviewNote: z.string().nullable(),
   reviewedByUserId: z.string().nullable(),
+  /** Display name of the user who last reviewed (approve/reject). */
+  reviewedByName: z.string().nullable().optional(),
+  /** HR employee code of the reviewer when their CRM login is linked. */
+  reviewedByEmployeeCode: z.string().nullable().optional(),
   reviewedAt: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
 export type LeaveRequest = z.infer<typeof leaveRequestSchema>;
+
+/** Prefill payload for the digital leave application form. */
+export const leaveApplicationContextSchema = z.object({
+  linked: z.boolean(),
+  today: ymd,
+  employee: z
+    .object({
+      id: z.string(),
+      name: z.string(),
+      employeeCode: z.string().nullable(),
+      department: z.string().nullable(),
+      designation: z.string().nullable(),
+      joiningDate: z.string().nullable(),
+      managerUserId: z.string().nullable(),
+      managerName: z.string().nullable(),
+      emergencyContactName: z.string().nullable(),
+      emergencyContactPhone: z.string().nullable(),
+      address: z.string().nullable(),
+    })
+    .nullable(),
+  lastLeaveTakenDate: ymd.nullable(),
+});
+export type LeaveApplicationContext = z.infer<
+  typeof leaveApplicationContextSchema
+>;
 
 export const listLeaveRequestsQuerySchema = z.object({
   status: z
@@ -198,34 +245,53 @@ const attachmentFields = {
   attachmentUrls: z.array(z.string().trim().min(1).max(500)).max(5).optional(),
 };
 
-export const createLeaveRequestPayloadSchema = z
-  .object({
-    leaveTypeId: z.string().min(1),
-    fromDate: ymd,
-    toDate: ymd,
-    dayPart: leaveDayPartSchema.optional(),
-    reason: z.string().trim().min(3).max(500),
-    ...attachmentFields,
-  })
-  .refine((v) => v.fromDate <= v.toDate, {
+const leaveFormExtraFields = {
+  reasonKind: leaveReasonKindSchema.optional(),
+  handoverName: z.string().trim().max(120).optional().nullable(),
+  handoverDesignation: z.string().trim().max(120).optional().nullable(),
+  handoverMobile: z.string().trim().max(40).optional().nullable(),
+  leaveAddress: z.string().trim().max(500).optional().nullable(),
+  emergencyName: z.string().trim().max(120).optional().nullable(),
+  emergencyRelation: z.string().trim().max(80).optional().nullable(),
+  emergencyMobile: z.string().trim().max(40).optional().nullable(),
+};
+
+const leaveRequestCoreFields = {
+  leaveTypeId: z.string().min(1),
+  fromDate: ymd,
+  toDate: ymd,
+  dayPart: leaveDayPartSchema.optional(),
+  reason: z.string().trim().min(3).max(2000),
+  ...leaveFormExtraFields,
+  ...attachmentFields,
+};
+
+const leaveRequestDateRefines = {
+  dates: {
     message: 'fromDate must be on or before toDate',
-    path: ['toDate'],
-  })
+    path: ['toDate'] as (string | number)[],
+  },
+  halfDay: {
+    message: 'Half-day leave must be a single date',
+    path: ['toDate'] as (string | number)[],
+  },
+  attachments: {
+    message: 'attachmentNames and attachmentUrls must match',
+    path: ['attachmentUrls'] as (string | number)[],
+  },
+};
+
+export const createLeaveRequestPayloadSchema = z
+  .object(leaveRequestCoreFields)
+  .refine((v) => v.fromDate <= v.toDate, leaveRequestDateRefines.dates)
   .refine(
-    (v) =>
-      (v.dayPart ?? 'full') === 'full' || v.fromDate === v.toDate,
-    {
-      message: 'Half-day leave must be a single date',
-      path: ['toDate'],
-    },
+    (v) => (v.dayPart ?? 'full') === 'full' || v.fromDate === v.toDate,
+    leaveRequestDateRefines.halfDay,
   )
   .refine(
     (v) =>
       (v.attachmentNames?.length ?? 0) === (v.attachmentUrls?.length ?? 0),
-    {
-      message: 'attachmentNames and attachmentUrls must match',
-      path: ['attachmentUrls'],
-    },
+    leaveRequestDateRefines.attachments,
   );
 export type CreateLeaveRequestPayload = z.infer<
   typeof createLeaveRequestPayloadSchema
@@ -237,32 +303,17 @@ export type UpdateLeaveRequestPayload = CreateLeaveRequestPayload;
 export const createLeaveRequestForEmployeePayloadSchema = z
   .object({
     employeeId: z.string().min(1),
-    leaveTypeId: z.string().min(1),
-    fromDate: ymd,
-    toDate: ymd,
-    dayPart: leaveDayPartSchema.optional(),
-    reason: z.string().trim().min(3).max(500),
-    ...attachmentFields,
+    ...leaveRequestCoreFields,
   })
-  .refine((v) => v.fromDate <= v.toDate, {
-    message: 'fromDate must be on or before toDate',
-    path: ['toDate'],
-  })
+  .refine((v) => v.fromDate <= v.toDate, leaveRequestDateRefines.dates)
   .refine(
-    (v) =>
-      (v.dayPart ?? 'full') === 'full' || v.fromDate === v.toDate,
-    {
-      message: 'Half-day leave must be a single date',
-      path: ['toDate'],
-    },
+    (v) => (v.dayPart ?? 'full') === 'full' || v.fromDate === v.toDate,
+    leaveRequestDateRefines.halfDay,
   )
   .refine(
     (v) =>
       (v.attachmentNames?.length ?? 0) === (v.attachmentUrls?.length ?? 0),
-    {
-      message: 'attachmentNames and attachmentUrls must match',
-      path: ['attachmentUrls'],
-    },
+    leaveRequestDateRefines.attachments,
   );
 export type CreateLeaveRequestForEmployeePayload = z.infer<
   typeof createLeaveRequestForEmployeePayloadSchema
@@ -270,6 +321,7 @@ export type CreateLeaveRequestForEmployeePayload = z.infer<
 
 export const reviewLeaveRequestPayloadSchema = z.object({
   reviewNote: z.string().trim().max(500).optional(),
+  withoutPayDays: z.number().min(0).max(366).optional(),
 });
 export type ReviewLeaveRequestPayload = z.infer<
   typeof reviewLeaveRequestPayloadSchema

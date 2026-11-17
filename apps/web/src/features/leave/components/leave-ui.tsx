@@ -488,3 +488,35 @@ export function LeaveEmptyState({
     </div>
   );
 }
+
+/** Paper-form signature stand-in: actor name + employee ID (no drawn signature). */
+export function LeaveDigitalSignature({
+  label = 'Digital signature',
+  name,
+  employeeId,
+  className,
+}: {
+  label?: string;
+  name: string | null | undefined;
+  employeeId: string | null | undefined;
+  className?: string;
+}) {
+  const displayName = name?.trim() || '—';
+  const displayId = employeeId?.trim() || '—';
+  return (
+    <div
+      className={cn(
+        'rounded-xl border border-dashed border-border/80 bg-muted/15 px-4 py-3',
+        className,
+      )}
+    >
+      <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+        {label}
+      </p>
+      <p className="mt-1 text-sm font-semibold text-foreground">{displayName}</p>
+      <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+        Employee ID: {displayId}
+      </p>
+    </div>
+  );
+}

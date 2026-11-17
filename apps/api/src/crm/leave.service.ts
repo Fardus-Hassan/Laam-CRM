@@ -151,6 +151,16 @@ export class LeaveService {
     days: number;
     daysByYear?: unknown;
     reason: string;
+    reasonKind?: string | null;
+    lastLeaveTakenDate?: string | null;
+    handoverName?: string | null;
+    handoverDesignation?: string | null;
+    handoverMobile?: string | null;
+    leaveAddress?: string | null;
+    emergencyName?: string | null;
+    emergencyRelation?: string | null;
+    emergencyMobile?: string | null;
+    withoutPayDays?: number | null;
     attachmentNames?: string[] | null;
     attachmentUrls?: string[] | null;
     status: string;
@@ -159,16 +169,36 @@ export class LeaveService {
     reviewedAt: Date | null;
     createdAt: Date;
     updatedAt: Date;
-    employee: { name: string; devicePin: string };
+    employee: {
+      name: string;
+      devicePin: string;
+      employeeCode?: string | null;
+      department?: string | null;
+      designation?: string | null;
+      joiningDate?: string | null;
+      manager?: { name: string } | null;
+    };
     leaveType: { name: string; code: string };
-  }): LeaveRequest {
+  },
+    reviewer?: {
+      name: string | null;
+      employeeCode: string | null;
+    } | null,
+  ): LeaveRequest {
     const status = row.status as LeaveRequest['status'];
     const frozen = daysByYearFromJson(row.daysByYear);
+    const reasonKind =
+      row.reasonKind === 'unplanned' ? 'unplanned' : 'planned';
     return {
       id: row.id,
       employeeId: row.employeeId,
       employeeName: row.employee.name,
       devicePin: row.employee.devicePin,
+      employeeCode: row.employee.employeeCode ?? null,
+      department: row.employee.department ?? null,
+      designation: row.employee.designation ?? null,
+      joiningDate: row.employee.joiningDate ?? null,
+      managerName: row.employee.manager?.name?.trim() || null,
       leaveTypeId: row.leaveTypeId,
       leaveTypeName: row.leaveType.name,
       leaveTypeCode: row.leaveType.code,
@@ -179,15 +209,88 @@ export class LeaveService {
       days: row.days,
       daysByYear: frozen ? daysByYearToJson(frozen) : null,
       reason: row.reason,
+      reasonKind,
+      lastLeaveTakenDate: row.lastLeaveTakenDate ?? null,
+      handoverName: row.handoverName ?? null,
+      handoverDesignation: row.handoverDesignation ?? null,
+      handoverMobile: row.handoverMobile ?? null,
+      leaveAddress: row.leaveAddress ?? null,
+      emergencyName: row.emergencyName ?? null,
+      emergencyRelation: row.emergencyRelation ?? null,
+      emergencyMobile: row.emergencyMobile ?? null,
+      withoutPayDays: row.withoutPayDays ?? null,
       attachmentNames: row.attachmentNames ?? [],
       attachmentUrls: row.attachmentUrls ?? [],
       status,
       reviewNote: row.reviewNote,
       reviewedByUserId: row.reviewedByUserId,
+      reviewedByName: reviewer?.name?.trim() || null,
+      reviewedByEmployeeCode: reviewer?.employeeCode?.trim() || null,
       reviewedAt: row.reviewedAt?.toISOString() ?? null,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
+  }
+
+  private async resolveReviewerSignatures(
+    organizationId: string,
+    reviewerUserIds: Array<string | null | undefined>,
+  ): Promise<
+    Map<string, { name: string | null; employeeCode: string | null }>
+  > {
+    const ids = [
+      ...new Set(
+        reviewerUserIds
+          .map((id) => id?.trim())
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    const map = new Map<
+      string,
+      { name: string | null; employeeCode: string | null }
+    >();
+    if (!ids.length) return map;
+
+    const [users, employees] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, name: true },
+      }),
+      this.prisma.attendanceEmployee.findMany({
+        where: { organizationId, userId: { in: ids } },
+        select: { userId: true, employeeCode: true },
+      }),
+    ]);
+    const codeByUser = new Map(
+      employees
+        .filter((e) => e.userId)
+        .map((e) => [e.userId as string, e.employeeCode ?? null]),
+    );
+    for (const user of users) {
+      map.set(user.id, {
+        name: user.name ?? null,
+        employeeCode: codeByUser.get(user.id) ?? null,
+      });
+    }
+    return map;
+  }
+
+  private async mapRequests(
+    organizationId: string,
+    rows: Parameters<LeaveService['mapRequest']>[0][],
+  ): Promise<LeaveRequest[]> {
+    const reviewers = await this.resolveReviewerSignatures(
+      organizationId,
+      rows.map((r) => r.reviewedByUserId),
+    );
+    return rows.map((row) =>
+      this.mapRequest(
+        row,
+        row.reviewedByUserId
+          ? reviewers.get(row.reviewedByUserId) ?? null
+          : null,
+      ),
+    );
   }
 
   private async notifyEmployeeLeaveUpdate(input: {
@@ -637,7 +740,18 @@ export class LeaveService {
   }
 
   private requestInclude = {
-    employee: { select: { name: true, devicePin: true } },
+    employee: {
+      select: {
+        name: true,
+        devicePin: true,
+        employeeCode: true,
+        department: true,
+        designation: true,
+        joiningDate: true,
+        managerUserId: true,
+        manager: { select: { name: true } },
+      },
+    },
     leaveType: { select: { name: true, code: true } },
   } as const;
 
@@ -651,7 +765,8 @@ export class LeaveService {
       include: this.requestInclude,
     });
     if (!row) throw new NotFoundException('Leave request not found');
-    return this.mapRequest(row);
+    const [mapped] = await this.mapRequests(organizationId, [row]);
+    return mapped;
   }
 
   private async holidaySet(
@@ -922,6 +1037,76 @@ export class LeaveService {
     return Array.isArray(result) ? result : result.items;
   }
 
+  async getApplicationContext(
+    organizationId: string,
+    userId: string,
+  ): Promise<{
+    linked: boolean;
+    today: string;
+    employee: {
+      id: string;
+      name: string;
+      employeeCode: string | null;
+      department: string | null;
+      designation: string | null;
+      joiningDate: string | null;
+      managerUserId: string | null;
+      managerName: string | null;
+      emergencyContactName: string | null;
+      emergencyContactPhone: string | null;
+      address: string | null;
+    } | null;
+    lastLeaveTakenDate: string | null;
+  }> {
+    const today = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
+    const employee = await this.prisma.attendanceEmployee.findFirst({
+      where: { organizationId, userId, isActive: true },
+      select: {
+        id: true,
+        name: true,
+        employeeCode: true,
+        department: true,
+        designation: true,
+        joiningDate: true,
+        managerUserId: true,
+        manager: { select: { name: true } },
+        emergencyContactName: true,
+        emergencyContactPhone: true,
+        address: true,
+      },
+    });
+    if (!employee) {
+      return { linked: false, today, employee: null, lastLeaveTakenDate: null };
+    }
+    const lastApproved = await this.prisma.leaveRequest.findFirst({
+      where: {
+        organizationId,
+        employeeId: employee.id,
+        status: 'approved',
+      },
+      orderBy: [{ toDate: 'desc' }, { createdAt: 'desc' }],
+      select: { toDate: true },
+    });
+    return {
+      linked: true,
+      today,
+      employee: {
+        id: employee.id,
+        name: employee.name,
+        employeeCode: employee.employeeCode,
+        department: employee.department,
+        designation: employee.designation,
+        joiningDate: employee.joiningDate,
+        managerUserId: employee.managerUserId,
+        managerName: employee.manager?.name?.trim() || null,
+        emergencyContactName: employee.emergencyContactName,
+        emergencyContactPhone: employee.emergencyContactPhone,
+        address: employee.address,
+      },
+      lastLeaveTakenDate: lastApproved?.toDate ?? null,
+    };
+  }
+
   async createMyRequest(
     organizationId: string,
     userId: string,
@@ -1003,6 +1188,28 @@ export class LeaveService {
     const needsManager =
       Boolean(managerUserId) && managerUserId !== actorUserId;
     const initialStatus = needsManager ? 'pending_manager' : 'pending';
+    const reasonKind =
+      payload.reasonKind === 'unplanned' ? 'unplanned' : 'planned';
+    const lastApproved = await this.prisma.leaveRequest.findFirst({
+      where: {
+        organizationId,
+        employeeId,
+        status: 'approved',
+      },
+      orderBy: [{ toDate: 'desc' }, { createdAt: 'desc' }],
+      select: { toDate: true },
+    });
+    const formFields = {
+      reasonKind,
+      lastLeaveTakenDate: lastApproved?.toDate ?? null,
+      handoverName: payload.handoverName?.trim() || null,
+      handoverDesignation: payload.handoverDesignation?.trim() || null,
+      handoverMobile: payload.handoverMobile?.trim() || null,
+      leaveAddress: payload.leaveAddress?.trim() || null,
+      emergencyName: payload.emergencyName?.trim() || null,
+      emergencyRelation: payload.emergencyRelation?.trim() || null,
+      emergencyMobile: payload.emergencyMobile?.trim() || null,
+    };
 
     const row = await this.prisma.$transaction(async (tx) => {
       const candidates = await tx.leaveRequest.findMany({
@@ -1042,14 +1249,12 @@ export class LeaveService {
           days,
           daysByYear: daysByYearToJson(byYear),
           reason: payload.reason.trim(),
+          ...formFields,
           attachmentNames,
           attachmentUrls,
           status: initialStatus,
         },
-        include: {
-          employee: { select: { name: true, devicePin: true } },
-          leaveType: { select: { name: true, code: true } },
-        },
+        include: this.requestInclude,
       });
     });
 
@@ -1092,7 +1297,8 @@ export class LeaveService {
       actorUserId,
     });
 
-    return this.mapRequest(row);
+    const [mapped] = await this.mapRequests(organizationId, [row]);
+    return mapped;
   }
 
   async updateMyRequest(
@@ -1243,6 +1449,15 @@ export class LeaveService {
           days,
           daysByYear: daysByYearToJson(byYear),
           reason: payload.reason.trim(),
+          reasonKind:
+            payload.reasonKind === 'unplanned' ? 'unplanned' : 'planned',
+          handoverName: payload.handoverName?.trim() || null,
+          handoverDesignation: payload.handoverDesignation?.trim() || null,
+          handoverMobile: payload.handoverMobile?.trim() || null,
+          leaveAddress: payload.leaveAddress?.trim() || null,
+          emergencyName: payload.emergencyName?.trim() || null,
+          emergencyRelation: payload.emergencyRelation?.trim() || null,
+          emergencyMobile: payload.emergencyMobile?.trim() || null,
           attachmentNames,
           attachmentUrls,
         },
@@ -1410,7 +1625,7 @@ export class LeaveService {
           : [];
       rows = [...pendingRows, ...restRows];
     }
-    const items = rows.map((r) => this.mapRequest(r));
+    const items = await this.mapRequests(organizationId, rows);
     if (!paginate) return items;
     return { items, total, page, pageSize };
   }
@@ -1649,6 +1864,10 @@ export class LeaveService {
         {
           status: 'pending',
           reviewNote: payload.reviewNote?.trim() || null,
+          withoutPayDays:
+            payload.withoutPayDays != null
+              ? Math.max(0, payload.withoutPayDays)
+              : undefined,
           reviewedByUserId: reviewerUserId,
           reviewedAt: new Date(),
         },
@@ -1714,6 +1933,10 @@ export class LeaveService {
         {
           status: 'rejected',
           reviewNote: payload.reviewNote?.trim() || null,
+          withoutPayDays:
+            payload.withoutPayDays != null
+              ? Math.max(0, payload.withoutPayDays)
+              : undefined,
           reviewedByUserId: reviewerUserId,
           reviewedAt: new Date(),
         },
@@ -1800,6 +2023,10 @@ export class LeaveService {
         {
           status: 'approved',
           reviewNote: payload.reviewNote?.trim() || null,
+          withoutPayDays:
+            payload.withoutPayDays != null
+              ? Math.max(0, payload.withoutPayDays)
+              : undefined,
           reviewedByUserId: reviewerUserId,
           reviewedAt: new Date(),
           days: daysTotal,

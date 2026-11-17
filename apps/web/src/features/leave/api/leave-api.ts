@@ -6,6 +6,7 @@ import type {
   CreateOrgHolidayPayload,
   LeaveActivity,
   LeaveActivityListResult,
+  LeaveApplicationContext,
   LeaveBalance,
   LeaveBalanceListResult,
   LeaveCalendarItem,
@@ -104,6 +105,8 @@ export const leaveApi = {
       body: JSON.stringify(payload),
     }),
   myBalances: () => apiRequest<LeaveBalance[]>(`${base}/me/balances`),
+  applicationContext: () =>
+    apiRequest<LeaveApplicationContext>(`${base}/me/application-context`),
   inboxQueue: (init?: RequestInit) =>
     apiRequest<LeaveInboxQueue>(`${base}/inbox/queue`, init),
   offToday: (init?: RequestInit) =>

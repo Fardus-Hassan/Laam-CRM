@@ -14,7 +14,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   bulkReviewLeaveRequestsPayloadSchema,
   createLeaveRequestForEmployeePayloadSchema,
@@ -155,6 +155,19 @@ export class LeaveController {
   myBalances(@CurrentUser() user: AuthUserPayload) {
     this.leave.requireOrg(user.organizationId);
     return this.leave.listMyBalances(user.organizationId!, user.userId);
+  }
+
+  @Get('me/application-context')
+  @RequirePermissions('leave.self')
+  @ApiOperation({
+    summary: 'Autofill context for the digital leave application form',
+  })
+  applicationContext(@CurrentUser() user: AuthUserPayload) {
+    this.leave.requireOrg(user.organizationId);
+    return this.leave.getApplicationContext(
+      user.organizationId!,
+      user.userId,
+    );
   }
 
   @Get('requests/export')
