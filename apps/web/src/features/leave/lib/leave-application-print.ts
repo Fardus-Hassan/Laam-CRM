@@ -1,7 +1,5 @@
 import type { LeaveBalance, LeaveRequest } from '@laam/types';
 
-import { printHtmlDocument } from '@/features/orders/components/shared/order-print';
-
 export type LeavePrintOrg = {
   brandName: string;
   logoUrl?: string | null;
@@ -83,6 +81,17 @@ function field(label: string, value: string, wide = false) {
   </div>`;
 }
 
+/** Skip empty optional rows so the sheet stays compact on one page. */
+function optionalField(
+  label: string,
+  raw: string | null | undefined,
+  wide = false,
+) {
+  const t = raw?.trim();
+  if (!t) return '';
+  return field(label, escapeHtml(t), wide);
+}
+
 function checkbox(label: string, checked: boolean) {
   return `<span class="check${checked ? ' on' : ''}">${checked ? '☑' : '☐'} ${escapeHtml(label)}</span>`;
 }
@@ -110,16 +119,18 @@ export function buildLeaveApplicationHtml(
       ? request.dayPart.toUpperCase()
       : 'Full day(s)';
 
+  const typeBlob = `${request.leaveTypeCode || ''} ${request.leaveTypeName || ''}`;
+  const isCasual = /\b(casual|cl)\b/i.test(typeBlob);
+  const isSick = /\b(sick|sl)\b/i.test(typeBlob);
+  const isAnnual = /\b(annual|earned|el)\b/i.test(typeBlob);
+  const isOther = !isCasual && !isSick && !isAnnual;
   const leaveTypeChecks = [
-    checkbox('Casual (CL)', /casual|cl/i.test(request.leaveTypeCode || request.leaveTypeName)),
-    checkbox('Sick (SL)', /sick|sl/i.test(request.leaveTypeCode || request.leaveTypeName)),
-    checkbox('Annual / EL', /annual|earned|el/i.test(request.leaveTypeCode || request.leaveTypeName)),
-    checkbox(
-      request.leaveTypeName || 'Other',
-      !/casual|sick|annual|earned|cl|sl|el/i.test(
-        `${request.leaveTypeCode} ${request.leaveTypeName}`,
-      ),
-    ),
+    checkbox('Casual (CL)', isCasual),
+    checkbox('Sick (SL)', isSick),
+    checkbox('Annual / EL', isAnnual),
+    ...(isOther
+      ? [checkbox(request.leaveTypeName || 'Other', true)]
+      : [checkbox('Other', false)]),
   ].join(' ');
 
   const balanceRows =
@@ -205,13 +216,20 @@ export function buildLeaveApplicationHtml(
     <section class="section">
       <h2>3. Handover &amp; contact <span>/ দায়িত্ব হস্তান্তর ও যোগাযোগ</span></h2>
       <div class="grid">
-        ${field('Colleague in charge', dash(request.handoverName))}
-        ${field('Colleague designation', dash(request.handoverDesignation))}
-        ${field('Colleague mobile', dash(request.handoverMobile))}
-        ${field('Address during leave', dash(request.leaveAddress), true)}
-        ${field('Emergency contact', dash(request.emergencyName))}
-        ${field('Relationship', dash(request.emergencyRelation))}
-        ${field('Emergency mobile', dash(request.emergencyMobile))}
+        ${
+          [
+            optionalField('Colleague in charge', request.handoverName),
+            optionalField('Colleague designation', request.handoverDesignation),
+            optionalField('Colleague mobile', request.handoverMobile),
+            optionalField('Address during leave', request.leaveAddress, true),
+            optionalField('Emergency contact', request.emergencyName),
+            optionalField('Relationship', request.emergencyRelation),
+            optionalField('Emergency mobile', request.emergencyMobile),
+          ]
+            .filter(Boolean)
+            .join('') ||
+          `<div class="field wide"><div class="value muted-fill">No handover / emergency details provided</div></div>`
+        }
       </div>
     </section>
 
@@ -223,15 +241,23 @@ export function buildLeaveApplicationHtml(
           request.status === 'rejected'
             ? 'Not recommended / Rejected'
             : managerFilled && request.status === 'approved'
-              ? 'Recommended / Approved path'
+              ? 'Recommended / Approved'
               : request.status === 'pending_manager'
                 ? 'Awaiting manager'
                 : request.status === 'pending'
                   ? 'Forwarded to HR'
                   : dash(null),
         )}
-        ${field('Without pay days', request.withoutPayDays != null ? escapeHtml(String(request.withoutPayDays)) : '—')}
-        ${field('Manager note', dashClamped(request.reviewNote, 140), true)}
+        ${
+          request.withoutPayDays != null && request.withoutPayDays > 0
+            ? field('Without pay days', escapeHtml(String(request.withoutPayDays)))
+            : field('Without pay days', '0')
+        }
+        ${
+          request.reviewNote?.trim()
+            ? field('Manager note', dashClamped(request.reviewNote, 140), true)
+            : ''
+        }
       </div>
     </section>
 
@@ -293,17 +319,19 @@ export function buildLeaveApplicationHtml(
       color: #111;
       font-family: "Segoe UI", "Noto Sans Bengali", system-ui, sans-serif;
       font-size: 10px;
-      line-height: 1.3;
+      line-height: 1.32;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
-    @page { size: A4 portrait; margin: 6mm; }
+    @page { size: A4 portrait; margin: 7mm; }
     .page {
       width: 100%;
-      max-width: 198mm;
+      max-width: 196mm;
       margin: 0 auto;
       padding: 0;
+      transform-origin: top center;
     }
+    .muted-fill { color: #444; font-weight: 600; font-style: italic; border-bottom: none !important; }
     .header {
       display: flex;
       justify-content: space-between;
@@ -351,7 +379,7 @@ export function buildLeaveApplicationHtml(
     }
     .bar strong { font-size: 11px; font-weight: 700; color: #111; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.03em; }
-    .section { margin-bottom: 7px; }
+    .section { margin-bottom: 8px; page-break-inside: avoid; }
     .section h2 {
       margin: 0 0 5px;
       font-size: 10px;
@@ -449,9 +477,14 @@ export function buildLeaveApplicationHtml(
       text-align: center;
     }
     @media print {
-      html, body { height: auto; }
+      html, body { height: auto; overflow: hidden; }
       body { background: #fff; }
-      .page { max-width: none; padding: 0; }
+      .page {
+        max-width: none;
+        padding: 0;
+        page-break-after: avoid;
+        page-break-inside: avoid;
+      }
     }
   </style>
 </head>
@@ -465,5 +498,48 @@ export function printLeaveApplication(
   balances: LeaveBalance[] = [],
 ) {
   const html = buildLeaveApplicationHtml(request, org, balances);
-  printHtmlDocument(html);
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('title', 'Leave application print');
+  iframe.style.position = 'fixed';
+  iframe.style.left = '-10000px';
+  iframe.style.top = '0';
+  iframe.style.width = '210mm';
+  iframe.style.height = '297mm';
+  iframe.style.border = '0';
+  iframe.style.opacity = '0';
+  iframe.style.pointerEvents = 'none';
+  document.body.appendChild(iframe);
+
+  const frameWindow = iframe.contentWindow;
+  const frameDocument = iframe.contentDocument ?? frameWindow?.document;
+  if (!frameWindow || !frameDocument) {
+    iframe.remove();
+    throw new Error('Could not create print frame');
+  }
+
+  frameDocument.open();
+  frameDocument.write(html);
+  frameDocument.close();
+
+  const cleanup = () => iframe.remove();
+  const triggerPrint = () => {
+    try {
+      const page = frameDocument.querySelector('.page') as HTMLElement | null;
+      if (page) {
+        // Fit content onto a single A4 printable area (minus margins).
+        const maxH = Math.floor(((297 - 14) / 25.4) * 96);
+        const contentH = page.scrollHeight;
+        if (contentH > maxH && contentH > 0) {
+          const scale = Math.max(0.72, Math.min(1, maxH / contentH));
+          page.style.transform = `scale(${scale})`;
+        }
+      }
+      frameWindow.focus();
+      frameWindow.print();
+    } finally {
+      window.setTimeout(cleanup, 1500);
+    }
+  };
+
+  window.setTimeout(triggerPrint, 500);
 }
