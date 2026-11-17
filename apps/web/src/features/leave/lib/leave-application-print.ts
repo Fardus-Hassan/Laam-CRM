@@ -285,16 +285,16 @@ export function buildLeaveApplicationHtml(
       color: #111;
       font-family: "Segoe UI", "Noto Sans Bengali", system-ui, sans-serif;
       font-size: 11px;
-      line-height: 1.35;
+      line-height: 1.45;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
-    @page { size: A4 portrait; margin: 8mm; }
+    @page { size: A4 portrait; margin: 10mm; }
     .page {
       width: 100%;
       max-width: 190mm;
       margin: 0 auto;
-      padding: 8px 10px 6px;
+      padding: 6px 8px 4px;
     }
     .header {
       display: flex;
@@ -302,8 +302,8 @@ export function buildLeaveApplicationHtml(
       gap: 16px;
       align-items: flex-start;
       border-bottom: 2.5px solid var(--print-primary);
-      padding-bottom: 10px;
-      margin-bottom: 10px;
+      padding-bottom: 12px;
+      margin-bottom: 14px;
     }
     .brand { display: flex; gap: 12px; align-items: center; min-width: 0; }
     .logo { height: 52px; width: auto; max-width: 160px; object-fit: contain; }
@@ -317,64 +317,124 @@ export function buildLeaveApplicationHtml(
       font-size: 18px; font-weight: 700; color: var(--print-primary);
       letter-spacing: -0.02em;
     }
-    .addr { color: #555; font-size: 10px; margin-top: 2px; }
+    .addr { color: #333; font-size: 10px; margin-top: 3px; font-weight: 500; }
     .doc-meta { text-align: right; }
     .doc-title { font-size: 16px; font-weight: 700; color: #111; }
-    .doc-sub { color: #666; font-size: 11px; margin-top: 2px; }
+    .doc-sub { color: #222; font-size: 11px; margin-top: 3px; font-weight: 600; }
     .status {
-      display: inline-block; margin-top: 6px;
-      padding: 3px 10px; border-radius: 999px;
+      display: inline-block; margin-top: 8px;
+      padding: 4px 12px; border-radius: 999px;
       border: 1px solid; font-size: 10px; font-weight: 700;
       text-transform: uppercase; letter-spacing: 0.04em;
     }
     .bar {
-      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;
       background: #f4f8f5; border: 1px solid #d9e7dd; border-radius: 8px;
-      padding: 8px 10px; margin-bottom: 10px;
+      padding: 12px 14px; margin-bottom: 16px;
     }
-    .bar .muted { display: block; font-size: 9px; text-transform: uppercase; letter-spacing: 0.04em; color: #6b7280; }
-    .bar strong { font-size: 12px; }
+    .bar .muted {
+      display: block;
+      font-size: 9.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #111;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+    .bar strong { font-size: 13px; font-weight: 700; color: #111; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.04em; }
-    .section { margin-bottom: 9px; }
-    .section h2 {
-      margin: 0 0 6px; font-size: 11px; font-weight: 700;
-      color: var(--print-primary);
-      border-bottom: 1px solid #d9e7dd; padding-bottom: 3px;
-      text-transform: uppercase; letter-spacing: 0.03em;
+    .section {
+      margin-bottom: 16px;
+      padding-bottom: 4px;
     }
-    .section h2 span { color: #6b7280; font-weight: 500; text-transform: none; letter-spacing: 0; }
+    .section h2 {
+      margin: 0 0 10px;
+      font-size: 11.5px;
+      font-weight: 800;
+      color: var(--print-primary);
+      border-bottom: 1.5px solid #c5d8cc;
+      padding-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .section h2 span {
+      color: #222;
+      font-weight: 700;
+      text-transform: none;
+      letter-spacing: 0;
+    }
     .grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 6px 10px;
+      gap: 12px 14px;
     }
     .field.wide { grid-column: 1 / -1; }
     .label {
-      font-size: 8.5px; text-transform: uppercase; letter-spacing: 0.04em;
-      color: #6b7280; margin-bottom: 1px;
+      font-size: 9.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: #111;
+      font-weight: 700;
+      margin-bottom: 4px;
     }
     .value {
-      min-height: 16px; font-size: 11.5px; font-weight: 600;
-      border-bottom: 1px dotted #c5d5cb; padding-bottom: 2px;
+      min-height: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #111;
+      border-bottom: 1px solid #d7e2db;
+      padding: 4px 0 6px;
+      line-height: 1.4;
+      word-break: break-word;
     }
-    .checks { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-bottom: 6px; font-size: 11px; }
-    .check.on { color: var(--print-primary); font-weight: 600; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { border: 1px solid #d5e3da; padding: 4px 6px; text-align: left; }
-    th { background: var(--print-primary); color: #fff; font-size: 9px; text-transform: uppercase; }
+    .checks {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 18px;
+      margin-bottom: 12px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #111;
+    }
+    .check.on { color: var(--print-primary); font-weight: 700; }
+    table { width: 100%; border-collapse: collapse; margin-top: 2px; }
+    th, td { border: 1px solid #cfdcd5; padding: 7px 8px; text-align: left; }
+    th {
+      background: var(--print-primary);
+      color: #fff;
+      font-size: 9.5px;
+      text-transform: uppercase;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+    }
+    td { font-size: 11.5px; font-weight: 600; color: #111; }
     td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-    td.muted { color: #6b7280; text-align: center; }
-    .sig-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    td.muted { color: #333; text-align: center; font-weight: 600; }
+    .sig-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 2px; }
     .sig {
-      border: 1px dashed #b7cfc0; border-radius: 8px;
-      padding: 8px 10px; min-height: 78px; background: #fbfdfc;
+      border: 1px dashed #a9c4b4;
+      border-radius: 8px;
+      padding: 12px 14px;
+      min-height: 88px;
+      background: #fbfdfc;
     }
-    .sig-label { font-size: 9px; text-transform: uppercase; color: #6b7280; letter-spacing: 0.04em; }
-    .sig-name { margin-top: 6px; font-size: 13px; font-weight: 700; }
-    .sig-id, .sig-date { margin-top: 2px; font-size: 10px; color: #4b5563; }
+    .sig-label {
+      font-size: 10px;
+      text-transform: uppercase;
+      color: #111;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+    .sig-name { margin-top: 8px; font-size: 13px; font-weight: 700; color: #111; }
+    .sig-id, .sig-date { margin-top: 4px; font-size: 10.5px; color: #222; font-weight: 600; }
     .footer {
-      margin-top: 8px; padding-top: 6px; border-top: 1px dashed #ccc;
-      color: #6b7280; font-size: 9px; text-align: center;
+      margin-top: 14px;
+      padding-top: 8px;
+      border-top: 1px solid #d0d8d3;
+      color: #333;
+      font-size: 9.5px;
+      font-weight: 600;
+      text-align: center;
     }
     @media print {
       body { background: #fff; }
