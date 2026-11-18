@@ -503,6 +503,7 @@ export function LeaveDigitalSignature({
 }) {
   const displayName = name?.trim() || '—';
   const displayId = employeeId?.trim() || '—';
+  // Prefer employeeCode; callers may pass devicePin as fallback.
   return (
     <div
       className={cn(

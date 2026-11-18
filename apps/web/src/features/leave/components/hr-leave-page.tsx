@@ -797,7 +797,7 @@ export function HrLeavePage() {
                             <LeaveDigitalSignature
                               label="Applicant signature"
                               name={r.employeeName}
-                              employeeId={r.employeeCode}
+                              employeeId={r.employeeCode || r.devicePin}
                             />
                             {r.reviewedByUserId ? (
                               <LeaveDigitalSignature
