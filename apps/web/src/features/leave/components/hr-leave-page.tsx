@@ -315,6 +315,28 @@ export function HrLeavePage() {
     setShowCreate(true);
   }
 
+  async function downloadLeaveReport(request: LeaveRequest) {
+    try {
+      // Don't rely on the Balances tab page — fetch this employee’s rows for the print.
+      const year = Number(request.fromDate.slice(0, 4)) || undefined;
+      const result = await leaveApi.listBalancesPaged({
+        employeeId: request.employeeId,
+        year,
+        page: 1,
+        pageSize: 100,
+      });
+      const snapshot =
+        result.items.length > 0
+          ? result.items
+          : balances.filter((b) => b.employeeId === request.employeeId);
+      printLeaveApplication(request, printOrg, snapshot);
+    } catch (e) {
+      toast.error(
+        e instanceof Error ? e.message : 'Could not open report',
+      );
+    }
+  }
+
   async function createOnBehalf() {
     setSubmitting(true);
     try {
@@ -675,23 +697,7 @@ export function HrLeavePage() {
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                onClick={() => {
-                                  try {
-                                    printLeaveApplication(
-                                      r,
-                                      printOrg,
-                                      balances.filter(
-                                        (b) => b.employeeId === r.employeeId,
-                                      ),
-                                    );
-                                  } catch (e) {
-                                    toast.error(
-                                      e instanceof Error
-                                        ? e.message
-                                        : 'Could not open report',
-                                    );
-                                  }
-                                }}
+                                onClick={() => void downloadLeaveReport(r)}
                               >
                                 Download
                               </Button>
@@ -938,23 +944,7 @@ export function HrLeavePage() {
                               type="button"
                               size="sm"
                               variant="outline"
-                              onClick={() => {
-                                try {
-                                  printLeaveApplication(
-                                    r,
-                                    printOrg,
-                                    balances.filter(
-                                      (b) => b.employeeId === r.employeeId,
-                                    ),
-                                  );
-                                } catch (e) {
-                                  toast.error(
-                                    e instanceof Error
-                                      ? e.message
-                                      : 'Could not open report',
-                                  );
-                                }
-                              }}
+                              onClick={() => void downloadLeaveReport(r)}
                             >
                               Download
                             </Button>
