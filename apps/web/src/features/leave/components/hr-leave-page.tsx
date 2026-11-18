@@ -85,8 +85,10 @@ export function HrLeavePage() {
   const [approvedTotal, setApprovedTotal] = React.useState(0);
   const [pendingManagerTotal, setPendingManagerTotal] = React.useState(0);
   const [pendingHrTotal, setPendingHrTotal] = React.useState(0);
-  const [inboxPage, setInboxPage] = React.useState(1);
-  const inboxPageSize = 25;
+  /** Card UI is tall (charge table + LWP) — keep pages small. */
+  const inboxPageSize = 10;
+  const [pendingPage, setPendingPage] = React.useState(1);
+  const [approvedPage, setApprovedPage] = React.useState(1);
   const [inboxQuery, setInboxQuery] = React.useState(queryParam(searchParams, 'q'));
   const [debouncedInboxQuery, setDebouncedInboxQuery] = React.useState(
     queryParam(searchParams, 'q'),
@@ -169,7 +171,8 @@ export function HrLeavePage() {
   }, []);
 
   React.useEffect(() => {
-    setInboxPage(1);
+    setPendingPage(1);
+    setApprovedPage(1);
   }, [yearMonth, debouncedInboxQuery]);
 
   React.useEffect(() => {
@@ -179,12 +182,10 @@ export function HrLeavePage() {
   const refresh = React.useCallback(async () => {
     setLoading(true);
     const { from, to } = monthRange(yearMonth);
-    const inboxOpts = {
+    const rangeOpts = {
       q: debouncedInboxQuery || undefined,
       from,
       to,
-      page: inboxPage,
-      pageSize: inboxPageSize,
     };
     try {
       const [
@@ -197,12 +198,25 @@ export function HrLeavePage() {
         t,
         summary,
       ] = await Promise.all([
+        // Pending merges two statuses — load a wide window then page client-side.
         leaveApi.listRequestsPaged({
-          ...inboxOpts,
+          ...rangeOpts,
           status: 'pending_manager',
+          page: 1,
+          pageSize: 100,
         }),
-        leaveApi.listRequestsPaged({ ...inboxOpts, status: 'pending' }),
-        leaveApi.listRequestsPaged({ ...inboxOpts, status: 'approved' }),
+        leaveApi.listRequestsPaged({
+          ...rangeOpts,
+          status: 'pending',
+          page: 1,
+          pageSize: 100,
+        }),
+        leaveApi.listRequestsPaged({
+          ...rangeOpts,
+          status: 'approved',
+          page: approvedPage,
+          pageSize: inboxPageSize,
+        }),
         leaveApi.listBalancesPaged({
           q: debouncedBalanceQuery || undefined,
           page: balancePage,
@@ -218,13 +232,22 @@ export function HrLeavePage() {
         leaveApi.listTypes(),
         leaveApi.balancesSummary(),
       ]);
-      const pending = [...pendingManager.items, ...pendingHr.items].sort((a, b) =>
-        b.createdAt.localeCompare(a.createdAt),
-      );
-      setPendingRequests(pending);
+      const pendingMerged = [
+        ...pendingManager.items,
+        ...pendingHr.items,
+      ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       setPendingTotal(pendingManager.total + pendingHr.total);
       setPendingManagerTotal(pendingManager.total);
       setPendingHrTotal(pendingHr.total);
+      const maxPendingPage = Math.max(
+        1,
+        Math.ceil(Math.max(pendingMerged.length, 1) / inboxPageSize),
+      );
+      const safePendingPage = Math.min(Math.max(1, pendingPage), maxPendingPage);
+      const pStart = (safePendingPage - 1) * inboxPageSize;
+      setPendingRequests(
+        pendingMerged.slice(pStart, pStart + inboxPageSize),
+      );
       setApprovedRequests(approved.items);
       setApprovedTotal(approved.total);
       setBalances(bals.items);
@@ -245,7 +268,8 @@ export function HrLeavePage() {
     yearMonth,
     calendarTypeId,
     debouncedInboxQuery,
-    inboxPage,
+    pendingPage,
+    approvedPage,
     inboxPageSize,
     debouncedBalanceQuery,
     balancePage,
@@ -1000,18 +1024,25 @@ export function HrLeavePage() {
                         );
                       })
                     )}
-                    {pendingTotal > inboxPageSize ? (
-                      <div className="flex items-center justify-between gap-2 pt-2">
+                    {pendingTotal > 0 ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
                         <p className="text-xs text-muted-foreground">
-                          Page {inboxPage} · {pendingTotal} pending
+                          Page {pendingPage} of{' '}
+                          {Math.max(1, Math.ceil(pendingTotal / inboxPageSize))}{' '}
+                          · {pendingTotal} pending
+                          {pendingTotal > inboxPageSize
+                            ? ` · ${inboxPageSize}/page`
+                            : ''}
                         </p>
                         <div className="flex gap-2">
                           <Button
                             type="button"
                             size="sm"
                             variant="outline"
-                            disabled={inboxPage <= 1}
-                            onClick={() => setInboxPage((p) => Math.max(1, p - 1))}
+                            disabled={pendingPage <= 1}
+                            onClick={() =>
+                              setPendingPage((p) => Math.max(1, p - 1))
+                            }
                           >
                             Previous
                           </Button>
@@ -1019,8 +1050,10 @@ export function HrLeavePage() {
                             type="button"
                             size="sm"
                             variant="outline"
-                            disabled={inboxPage * inboxPageSize >= pendingTotal}
-                            onClick={() => setInboxPage((p) => p + 1)}
+                            disabled={
+                              pendingPage * inboxPageSize >= pendingTotal
+                            }
+                            onClick={() => setPendingPage((p) => p + 1)}
                           >
                             Next
                           </Button>
@@ -1138,18 +1171,28 @@ export function HrLeavePage() {
                         </div>
                       ))
                     )}
-                    {approvedTotal > inboxPageSize ? (
-                      <div className="flex items-center justify-between gap-2 pt-2">
+                    {approvedTotal > 0 ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
                         <p className="text-xs text-muted-foreground">
-                          Page {inboxPage} · {approvedTotal} approved
+                          Page {approvedPage} of{' '}
+                          {Math.max(
+                            1,
+                            Math.ceil(approvedTotal / inboxPageSize),
+                          )}{' '}
+                          · {approvedTotal} approved
+                          {approvedTotal > inboxPageSize
+                            ? ` · ${inboxPageSize}/page`
+                            : ''}
                         </p>
                         <div className="flex gap-2">
                           <Button
                             type="button"
                             size="sm"
                             variant="outline"
-                            disabled={inboxPage <= 1}
-                            onClick={() => setInboxPage((p) => Math.max(1, p - 1))}
+                            disabled={approvedPage <= 1}
+                            onClick={() =>
+                              setApprovedPage((p) => Math.max(1, p - 1))
+                            }
                           >
                             Previous
                           </Button>
@@ -1157,8 +1200,10 @@ export function HrLeavePage() {
                             type="button"
                             size="sm"
                             variant="outline"
-                            disabled={inboxPage * inboxPageSize >= approvedTotal}
-                            onClick={() => setInboxPage((p) => p + 1)}
+                            disabled={
+                              approvedPage * inboxPageSize >= approvedTotal
+                            }
+                            onClick={() => setApprovedPage((p) => p + 1)}
                           >
                             Next
                           </Button>
