@@ -16,6 +16,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  adjustLeaveWithoutPayPayloadSchema,
   bulkReviewLeaveRequestsPayloadSchema,
   createLeaveRequestForEmployeePayloadSchema,
   createLeaveRequestPayloadSchema,
@@ -393,6 +394,23 @@ export class LeaveController {
       id,
       user.userId,
       parseBody(reviewLeaveRequestPayloadSchema, body ?? {}),
+    );
+  }
+
+  @Post('requests/:id/adjust-lwp')
+  @RequirePermissions('leave.manage')
+  @ApiOperation({ summary: 'Adjust LWP on an approved leave (rebalances used)' })
+  adjustLwp(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.leave.requireOrg(user.organizationId);
+    return this.leave.adjustApprovedWithoutPay(
+      user.organizationId!,
+      id,
+      user.userId,
+      parseBody(adjustLeaveWithoutPayPayloadSchema, body),
     );
   }
 

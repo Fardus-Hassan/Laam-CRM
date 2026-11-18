@@ -31,9 +31,16 @@ import {
 import { leaveApi } from '@/features/leave/api/leave-api';
 import { EmployeePicker } from '@/features/employees/components/employee-picker';
 import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
+import {
+  leaveChargeSuffix,
+  quantizeHalfDay,
+} from '@/features/leave/lib/leave-charge';
+import { LEAVE_INFO } from '@/features/leave/lib/leave-info-copy';
 import { downloadCsvText, type TableExportFormat } from '@/lib/export-csv';
+import { InfoHint } from '@/components/ui/info-hint';
 import {
   LeaveBalanceCards,
+  LeaveChargeTable,
   LeaveDigitalSignature,
   LeaveEmptyState,
   LeaveKpiStrip,
@@ -124,6 +131,9 @@ export function HrLeavePage() {
   const [remainingTotal, setRemainingTotal] = React.useState(0);
   const [reviewNote, setReviewNote] = React.useState('');
   const [withoutPayDays, setWithoutPayDays] = React.useState('');
+  const [adjustLwpTargetId, setAdjustLwpTargetId] = React.useState<
+    string | null
+  >(null);
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [dayPart, setDayPart] = React.useState<'full' | 'am' | 'pm'>('full');
   const [calendarTypeId, setCalendarTypeId] = React.useState('');
@@ -251,11 +261,29 @@ export function HrLeavePage() {
   async function review(id: string, decision: 'approve' | 'reject', note?: string) {
     setBusyId(id);
     try {
-      const unpaid = Number(withoutPayDays);
+      const unpaidRaw = withoutPayDays.trim() === '' ? 0 : Number(withoutPayDays);
+      const row = pendingRequests.find((r) => r.id === id);
+      if (decision === 'approve') {
+        if (!Number.isFinite(unpaidRaw) || unpaidRaw < 0) {
+          toast.error('Without-pay days must be a valid number (0.5 steps)');
+          return;
+        }
+        if (Math.abs(Math.round(unpaidRaw * 2) / 2 - unpaidRaw) > 1e-9) {
+          toast.error('Without-pay days must be in 0.5 steps');
+          return;
+        }
+        if (row && unpaidRaw > row.days) {
+          toast.error(
+            `Without-pay days (${unpaidRaw}) cannot exceed leave days (${row.days})`,
+          );
+          return;
+        }
+      }
+      // Always send LWP on approve (incl. 0) so HR can clear a manager recommendation.
       const payload = {
         ...(note?.trim() ? { reviewNote: note.trim() } : {}),
-        ...(Number.isFinite(unpaid) && unpaid > 0
-          ? { withoutPayDays: unpaid }
+        ...(decision === 'approve'
+          ? { withoutPayDays: unpaidRaw }
           : {}),
       };
       const result =
@@ -377,10 +405,18 @@ export function HrLeavePage() {
     if (ids.length === 0) return;
     setBusyId('bulk');
     try {
+      const unpaidRaw =
+        withoutPayDays.trim() === '' ? undefined : Number(withoutPayDays);
       const result = await leaveApi.bulkReview({
         ids,
         decision,
         reviewNote: reviewNote.trim() || undefined,
+        ...(decision === 'approved' &&
+        unpaidRaw != null &&
+        Number.isFinite(unpaidRaw) &&
+        unpaidRaw >= 0
+          ? { withoutPayDays: unpaidRaw }
+          : {}),
       });
       toast.success(
         `${decision === 'approved' ? 'Approved' : 'Rejected'} ${result.ok}` +
@@ -388,9 +424,30 @@ export function HrLeavePage() {
       );
       setSelectedIds(new Set());
       setReviewNote('');
+      setWithoutPayDays('');
       await refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Bulk failed');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function adjustApprovedLwp(id: string) {
+    const unpaidRaw =
+      withoutPayDays.trim() === '' ? 0 : Number(withoutPayDays);
+    if (!Number.isFinite(unpaidRaw) || unpaidRaw < 0) {
+      toast.error('Enter a valid LWP value (0.5 steps)');
+      return;
+    }
+    setBusyId(id);
+    try {
+      await leaveApi.adjustLwp(id, { withoutPayDays: unpaidRaw });
+      toast.success('LWP updated — balance rechecked');
+      setWithoutPayDays('');
+      await refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'LWP adjust failed');
     } finally {
       setBusyId(null);
     }
@@ -615,7 +672,25 @@ export function HrLeavePage() {
                       </CardTitle>
                       <Can permission="leave.manage">
                         {selectedIds.size > 0 ? (
-                          <div className="flex flex-wrap gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex items-center gap-1">
+                              <Input
+                                className="h-8 w-24"
+                                type="number"
+                                min={0}
+                                step="0.5"
+                                value={withoutPayDays}
+                                onChange={(e) =>
+                                  setWithoutPayDays(e.target.value)
+                                }
+                                placeholder="LWP"
+                                aria-label="Bulk LWP days"
+                              />
+                              <InfoHint
+                                label="Bulk LWP help"
+                                content={LEAVE_INFO.bulkLwp}
+                              />
+                            </div>
                             <Button
                               type="button"
                               size="sm"
@@ -680,7 +755,17 @@ export function HrLeavePage() {
                                 {r.dayPart && r.dayPart !== 'full'
                                   ? ` · ${r.dayPart.toUpperCase()}`
                                   : ''}
+                                {leaveChargeSuffix(r.days, r.withoutPayDays)}
                               </p>
+                              {r.withoutPayDays != null &&
+                              r.withoutPayDays > 0 ? (
+                                <LeaveChargeTable
+                                  className="mt-2"
+                                  leaveTypeName={r.leaveTypeName}
+                                  totalDays={r.days}
+                                  withoutPayDays={r.withoutPayDays}
+                                />
+                              ) : null}
                               <LeaveReasonText text={r.reason} />
                               {r.attachmentUrls?.length ? (
                                 <p className="text-[11px] text-muted-foreground">
@@ -724,6 +809,11 @@ export function HrLeavePage() {
                                         decision: 'approve',
                                       });
                                       setReviewNote('');
+                                      setWithoutPayDays(
+                                        r.withoutPayDays && r.withoutPayDays > 0
+                                          ? String(r.withoutPayDays)
+                                          : '',
+                                      );
                                     }}
                                   >
                                     {r.status === 'pending_manager' &&
@@ -744,6 +834,7 @@ export function HrLeavePage() {
                                         decision: 'reject',
                                       });
                                       setReviewNote('');
+                                      setWithoutPayDays('');
                                     }}
                                   >
                                     Reject
@@ -821,16 +912,45 @@ export function HrLeavePage() {
                                 placeholder="Optional note for the employee"
                               />
                               {reviewTarget.decision === 'approve' ? (
-                                <Input
-                                  type="number"
-                                  min={0}
-                                  step="0.5"
-                                  value={withoutPayDays}
-                                  onChange={(e) =>
-                                    setWithoutPayDays(e.target.value)
-                                  }
-                                  placeholder="Without pay days (optional)"
-                                />
+                                <div className="space-y-2">
+                                  <LeaveChargeTable
+                                    leaveTypeName={r.leaveTypeName}
+                                    totalDays={r.days}
+                                    withoutPayDays={r.withoutPayDays}
+                                    draftWithoutPay={
+                                      withoutPayDays.trim() === ''
+                                        ? 0
+                                        : Number.isFinite(Number(withoutPayDays))
+                                          ? quantizeHalfDay(
+                                              Number(withoutPayDays),
+                                            )
+                                          : 0
+                                    }
+                                  />
+                                  <Input
+                                    type="number"
+                                    min={0}
+                                    max={r.days}
+                                    step="0.5"
+                                    value={withoutPayDays}
+                                    onChange={(e) =>
+                                      setWithoutPayDays(e.target.value)
+                                    }
+                                    placeholder="Without pay / LWP days (optional)"
+                                    aria-describedby={`lwp-hint-${r.id}`}
+                                  />
+                                  <p
+                                    id={`lwp-hint-${r.id}`}
+                                    className="inline-flex flex-wrap items-center gap-1 text-xs text-muted-foreground"
+                                  >
+                                    Table updates live: only Paid is deducted
+                                    from {r.leaveTypeName}.
+                                    <InfoHint
+                                      label="Approve LWP help"
+                                      content={LEAVE_INFO.approveLwp}
+                                    />
+                                  </p>
+                                </div>
                               ) : null}
                               <LeaveDigitalSignature
                                 label={
@@ -937,7 +1057,62 @@ export function HrLeavePage() {
                               {r.fromDate}
                               {r.toDate !== r.fromDate ? ` → ${r.toDate}` : ''} ·{' '}
                               {r.days}d
+                              {leaveChargeSuffix(r.days, r.withoutPayDays)}
                             </p>
+                            <LeaveChargeTable
+                              className="mt-2 max-w-md"
+                              leaveTypeName={r.leaveTypeName}
+                              totalDays={r.days}
+                              withoutPayDays={r.withoutPayDays}
+                            />
+                            <Can permission="leave.manage">
+                              <div className="mt-2 flex flex-wrap items-center gap-2">
+                                <Input
+                                  className="h-8 w-24"
+                                  type="number"
+                                  min={0}
+                                  max={r.days}
+                                  step="0.5"
+                                  value={
+                                    adjustLwpTargetId === r.id
+                                      ? withoutPayDays
+                                      : r.withoutPayDays && r.withoutPayDays > 0
+                                        ? String(r.withoutPayDays)
+                                        : ''
+                                  }
+                                  onFocus={() => {
+                                    setAdjustLwpTargetId(r.id);
+                                    setWithoutPayDays(
+                                      r.withoutPayDays && r.withoutPayDays > 0
+                                        ? String(r.withoutPayDays)
+                                        : '0',
+                                    );
+                                  }}
+                                  onChange={(e) => {
+                                    setAdjustLwpTargetId(r.id);
+                                    setWithoutPayDays(e.target.value);
+                                  }}
+                                  placeholder="LWP"
+                                  aria-label="Adjust LWP"
+                                />
+                                <InfoHint
+                                  label="Adjust LWP help"
+                                  content={LEAVE_INFO.adjustLwp}
+                                />
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={
+                                    busyId === r.id ||
+                                    adjustLwpTargetId !== r.id
+                                  }
+                                  onClick={() => void adjustApprovedLwp(r.id)}
+                                >
+                                  Save LWP
+                                </Button>
+                              </div>
+                            </Can>
                           </div>
                           <div className="flex flex-wrap gap-2">
                             <Button

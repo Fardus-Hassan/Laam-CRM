@@ -1,5 +1,6 @@
 'use client';
 
+import * as React from 'react';
 import { Info } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -12,8 +13,9 @@ import {
 import { cn } from '@/lib/utils';
 
 type InfoHintProps = {
-  content: string;
+  content: React.ReactNode;
   className?: string;
+  contentClassName?: string;
   /** Accessible name for the icon button. */
   label?: string;
   side?: 'top' | 'right' | 'bottom' | 'left';
@@ -23,6 +25,7 @@ type InfoHintProps = {
 export function InfoHint({
   content,
   className,
+  contentClassName,
   label = 'More information',
   side = 'top',
 }: InfoHintProps) {
@@ -43,7 +46,13 @@ export function InfoHint({
             <Info className="size-3.5" />
           </Button>
         </TooltipTrigger>
-        <TooltipContent side={side} className="max-w-xs text-xs leading-relaxed">
+        <TooltipContent
+          side={side}
+          className={cn(
+            'max-w-sm whitespace-pre-wrap text-xs leading-relaxed',
+            contentClassName,
+          )}
+        >
           {content}
         </TooltipContent>
       </Tooltip>

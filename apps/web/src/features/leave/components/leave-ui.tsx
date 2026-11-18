@@ -6,7 +6,91 @@ import { CalendarDays, Inbox, PlaneTakeoff, Scale } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { InfoHint } from '@/components/ui/info-hint';
+import {
+  paidLeaveDays,
+  quantizeHalfDay,
+} from '@/features/leave/lib/leave-charge';
+import { LEAVE_INFO } from '@/features/leave/lib/leave-info-copy';
 import { cn } from '@/lib/utils';
+
+/** Industry-style charge table: Total / Paid (balance) / LWP. */
+export function LeaveChargeTable({
+  leaveTypeName,
+  totalDays,
+  withoutPayDays,
+  draftWithoutPay,
+  className,
+  showInfo = true,
+}: {
+  leaveTypeName?: string | null;
+  totalDays: number;
+  withoutPayDays?: number | null;
+  /** Live preview while HR types LWP (overrides stored value). */
+  draftWithoutPay?: number | null;
+  className?: string;
+  showInfo?: boolean;
+}) {
+  const unpaid = quantizeHalfDay(
+    Math.max(
+      0,
+      draftWithoutPay != null
+        ? draftWithoutPay
+        : (withoutPayDays ?? 0),
+    ),
+  );
+  const paid = paidLeaveDays(totalDays, unpaid);
+
+  return (
+    <div className={cn('space-y-1', className)}>
+      {showInfo ? (
+        <div className="flex items-center gap-1 px-0.5">
+          <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+            Leave charge
+          </p>
+          <InfoHint
+            label="Leave charge details"
+            content={LEAVE_INFO.chargeTable}
+          />
+        </div>
+      ) : null}
+      <div className="overflow-x-auto rounded-md border">
+        <table className="w-full min-w-[280px] text-left text-xs">
+          <thead className="bg-muted/50 text-[10px] uppercase tracking-wide text-muted-foreground">
+            <tr>
+              <th className="px-2.5 py-1.5 font-medium">Leave type</th>
+              <th className="px-2.5 py-1.5 text-right font-medium tabular-nums">
+                Total
+              </th>
+              <th className="px-2.5 py-1.5 text-right font-medium tabular-nums">
+                Paid (balance)
+              </th>
+              <th className="px-2.5 py-1.5 text-right font-medium tabular-nums">
+                LWP
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr className="border-t">
+              <td className="px-2.5 py-2 font-medium text-foreground">
+                {leaveTypeName?.trim() || '—'}
+              </td>
+              <td className="px-2.5 py-2 text-right tabular-nums">
+                {totalDays}
+              </td>
+              <td className="px-2.5 py-2 text-right tabular-nums font-semibold text-foreground">
+                {paid}
+              </td>
+              <td className="px-2.5 py-2 text-right tabular-nums text-muted-foreground">
+                {unpaid}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
 
 export function LeaveStatusBadge({ status }: { status: LeaveRequest['status'] }) {
   if (status === 'approved')
@@ -257,8 +341,13 @@ function LeaveBalanceCard({
         </div>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-        <span>{b.usedDays} used</span>
-        {b.pendingDays > 0 ? <span>{b.pendingDays} pending</span> : null}
+        <span className="inline-flex items-center gap-0.5">
+          {b.usedDays} used
+          <InfoHint label="Used days meaning" content={LEAVE_INFO.balanceUsed} />
+        </span>
+        {b.pendingDays > 0 ? (
+          <span>{b.pendingDays} pending</span>
+        ) : null}
         {editable && editing ? (
           <span className="inline-flex items-center gap-1">
             <input

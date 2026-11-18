@@ -14,7 +14,9 @@ import { FormField } from '@/components/form/form-field';
 import { FormSelect } from '@/components/form/form-select';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { InfoHint } from '@/components/ui/info-hint';
 import { Input } from '@/components/ui/input';
+import { LEAVE_INFO } from '@/features/leave/lib/leave-info-copy';
 import {
   ORDER_CARD_CLASS,
   ORDER_SECTION_BODY_CLASS,
@@ -110,6 +112,7 @@ export function LeaveApplicationForm({
   const [attachments, setAttachments] = React.useState<
     Array<{ name: string; url: string }>
   >([]);
+  const [withoutPayDays, setWithoutPayDays] = React.useState('');
 
   const activeTypes = React.useMemo(
     () => types.filter((t) => t.isActive),
@@ -153,6 +156,11 @@ export function LeaveApplicationForm({
         name: initial.attachmentNames?.[index] ?? `File ${index + 1}`,
       })),
     );
+    setWithoutPayDays(
+      initial.withoutPayDays && initial.withoutPayDays > 0
+        ? String(initial.withoutPayDays)
+        : '',
+    );
   }, [initial]);
 
   function resetNew() {
@@ -169,9 +177,12 @@ export function LeaveApplicationForm({
     setEmergencyRelation('');
     setEmergencyMobile(employee?.emergencyContactPhone ?? '');
     setAttachments([]);
+    setWithoutPayDays('');
   }
 
   async function handleSubmit() {
+    const unpaidRaw =
+      withoutPayDays.trim() === '' ? 0 : Number(withoutPayDays);
     await onSubmit({
       leaveTypeId,
       fromDate,
@@ -179,6 +190,9 @@ export function LeaveApplicationForm({
       dayPart,
       reason: reason.trim(),
       reasonKind,
+      ...(Number.isFinite(unpaidRaw) && unpaidRaw > 0
+        ? { withoutPayDays: unpaidRaw }
+        : { withoutPayDays: 0 }),
       handoverName: handoverName.trim() || null,
       handoverDesignation: handoverDesignation.trim() || null,
       handoverMobile: handoverMobile.trim() || null,
@@ -332,6 +346,19 @@ export function LeaveApplicationForm({
                       { value: 'am', label: 'Half day — AM' },
                       { value: 'pm', label: 'Half day — PM' },
                     ]}
+                  />
+                </FormField>
+                <FormField
+                  label="Without pay / LWP (optional)"
+                  hint={LEAVE_INFO.applyLwp}
+                >
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.5"
+                    value={withoutPayDays}
+                    onChange={(e) => setWithoutPayDays(e.target.value)}
+                    placeholder="0"
                   />
                 </FormField>
                 <ReadOnlyField
@@ -501,9 +528,13 @@ export function LeaveApplicationForm({
 
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/15 px-4 py-3">
               <div className="text-xs text-muted-foreground">
-                <p>
+                <p className="inline-flex flex-wrap items-center gap-1">
                   Flow: Manager review → HR balance check → Final approve.
-                  Weekends/holidays are excluded automatically.
+                  Weekends/holidays excluded. Only paid days reduce balance.
+                  <InfoHint
+                    label="LWP overview"
+                    content={LEAVE_INFO.lwpGeneral}
+                  />
                 </p>
                 {!employee.managerName ? (
                   <p className="mt-1 text-amber-600">

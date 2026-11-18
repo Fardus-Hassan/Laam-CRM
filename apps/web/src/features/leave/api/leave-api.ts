@@ -1,4 +1,5 @@
 import type {
+  AdjustLeaveWithoutPayPayload,
   BulkReviewLeaveRequestsPayload,
   CreateLeaveRequestPayload,
   UpdateLeaveRequestPayload,
@@ -215,6 +216,11 @@ export const leaveApi = {
     }),
   revoke: (id: string, payload: ReviewLeaveRequestPayload = {}) =>
     apiRequest<LeaveRequest>(`${base}/requests/${id}/revoke`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  adjustLwp: (id: string, payload: AdjustLeaveWithoutPayPayload) =>
+    apiRequest<LeaveRequest>(`${base}/requests/${id}/adjust-lwp`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

@@ -1,5 +1,7 @@
 import type { LeaveBalance, LeaveRequest } from '@laam/types';
 
+import { paidLeaveDays } from './leave-charge';
+
 export type LeavePrintOrg = {
   brandName: string;
   logoUrl?: string | null;
@@ -232,14 +234,35 @@ export function buildLeaveApplicationHtml(
           <h2>4. Manager review <span>/ ম্যানেজার সুপারিশ</span></h2>
           <div class="grid">
             ${field('Recommendation', escapeHtml(recommendation))}
-            ${field(
-              'Without pay days',
-              request.withoutPayDays != null
-                ? escapeHtml(String(request.withoutPayDays))
-                : '—',
-            )}
             ${field('Manager note', dashClamped(request.reviewNote, 180), true)}
           </div>
+          <p class="hint" style="margin:8px 0 4px;font-size:10px;color:#555">
+            Leave charge breakdown / ছুটির হিসাব (only Paid days reduce leave balance)
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>Leave type</th>
+                <th class="num">Total days</th>
+                <th class="num">Paid (balance)</th>
+                <th class="num">Without pay (LWP)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>${escapeHtml(request.leaveTypeName)}</td>
+                <td class="num">${escapeHtml(String(request.days ?? 0))}</td>
+                <td class="num">${escapeHtml(
+                  String(paidLeaveDays(request.days, request.withoutPayDays)),
+                )}</td>
+                <td class="num">${
+                  request.withoutPayDays != null && request.withoutPayDays > 0
+                    ? escapeHtml(String(request.withoutPayDays))
+                    : '0'
+                }</td>
+              </tr>
+            </tbody>
+          </table>
         </section>
 
         <section class="section">

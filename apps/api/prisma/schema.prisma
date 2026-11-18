@@ -2940,7 +2940,8 @@ model LeaveRequest {
   emergencyName     String?
   emergencyRelation String?
   emergencyMobile   String?
-  /// Set by manager/HR on review — unpaid portion of this request
+  /// LWP (leave without pay) set on manager/HR review.
+  /// Balance deducts only (days − withoutPayDays); unpaid is not charged to leave type.
   withoutPayDays    Float?
   attachmentNames   String[]           @default([])
   attachmentUrls    String[]           @default([])
