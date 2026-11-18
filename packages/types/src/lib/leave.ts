@@ -151,7 +151,13 @@ export const leaveRequestSchema = z.object({
   emergencyName: z.string().nullable().optional(),
   emergencyRelation: z.string().nullable().optional(),
   emergencyMobile: z.string().nullable().optional(),
+  /**
+   * Leave-without-pay (LWP) portion set on manager/HR review.
+   * Only (days − withoutPayDays) is deducted from the leave-type balance.
+   */
   withoutPayDays: z.number().nonnegative().nullable().optional(),
+  /** Computed: days charged to leave-type balance after LWP. */
+  paidDays: z.number().nonnegative().optional(),
   attachmentNames: z.array(z.string()),
   attachmentUrls: z.array(z.string()),
   status: leaveRequestStatusSchema,
@@ -262,6 +268,16 @@ const leaveRequestCoreFields = {
   toDate: ymd,
   dayPart: leaveDayPartSchema.optional(),
   reason: z.string().trim().min(3).max(2000),
+  /**
+   * Expected LWP at apply time. Pending balance reserves only (days − LWP).
+   * Manager/HR may change this on review; final approve charges paid days only.
+   */
+  withoutPayDays: z
+    .number()
+    .min(0)
+    .max(366)
+    .multipleOf(0.5)
+    .optional(),
   ...leaveFormExtraFields,
   ...attachmentFields,
 };
@@ -321,7 +337,13 @@ export type CreateLeaveRequestForEmployeePayload = z.infer<
 
 export const reviewLeaveRequestPayloadSchema = z.object({
   reviewNote: z.string().trim().max(500).optional(),
-  withoutPayDays: z.number().min(0).max(366).optional(),
+  /** Leave-without-pay days (0.5 steps). Balance is charged for days − this. */
+  withoutPayDays: z
+    .number()
+    .min(0)
+    .max(366)
+    .multipleOf(0.5)
+    .optional(),
 });
 export type ReviewLeaveRequestPayload = z.infer<
   typeof reviewLeaveRequestPayloadSchema
@@ -331,9 +353,25 @@ export const bulkReviewLeaveRequestsPayloadSchema = z.object({
   ids: z.array(z.string().min(1)).min(1).max(50),
   decision: z.enum(['approved', 'rejected']),
   reviewNote: z.string().trim().max(500).optional(),
+  /** Applied to every approved id in the bulk (optional LWP). */
+  withoutPayDays: z
+    .number()
+    .min(0)
+    .max(366)
+    .multipleOf(0.5)
+    .optional(),
 });
 export type BulkReviewLeaveRequestsPayload = z.infer<
   typeof bulkReviewLeaveRequestsPayloadSchema
+>;
+
+/** HR: change LWP on an already-approved request (rebalances used days). */
+export const adjustLeaveWithoutPayPayloadSchema = z.object({
+  withoutPayDays: z.number().min(0).max(366).multipleOf(0.5),
+  reviewNote: z.string().trim().max(500).optional(),
+});
+export type AdjustLeaveWithoutPayPayload = z.infer<
+  typeof adjustLeaveWithoutPayPayloadSchema
 >;
 
 export const orgHolidaySchema = z.object({

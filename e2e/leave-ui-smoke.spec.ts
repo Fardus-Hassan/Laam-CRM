@@ -5,6 +5,14 @@ const EMAIL = process.env.E2E_USER_EMAIL ?? 'e2e.admin@laam.test';
 const PASSWORD = process.env.E2E_USER_PASSWORD ?? 'e2e.admin2026';
 const DEVICE_ID = process.env.E2E_DEVICE_ID ?? 'e2e-device';
 
+test.use({
+  launchOptions: {
+    args: [
+      '--host-resolver-rules=MAP laam.localhost 127.0.0.1,MAP *.localhost 127.0.0.1',
+    ],
+  },
+});
+
 async function login(page: Page) {
   await page.addInitScript((deviceId) => {
     window.localStorage.setItem('laam_device_id', deviceId);

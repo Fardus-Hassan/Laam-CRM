@@ -27,6 +27,7 @@ import { leaveApi } from '@/features/leave/api/leave-api';
 import { LeaveApplicationForm } from '@/features/leave/components/leave-application-form';
 import {
   LeaveBalanceCards,
+  LeaveChargeTable,
   LeaveEmptyState,
   LeaveMonthCalendar,
   LeaveReasonText,
@@ -35,6 +36,9 @@ import {
 } from '@/features/leave/components/leave-ui';
 import { useLeavePrintOrg } from '@/features/leave/hooks/use-leave-print-org';
 import { printLeaveApplication } from '@/features/leave/lib/leave-application-print';
+import { leaveChargeSuffix } from '@/features/leave/lib/leave-charge';
+import { LEAVE_INFO } from '@/features/leave/lib/leave-info-copy';
+import { InfoHint } from '@/components/ui/info-hint';
 import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
@@ -370,10 +374,22 @@ export function MyLeavePage() {
                             {r.dayPart && r.dayPart !== 'full'
                               ? ` · ${r.dayPart.toUpperCase()}`
                               : ''}
-                            {r.withoutPayDays
-                              ? ` · unpaid ${r.withoutPayDays}d`
-                              : ''}
+                            {leaveChargeSuffix(r.days, r.withoutPayDays)}
+                            <InfoHint
+                              className="ml-0.5 inline-flex"
+                              label="LWP details"
+                              content={LEAVE_INFO.lwpGeneral}
+                            />
                           </p>
+                          {r.status === 'approved' ||
+                          (r.withoutPayDays != null && r.withoutPayDays > 0) ? (
+                            <LeaveChargeTable
+                              className="mt-2"
+                              leaveTypeName={r.leaveTypeName}
+                              totalDays={r.days}
+                              withoutPayDays={r.withoutPayDays}
+                            />
+                          ) : null}
                           <LeaveReasonText text={r.reason} />
                           {r.handoverName ? (
                             <p className="text-[11px] text-muted-foreground">

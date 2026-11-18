@@ -88,6 +88,115 @@ export function quantizeLeaveDays(days: number): number {
 }
 
 /**
+ * Normalize unpaid (LWP) days: non-negative, 0.5 steps.
+ * Returns null when the value is not a valid leave quantum.
+ */
+export function normalizeWithoutPayDays(raw: unknown): number | null {
+  if (raw == null || raw === '') return 0;
+  const n = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(n) || n < 0) return null;
+  const q = quantizeLeaveDays(n);
+  if (Math.abs(q - n) > 1e-9) return null;
+  return q;
+}
+
+/** Paid / balance-charged days for a request (total − LWP). */
+export function paidLeaveDays(
+  totalDays: number,
+  withoutPayDays: number | null | undefined,
+): number {
+  const total = quantizeLeaveDays(Math.max(0, totalDays));
+  const unpaid = quantizeLeaveDays(Math.max(0, withoutPayDays ?? 0));
+  return quantizeLeaveDays(Math.max(0, total - Math.min(total, unpaid)));
+}
+
+/**
+ * Leave-type balance days after subtracting without-pay (LWP) days.
+ * Unpaid is carved from later calendar years first, then earlier.
+ * Example: 5 casual + 3 without pay → 2 days charged to casual.
+ */
+export function paidDaysByYear(
+  byYear: Map<number, number>,
+  withoutPayDays: number,
+): Map<number, number> {
+  const unpaid = Math.max(0, quantizeLeaveDays(withoutPayDays));
+  if (unpaid <= 0) {
+    return new Map(byYear);
+  }
+  const total = quantizeLeaveDays(sumDaysByYear(byYear));
+  if (unpaid >= total) {
+    return new Map();
+  }
+
+  let remainingUnpaid = unpaid;
+  const result = new Map<number, number>();
+  for (const [year, days] of byYear) {
+    result.set(year, quantizeLeaveDays(days));
+  }
+  const years = [...result.keys()].sort((a, b) => b - a);
+  for (const year of years) {
+    if (remainingUnpaid <= 0) break;
+    const days = result.get(year) ?? 0;
+    const cut = Math.min(days, remainingUnpaid);
+    const next = quantizeLeaveDays(days - cut);
+    if (next <= 0) result.delete(year);
+    else result.set(year, next);
+    remainingUnpaid = quantizeLeaveDays(remainingUnpaid - cut);
+  }
+  return result;
+}
+
+/**
+ * Working dates in range (excludes rest + holidays), chronological.
+ * Half-day leave still returns the single date.
+ */
+export function listLeaveWorkingDates(
+  fromDate: string,
+  toDate: string,
+  weekendDays: RestDays,
+  holidayDates: Set<string> | string[],
+): string[] {
+  const holidays =
+    holidayDates instanceof Set ? holidayDates : new Set(holidayDates);
+  const isRest = restDayCheck(weekendDays);
+  const dates: string[] = [];
+  for (const date of eachDateInclusive(fromDate, toDate)) {
+    if (holidays.has(date)) continue;
+    if (isRest(date)) continue;
+    dates.push(date);
+  }
+  return dates;
+}
+
+/**
+ * Calendar dates treated as LWP for attendance/payroll.
+ * Convention: unpaid quantum is allocated from the **end** of the leave
+ * (last working days), matching common HRMS practice.
+ */
+export function lwpDateSet(
+  workingDates: string[],
+  withoutPayDays: number,
+  dayPart: 'full' | 'am' | 'pm' = 'full',
+): Set<string> {
+  const unpaid = quantizeLeaveDays(Math.max(0, withoutPayDays));
+  const out = new Set<string>();
+  if (unpaid <= 0 || workingDates.length === 0) return out;
+
+  if (dayPart !== 'full') {
+    // Single half-day request: whole request is LWP if unpaid >= 0.5.
+    if (unpaid >= 0.5) out.add(workingDates[0]!);
+    return out;
+  }
+
+  let remaining = unpaid;
+  for (let i = workingDates.length - 1; i >= 0 && remaining > 0; i--) {
+    out.add(workingDates[i]!);
+    remaining = quantizeLeaveDays(remaining - 1);
+  }
+  return out;
+}
+
+/**
  * Apply half-day (am/pm): single working date becomes 0.5 day.
  * Caller must ensure fromDate === toDate for non-full dayPart.
  */

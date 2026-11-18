@@ -4,6 +4,11 @@ import {
   daysByYearFromJson,
   daysByYearToJson,
   leaveDayPartsConflict,
+  listLeaveWorkingDates,
+  lwpDateSet,
+  normalizeWithoutPayDays,
+  paidDaysByYear,
+  paidLeaveDays,
   sumDaysByYear,
 } from './leave.util';
 
@@ -77,5 +82,71 @@ describe('daysByYear JSON freeze', () => {
     expect(sumDaysByYear(daysByYearFromJson(json)!)).toBe(5);
     expect(daysByYearFromJson(null)).toBeNull();
     expect(daysByYearFromJson({})).toBeNull();
+  });
+});
+
+describe('normalizeWithoutPayDays', () => {
+  it('accepts 0.5 steps and rejects bad values', () => {
+    expect(normalizeWithoutPayDays(0)).toBe(0);
+    expect(normalizeWithoutPayDays(1.5)).toBe(1.5);
+    expect(normalizeWithoutPayDays(2)).toBe(2);
+    expect(normalizeWithoutPayDays(1.25)).toBeNull();
+    expect(normalizeWithoutPayDays(-1)).toBeNull();
+    expect(normalizeWithoutPayDays('x')).toBeNull();
+  });
+});
+
+describe('paidLeaveDays', () => {
+  it('5 total − 3 LWP → 2 charged', () => {
+    expect(paidLeaveDays(5, 3)).toBe(2);
+    expect(paidLeaveDays(5, 0)).toBe(5);
+    expect(paidLeaveDays(5, 8)).toBe(0);
+    expect(paidLeaveDays(2.5, 0.5)).toBe(2);
+  });
+});
+
+describe('paidDaysByYear', () => {
+  it('charges only paid days to leave balance (5 total, 3 without pay → 2)', () => {
+    const byYear = new Map<number, number>([[2026, 5]]);
+    const paid = paidDaysByYear(byYear, 3);
+    expect(sumDaysByYear(paid)).toBe(2);
+    expect(paid.get(2026)).toBe(2);
+  });
+
+  it('all without pay → nothing charged to leave type', () => {
+    const byYear = new Map<number, number>([[2026, 5]]);
+    expect(sumDaysByYear(paidDaysByYear(byYear, 5))).toBe(0);
+    expect(sumDaysByYear(paidDaysByYear(byYear, 8))).toBe(0);
+  });
+
+  it('carves unpaid from later year first across Dec–Jan', () => {
+    const byYear = new Map<number, number>([
+      [2025, 4],
+      [2026, 1],
+    ]);
+    const paid = paidDaysByYear(byYear, 2);
+    expect(paid.get(2026)).toBeUndefined();
+    expect(paid.get(2025)).toBe(3);
+    expect(sumDaysByYear(paid)).toBe(3);
+  });
+
+  it('supports half-day LWP', () => {
+    const byYear = new Map<number, number>([[2026, 2]]);
+    expect(sumDaysByYear(paidDaysByYear(byYear, 0.5))).toBe(1.5);
+  });
+});
+
+describe('lwpDateSet', () => {
+  it('marks last working days as LWP', () => {
+    const dates = listLeaveWorkingDates(
+      '2026-09-10',
+      '2026-09-14',
+      [5, 6],
+      [],
+    );
+    // Thu,Sun,Mon
+    expect(dates).toEqual(['2026-09-10', '2026-09-13', '2026-09-14']);
+    const lwp = lwpDateSet(dates, 2);
+    expect([...lwp].sort()).toEqual(['2026-09-13', '2026-09-14']);
   });
 });
