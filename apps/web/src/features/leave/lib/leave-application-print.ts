@@ -193,7 +193,7 @@ export function buildLeaveApplicationHtml(
           <h2>1. Applicant details <span>/ আবেদনকারীর তথ্য</span></h2>
           <div class="grid">
             ${field('Name / নাম', dash(request.employeeName))}
-            ${field('Employee ID / আইডি', dash(request.employeeCode))}
+            ${field('Employee ID / আইডি', dash(request.employeeCode?.trim() || request.devicePin))}
             ${field('Department / বিভাগ', dash(request.department))}
             ${field('Designation / পদবি', dash(request.designation))}
             ${field('Reporting manager / রিপোর্টিং ম্যানেজার', dash(request.managerName))}
@@ -264,7 +264,7 @@ export function buildLeaveApplicationHtml(
             <div class="sig">
               <div class="sig-label">Applicant</div>
               <div class="sig-name">${dash(request.employeeName)}</div>
-              <div class="sig-id">Employee ID: ${dash(request.employeeCode)}</div>
+              <div class="sig-id">Employee ID: ${dash(request.employeeCode?.trim() || request.devicePin)}</div>
               <div class="sig-date">Date: ${escapeHtml(formatAppliedOn(request.createdAt))}</div>
             </div>
             <div class="sig">

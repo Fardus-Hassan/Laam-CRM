@@ -1578,10 +1578,7 @@ export class LeaveService {
         : {}),
     };
 
-    const include = {
-      employee: { select: { name: true, devicePin: true } },
-      leaveType: { select: { name: true, code: true } },
-    };
+    const include = this.requestInclude;
     const skip = paginate ? (page - 1) * pageSize : 0;
     const take = paginate ? pageSize : 500;
     const findPage = (
