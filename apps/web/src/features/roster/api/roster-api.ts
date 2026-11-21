@@ -35,10 +35,14 @@ export const rosterApi = {
       method: 'DELETE',
     }),
   deleteTemplate: (id: string) =>
-    apiRequest<{ deleted: true; id: string }>(
-      `${base}/templates/${encodeURIComponent(id)}/permanent`,
-      { method: 'DELETE' },
-    ),
+    apiRequest<{
+      deleted: true;
+      id: string;
+      clearedRosterDays?: number;
+      clearedEmployeePrefs?: number;
+    }>(`${base}/templates/${encodeURIComponent(id)}/permanent`, {
+      method: 'DELETE',
+    }),
   getBoard: (
     from: string,
     to: string,

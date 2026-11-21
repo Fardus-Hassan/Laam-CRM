@@ -282,14 +282,19 @@ export class RosterService {
   }
 
   /**
-   * Hard delete only when nothing references the shift. Locks the template row so a
-   * concurrent roster/preference insert cannot slip in between the check and delete
-   * (the FK is ON DELETE SET NULL, which would silently wipe those days' hours).
+   * Hard delete always allowed (testing / cleanup). FK is ON DELETE SET NULL:
+   * roster days and employee picks lose this shift and fall back to default
+   * office hours. Caller should warn in UI (type-to-confirm).
    */
   async deleteTemplate(
     organizationId: string,
     id: string,
-  ): Promise<{ deleted: true; id: string }> {
+  ): Promise<{
+    deleted: true;
+    id: string;
+    clearedRosterDays: number;
+    clearedEmployeePrefs: number;
+  }> {
     return this.prisma.$transaction(async (tx) => {
       const locked = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT id FROM "ShiftTemplates"
@@ -300,28 +305,13 @@ export class RosterService {
         tx.rosterAssignment.count({ where: { shiftTemplateId: id } }),
         tx.employeeRosterPreference.count({ where: { shiftTemplateId: id } }),
       ]);
-      if (rosterDays > 0 || prefs > 0) {
-        const parts: string[] = [];
-        if (rosterDays > 0) {
-          parts.push(`${rosterDays} roster day${rosterDays === 1 ? '' : 's'}`);
-        }
-        if (prefs > 0) {
-          parts.push(
-            `${prefs} employee shift preference${prefs === 1 ? '' : 's'}`,
-          );
-        }
-        throw new ConflictException(
-          `This shift is in use (${parts.join(' and ')}). Replace it with another shift everywhere first, or deactivate it instead.`,
-        );
-      }
-      const total = await tx.shiftTemplate.count({ where: { organizationId } });
-      if (total <= 1) {
-        throw new ConflictException(
-          'Keep at least one shift template. Deactivate it instead.',
-        );
-      }
       await tx.shiftTemplate.delete({ where: { id } });
-      return { deleted: true as const, id };
+      return {
+        deleted: true as const,
+        id,
+        clearedRosterDays: rosterDays,
+        clearedEmployeePrefs: prefs,
+      };
     });
   }
 
