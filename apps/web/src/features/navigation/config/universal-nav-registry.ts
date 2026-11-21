@@ -491,6 +491,17 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
               badge: badges.attendance,
             },
             {
+              id: 'hr-corrections',
+              title: 'Corrections',
+              url: '/dashboard/hr/corrections',
+              permissions: [
+                'attendance.view',
+                'attendance.manage',
+                'settings.manage',
+              ],
+              badge: badges.corrections,
+            },
+            {
               id: 'hr-roster',
               title: 'Roster',
               url: '/dashboard/hr/roster',
@@ -502,9 +513,15 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
             },
             {
               id: 'hr-leave',
-              title: 'Leave',
+              title: 'Leave & late',
               url: '/dashboard/hr/leave',
-              permissions: ['leave.view', 'leave.manage'],
+              permissions: [
+                'leave.view',
+                'leave.manage',
+                'attendance.view',
+                'attendance.manage',
+                'settings.manage',
+              ],
               badge: badges.leave,
             },
             {

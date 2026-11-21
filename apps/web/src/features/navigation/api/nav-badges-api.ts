@@ -17,6 +17,8 @@ export type NavBadges = {
   support: number;
   lowStock: number;
   attendance: number;
+  /** Pending attendance punch correction requests. */
+  corrections: number;
   leave: number;
   profileRequests: number;
 };
@@ -38,6 +40,7 @@ function readBadgesSync(): NavBadges {
     support: live.support ?? getOpenTicketCount(),
     lowStock: live.lowStock ?? getLowStockCount(),
     attendance: live.attendance ?? 0,
+    corrections: live.corrections ?? 0,
     leave: live.leave ?? 0,
     profileRequests: live.profileRequests ?? 0,
   };

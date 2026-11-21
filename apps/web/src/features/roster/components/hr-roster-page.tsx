@@ -25,17 +25,26 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import type { DateRange } from 'react-day-picker';
+
 import { Can } from '@/components/auth/can';
 import {
+  buildVisibleExport,
   clampCrmPageSize,
   CRM_PAGE_SIZE_OPTIONS,
+  ReportColumnsMenu,
+  type ExportColumnDef,
 } from '@/components/data-table';
+import { DateRangePicker } from '@/components/date-range/date-range-picker';
+import { ExportMenu } from '@/components/export-menu';
 import { PageShell } from '@/components/layout/page-shell';
 import { FormField } from '@/components/form/form-field';
 import { FormSelect } from '@/components/form/form-select';
+import { EmployeeNameLink } from '@/features/employees/components/employee-name-link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -64,9 +73,39 @@ import {
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { rosterApi } from '@/features/roster/api/roster-api';
+import { usePersistedHiddenColumns } from '@/hooks/use-persisted-hidden-columns';
+import { rangeFromISO, toISODateRange } from '@/lib/date-range';
+import { downloadTable, type TableExportFormat } from '@/lib/export-csv';
+import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
 import { cn } from '@/lib/utils';
 
+type RosterExportRow = {
+  employeeName: string;
+  devicePin: string;
+  department: string;
+  date: string;
+  shift: string;
+  status: string;
+};
+
+const ROSTER_EXPORT_COLUMNS: ExportColumnDef<RosterExportRow>[] = [
+  {
+    id: 'employee',
+    label: 'Employee',
+    locked: true,
+    value: (r) => r.employeeName,
+  },
+  { id: 'pin', label: 'PIN', value: (r) => r.devicePin },
+  { id: 'department', label: 'Department', value: (r) => r.department },
+  { id: 'date', label: 'Date', locked: true, value: (r) => r.date },
+  { id: 'shift', label: 'Shift', value: (r) => r.shift },
+  { id: 'status', label: 'Status', value: (r) => r.status },
+];
+
 type Tab = 'board' | 'on_duty' | 'mismatches' | 'shifts';
+
+/** Inclusive day cap for board + flat export (avoids year-span PDF bloat). */
+const MAX_ROSTER_RANGE_DAYS = 62;
 
 function eachYmd(from: string, to: string): string[] {
   const out: string[] = [];
@@ -120,6 +159,22 @@ function cellTitle(a: RosterAssignment | null | undefined): string {
   return picked + (a.note ? `${name} · ${hours} · ${a.note}` : `${name} · ${hours}`);
 }
 
+/** Compact shift text for CSV/PDF (not the board tooltip). */
+function exportShiftLabel(a: RosterAssignment | null | undefined): string {
+  if (!a) return '';
+  if (a.isOff) return a.note ? `Off · ${a.note}` : 'Off';
+  const name =
+    a.shiftTemplateName ||
+    a.shiftTemplateCode ||
+    (a.source === 'employee' ? 'Office hours' : 'Custom hours');
+  const hours =
+    a.effectiveStartTime && a.effectiveEndTime
+      ? `${formatHmAmPm(a.effectiveStartTime)}–${formatHmAmPm(a.effectiveEndTime)}`
+      : '';
+  const own = a.source === 'employee' ? 'own pick' : '';
+  return [name, hours, own, a.note].filter(Boolean).join(' · ');
+}
+
 export function HrRosterPage() {
   const { can } = usePermissions();
   const canManage = can('attendance.manage') || can('settings.manage');
@@ -163,8 +218,23 @@ export function HrRosterPage() {
   const [showHiddenShifts, setShowHiddenShifts] = React.useState(false);
   const { confirm, confirmDialog } = useConfirmDialog();
 
-  const { from, to } = monthRange(yearMonth);
-  const dates = React.useMemo(() => eachYmd(from, to), [from, to]);
+  const monthBounds = React.useMemo(() => monthRange(yearMonth), [yearMonth]);
+  const [rangeFrom, setRangeFrom] = React.useState(monthBounds.from);
+  const [rangeTo, setRangeTo] = React.useState(monthBounds.to);
+  const [exportIncludeEmpty, setExportIncludeEmpty] = React.useState(false);
+  const [hiddenColumns, setHiddenColumns] = usePersistedHiddenColumns(
+    'hr.roster.hiddenColumns',
+    ['department'],
+  );
+  const rosterBrand = useReportBrand('Roster');
+  const dateRange = React.useMemo(
+    () => rangeFromISO(rangeFrom, rangeTo),
+    [rangeFrom, rangeTo],
+  );
+  const dates = React.useMemo(
+    () => eachYmd(rangeFrom, rangeTo),
+    [rangeFrom, rangeTo],
+  );
   const today = todayInTimeZone();
 
   React.useEffect(() => {
@@ -174,13 +244,35 @@ export function HrRosterPage() {
 
   React.useEffect(() => {
     setBoardPage(1);
-  }, [yearMonth, debouncedQuery]);
+  }, [rangeFrom, rangeTo, debouncedQuery]);
+
+  function applyMonth(ym: string) {
+    setYearMonth(ym);
+    const bounds = monthRange(ym);
+    setRangeFrom(bounds.from);
+    setRangeTo(bounds.to);
+  }
+
+  function applyBoardRange(next: DateRange | undefined) {
+    const iso = toISODateRange(next);
+    if (!iso) return;
+    const dayCount = eachYmd(iso.from, iso.to).length;
+    if (dayCount > MAX_ROSTER_RANGE_DAYS) {
+      toast.error(
+        `Date range max ${MAX_ROSTER_RANGE_DAYS} days — pick a shorter range`,
+      );
+      return;
+    }
+    setRangeFrom(iso.from);
+    setRangeTo(iso.to);
+    setYearMonth(iso.from.slice(0, 7));
+  }
 
   const refresh = React.useCallback(async () => {
     setLoading(true);
     try {
       const [b, duty, miss, t] = await Promise.all([
-        rosterApi.getBoard(from, to, {
+        rosterApi.getBoard(rangeFrom, rangeTo, {
           q: debouncedQuery || undefined,
           page: boardPage,
           pageSize: boardPageSize,
@@ -198,7 +290,7 @@ export function HrRosterPage() {
     } finally {
       setLoading(false);
     }
-  }, [from, to, dutyDate, debouncedQuery, boardPage, boardPageSize]);
+  }, [rangeFrom, rangeTo, dutyDate, debouncedQuery, boardPage, boardPageSize]);
 
   React.useEffect(() => {
     void refresh();
@@ -207,6 +299,100 @@ export function HrRosterPage() {
   const boardEmployees = board?.employees ?? [];
   const boardTotal = board?.total ?? 0;
   const assignedCount = board?.assignmentCount ?? 0;
+
+  async function handleRosterExport(
+    format: TableExportFormat,
+    brand = rosterBrand,
+  ) {
+    const dayList = eachYmd(rangeFrom, rangeTo);
+    if (dayList.length > MAX_ROSTER_RANGE_DAYS) {
+      toast.error(
+        `Date range max ${MAX_ROSTER_RANGE_DAYS} days — pick a shorter range`,
+      );
+      return;
+    }
+    const toastId = toast.loading('Preparing roster export…');
+    try {
+      const pageSize = 100;
+      const allEmps: NonNullable<RosterBoard['employees']> = [];
+      let page = 1;
+      let total = Number.POSITIVE_INFINITY;
+      while (allEmps.length < total) {
+        const b = await rosterApi.getBoard(rangeFrom, rangeTo, {
+          q: debouncedQuery || undefined,
+          page,
+          pageSize,
+        });
+        total = b.total;
+        allEmps.push(...b.employees);
+        if (!b.employees.length) break;
+        page += 1;
+        if (page > 100) break;
+      }
+      const truncated = allEmps.length < total;
+      const rows: RosterExportRow[] = [];
+      for (const emp of allEmps) {
+        for (const d of dayList) {
+          const a = emp.days[d];
+          if (boardShiftFilter !== 'all' && !cellMatchesBoardFilter(a)) {
+            continue;
+          }
+          const status = a ? (a.isOff ? 'off' : 'shift') : 'empty';
+          // Board "empty" highlight implies those cells must export.
+          if (
+            !exportIncludeEmpty &&
+            status === 'empty' &&
+            boardShiftFilter !== 'empty'
+          ) {
+            continue;
+          }
+          rows.push({
+            employeeName: emp.employeeName,
+            devicePin: emp.devicePin,
+            department: emp.department ?? '',
+            date: d,
+            shift: exportShiftLabel(a),
+            status,
+          });
+        }
+      }
+      if (!rows.length) {
+        toast.error(
+          boardShiftFilter !== 'all'
+            ? 'No cells match the board filter — clear highlight or enable “Include empty”'
+            : exportIncludeEmpty
+              ? 'Nothing to export'
+              : 'No assigned/off cells — enable “Include empty” or assign shifts',
+          { id: toastId },
+        );
+        return;
+      }
+      const bundle = buildVisibleExport(
+        ROSTER_EXPORT_COLUMNS,
+        hiddenColumns,
+        rows,
+      );
+      downloadTable(
+        `roster-${rangeFrom}_${rangeTo}`,
+        bundle.headers,
+        bundle.rows,
+        format,
+        brand,
+      );
+      toast.success(
+        truncated
+          ? `Exported ${rows.length} cell(s) from ${allEmps.length} of ${total} employees (narrow search if needed)`
+          : format === 'pdf'
+            ? `PDF ready · ${rows.length} cell(s)`
+            : `${format.toUpperCase()} · ${rows.length} cell(s)`,
+        { id: toastId },
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Export failed', {
+        id: toastId,
+      });
+    }
+  }
 
   async function applyCell(
     employeeId: string,
@@ -257,13 +443,13 @@ export function HrRosterPage() {
 
   async function copyPreviousWeek() {
     if (!canManage) return;
-    const sourceFrom = addDays(from, -7);
-    const sourceTo = addDays(from, -1);
+    const sourceFrom = addDays(rangeFrom, -7);
+    const sourceTo = addDays(rangeFrom, -1);
     try {
       const res = await rosterApi.copyRange({
         sourceFrom,
         sourceTo,
-        targetFrom: from,
+        targetFrom: rangeFrom,
       });
       toast.success(
         res.copied
@@ -454,9 +640,76 @@ export function HrRosterPage() {
       ]}
     >
       <div className={ORDER_PAGE_GAP}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <AttendanceMonthPicker value={yearMonth} onChange={setYearMonth} />
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div className="flex flex-wrap items-end gap-2">
+            <FormField label="Month">
+              <AttendanceMonthPicker value={yearMonth} onChange={applyMonth} />
+            </FormField>
+            <FormField label="Date range" className="w-auto min-w-[220px]">
+              <DateRangePicker
+                value={dateRange}
+                onChange={applyBoardRange}
+                allowAllTime={false}
+                disableFuture={false}
+                placeholder="Board range"
+                align="start"
+              />
+            </FormField>
+            {rangeFrom !== monthBounds.from || rangeTo !== monthBounds.to ? (
+              <Badge variant="outline" className="mb-2 font-normal">
+                Custom range · month label = {yearMonth}
+              </Badge>
+            ) : (
+              <p className="pb-2 text-[11px] text-muted-foreground">
+                Max {MAX_ROSTER_RANGE_DAYS} days · month sets full month
+              </p>
+            )}
+          </div>
           <div className="flex flex-wrap items-center gap-2">
+            <ReportColumnsMenu
+              label="Columns"
+              menuTitle="Board + export columns"
+              menuHint="PIN / Department also show on the board. Date / Shift / Status apply to PDF · CSV · Excel (respects highlight filter)."
+              columns={[
+                { id: 'employee', label: 'Employee', locked: true },
+                { id: 'pin', label: 'PIN' },
+                { id: 'department', label: 'Department' },
+                { id: 'date', label: 'Date', locked: true },
+                { id: 'shift', label: 'Shift' },
+                { id: 'status', label: 'Status' },
+              ]}
+              hidden={hiddenColumns}
+              onHiddenChange={setHiddenColumns}
+            />
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Checkbox
+                checked={exportIncludeEmpty}
+                onCheckedChange={(v) => setExportIncludeEmpty(v === true)}
+              />
+              Include empty
+            </label>
+            <ExportMenu
+              filename={`roster-${rangeFrom}_${rangeTo}`}
+              title="Roster"
+              subtitle={`${rangeFrom} → ${rangeTo}${
+                boardShiftFilter === 'all'
+                  ? ''
+                  : boardShiftFilter === 'empty'
+                    ? ' · empty cells'
+                    : boardShiftFilter === 'off'
+                      ? ' · off days'
+                      : ` · ${
+                          templates.find((t) => t.id === boardShiftFilter)
+                            ?.name ?? 'shift filter'
+                        }`
+              }`}
+              headers={[]}
+              rows={[[]]}
+              disabled={boardTotal === 0}
+              onExport={(format, brand) =>
+                void handleRosterExport(format, brand)
+              }
+            />
             <Button
               type="button"
               variant="outline"
@@ -733,12 +986,27 @@ export function HrRosterPage() {
                         <tr key={emp.employeeId} className="hover:bg-muted/20">
                           <td className="sticky left-0 z-10 border-b border-r bg-background px-3 py-1.5">
                             <div className="max-w-[160px] truncate font-medium">
-                              {emp.employeeName}
+                              <EmployeeNameLink
+                                employeeId={emp.employeeId}
+                                name={emp.employeeName}
+                              />
                             </div>
-                            <div className="text-[10px] text-muted-foreground">
-                              PIN {emp.devicePin}
-                              {emp.department ? ` · ${emp.department}` : ''}
-                            </div>
+                            {!hiddenColumns.has('pin') ||
+                            !hiddenColumns.has('department') ? (
+                              <div className="text-[10px] text-muted-foreground">
+                                {[
+                                  !hiddenColumns.has('pin')
+                                    ? `PIN ${emp.devicePin}`
+                                    : null,
+                                  !hiddenColumns.has('department') &&
+                                  emp.department
+                                    ? emp.department
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </div>
+                            ) : null}
                           </td>
                           {dates.map((d) => {
                             const a = emp.days[d];
@@ -894,7 +1162,12 @@ export function HrRosterPage() {
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <div className="font-medium">{row.employeeName}</div>
+                          <div className="font-medium">
+                            <EmployeeNameLink
+                              employeeId={row.employeeId}
+                              name={row.employeeName}
+                            />
+                          </div>
                           <div className="text-xs text-muted-foreground">
                             PIN {row.devicePin}
                             {row.department ? ` · ${row.department}` : ''}
@@ -958,7 +1231,12 @@ export function HrRosterPage() {
                       className="flex flex-wrap items-start justify-between gap-2 px-3 py-2.5"
                     >
                       <div>
-                        <div className="font-medium">{m.employeeName}</div>
+                        <div className="font-medium">
+                          <EmployeeNameLink
+                            employeeId={m.employeeId}
+                            name={m.employeeName}
+                          />
+                        </div>
                         <div className="text-xs text-muted-foreground">
                           {m.message}
                           {m.rosterLabel ? ` · Roster: ${m.rosterLabel}` : ''}

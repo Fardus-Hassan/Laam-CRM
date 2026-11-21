@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 
 import { FormField } from '@/components/form/form-field';
 import { FormInput } from '@/components/form/form-input';
+import { FormSelect } from '@/components/form/form-select';
 import { FormTextarea } from '@/components/form/form-textarea';
 import {
   CrmDataTablePagination,
@@ -26,6 +27,7 @@ import {
   formatHmAmPm,
   todayInTimeZone,
 } from '@/features/attendance/components/attendance-shared';
+import { EmployeeNameLink } from '@/features/employees/components/employee-name-link';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
 import {
   ORDER_CARD_CLASS,
@@ -324,6 +326,7 @@ export function HrCorrectionRequestsCard({
   requests,
   reviewingId,
   canReview = true,
+  hiddenColumns,
   onApprove,
   onReject,
   className,
@@ -332,11 +335,36 @@ export function HrCorrectionRequestsCard({
   reviewingId: string | null;
   /** When false, list is visible but approve/reject are hidden. */
   canReview?: boolean;
+  /** Shared with PDF export — hide matching fields on screen. */
+  hiddenColumns?: Set<string>;
   onApprove: (id: string) => void | Promise<void>;
   onReject: (id: string) => void | Promise<void>;
   className?: string;
 }) {
+  const hide = hiddenColumns ?? new Set<string>();
   const pending = requests.filter((r) => r.status === 'pending');
+  const [sortMode, setSortMode] = React.useState<
+    'name:asc' | 'name:desc' | 'id:asc' | 'id:desc'
+  >('name:asc');
+  const sortedRequests = React.useMemo(() => {
+    const [field, dir] = sortMode.split(':') as ['name' | 'id', 'asc' | 'desc'];
+    const sign = dir === 'asc' ? 1 : -1;
+    return requests.slice().sort((a, b) => {
+      if (field === 'id') {
+        return (
+          sign *
+          a.devicePin.localeCompare(b.devicePin, undefined, { numeric: true })
+        );
+      }
+      return (
+        sign *
+        a.employeeName.localeCompare(b.employeeName, undefined, {
+          sensitivity: 'base',
+          numeric: true,
+        })
+      );
+    });
+  }, [requests, sortMode]);
   const {
     page,
     pageSize,
@@ -346,10 +374,10 @@ export function HrCorrectionRequestsCard({
     setPage,
     setPageSize,
     showPagination,
-  } = useClientPagedRows(requests, {
+  } = useClientPagedRows(sortedRequests, {
     initialPageSize: 5,
     pageSizeOptions: [5, 10, 25],
-    resetKey: requests.length,
+    resetKey: `${requests.length}|${sortMode}`,
   });
 
   return (
@@ -357,11 +385,32 @@ export function HrCorrectionRequestsCard({
       id="correction-requests"
       className={cn(ORDER_CARD_CLASS, 'flex min-h-0 min-w-0 flex-col', className)}
     >
-      <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
+      <CardHeader
+        className={cn(
+          ORDER_SECTION_HEADER_CLASS,
+          'flex-row flex-wrap items-center justify-between gap-2',
+        )}
+      >
         <CardTitle className="text-sm">
           Correction requests
           {pending.length ? ` (${pending.length} pending)` : ''}
         </CardTitle>
+        <FormField label="Sort" className="w-[140px]">
+          <FormSelect
+            value={sortMode}
+            onChange={(v) =>
+              setSortMode(v as 'name:asc' | 'name:desc' | 'id:asc' | 'id:desc')
+            }
+            searchable={false}
+            options={[
+              { value: 'name:asc', label: 'Name · A–Z' },
+              { value: 'name:desc', label: 'Name · Z–A' },
+              { value: 'id:asc', label: 'PIN · A–Z' },
+              { value: 'id:desc', label: 'PIN · Z–A' },
+            ]}
+            portal
+          />
+        </FormField>
       </CardHeader>
       <CardContent
         className={cn(ORDER_SECTION_BODY_CLASS, 'flex min-h-0 flex-1 flex-col gap-2')}
@@ -380,24 +429,38 @@ export function HrCorrectionRequestsCard({
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate text-sm font-medium">
-                        {req.employeeName}
-                      </span>
-                      <span className="text-[11px] text-muted-foreground">
-                        PIN {req.devicePin}
-                      </span>
-                      {statusBadge(req.status)}
+                      <EmployeeNameLink
+                        employeeId={req.employeeId}
+                        name={req.employeeName}
+                        className="truncate text-sm"
+                      />
+                      {!hide.has('pin') ? (
+                        <span className="text-[11px] text-muted-foreground">
+                          PIN {req.devicePin}
+                        </span>
+                      ) : null}
+                      {!hide.has('status') ? statusBadge(req.status) : null}
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      {req.date}
-                      {req.checkInTime
+                      {!hide.has('date') ? req.date : null}
+                      {!hide.has('checkIn') && req.checkInTime
                         ? ` · In ${formatHmAmPm(req.checkInTime)}`
                         : ''}
-                      {req.checkOutTime
+                      {!hide.has('checkOut') && req.checkOutTime
                         ? ` · Out ${formatHmAmPm(req.checkOutTime)}`
                         : ''}
+                      {!hide.has('createdAt')
+                        ? ` · ${new Date(req.createdAt).toLocaleString()}`
+                        : ''}
                     </p>
-                    <p className="line-clamp-2 text-xs">{req.reason}</p>
+                    {!hide.has('reason') ? (
+                      <p className="line-clamp-2 text-xs">{req.reason}</p>
+                    ) : null}
+                    {!hide.has('reviewNote') && req.reviewNote ? (
+                      <p className="text-[11px] text-muted-foreground">
+                        Note: {req.reviewNote}
+                      </p>
+                    ) : null}
                   </div>
                   {canReview && req.status === 'pending' ? (
                     <div className="flex shrink-0 gap-2">

@@ -299,6 +299,15 @@ export const listAttendanceEmployeesQuerySchema = z.object({
   crmAccess: z
     .enum(['all', 'hr_only', 'invited', 'active', 'suspended', 'linked'])
     .optional(),
+  /** Inclusive joining-date window (YYYY-MM-DD). */
+  joinedFrom: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
+    .optional(),
+  joinedTo: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
+    .optional(),
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(1).max(100_000).optional(),
   sortBy: z
@@ -424,6 +433,27 @@ export type AttendanceCorrectionRequest = z.infer<
   typeof attendanceCorrectionRequestSchema
 >;
 
+export const listAttendanceCorrectionRequestsQuerySchema = z.object({
+  status: z.enum(['pending', 'approved', 'rejected', 'cancelled']).optional(),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(1).max(200).optional(),
+});
+export type ListAttendanceCorrectionRequestsQuery = z.infer<
+  typeof listAttendanceCorrectionRequestsQuerySchema
+>;
+
+export const attendanceCorrectionRequestListResultSchema = z.object({
+  items: z.array(attendanceCorrectionRequestSchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+});
+export type AttendanceCorrectionRequestListResult = z.infer<
+  typeof attendanceCorrectionRequestListResultSchema
+>;
+
 /** Compact HR inbox for the dashboard — pending punch fixes only. */
 export const attendanceCorrectionQueueItemSchema = z.object({
   id: z.string(),
@@ -443,6 +473,40 @@ export const attendanceCorrectionQueueSchema = z.object({
 });
 export type AttendanceCorrectionQueue = z.infer<
   typeof attendanceCorrectionQueueSchema
+>;
+
+export const attendanceLateConsiderationSchema = z.object({
+  id: z.string(),
+  employeeId: z.string(),
+  employeeName: z.string(),
+  devicePin: z.string(),
+  department: z.string().nullable().optional(),
+  date: z.string(),
+  remark: z.string(),
+  createdByUserId: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type AttendanceLateConsideration = z.infer<
+  typeof attendanceLateConsiderationSchema
+>;
+
+export const createAttendanceLateConsiderationPayloadSchema = z.object({
+  employeeId: z.string().min(1),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
+  remark: z.string().trim().min(3).max(500),
+});
+export type CreateAttendanceLateConsiderationPayload = z.infer<
+  typeof createAttendanceLateConsiderationPayloadSchema
+>;
+
+export const listAttendanceLateConsiderationsQuerySchema = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
+  employeeId: z.string().min(1).optional(),
+});
+export type ListAttendanceLateConsiderationsQuery = z.infer<
+  typeof listAttendanceLateConsiderationsQuerySchema
 >;
 
 export const createAttendanceCorrectionRequestPayloadSchema = z
@@ -564,6 +628,13 @@ export const attendanceDailyRowSchema = z.object({
   halfDayAbsent: z.boolean().optional(),
   /** Server-computed label for UI, e.g. "Out · Sick Leave · Approved". */
   displayStatus: z.string().optional(),
+  /**
+   * Late still happened (check-in time unchanged) but HR waived the salary cut.
+   * Payroll / late-SMS treat this day as not late.
+   */
+  lateConsidered: z.boolean().optional().default(false),
+  lateConsiderationRemark: z.string().nullable().optional(),
+  lateConsiderationId: z.string().nullable().optional(),
 });
 export type AttendanceDailyRow = z.infer<typeof attendanceDailyRowSchema>;
 
@@ -591,12 +662,19 @@ export const listAttendanceDailyQuerySchema = z.object({
   employeeId: z.string().min(1).optional(),
   teamId: z.string().min(1).optional(),
   customRoleId: z.string().min(1).optional(),
+  /** Exact department label (AttendanceEmployees.department). */
+  department: z.string().trim().min(1).max(120).optional(),
   /** Employee name / device pin / department search (server-side). */
   q: z.string().trim().max(120).optional(),
   status: attendanceDailyStatusFilterSchema.optional(),
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(1).max(500).optional(),
-  /** Date sort direction (default desc — newest first). */
+  /**
+   * Primary sort field. Default `date`.
+   * `employeeId` uses employee code, then device PIN.
+   */
+  sortBy: z.enum(['date', 'name', 'employeeId']).optional(),
+  /** Sort direction (default: date=desc, name/employeeId=asc). */
   sortDir: z.enum(['asc', 'desc']).optional(),
 });
 export type ListAttendanceDailyQuery = z.infer<

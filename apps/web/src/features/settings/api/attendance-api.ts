@@ -2,8 +2,12 @@ import type {
   AttendanceConnectionInfo,
   AttendanceCorrectionQueue,
   AttendanceCorrectionRequest,
+  AttendanceCorrectionRequestListResult,
+  AttendanceLateConsideration,
+  ListAttendanceCorrectionRequestsQuery,
   AttendanceDailyListResult,
   AttendanceDailyRow,
+  CreateAttendanceLateConsiderationPayload,
   AttendanceDevice,
   AttendanceEmployee,
   AttendanceEmployeeCounts,
@@ -52,12 +56,14 @@ function dailyQuery(filters: ListAttendanceDailyQuery): string {
   if (filters.employeeId) q.set('employeeId', filters.employeeId);
   if (filters.teamId) q.set('teamId', filters.teamId);
   if (filters.customRoleId) q.set('customRoleId', filters.customRoleId);
+  if (filters.department?.trim()) q.set('department', filters.department.trim());
   if (filters.q?.trim()) q.set('q', filters.q.trim());
   if (filters.status && filters.status !== 'all') {
     q.set('status', filters.status);
   }
   if (filters.page != null) q.set('page', String(filters.page));
   if (filters.pageSize != null) q.set('pageSize', String(filters.pageSize));
+  if (filters.sortBy) q.set('sortBy', filters.sortBy);
   if (filters.sortDir) q.set('sortDir', filters.sortDir);
   return `?${q.toString()}`;
 }
@@ -74,6 +80,8 @@ function employeeListQuery(filters?: ListAttendanceEmployeesQuery) {
   if (filters.crmAccess && filters.crmAccess !== 'all') {
     q.set('crmAccess', filters.crmAccess);
   }
+  if (filters.joinedFrom) q.set('joinedFrom', filters.joinedFrom);
+  if (filters.joinedTo) q.set('joinedTo', filters.joinedTo);
   if (filters.page != null) q.set('page', String(filters.page));
   if (filters.pageSize != null) q.set('pageSize', String(filters.pageSize));
   if (filters.sortBy) q.set('sortBy', filters.sortBy);
@@ -111,12 +119,16 @@ export const attendanceApi = {
       employeeId?: string;
       teamId?: string;
       customRoleId?: string;
+      department?: string;
     },
   ) => {
     const q = new URLSearchParams({ from, to });
     if (filters?.employeeId) q.set('employeeId', filters.employeeId);
     if (filters?.teamId) q.set('teamId', filters.teamId);
     if (filters?.customRoleId) q.set('customRoleId', filters.customRoleId);
+    if (filters?.department?.trim()) {
+      q.set('department', filters.department.trim());
+    }
     return apiRequest<AttendancePeriodSummary>(`${base}/summary?${q.toString()}`);
   },
   todayAlerts: (init?: RequestInit) =>
@@ -192,11 +204,52 @@ export const attendanceApi = {
       `${base}/correction-requests/queue`,
       init,
     ),
-  listCorrectionRequests: (status?: string) => {
-    const q = status ? `?status=${encodeURIComponent(status)}` : '';
-    return apiRequest<AttendanceCorrectionRequest[]>(
-      `${base}/correction-requests${q}`,
+  listCorrectionRequests: (
+    opts: ListAttendanceCorrectionRequestsQuery,
+  ) => {
+    const q = new URLSearchParams();
+    q.set('from', opts.from);
+    q.set('to', opts.to);
+    if (opts.status) q.set('status', opts.status);
+    if (opts.page != null) q.set('page', String(opts.page));
+    if (opts.pageSize != null) q.set('pageSize', String(opts.pageSize));
+    return apiRequest<AttendanceCorrectionRequestListResult>(
+      `${base}/correction-requests?${q.toString()}`,
     );
+  },
+  listCorrectionRequestsPaged: async (
+    opts: ListAttendanceCorrectionRequestsQuery,
+  ) => {
+    const page = opts.page ?? 1;
+    const pageSize = opts.pageSize ?? 25;
+    const result = await attendanceApi.listCorrectionRequests({
+      ...opts,
+      page,
+      pageSize,
+    });
+    return coercePagedResult(result, page, pageSize);
+  },
+  /** Fetch every matching correction (paginated) for HR list / export. */
+  listAllCorrectionRequests: async (
+    opts: Omit<ListAttendanceCorrectionRequestsQuery, 'page' | 'pageSize'>,
+  ) => {
+    const pageSize = 200;
+    const items: AttendanceCorrectionRequest[] = [];
+    let page = 1;
+    let total = Number.POSITIVE_INFINITY;
+    while (items.length < total) {
+      const paged = await attendanceApi.listCorrectionRequestsPaged({
+        ...opts,
+        page,
+        pageSize,
+      });
+      total = paged.total;
+      items.push(...paged.items);
+      if (!paged.items.length) break;
+      page += 1;
+      if (page > 250) break; // hard safety (~50k)
+    }
+    return { items, total, truncated: items.length < total };
   },
   approveCorrectionRequest: (
     id: string,
@@ -219,6 +272,27 @@ export const attendanceApi = {
         method: 'POST',
         body: JSON.stringify(payload ?? {}),
       },
+    ),
+  listLateConsiderations: (filters: {
+    from: string;
+    to: string;
+    employeeId?: string;
+  }) => {
+    const q = new URLSearchParams({ from: filters.from, to: filters.to });
+    if (filters.employeeId) q.set('employeeId', filters.employeeId);
+    return apiRequest<AttendanceLateConsideration[]>(
+      `${base}/late-considerations?${q.toString()}`,
+    );
+  },
+  createLateConsideration: (payload: CreateAttendanceLateConsiderationPayload) =>
+    apiRequest<AttendanceLateConsideration>(`${base}/late-considerations`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  revokeLateConsideration: (id: string) =>
+    apiRequest<{ deleted: true; id: string }>(
+      `${base}/late-considerations/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
     ),
   listEmployees: async (filters?: ListAttendanceEmployeesQuery) => {
     // Always paged on the server — return first page items for rare legacy callers.
@@ -297,11 +371,15 @@ export const attendanceApi = {
     limit?: number;
     deviceId?: string;
     manualOnly?: boolean;
+    from?: string;
+    to?: string;
   }) => {
     const q = new URLSearchParams();
     if (params?.limit) q.set('limit', String(params.limit));
     if (params?.deviceId) q.set('deviceId', params.deviceId);
     if (params?.manualOnly) q.set('manualOnly', '1');
+    if (params?.from) q.set('from', params.from);
+    if (params?.to) q.set('to', params.to);
     const suffix = q.toString() ? `?${q.toString()}` : '';
     return apiRequest<AttendancePunch[]>(`${base}/punches${suffix}`);
   },

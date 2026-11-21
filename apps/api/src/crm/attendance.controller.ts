@@ -19,6 +19,8 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   completeEmployeePromotionPayloadSchema,
   createAttendanceCorrectionRequestPayloadSchema,
+  createAttendanceLateConsiderationPayloadSchema,
+  listAttendanceLateConsiderationsQuerySchema,
   updateAttendanceCorrectionRequestPayloadSchema,
   createAttendanceDevicePayloadSchema,
   createAttendanceEmployeePayloadSchema,
@@ -26,6 +28,7 @@ import {
   createHrOrgOptionPayloadSchema,
   createManualAttendancePunchPayloadSchema,
   extendEmployeeCareerTrackPayloadSchema,
+  listAttendanceCorrectionRequestsQuerySchema,
   listAttendanceDailyQuerySchema,
   makeEmployeePermanentPayloadSchema,
   reviewAttendanceCorrectionRequestPayloadSchema,
@@ -109,10 +112,12 @@ export class AttendanceController {
     @Query('employeeId') employeeId?: string,
     @Query('teamId') teamId?: string,
     @Query('customRoleId') customRoleId?: string,
+    @Query('department') department?: string,
     @Query('q') q?: string,
     @Query('status') status?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
+    @Query('sortBy') sortBy?: string,
     @Query('sortDir') sortDir?: string,
   ) {
     this.attendance.requireOrg(user.organizationId);
@@ -122,10 +127,12 @@ export class AttendanceController {
       employeeId: employeeId || undefined,
       teamId: teamId || undefined,
       customRoleId: customRoleId || undefined,
+      department: department?.trim() || undefined,
       q: q?.trim() || undefined,
       status: status || undefined,
       page: page || undefined,
       pageSize: pageSize || undefined,
+      sortBy: sortBy || undefined,
       sortDir: sortDir || undefined,
     });
     return this.attendance.listDaily(user.organizationId!, query);
@@ -140,6 +147,7 @@ export class AttendanceController {
     @Query('employeeId') employeeId?: string,
     @Query('teamId') teamId?: string,
     @Query('customRoleId') customRoleId?: string,
+    @Query('department') department?: string,
   ) {
     this.attendance.requireOrg(user.organizationId);
     const range = requireDateRange(from, to);
@@ -148,6 +156,7 @@ export class AttendanceController {
       employeeId: employeeId || undefined,
       teamId: teamId || undefined,
       customRoleId: customRoleId || undefined,
+      department: department?.trim() || undefined,
     });
   }
 
@@ -417,14 +426,26 @@ export class AttendanceController {
 
   @Get('correction-requests')
   @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  @ApiOperation({
+    summary: 'List punch correction requests (paginated; pending first)',
+  })
   listCorrectionRequests(
     @CurrentUser() user: AuthUserPayload,
     @Query('status') status?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
   ) {
     this.attendance.requireOrg(user.organizationId);
-    return this.attendance.listCorrectionRequests(user.organizationId!, {
+    const range = requireDateRange(from, to);
+    const query = listAttendanceCorrectionRequestsQuerySchema.parse({
+      ...range,
       status: status || undefined,
+      page: page || undefined,
+      pageSize: pageSize || undefined,
     });
+    return this.attendance.listCorrectionRequests(user.organizationId!, query);
   }
 
   @Post('correction-requests/:id/approve')
@@ -469,6 +490,59 @@ export class AttendanceController {
     );
   }
 
+  @Get('late-considerations')
+  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  @ApiOperation({
+    summary:
+      'List late considerations (salary cut waived; real check-in kept)',
+  })
+  listLateConsiderations(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('employeeId') employeeId?: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const query = listAttendanceLateConsiderationsQuerySchema.parse({
+      from,
+      to,
+      employeeId: employeeId || undefined,
+    });
+    return this.attendance.listLateConsiderations(user.organizationId!, query);
+  }
+
+  @Post('late-considerations')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  @ApiOperation({
+    summary: 'Consider a late day — no salary cut, check-in time unchanged',
+  })
+  createLateConsideration(
+    @CurrentUser() user: AuthUserPayload,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const payload = parseBody(
+      createAttendanceLateConsiderationPayloadSchema,
+      body,
+    );
+    return this.attendance.createLateConsideration(
+      user.organizationId!,
+      user.userId,
+      payload,
+    );
+  }
+
+  @Delete('late-considerations/:id')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  @ApiOperation({ summary: 'Revoke a late consideration' })
+  revokeLateConsideration(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.attendance.revokeLateConsideration(user.organizationId!, id);
+  }
+
   @Get('employees')
   @RequirePermissions('settings.manage', 'attendance.view', 'attendance.manage')
   async listEmployees(
@@ -478,6 +552,8 @@ export class AttendanceController {
     @Query('department') department?: string,
     @Query('designation') designation?: string,
     @Query('crmAccess') crmAccess?: string,
+    @Query('joinedFrom') joinedFrom?: string,
+    @Query('joinedTo') joinedTo?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
     @Query('sortBy') sortBy?: string,
@@ -501,6 +577,8 @@ export class AttendanceController {
         crmAccess === 'linked'
           ? crmAccess
           : undefined,
+      joinedFrom: joinedFrom?.trim() || undefined,
+      joinedTo: joinedTo?.trim() || undefined,
       page: page ? Number(page) : 1,
       pageSize: pageSize ? Number(pageSize) : 25,
       sortBy:
@@ -869,6 +947,8 @@ export class AttendanceController {
     @Query('deviceId') deviceId?: string,
     @Query('devicePin') devicePin?: string,
     @Query('manualOnly') manualOnly?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
   ) {
     this.attendance.requireOrg(user.organizationId);
     return this.attendance.listPunches(user.organizationId!, {
@@ -876,6 +956,8 @@ export class AttendanceController {
       deviceId,
       devicePin,
       manualOnly: manualOnly === '1' || manualOnly === 'true',
+      from: from || undefined,
+      to: to || undefined,
     });
   }
 }

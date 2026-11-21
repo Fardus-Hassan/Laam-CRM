@@ -10,7 +10,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 
-import type { CrmColumnDef } from '@/components/data-table';
+import type { CrmColumnDef, ExportColumnDef } from '@/components/data-table';
 import { DataTableEmptyValue } from '@/components/data-table/cells';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -24,6 +24,76 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { formatJobDuration } from '@/features/employees/lib/job-duration';
 import { cn } from '@/lib/utils';
+
+export const EMPLOYEE_EXPORT_COLUMNS: ExportColumnDef<AttendanceEmployee>[] = [
+  { id: 'employee', label: 'Name', locked: true, value: (r) => r.name },
+  {
+    id: 'employeeId',
+    label: 'Code',
+    value: (r) => r.employeeCode ?? '',
+  },
+  { id: 'pin', label: 'PIN', value: (r) => r.devicePin },
+  { id: 'email', label: 'Email', value: (r) => r.email ?? '' },
+  { id: 'phone', label: 'Phone', value: (r) => r.phone ?? '' },
+  {
+    id: 'designation',
+    label: 'Designation',
+    value: (r) => r.designation ?? '',
+  },
+  {
+    id: 'department',
+    label: 'Department',
+    value: (r) => r.department ?? '',
+  },
+  {
+    id: 'joiningDate',
+    label: 'Joined',
+    value: (r) => r.joiningDate ?? '',
+  },
+  {
+    id: 'tenure',
+    label: 'Tenure',
+    value: (r) => formatJobDuration(r.joiningDate),
+  },
+  {
+    id: 'manager',
+    label: 'Manager',
+    value: (r) => r.managerName ?? '',
+  },
+  {
+    id: 'status',
+    label: 'Status',
+    locked: true,
+    value: (r) => (r.isActive ? 'active' : 'inactive'),
+  },
+  {
+    id: 'crm',
+    label: 'CRM access',
+    value: (r) =>
+      r.userId
+        ? r.userStatus === 'invited'
+          ? 'crm_invited'
+          : r.userStatus === 'suspended'
+            ? 'crm_suspended'
+            : 'crm_active'
+        : 'hr_only',
+  },
+];
+
+export const EMPLOYEE_COLUMN_CHOICES = [
+  { id: 'employeeId', label: 'Employee ID' },
+  { id: 'employee', label: 'Employee', locked: true },
+  { id: 'pin', label: 'PIN' },
+  { id: 'designation', label: 'Designation' },
+  { id: 'department', label: 'Department' },
+  { id: 'phone', label: 'Phone' },
+  { id: 'email', label: 'Email' },
+  { id: 'joiningDate', label: 'Joined' },
+  { id: 'tenure', label: 'Tenure' },
+  { id: 'manager', label: 'Manager' },
+  { id: 'status', label: 'Status', locked: true },
+  { id: 'crm', label: 'CRM access' },
+] as const;
 
 const EMPLOYMENT_LABEL: Record<string, string> = {
   full_time: 'Full time',
@@ -87,9 +157,15 @@ function CrmAccessBadge({ emp }: { emp: AttendanceEmployee }) {
 export function EmployeeIdentityCell({
   emp,
   onView,
+  hidePin,
+  hideCrm,
+  hideEmail,
 }: {
   emp: AttendanceEmployee;
   onView: (row: AttendanceEmployee) => void;
+  hidePin?: boolean;
+  hideCrm?: boolean;
+  hideEmail?: boolean;
 }) {
   const profileIncomplete = !emp.department?.trim() || !emp.designation?.trim();
 
@@ -110,20 +186,27 @@ export function EmployeeIdentityCell({
       <div className="min-w-0 flex-1 space-y-1">
         <button
           type="button"
-          className="block max-w-full break-words rounded-sm text-left text-sm font-medium leading-snug hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="block max-w-full break-words rounded-sm text-left text-sm font-medium leading-snug text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onClick={() => onView(emp)}
+          title={`Open profile · ${emp.name}`}
         >
           {emp.name}
         </button>
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs text-muted-foreground">
-            {[emp.employeeCode, `PIN ${emp.devicePin}`]
-              .filter(Boolean)
-              .join(' · ')}
-          </span>
-          <CrmAccessBadge emp={emp} />
+          {!hidePin ? (
+            <span className="text-xs text-muted-foreground">
+              {[emp.employeeCode, `PIN ${emp.devicePin}`]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+          ) : emp.employeeCode ? (
+            <span className="text-xs text-muted-foreground">
+              {emp.employeeCode}
+            </span>
+          ) : null}
+          {!hideCrm ? <CrmAccessBadge emp={emp} /> : null}
         </div>
-        {emp.email ? (
+        {!hideEmail && emp.email ? (
           <div
             className="break-all text-[11px] leading-snug text-muted-foreground"
             title={emp.email}
@@ -207,8 +290,10 @@ function EmployeeActionsMenu({
 
 export function buildEmployeeTableColumns(
   actions: EmployeeTableActions,
+  hiddenColumns?: Set<string>,
 ): CrmColumnDef<AttendanceEmployee>[] {
-  return [
+  const hide = hiddenColumns ?? new Set<string>();
+  const cols: CrmColumnDef<AttendanceEmployee>[] = [
     {
       id: 'employeeId',
       accessorFn: (row) => row.employeeCode ?? '',
@@ -237,7 +322,13 @@ export function buildEmployeeTableColumns(
         cellClassName: 'min-w-[280px] max-w-[420px]',
       },
       cell: ({ row }) => (
-        <EmployeeIdentityCell emp={row.original} onView={actions.onView} />
+        <EmployeeIdentityCell
+          emp={row.original}
+          onView={actions.onView}
+          hidePin={hide.has('pin')}
+          hideCrm={hide.has('crm')}
+          hideEmail={hide.has('email')}
+        />
       ),
     },
     {
@@ -383,4 +474,9 @@ export function buildEmployeeTableColumns(
       ),
     },
   ];
+  return cols.filter((col) => {
+    if (!col.id || col.id === 'actions') return true;
+    if (col.id === 'pin' || col.id === 'email' || col.id === 'crm') return false;
+    return !hide.has(col.id);
+  });
 }

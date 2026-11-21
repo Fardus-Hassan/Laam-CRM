@@ -35,8 +35,10 @@ import { toast } from 'sonner';
 
 import { Can } from '@/components/auth/can';
 import {
+  buildVisibleExport,
   clampCrmPageSize,
   CrmDataTable,
+  ReportColumnsMenu,
 } from '@/components/data-table';
 import { CRM_PAGE_SIZE_OPTIONS } from '@/components/data-table/page-size-options';
 import { ExportMenu } from '@/components/export-menu';
@@ -52,6 +54,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/features/auth/hooks/use-auth';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
+import { usePersistedHiddenColumns } from '@/hooks/use-persisted-hidden-columns';
 import {
   AttendanceMonthPicker,
   currentYearMonth,
@@ -82,6 +85,9 @@ import {
 import {
   buildPayrollLineColumns,
   buildSalaryProfileColumns,
+  PAYROLL_LINE_COLUMN_CHOICES,
+  PAYROLL_LINE_EXPORT_COLUMNS,
+  SALARY_PROFILE_EXPORT_COLUMNS,
 } from '@/features/payroll/components/payroll-table-columns';
 import { parseAllowanceLines } from '@/features/payroll/lib/allowance-details';
 import {
@@ -90,7 +96,12 @@ import {
 } from '@/features/payroll/lib/incentive-details';
 import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
 import type { CrmSortState } from '@/components/data-table';
-import { downloadCsvText, type TableExportFormat } from '@/lib/export-csv';
+import {
+  downloadCsvText,
+  downloadTable,
+  type ReportBrand,
+  type TableExportFormat,
+} from '@/lib/export-csv';
 import { downloadBrandedPdfSections } from '@/lib/export-pdf';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
@@ -445,13 +456,151 @@ export function HrPayrollPage() {
     [profileByEmployee, activeAllowanceTypes],
   );
 
+  const [payslipHiddenColumns, setPayslipHiddenColumns] =
+    usePersistedHiddenColumns('hr.payroll.payslips.hiddenColumns', [
+      'elDed',
+      'otPay',
+      'ppc',
+    ]);
+  const [salaryHiddenColumns, setSalaryHiddenColumns] =
+    usePersistedHiddenColumns('hr.payroll.salaries.hiddenColumns');
+
   const payrollLineColumns = React.useMemo(
     () =>
       buildPayrollLineColumns({
         onSelect: setSelectedLine,
+        hiddenColumns: payslipHiddenColumns,
       }),
-    [],
+    [payslipHiddenColumns],
   );
+
+  async function fetchAllPayslipLines() {
+    const sortBy = linesSort?.id as PayrollLineSortBy | undefined;
+    const pageSize = 200;
+    const items: PayrollLine[] = [];
+    let page = 1;
+    let total = Number.POSITIVE_INFINITY;
+    while (items.length < total) {
+      const paged = await payrollApi.listPeriodLinesPaged(yearMonth, {
+        q: debouncedQuery || undefined,
+        page,
+        pageSize,
+        ...(sortBy
+          ? { sortBy, sortDesc: linesSort?.desc ?? false }
+          : {}),
+      });
+      total = paged.total;
+      items.push(...paged.items);
+      if (!paged.items.length) break;
+      page += 1;
+      if (page > 250) break;
+    }
+    return { items, total, truncated: items.length < total };
+  }
+
+  async function fetchAllSalaryProfiles() {
+    const sortBy = profilesSort?.id as PayrollProfileSortBy | undefined;
+    const pageSize = 200;
+    const items: EmployeeSalaryProfile[] = [];
+    let page = 1;
+    let total = Number.POSITIVE_INFINITY;
+    while (items.length < total) {
+      const paged = await payrollApi.listProfilesPaged({
+        q: debouncedProfilesQuery || undefined,
+        page,
+        pageSize,
+        ...(sortBy
+          ? { sortBy, sortDesc: profilesSort?.desc ?? false }
+          : {}),
+      });
+      total = paged.total;
+      items.push(...paged.items);
+      if (!paged.items.length) break;
+      page += 1;
+      if (page > 250) break;
+    }
+    return { items, total, truncated: items.length < total };
+  }
+
+  async function handlePayslipExport(
+    format: TableExportFormat,
+    brand: ReportBrand = payrollBrand,
+  ) {
+    if (!period || period.yearMonth !== yearMonth) {
+      toast.error('Generate payroll for this month first');
+      return;
+    }
+    const toastId = toast.loading('Preparing payslips export…');
+    try {
+      const { items, total, truncated } = await fetchAllPayslipLines();
+      if (!items.length) {
+        toast.error('Nothing to export for current filters', { id: toastId });
+        return;
+      }
+      const bundle = buildVisibleExport(
+        PAYROLL_LINE_EXPORT_COLUMNS,
+        payslipHiddenColumns,
+        items,
+      );
+      downloadTable(
+        `payslips-${yearMonth}`,
+        bundle.headers,
+        bundle.rows,
+        format,
+        brand,
+      );
+      toast.success(
+        truncated
+          ? `Exported ${items.length} of ${total} (narrow search if needed)`
+          : format === 'pdf'
+            ? `PDF ready · ${items.length} row(s)`
+            : `${format.toUpperCase()} · ${items.length} row(s)`,
+        { id: toastId },
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Export failed', {
+        id: toastId,
+      });
+    }
+  }
+
+  async function handleSalaryProfilesExport(
+    format: TableExportFormat,
+    brand: ReportBrand = payrollBrand,
+  ) {
+    const toastId = toast.loading('Preparing salary profiles export…');
+    try {
+      const { items, total, truncated } = await fetchAllSalaryProfiles();
+      if (!items.length) {
+        toast.error('Nothing to export for current filters', { id: toastId });
+        return;
+      }
+      const bundle = buildVisibleExport(
+        SALARY_PROFILE_EXPORT_COLUMNS,
+        salaryHiddenColumns,
+        items,
+      );
+      downloadTable(
+        'salary-profiles',
+        bundle.headers,
+        bundle.rows,
+        format,
+        brand,
+      );
+      toast.success(
+        truncated
+          ? `Exported ${items.length} of ${total} (narrow search if needed)`
+          : format === 'pdf'
+            ? `PDF ready · ${items.length} row(s)`
+            : `${format.toUpperCase()} · ${items.length} row(s)`,
+        { id: toastId },
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Export failed', {
+        id: toastId,
+      });
+    }
+  }
 
   const [deletingProfileId, setDeletingProfileId] = React.useState<string | null>(
     null,
@@ -486,13 +635,14 @@ export function HrPayrollPage() {
       buildSalaryProfileColumns({
         canManage,
         deletingId: deletingProfileId,
+        hiddenColumns: salaryHiddenColumns,
         onEdit: (profile) => {
           setTab('salaries');
           void loadProfileIntoForm(profile.employeeId, profile);
         },
         onDelete: (profile) => void handleDeleteProfile(profile),
       }),
-    [canManage, deletingProfileId, loadProfileIntoForm],
+    [canManage, deletingProfileId, loadProfileIntoForm, salaryHiddenColumns],
   );
 
   const ownDraft = Boolean(
@@ -1038,12 +1188,30 @@ export function HrPayrollPage() {
                   <CardTitle className="text-sm">
                     Payslips — {yearMonth}
                   </CardTitle>
-                  <Input
-                    className="h-8 max-w-xs"
-                    placeholder="Search employee…"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      className="h-8 max-w-xs"
+                      placeholder="Search employee…"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                    />
+                    <ReportColumnsMenu
+                      columns={[...PAYROLL_LINE_COLUMN_CHOICES]}
+                      hidden={payslipHiddenColumns}
+                      onHiddenChange={setPayslipHiddenColumns}
+                    />
+                    <ExportMenu
+                      filename={`payslips-${yearMonth}`}
+                      title={`Payslips ${yearMonth}`}
+                      subtitle={formatPeriodRange(runRange.from, runRange.to)}
+                      disabled={linesTotal === 0}
+                      headers={[]}
+                      rows={[[]]}
+                      onExport={(format, brand) =>
+                        void handlePayslipExport(format, brand)
+                      }
+                    />
+                  </div>
                 </div>
               </CardHeader>
               <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2')}>
@@ -1513,12 +1681,36 @@ export function HrPayrollPage() {
                   <CardTitle className="text-sm">
                     Salary profiles ({profilesTotal})
                   </CardTitle>
-                  <Input
-                    className="h-8 max-w-xs"
-                    placeholder="Search employee…"
-                    value={profilesQuery}
-                    onChange={(e) => setProfilesQuery(e.target.value)}
-                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      className="h-8 max-w-xs"
+                      placeholder="Search employee…"
+                      value={profilesQuery}
+                      onChange={(e) => setProfilesQuery(e.target.value)}
+                    />
+                    <ReportColumnsMenu
+                      columns={[
+                        { id: 'employee', label: 'Employee', locked: true },
+                        { id: 'code', label: 'Code' },
+                        { id: 'basic', label: 'Basic' },
+                        { id: 'allowances', label: 'Allowances' },
+                        { id: 'gross', label: 'Gross', locked: true },
+                        { id: 'from', label: 'From' },
+                      ]}
+                      hidden={salaryHiddenColumns}
+                      onHiddenChange={setSalaryHiddenColumns}
+                    />
+                    <ExportMenu
+                      filename={`salary-profiles`}
+                      title="Salary profiles"
+                      disabled={profilesTotal === 0}
+                      headers={[]}
+                      rows={[[]]}
+                      onExport={(format, brand) =>
+                        void handleSalaryProfilesExport(format, brand)
+                      }
+                    />
+                  </div>
                 </div>
               </CardHeader>
               <CardContent className={cn(ORDER_SECTION_BODY_CLASS)}>
