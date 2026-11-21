@@ -159,7 +159,6 @@ export function HrRosterPage() {
     color: '#0F766E',
   });
   const [savingEdit, setSavingEdit] = React.useState(false);
-  const [inUseTarget, setInUseTarget] = React.useState<ShiftTemplate | null>(null);
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [showHiddenShifts, setShowHiddenShifts] = React.useState(false);
   const { confirm, confirmDialog } = useConfirmDialog();
@@ -378,23 +377,40 @@ export function HrRosterPage() {
 
   async function deleteShift(t: ShiftTemplate) {
     if (!canManage) return;
-    const uses = (t.usedInRosterDays ?? 0) + (t.usedInEmployeePrefs ?? 0);
-    if (uses > 0) {
-      setInUseTarget(t);
-      return;
-    }
+    const rosterDays = t.usedInRosterDays ?? 0;
+    const prefs = t.usedInEmployeePrefs ?? 0;
+    const uses = rosterDays + prefs;
     const ok = await confirm({
       title: `Delete ${t.name}?`,
       description:
-        'This shift is not used anywhere. It will be removed permanently.',
-      confirmLabel: 'Delete',
+        uses > 0
+          ? [
+              `This shift is used in ${rosterDays} roster day(s) and ${prefs} employee pick(s).`,
+              '',
+              'Risks if you delete:',
+              '• Those days lose this shift and fall back to default office hours',
+              '• Late / absent for those days may change when attendance is recalculated',
+              '• Employee “My roster” picks using this shift are cleared',
+              '• This cannot be undone',
+              '',
+              'Prefer Hide if you only want to stop new use.',
+            ].join('\n')
+          : 'This shift is not used anywhere. It will be removed permanently.',
+      confirmLabel: 'Delete permanently',
       destructive: true,
+      confirmText: 'delete',
     });
     if (!ok) return;
     setDeletingId(t.id);
     try {
-      await rosterApi.deleteTemplate(t.id);
-      toast.success(`${t.name} deleted`);
+      const result = await rosterApi.deleteTemplate(t.id);
+      const cleared =
+        (result.clearedRosterDays ?? 0) + (result.clearedEmployeePrefs ?? 0);
+      toast.success(
+        cleared > 0
+          ? `${t.name} deleted — ${cleared} linked day/pick(s) now use default hours`
+          : `${t.name} deleted`,
+      );
       await refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not delete shift');
@@ -1332,85 +1348,6 @@ export function HrRosterPage() {
               </Button>
             </DialogFooter>
           </form>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={Boolean(inUseTarget)}
-        onOpenChange={(open) => {
-          if (!open) setInUseTarget(null);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <AlertTriangle className="size-4 text-amber-500" />
-              {inUseTarget?.name} is in use
-            </DialogTitle>
-            <DialogDescription>
-              This shift can&apos;t be deleted yet. It is used in:
-            </DialogDescription>
-          </DialogHeader>
-          <ul className="list-disc space-y-1 pl-5 text-sm">
-            {(inUseTarget?.usedInRosterDays ?? 0) > 0 ? (
-              <li>
-                {inUseTarget?.usedInRosterDays} roster day
-                {inUseTarget?.usedInRosterDays === 1 ? '' : 's'} (Board)
-              </li>
-            ) : null}
-            {(inUseTarget?.usedInEmployeePrefs ?? 0) > 0 ? (
-              <li>
-                {inUseTarget?.usedInEmployeePrefs} employee shift pick
-                {inUseTarget?.usedInEmployeePrefs === 1 ? '' : 's'} (My profile)
-              </li>
-            ) : null}
-          </ul>
-          <p className="text-sm text-muted-foreground">
-            Replace it with another shift on the Board (use Shift filter to find
-            days), then delete. To stop new use only, hide it — past days stay
-            as-is for attendance history.
-          </p>
-          {inUseTarget?.usedOnPastDays ? (
-            <p className="text-xs text-muted-foreground">
-              Past days use this shift for attendance history, so hiding is
-              usually the right choice.
-            </p>
-          ) : null}
-          <DialogFooter className="flex-wrap gap-2 sm:justify-between">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => {
-                if (inUseTarget) {
-                  setBoardShiftFilter(inUseTarget.id);
-                  setTab('board');
-                }
-                setInUseTarget(null);
-              }}
-            >
-              Find on board
-            </Button>
-            <div className="flex flex-wrap gap-2">
-              {inUseTarget?.isActive ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="gap-1.5"
-                  onClick={() => {
-                    const t = inUseTarget;
-                    setInUseTarget(null);
-                    if (t) void toggleTemplateActive(t);
-                  }}
-                >
-                  <EyeOff className="size-3.5" />
-                  Hide instead
-                </Button>
-              ) : null}
-              <Button type="button" onClick={() => setInUseTarget(null)}>
-                OK
-              </Button>
-            </div>
-          </DialogFooter>
         </DialogContent>
       </Dialog>
 

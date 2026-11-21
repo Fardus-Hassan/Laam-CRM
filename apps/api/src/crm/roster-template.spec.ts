@@ -51,29 +51,37 @@ function makeService(opts: {
 }
 
 describe('RosterService shift template delete', () => {
-  it('deletes an unused template', async () => {
+  it('deletes an unused template and reports zero cleared links', async () => {
     const { service, tx } = makeService({});
     await expect(service.deleteTemplate('org', 't1')).resolves.toEqual({
       deleted: true,
       id: 't1',
+      clearedRosterDays: 0,
+      clearedEmployeePrefs: 0,
     });
     expect(tx.shiftTemplate.delete).toHaveBeenCalledWith({ where: { id: 't1' } });
   });
 
-  it('blocks delete when used in roster days or preferences', async () => {
+  it('force-deletes when used and reports cleared roster/pref counts', async () => {
     const { service, tx } = makeService({ rosterDays: 4, prefs: 1 });
-    await expect(service.deleteTemplate('org', 't1')).rejects.toThrow(
-      /4 roster days and 1 employee shift preference/,
-    );
-    expect(tx.shiftTemplate.delete).not.toHaveBeenCalled();
+    await expect(service.deleteTemplate('org', 't1')).resolves.toEqual({
+      deleted: true,
+      id: 't1',
+      clearedRosterDays: 4,
+      clearedEmployeePrefs: 1,
+    });
+    expect(tx.shiftTemplate.delete).toHaveBeenCalledWith({ where: { id: 't1' } });
   });
 
-  it('blocks deleting the last template', async () => {
+  it('allows deleting the last template (testing cleanup)', async () => {
     const { service, tx } = makeService({ total: 1 });
-    await expect(service.deleteTemplate('org', 't1')).rejects.toBeInstanceOf(
-      ConflictException,
-    );
-    expect(tx.shiftTemplate.delete).not.toHaveBeenCalled();
+    await expect(service.deleteTemplate('org', 't1')).resolves.toEqual({
+      deleted: true,
+      id: 't1',
+      clearedRosterDays: 0,
+      clearedEmployeePrefs: 0,
+    });
+    expect(tx.shiftTemplate.delete).toHaveBeenCalledWith({ where: { id: 't1' } });
   });
 
   it('404s for another org template', async () => {

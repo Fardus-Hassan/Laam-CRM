@@ -9,6 +9,8 @@ export type ConfirmOptions = {
   description: string;
   confirmLabel?: string;
   destructive?: boolean;
+  /** Require typing this text (e.g. "delete") before confirm is enabled. */
+  confirmText?: string;
 };
 
 type PendingConfirm = ConfirmOptions & {
@@ -37,6 +39,7 @@ export function useConfirmDialog() {
         description: options.description,
         confirmLabel: options.confirmLabel ?? 'Confirm',
         destructive: options.destructive ?? false,
+        confirmText: options.confirmText,
         resolve,
       });
     });
@@ -59,6 +62,7 @@ export function useConfirmDialog() {
       description={pending?.description ?? ''}
       confirmLabel={pending?.confirmLabel ?? 'Confirm'}
       destructive={pending?.destructive}
+      confirmText={pending?.confirmText}
       onConfirm={() => {
         close(true);
       }}
