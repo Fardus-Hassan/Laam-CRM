@@ -2593,7 +2593,9 @@ export class PayrollService {
       const absentDays =
         rows.filter((r) => r.status === 'absent').length +
         rows.filter((r) => r.halfDayAbsent).length * 0.5;
-      const lateCount = rows.filter((r) => r.isLate).length;
+      const lateCount = rows.filter(
+        (r) => r.isLate && !r.lateConsidered,
+      ).length;
       const earlyLeaveCount = rows.filter((r) => r.isEarlyLeave).length;
       const unpaidLeaveDays = unpaidMap.get(emp.id) ?? 0;
       const resolved = this.computeBreakdown(profile, allowanceTypes, salaryStructure);

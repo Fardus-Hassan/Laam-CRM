@@ -78,7 +78,7 @@ export function HrCorrectionQueueCard() {
     return () => controller.abort();
   }, []);
 
-  const href = '/dashboard/hr/attendance#correction-requests';
+  const href = '/dashboard/hr/corrections';
 
   return (
     <DashboardChartFrame
@@ -116,7 +116,7 @@ export function HrCorrectionQueueCard() {
         href={href}
         className="mt-3 block text-center text-xs font-medium text-primary hover:underline"
       >
-        Open attendance
+        Open corrections
       </PreviewSafeLink>
     </DashboardChartFrame>
   );

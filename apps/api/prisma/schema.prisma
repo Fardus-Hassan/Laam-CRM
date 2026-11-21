@@ -99,6 +99,7 @@ model Organization {
   attendanceLateSms        AttendanceLateSms[]
   attendancePolicy         AttendancePolicy?
   attendanceCorrectionRequests AttendanceCorrectionRequest[]
+  attendanceLateConsiderations AttendanceLateConsideration[]
   hrOrgOptions             HrOrgOption[]
   leaveTypes               LeaveType[]
   leaveBalances            LeaveBalance[]
@@ -2221,6 +2222,7 @@ model AttendanceEmployee {
   punches        AttendancePunch[]
   lateSms        AttendanceLateSms[]
   correctionRequests AttendanceCorrectionRequest[]
+  lateConsiderations AttendanceLateConsideration[]
   leaveBalances  LeaveBalance[]
   leaveRequests  LeaveRequest[]
   rosterAssignments RosterAssignment[]
@@ -2860,6 +2862,27 @@ model AttendanceCorrectionRequest {
   @@index([organizationId, status, createdAt])
   @@index([organizationId, employeeId, date])
   @@map("AttendanceCorrectionRequests")
+}
+
+/// Waive late salary cut for a day while keeping the real check-in time visible.
+model AttendanceLateConsideration {
+  id               String             @id @default(cuid())
+  organizationId   String
+  organization     Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employeeId       String
+  employee         AttendanceEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  /// YYYY-MM-DD (Asia/Dhaka work date)
+  date             String
+  /// Why management waived the late cut
+  remark           String
+  createdByUserId  String
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@unique([organizationId, employeeId, date])
+  @@index([organizationId, date])
+  @@index([organizationId, employeeId, date])
+  @@map("AttendanceLateConsiderations")
 }
 
 /// Org leave categories (Casual / Sick / Annual…).

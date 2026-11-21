@@ -726,6 +726,8 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     const department = filters?.department?.trim();
     const designation = filters?.designation?.trim();
     const crmAccess = filters?.crmAccess ?? 'all';
+    const joinedFrom = filters?.joinedFrom?.trim();
+    const joinedTo = filters?.joinedTo?.trim();
     const page = Math.max(1, filters?.page ?? 1);
     const pageSize = Math.min(200, Math.max(1, filters?.pageSize ?? 25));
     const sortBy = filters?.sortBy ?? 'name';
@@ -745,6 +747,14 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       ...(crmAccess === 'active' ? { user: { is: { status: 'active' } } } : {}),
       ...(crmAccess === 'suspended'
         ? { user: { is: { status: 'suspended' } } }
+        : {}),
+      ...(joinedFrom || joinedTo
+        ? {
+            joiningDate: {
+              ...(joinedFrom ? { gte: joinedFrom } : {}),
+              ...(joinedTo ? { lte: joinedTo } : {}),
+            },
+          }
         : {}),
       ...(q
         ? {
@@ -1404,9 +1414,23 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       deviceId?: string;
       devicePin?: string;
       manualOnly?: boolean;
+      /** Inclusive YYYY-MM-DD (Asia/Dhaka calendar day). */
+      from?: string;
+      to?: string;
     } = {},
   ): Promise<AttendancePunch[]> {
-    const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
+    const hasRange = Boolean(options.from && options.to);
+    const limit = Math.min(
+      Math.max(options.limit ?? (hasRange ? 500 : 50), 1),
+      hasRange ? 2000 : 200,
+    );
+    const punchedAt =
+      options.from && options.to
+        ? {
+            gte: new Date(`${options.from}T00:00:00.000+06:00`),
+            lte: new Date(`${options.to}T23:59:59.999+06:00`),
+          }
+        : undefined;
     const rows = await this.prisma.attendancePunch.findMany({
       where: {
         organizationId,
@@ -1414,6 +1438,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         ...(options.deviceId ? { deviceId: options.deviceId } : {}),
         ...(options.devicePin ? { devicePin: options.devicePin } : {}),
         ...(options.manualOnly ? { serialNumber: 'MANUAL' } : {}),
+        ...(punchedAt ? { punchedAt } : {}),
       },
       include: {
         device: { select: { name: true, locationName: true } },
@@ -2081,37 +2106,103 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
 
   async listCorrectionRequests(
     organizationId: string,
-    options: { status?: string } = {},
-  ): Promise<AttendanceCorrectionRequest[]> {
+    options: {
+      status?: string;
+      from: string;
+      to: string;
+      page?: number;
+      pageSize?: number;
+    },
+  ): Promise<{
+    items: AttendanceCorrectionRequest[];
+    total: number;
+    page: number;
+    pageSize: number;
+  }> {
+    const page = Math.max(1, options.page ?? 1);
+    const pageSize = Math.min(200, Math.max(1, options.pageSize ?? 25));
+    const skip = (page - 1) * pageSize;
     const status = options.status?.trim();
     const include = { employee: { select: { name: true, devicePin: true } } };
+    const dateFilter = { date: { gte: options.from, lte: options.to } };
+
     if (status) {
-      const rows = await this.prisma.attendanceCorrectionRequest.findMany({
-        where: { organizationId, status },
-        include,
-        orderBy: { createdAt: 'desc' },
-        take: 100,
-      });
-      return rows.map((row) => this.mapCorrectionRequest(row));
+      const where = { organizationId, status, ...dateFilter };
+      const [total, rows] = await Promise.all([
+        this.prisma.attendanceCorrectionRequest.count({ where }),
+        this.prisma.attendanceCorrectionRequest.findMany({
+          where,
+          include,
+          orderBy: { createdAt: 'desc' },
+          skip,
+          take: pageSize,
+        }),
+      ]);
+      return {
+        items: rows.map((row) => this.mapCorrectionRequest(row)),
+        total,
+        page,
+        pageSize,
+      };
     }
+
     // Pending first (needs action), then reviewed — newest first within each.
-    const [pending, reviewed] = await Promise.all([
-      this.prisma.attendanceCorrectionRequest.findMany({
-        where: { organizationId, status: 'pending' },
-        include,
-        orderBy: { createdAt: 'desc' },
-        take: 100,
-      }),
-      this.prisma.attendanceCorrectionRequest.findMany({
-        where: { organizationId, status: { not: 'pending' } },
-        include,
-        orderBy: { createdAt: 'desc' },
-        take: 100,
-      }),
+    const pendingWhere = {
+      organizationId,
+      status: 'pending' as const,
+      ...dateFilter,
+    };
+    const reviewedWhere = {
+      organizationId,
+      status: { not: 'pending' as const },
+      ...dateFilter,
+    };
+    const [pendingCount, reviewedCount] = await Promise.all([
+      this.prisma.attendanceCorrectionRequest.count({ where: pendingWhere }),
+      this.prisma.attendanceCorrectionRequest.count({ where: reviewedWhere }),
     ]);
-    return [...pending, ...reviewed]
-      .slice(0, Math.max(100, pending.length))
-      .map((row) => this.mapCorrectionRequest(row));
+    const total = pendingCount + reviewedCount;
+    const items: AttendanceCorrectionRequest[] = [];
+
+    if (skip < pendingCount) {
+      const pendingTake = Math.min(pageSize, pendingCount - skip);
+      const pendingRows =
+        await this.prisma.attendanceCorrectionRequest.findMany({
+          where: pendingWhere,
+          include,
+          orderBy: { createdAt: 'desc' },
+          skip,
+          take: pendingTake,
+        });
+      items.push(...pendingRows.map((row) => this.mapCorrectionRequest(row)));
+      const remaining = pageSize - items.length;
+      if (remaining > 0) {
+        const reviewedRows =
+          await this.prisma.attendanceCorrectionRequest.findMany({
+            where: reviewedWhere,
+            include,
+            orderBy: { createdAt: 'desc' },
+            skip: 0,
+            take: remaining,
+          });
+        items.push(
+          ...reviewedRows.map((row) => this.mapCorrectionRequest(row)),
+        );
+      }
+    } else {
+      const reviewedSkip = skip - pendingCount;
+      const reviewedRows =
+        await this.prisma.attendanceCorrectionRequest.findMany({
+          where: reviewedWhere,
+          include,
+          orderBy: { createdAt: 'desc' },
+          skip: reviewedSkip,
+          take: pageSize,
+        });
+      items.push(...reviewedRows.map((row) => this.mapCorrectionRequest(row)));
+    }
+
+    return { items, total, page, pageSize };
   }
 
   async reviewCorrectionRequest(
@@ -2219,6 +2310,182 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     return this.mapCorrectionRequest(row);
   }
 
+  private mapLateConsideration(row: {
+    id: string;
+    employeeId: string;
+    date: string;
+    remark: string;
+    createdByUserId: string;
+    createdAt: Date;
+    updatedAt: Date;
+    employee: {
+      name: string;
+      devicePin: string;
+      department: string | null;
+    };
+  }) {
+    return {
+      id: row.id,
+      employeeId: row.employeeId,
+      employeeName: row.employee.name,
+      devicePin: row.employee.devicePin,
+      department: row.employee.department,
+      date: row.date,
+      remark: row.remark,
+      createdByUserId: row.createdByUserId,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  async listLateConsiderations(
+    organizationId: string,
+    options: { from: string; to: string; employeeId?: string },
+  ) {
+    const from = options.from.trim();
+    const to = options.to.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      throw new BadRequestException('from/to must be YYYY-MM-DD');
+    }
+    if (from > to) throw new BadRequestException('from must be <= to');
+    const rows = await this.prisma.attendanceLateConsideration.findMany({
+      where: {
+        organizationId,
+        date: { gte: from, lte: to },
+        ...(options.employeeId ? { employeeId: options.employeeId } : {}),
+      },
+      include: {
+        employee: {
+          select: { name: true, devicePin: true, department: true },
+        },
+      },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+    });
+    return rows.map((row) => this.mapLateConsideration(row));
+  }
+
+  async createLateConsideration(
+    organizationId: string,
+    userId: string,
+    payload: { employeeId: string; date: string; remark: string },
+  ) {
+    const employeeId = payload.employeeId.trim();
+    const date = payload.date.trim();
+    const remark = payload.remark.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      throw new BadRequestException('date must be YYYY-MM-DD');
+    }
+    if (remark.length < 3) {
+      throw new BadRequestException('Add a short remark (why late was considered)');
+    }
+    const emp = await this.prisma.attendanceEmployee.findFirst({
+      where: { id: employeeId, organizationId },
+      select: { id: true },
+    });
+    if (!emp) throw new NotFoundException('Employee not found');
+
+    const daily = await this.listDaily(organizationId, {
+      from: date,
+      to: date,
+      employeeId,
+    });
+    const rows = Array.isArray(daily) ? daily : daily.items;
+    const day = rows[0];
+    if (!day?.isLate) {
+      throw new BadRequestException(
+        'That day is not marked late — only late days can be considered',
+      );
+    }
+    if (day.lateConsidered) {
+      throw new ConflictException('This late day is already considered');
+    }
+
+    try {
+      const row = await this.prisma.attendanceLateConsideration.create({
+        data: {
+          organizationId,
+          employeeId,
+          date,
+          remark,
+          createdByUserId: userId,
+        },
+        include: {
+          employee: {
+            select: { name: true, devicePin: true, department: true },
+          },
+        },
+      });
+      return this.mapLateConsideration(row);
+    } catch {
+      throw new ConflictException('This late day is already considered');
+    }
+  }
+
+  async revokeLateConsideration(organizationId: string, id: string) {
+    const existing = await this.prisma.attendanceLateConsideration.findFirst({
+      where: { id, organizationId },
+      select: { id: true },
+    });
+    if (!existing) throw new NotFoundException('Late consideration not found');
+    await this.prisma.attendanceLateConsideration.delete({ where: { id } });
+    return { deleted: true as const, id };
+  }
+
+  private async loadLateConsiderationMap(
+    organizationId: string,
+    from: string,
+    to: string,
+    employeeIds?: string[],
+  ): Promise<Map<string, { id: string; remark: string }>> {
+    const rows = await this.prisma.attendanceLateConsideration.findMany({
+      where: {
+        organizationId,
+        date: { gte: from, lte: to },
+        ...(employeeIds?.length ? { employeeId: { in: employeeIds } } : {}),
+      },
+      select: { id: true, employeeId: true, date: true, remark: true },
+    });
+    const map = new Map<string, { id: string; remark: string }>();
+    for (const row of rows) {
+      map.set(`${row.employeeId}:${row.date}`, {
+        id: row.id,
+        remark: row.remark,
+      });
+    }
+    return map;
+  }
+
+  private applyLateConsiderations(
+    rows: AttendanceDailyRow[],
+    map: Map<string, { id: string; remark: string }>,
+  ): AttendanceDailyRow[] {
+    if (!map.size) {
+      return rows.map((row) => ({
+        ...row,
+        lateConsidered: false,
+        lateConsiderationRemark: null,
+        lateConsiderationId: null,
+      }));
+    }
+    return rows.map((row) => {
+      const hit = map.get(`${row.employeeId}:${row.date}`);
+      if (!hit || !row.isLate) {
+        return {
+          ...row,
+          lateConsidered: false,
+          lateConsiderationRemark: null,
+          lateConsiderationId: null,
+        };
+      }
+      return {
+        ...row,
+        lateConsidered: true,
+        lateConsiderationRemark: hit.remark,
+        lateConsiderationId: hit.id,
+      };
+    });
+  }
+
   private mapPolicy(row: {
     workStartTime: string;
     workEndTime: string;
@@ -2287,10 +2554,12 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       employeeId?: string;
       teamId?: string;
       customRoleId?: string;
+      department?: string;
       q?: string;
       status?: string;
       page?: number;
       pageSize?: number;
+      sortBy?: 'date' | 'name' | 'employeeId';
       sortDir?: 'asc' | 'desc';
       /**
        * Today with no punch before shift start + grace shows as upcoming, not absent.
@@ -2323,6 +2592,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
 
     const teamId = options.teamId?.trim() || undefined;
     const customRoleId = options.customRoleId?.trim() || undefined;
+    const department = options.department?.trim() || undefined;
     const q = options.q?.trim();
     const statusFilter = options.status?.trim() || 'all';
     // Paginated shape only for table callers; summary/alerts/payroll keep arrays.
@@ -2337,6 +2607,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     const employeeWhere = {
       organizationId,
       ...(options.employeeId ? { id: options.employeeId } : {}),
+      ...(department ? { department } : {}),
       AND: [
         employedDuringRangeWhere(effectiveFrom, effectiveTo),
         // Search is applied before rows are computed so large orgs stay cheap.
@@ -2541,11 +2812,22 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    const considerationMap = await this.loadLateConsiderationMap(
+      organizationId,
+      effectiveFrom,
+      effectiveTo,
+      employees.map((e) => e.id),
+    );
+    const withConsiderations = this.applyLateConsiderations(
+      rows,
+      considerationMap,
+    );
+
     // Status (incl. derived late / early-leave) can only be matched on built rows.
     const filtered =
       statusFilter === 'all'
-        ? rows
-        : rows.filter((r) => {
+        ? withConsiderations
+        : withConsiderations.filter((r) => {
             if (statusFilter === 'late') return r.isLate;
             if (statusFilter === 'early_leave') return r.isEarlyLeave;
             if (statusFilter === 'absent') {
@@ -2555,25 +2837,71 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           });
     if (!paginate) return filtered;
 
-    const sortDir = options.sortDir === 'asc' ? 'asc' : 'desc';
+    const sortBy = options.sortBy === 'name' || options.sortBy === 'employeeId'
+      ? options.sortBy
+      : 'date';
+    const sortDir =
+      options.sortDir === 'asc' || options.sortDir === 'desc'
+        ? options.sortDir
+        : sortBy === 'date'
+          ? 'desc'
+          : 'asc';
+    const nameSign = sortDir === 'desc' ? -1 : 1;
     const employeeById = new Map(employees.map((emp) => [emp.id, emp]));
     const sorted = filtered.slice().sort((a, b) => {
-      const dateCmp = a.date.localeCompare(b.date);
-      if (dateCmp !== 0) return sortDir === 'asc' ? dateCmp : -dateCmp;
       const empA = employeeById.get(a.employeeId);
       const empB = employeeById.get(b.employeeId);
-      return compareEmployeeIds(
-        {
-          employeeCode: empA?.employeeCode ?? null,
-          devicePin: a.devicePin,
-          name: a.employeeName,
-        },
-        {
-          employeeCode: empB?.employeeCode ?? null,
-          devicePin: b.devicePin,
-          name: b.employeeName,
-        },
-      );
+      const byId = () =>
+        compareEmployeeIds(
+          {
+            employeeCode: empA?.employeeCode ?? null,
+            devicePin: a.devicePin,
+            name: a.employeeName,
+          },
+          {
+            employeeCode: empB?.employeeCode ?? null,
+            devicePin: b.devicePin,
+            name: b.employeeName,
+          },
+          sortDir,
+        );
+      const byName = () =>
+        nameSign *
+          (a.employeeName.localeCompare(b.employeeName, undefined, {
+            sensitivity: 'base',
+            numeric: true,
+          }) ||
+            a.devicePin.localeCompare(b.devicePin, undefined, {
+              numeric: true,
+            }));
+      const byDate = () => {
+        const dateCmp = a.date.localeCompare(b.date);
+        return sortDir === 'asc' ? dateCmp : -dateCmp;
+      };
+
+      if (sortBy === 'name') {
+        const n = byName();
+        return n !== 0 ? n : byDate();
+      }
+      if (sortBy === 'employeeId') {
+        const idCmp = byId();
+        return idCmp !== 0 ? idCmp : byDate();
+      }
+      const d = byDate();
+      return d !== 0
+        ? d
+        : compareEmployeeIds(
+            {
+              employeeCode: empA?.employeeCode ?? null,
+              devicePin: a.devicePin,
+              name: a.employeeName,
+            },
+            {
+              employeeCode: empB?.employeeCode ?? null,
+              devicePin: b.devicePin,
+              name: b.employeeName,
+            },
+          );
     });
 
     // Already paged at the employee query — one day ⇒ one row per employee.
@@ -2603,6 +2931,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       employeeId?: string;
       teamId?: string;
       customRoleId?: string;
+      department?: string;
     },
   ): Promise<AttendancePeriodSummary> {
     const from = options.from.trim();

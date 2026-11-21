@@ -21,3 +21,9 @@ export {
   parseCrmPageSizeInput,
 } from '@/components/data-table/page-size-options';
 export * from '@/components/data-table/cells';
+export {
+  ReportColumnsMenu,
+  buildVisibleExport,
+  type ReportColumnChoice,
+  type ExportColumnDef,
+} from '@/components/data-table/report-columns-menu';

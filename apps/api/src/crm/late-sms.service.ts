@@ -209,7 +209,7 @@ export class LateSmsService implements OnModuleInit, OnModuleDestroy {
     });
     const rows = Array.isArray(raw) ? raw : raw.items;
     const dayRow = rows.find((row) => row.date === workDate);
-    if (!dayRow?.isLate) {
+    if (!dayRow?.isLate || dayRow.lateConsidered) {
       if (existing && existing.status !== 'skipped') {
         await this.prisma.attendanceLateSms.update({
           where: { id: existing.id },
@@ -235,7 +235,9 @@ export class LateSmsService implements OnModuleInit, OnModuleDestroy {
     // No row yet, so a phone added later the same day can still be texted.
     if (!employee || !localMobile) return;
 
-    const lateCount = rows.filter((row) => row.isLate).length;
+    const lateCount = rows.filter(
+      (row) => row.isLate && !row.lateConsidered,
+    ).length;
     const cut = await this.payroll.lateSalaryCut(
       organizationId,
       employeeId,

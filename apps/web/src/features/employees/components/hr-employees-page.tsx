@@ -11,14 +11,18 @@ import type {
   TenantUser,
 } from '@laam/types';
 import { Plus, RefreshCw, UserMinus, UsersRound } from 'lucide-react';
+import type { DateRange } from 'react-day-picker';
 import { toast } from 'sonner';
 
 import { Can } from '@/components/auth/can';
 import {
+  buildVisibleExport,
   clampCrmPageSize,
   CRM_PAGE_SIZE_OPTIONS,
+  ReportColumnsMenu,
   type CrmSortState,
 } from '@/components/data-table';
+import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import { ExportMenu } from '@/components/export-menu';
 import { FormField } from '@/components/form/form-field';
 import { FormSelect } from '@/components/form/form-select';
@@ -29,9 +33,12 @@ import { Input } from '@/components/ui/input';
 import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { EmployeeDataTable } from '@/features/employees/components/employee-data-table';
+import {
+  EMPLOYEE_COLUMN_CHOICES,
+  EMPLOYEE_EXPORT_COLUMNS,
+} from '@/features/employees/components/employee-table-columns';
 import { EmployeeFormDialog } from '@/features/employees/components/employee-form-dialog';
 import { HrOrgOptionsDialog } from '@/features/employees/components/hr-org-options-panel';
-import { formatJobDuration } from '@/features/employees/lib/job-duration';
 import { LeaveEmptyState } from '@/features/leave/components/leave-ui';
 import {
   ORDER_CARD_CLASS,
@@ -42,6 +49,10 @@ import {
 import { rbacApi } from '@/features/rbac/api/rbac-api';
 import { HrProfileRequestsCard } from '@/features/self-service/components/hr-profile-requests-card';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
+import { usePersistedHiddenColumns } from '@/hooks/use-persisted-hidden-columns';
+import { rangeFromISO, toISODateRange } from '@/lib/date-range';
+import { downloadTable, type TableExportFormat } from '@/lib/export-csv';
+import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 
@@ -102,6 +113,22 @@ export function HrEmployeesPage() {
   const [designation, setDesignation] = React.useState(
     queryParam(searchParams, 'designation', 'all'),
   );
+  const [joinedFrom, setJoinedFrom] = React.useState(
+    queryParam(searchParams, 'joinedFrom'),
+  );
+  const [joinedTo, setJoinedTo] = React.useState(
+    queryParam(searchParams, 'joinedTo'),
+  );
+  const [hiddenColumns, setHiddenColumns] = usePersistedHiddenColumns(
+    'hr.employees.hiddenColumns',
+    ['email', 'manager'],
+  );
+  const employeesBrand = useReportBrand('Employees');
+  const joinedRange = React.useMemo(
+    () =>
+      joinedFrom && joinedTo ? rangeFromISO(joinedFrom, joinedTo) : undefined,
+    [joinedFrom, joinedTo],
+  );
   const [page, setPage] = React.useState(Number(queryParam(searchParams, 'page', '1')) || 1);
   const [pageSize, setPageSize] = React.useState(
     clampCrmPageSize(Number(queryParam(searchParams, 'pageSize', '25')) || 25),
@@ -129,7 +156,7 @@ export function HrEmployeesPage() {
     }
     setPage(1);
     setSelectedIds(new Set());
-  }, [debouncedQuery, status, crmAccess, department, designation]);
+  }, [debouncedQuery, status, crmAccess, department, designation, joinedFrom, joinedTo]);
 
   usePersistQuery(
     [
@@ -138,6 +165,8 @@ export function HrEmployeesPage() {
       { key: 'crm', value: crmAccess, omit: 'all' },
       { key: 'department', value: department, omit: 'all' },
       { key: 'designation', value: designation, omit: 'all' },
+      { key: 'joinedFrom', value: joinedFrom },
+      { key: 'joinedTo', value: joinedTo },
       { key: 'page', value: String(page), omit: '1' },
       { key: 'pageSize', value: String(pageSize), omit: '25' },
       { key: 'sort', value: sort?.id ?? 'employeeId', omit: 'employeeId' },
@@ -150,6 +179,8 @@ export function HrEmployeesPage() {
       setCrmAccess((next.crm || 'all') as CrmAccessFilter);
       setDepartment(next.department || 'all');
       setDesignation(next.designation || 'all');
+      setJoinedFrom(next.joinedFrom || '');
+      setJoinedTo(next.joinedTo || '');
       setPage(Number(next.page) || 1);
       setPageSize(clampCrmPageSize(Number(next.pageSize) || 25));
       setSort({
@@ -178,6 +209,8 @@ export function HrEmployeesPage() {
           crmAccess: crmAccess === 'all' ? undefined : crmAccess,
           department: department === 'all' ? undefined : department,
           designation: designation === 'all' ? undefined : designation,
+          joinedFrom: joinedFrom || undefined,
+          joinedTo: joinedTo || undefined,
           page,
           pageSize,
           sortBy: toApiSortBy(sort),
@@ -207,6 +240,8 @@ export function HrEmployeesPage() {
     crmAccess,
     department,
     designation,
+    joinedFrom,
+    joinedTo,
     page,
     pageSize,
     sort,
@@ -366,26 +401,93 @@ export function HrEmployeesPage() {
     }
   }
 
-  const exportRows = employees.map((row) => [
-    row.name,
-    row.employeeCode ?? '',
-    row.devicePin,
-    row.email ?? '',
-    row.phone ?? '',
-    row.designation ?? '',
-    row.department ?? '',
-    row.joiningDate ?? '',
-    formatJobDuration(row.joiningDate),
-    row.managerName ?? '',
-    row.isActive ? 'active' : 'inactive',
-    row.userId
-      ? row.userStatus === 'invited'
-        ? 'crm_invited'
-        : row.userStatus === 'suspended'
-          ? 'crm_suspended'
-          : 'crm_active'
-      : 'hr_only',
-  ]);
+  const listFilters = React.useMemo(
+    () => ({
+      q: debouncedQuery || undefined,
+      status,
+      crmAccess: crmAccess === 'all' ? undefined : crmAccess,
+      department: department === 'all' ? undefined : department,
+      designation: designation === 'all' ? undefined : designation,
+      joinedFrom: joinedFrom || undefined,
+      joinedTo: joinedTo || undefined,
+      sortBy: toApiSortBy(sort),
+      sortDir: (sort?.desc ? 'desc' : 'asc') as 'asc' | 'desc',
+    }),
+    [
+      debouncedQuery,
+      status,
+      crmAccess,
+      department,
+      designation,
+      joinedFrom,
+      joinedTo,
+      sort,
+    ],
+  );
+
+  async function handleExport(
+    format: TableExportFormat,
+    brand = employeesBrand,
+  ) {
+    const toastId = toast.loading('Preparing employees export…');
+    try {
+      const items: AttendanceEmployee[] = [];
+      let p = 1;
+      let total = Number.POSITIVE_INFINITY;
+      while (items.length < total) {
+        const paged = await attendanceApi.listEmployeesPaged({
+          ...listFilters,
+          page: p,
+          pageSize: 200,
+        });
+        total = paged.total;
+        items.push(...paged.items);
+        if (!paged.items.length) break;
+        p += 1;
+        if (p > 250) break;
+      }
+      if (!items.length) {
+        toast.error('Nothing to export for current filters', { id: toastId });
+        return;
+      }
+      const truncated = items.length < total;
+      const bundle = buildVisibleExport(
+        EMPLOYEE_EXPORT_COLUMNS,
+        hiddenColumns,
+        items,
+      );
+      downloadTable(
+        'employees',
+        bundle.headers,
+        bundle.rows,
+        format,
+        brand,
+      );
+      toast.success(
+        truncated
+          ? `Exported ${items.length} of ${total} (narrow filters if needed)`
+          : format === 'pdf'
+            ? `PDF ready · ${items.length} row(s)`
+            : `${format.toUpperCase()} · ${items.length} row(s)`,
+        { id: toastId },
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Export failed', {
+        id: toastId,
+      });
+    }
+  }
+
+  function applyJoinedRange(next: DateRange | undefined) {
+    const iso = toISODateRange(next);
+    if (!iso) {
+      setJoinedFrom('');
+      setJoinedTo('');
+      return;
+    }
+    setJoinedFrom(iso.from);
+    setJoinedTo(iso.to);
+  }
 
   return (
     <PageShell
@@ -398,25 +500,23 @@ export function HrEmployeesPage() {
             Primary place to hire. Invite CRM login from the profile, or manage roles later under Users.
           </p>
           <div className="flex flex-wrap items-center gap-2">
+            <ReportColumnsMenu
+              columns={[...EMPLOYEE_COLUMN_CHOICES]}
+              hidden={hiddenColumns}
+              onHiddenChange={setHiddenColumns}
+            />
             <ExportMenu
               filename="employees"
               title="Employees"
-              headers={[
-                'Name',
-                'Code',
-                'PIN',
-                'Email',
-                'Phone',
-                'Designation',
-                'Department',
-                'Joined',
-                'Tenure',
-                'Manager',
-                'Status',
-                'CRM access',
-              ]}
-              rows={exportRows}
-              disabled={loading || employees.length === 0}
+              headers={[]}
+              rows={[[]]}
+              disabled={loading || listTotal === 0}
+              disabledHint={
+                loading
+                  ? 'Loading…'
+                  : 'No employees match the current filters'
+              }
+              onExport={(format, brand) => void handleExport(format, brand)}
             />
             <Button
               variant="outline"
@@ -478,6 +578,16 @@ export function HrEmployeesPage() {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Name, email, phone, PIN…"
+              />
+            </FormField>
+            <FormField label="Joined (range)" className="sm:col-span-2">
+              <DateRangePicker
+                value={joinedRange}
+                onChange={applyJoinedRange}
+                allowAllTime
+                disableFuture
+                placeholder="Any joining date"
+                align="start"
               />
             </FormField>
             <FormField label="Status">
@@ -635,6 +745,7 @@ export function HrEmployeesPage() {
                   setSort(next);
                   setPage(1);
                 }}
+                hiddenColumns={hiddenColumns}
                 canManage={canManage}
                 busy={busy}
                 onView={openView}

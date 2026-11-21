@@ -2,33 +2,74 @@
 
 import * as React from 'react';
 import type { AttendancePunch } from '@laam/types';
+import type { DateRange } from 'react-day-picker';
 import { Pencil, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Can } from '@/components/auth/can';
 import {
+  buildVisibleExport,
   CrmDataTable,
+  ReportColumnsMenu,
   useClientPagedRows,
   type CrmColumnDef,
+  type ExportColumnDef,
 } from '@/components/data-table';
+import { DateRangePicker } from '@/components/date-range/date-range-picker';
+import { ExportMenu } from '@/components/export-menu';
+import { FormField } from '@/components/form/form-field';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { formatAttendanceDateTime } from '@/features/attendance/components/attendance-shared';
+import {
+  currentYearMonth,
+  formatAttendanceDateTime,
+  monthRange,
+} from '@/features/attendance/components/attendance-shared';
+import { EmployeeNameLink } from '@/features/employees/components/employee-name-link';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
 import {
   ORDER_CARD_CLASS,
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
+import { usePersistedHiddenColumns } from '@/hooks/use-persisted-hidden-columns';
+import { rangeFromISO, toISODateRange } from '@/lib/date-range';
 import { cn } from '@/lib/utils';
 
-function buildManualPunchColumns(actions: {
+const PUNCH_EXPORT_COLUMNS: ExportColumnDef<AttendancePunch>[] = [
+  {
+    id: 'when',
+    label: 'When',
+    locked: true,
+    value: (r) => formatAttendanceDateTime(r.punchedAt),
+  },
+  {
+    id: 'employee',
+    label: 'Employee',
+    locked: true,
+    value: (r) => r.employeeName ?? '',
+  },
+  { id: 'pin', label: 'PIN', value: (r) => r.devicePin },
+  {
+    id: 'source',
+    label: 'Source',
+    value: (r) => (r.serialNumber === 'MANUAL' ? 'Manual' : r.serialNumber),
+  },
+  {
+    id: 'device',
+    label: 'Device',
+    value: (r) => r.deviceName ?? '',
+  },
+];
+
+function buildManualPunchColumns(opts: {
   deletingId: string | null;
+  hidden: Set<string>;
   onEdit: (punch: AttendancePunch) => void;
   onDelete: (id: string) => void;
 }): CrmColumnDef<AttendancePunch>[] {
-  return [
+  const cols: CrmColumnDef<AttendancePunch>[] = [
     {
       id: 'when',
       accessorKey: 'punchedAt',
@@ -40,6 +81,7 @@ function buildManualPunchColumns(actions: {
       id: 'pin',
       accessorKey: 'devicePin',
       header: 'PIN',
+      enableSorting: true,
       meta: { priority: 'primary', label: 'PIN' },
       cell: ({ row }) => (
         <span className="font-mono">{row.original.devicePin}</span>
@@ -49,8 +91,17 @@ function buildManualPunchColumns(actions: {
       id: 'employee',
       accessorKey: 'employeeName',
       header: 'Employee',
+      enableSorting: true,
       meta: { priority: 'primary', label: 'Employee' },
-      cell: ({ row }) => row.original.employeeName ?? '—',
+      cell: ({ row }) =>
+        row.original.employeeId && row.original.employeeName ? (
+          <EmployeeNameLink
+            employeeId={row.original.employeeId}
+            name={row.original.employeeName}
+          />
+        ) : (
+          (row.original.employeeName ?? '—')
+        ),
     },
     {
       id: 'source',
@@ -61,6 +112,12 @@ function buildManualPunchColumns(actions: {
           Manual
         </Badge>
       ),
+    },
+    {
+      id: 'device',
+      header: 'Device',
+      meta: { priority: 'hidden-mobile', label: 'Device' },
+      cell: ({ row }) => row.original.deviceName ?? '—',
     },
     {
       id: 'actions',
@@ -75,7 +132,7 @@ function buildManualPunchColumns(actions: {
               type="button"
               size="sm"
               variant="ghost"
-              onClick={() => actions.onEdit(row.original)}
+              onClick={() => opts.onEdit(row.original)}
               aria-label="Edit manual punch"
             >
               <Pencil className="size-3.5" />
@@ -84,8 +141,8 @@ function buildManualPunchColumns(actions: {
               type="button"
               size="sm"
               variant="ghost"
-              disabled={actions.deletingId === row.original.id}
-              onClick={() => void actions.onDelete(row.original.id)}
+              disabled={opts.deletingId === row.original.id}
+              onClick={() => void opts.onDelete(row.original.id)}
               aria-label="Undo manual punch"
             >
               <Trash2 className="size-3.5" />
@@ -95,22 +152,80 @@ function buildManualPunchColumns(actions: {
       ),
     },
   ];
+  return cols.filter((col) => !col.id || !opts.hidden.has(col.id));
 }
 
-/** Recent MANUAL punches with undo (soft-delete) for HR. */
+/** MANUAL punches with date range, column toggles, and PDF/CSV export. */
 export function HrManualPunchesCard({
-  punches,
+  punches: punchesProp,
   deletingId,
   onEdit,
   onDelete,
   className,
+  /** When true, card loads punches itself for the selected range. */
+  selfFetch = false,
+  refreshKey,
 }: {
-  punches: AttendancePunch[];
+  punches?: AttendancePunch[];
   deletingId: string | null;
   onEdit: (punch: AttendancePunch) => void;
   onDelete: (id: string) => void | Promise<void>;
   className?: string;
+  selfFetch?: boolean;
+  /** Bump after add/edit/undo so self-fetch refreshes. */
+  refreshKey?: number | string;
 }) {
+  const defaults = React.useMemo(() => monthRange(currentYearMonth()), []);
+  const [from, setFrom] = React.useState(defaults.from);
+  const [to, setTo] = React.useState(defaults.to);
+  const [fetched, setFetched] = React.useState<AttendancePunch[]>([]);
+  const [loading, setLoading] = React.useState(selfFetch);
+  const [hiddenColumns, setHiddenColumns] = usePersistedHiddenColumns(
+    'hr.manualPunches.hiddenColumns',
+    ['device'],
+  );
+
+  const dateRange = React.useMemo(() => rangeFromISO(from, to), [from, to]);
+
+  function applyRange(next: DateRange | undefined) {
+    const iso = toISODateRange(next);
+    if (!iso) return;
+    setFrom(iso.from);
+    setTo(iso.to);
+  }
+
+  React.useEffect(() => {
+    if (!selfFetch) return;
+    let cancelled = false;
+    void (async () => {
+      setLoading(true);
+      try {
+        const rows = await attendanceApi.listPunches({
+          manualOnly: true,
+          from,
+          to,
+          limit: 2000,
+        });
+        if (!cancelled) setFetched(rows);
+      } catch (error) {
+        if (!cancelled) {
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : 'Failed to load manual punches',
+          );
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selfFetch, from, to, refreshKey]);
+
+  const punches = selfFetch ? fetched : (punchesProp ?? []);
+
   const {
     page,
     pageSize,
@@ -123,39 +238,92 @@ export function HrManualPunchesCard({
   } = useClientPagedRows(punches, {
     initialPageSize: 5,
     pageSizeOptions: [5, 10, 25],
+    resetKey: `${from}|${to}|${punches.length}`,
   });
 
   const columns = React.useMemo(
     () =>
       buildManualPunchColumns({
         deletingId,
+        hidden: hiddenColumns,
         onEdit,
         onDelete: (id) => void onDelete(id),
       }),
-    [deletingId, onDelete, onEdit],
+    [deletingId, hiddenColumns, onDelete, onEdit],
+  );
+
+  const exportBundle = React.useMemo(
+    () => buildVisibleExport(PUNCH_EXPORT_COLUMNS, hiddenColumns, punches),
+    [hiddenColumns, punches],
+  );
+
+  const columnChoices = React.useMemo(
+    () =>
+      PUNCH_EXPORT_COLUMNS.map((c) => ({
+        id: c.id,
+        label: c.label,
+        locked: c.locked,
+      })),
+    [],
   );
 
   return (
-    <Card className={cn(ORDER_CARD_CLASS, 'flex min-h-0 min-w-0 flex-col', className)}>
-      <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-        <CardTitle className="text-sm">Recent manual punches</CardTitle>
+    <Card
+      className={cn(ORDER_CARD_CLASS, 'flex min-h-0 min-w-0 flex-col', className)}
+    >
+      <CardHeader
+        className={cn(
+          ORDER_SECTION_HEADER_CLASS,
+          'flex-row flex-wrap items-center justify-between gap-2',
+        )}
+      >
+        <CardTitle className="text-sm">Manual punches</CardTitle>
+        <div className="flex flex-wrap items-center gap-2">
+          <ReportColumnsMenu
+            columns={columnChoices}
+            hidden={hiddenColumns}
+            onHiddenChange={setHiddenColumns}
+          />
+          <ExportMenu
+            filename={`manual-punches-${from}_${to}`}
+            title="Manual punches"
+            subtitle={`${from} → ${to}`}
+            disabled={!punches.length}
+            headers={exportBundle.headers}
+            rows={exportBundle.rows}
+          />
+        </div>
       </CardHeader>
       <CardContent
         className={cn(ORDER_SECTION_BODY_CLASS, 'flex min-h-0 flex-1 flex-col')}
       >
-        <p className="mb-2 text-xs text-muted-foreground">
-          Undo a wrong correction here. Device punches are never removed.
-        </p>
+        <div className="mb-2 flex flex-wrap items-end gap-2">
+          <FormField label="Date range" className="w-auto min-w-[200px]">
+            <DateRangePicker
+              value={dateRange}
+              onChange={applyRange}
+              allowAllTime={false}
+              disableFuture
+              placeholder="Select range"
+              align="start"
+            />
+          </FormField>
+          <p className="pb-2 text-xs text-muted-foreground">
+            Undo a wrong correction here. Device punches are never removed.
+            {loading ? ' · Loading…' : ` · ${punches.length} row(s)`}
+          </p>
+        </div>
         <CrmDataTable
           columns={columns}
           data={pageRows}
           getRowId={(row) => row.id}
-          emptyMessage="No manual punches yet. Use Add punch or approve a correction request."
+          emptyMessage="No manual punches in this range."
           minTableWidth={420}
           density="compact"
           entityLabel="punches"
           enableRowSelection={false}
           showToolbar={false}
+          isLoading={loading}
           page={page}
           pageSize={pageSize}
           total={total}

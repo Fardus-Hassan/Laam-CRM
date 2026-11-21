@@ -8,7 +8,6 @@ import type {
   AttendanceTodayAlerts,
 } from '@laam/types';
 import {
-  ArrowUpDown,
   CalendarDays,
   CheckCircle2,
   ChevronLeft,
@@ -19,12 +18,16 @@ import {
   UserX,
   Umbrella,
 } from 'lucide-react';
+import { EmployeeNameLink } from '@/features/employees/components/employee-name-link';
 
 import {
+  buildVisibleExport,
   clampCrmPageSize,
   CrmDataTable,
   CrmDataTablePagination,
+  ReportColumnsMenu,
   type CrmColumnDef,
+  type ExportColumnDef,
   useClientPagedRows,
 } from '@/components/data-table';
 import { CRM_PAGE_SIZE_OPTIONS } from '@/components/data-table/page-size-options';
@@ -33,6 +36,7 @@ import { ExportMenu } from '@/components/export-menu';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { usePersistedHiddenColumns } from '@/hooks/use-persisted-hidden-columns';
 import { FormField } from '@/components/form/form-field';
 import { FormInput } from '@/components/form/form-input';
 import { FormSelect } from '@/components/form/form-select';
@@ -163,6 +167,17 @@ function formatMinutes(mins: number) {
 }
 
 function statusBadge(row: AttendanceDailyRow) {
+  if (row.status === 'present' && row.isLate && row.lateConsidered) {
+    return (
+      <Badge
+        variant="secondary"
+        className="bg-sky-500/15 text-[10px] text-sky-800 dark:text-sky-300"
+        title={row.lateConsiderationRemark ?? 'Late considered — no salary cut'}
+      >
+        Late · considered
+      </Badge>
+    );
+  }
   if (row.status === 'present' && row.isLate) {
     return (
       <Badge
@@ -339,49 +354,83 @@ export function filterAttendanceRows(
   });
 }
 
-export const ATTENDANCE_EXPORT_HEADERS = [
-  'Date',
-  'Employee',
-  'PIN',
-  'Status',
-  'Schedule',
-  'Check-in',
-  'Check-out',
-  'Worked (min)',
-  'Late (min)',
-  'Early (min)',
-] as const;
+export const ATTENDANCE_EXPORT_COLUMNS: ExportColumnDef<AttendanceDailyRow>[] =
+  [
+    { id: 'date', label: 'Date', locked: true, value: (row) => row.date },
+    {
+      id: 'employee',
+      label: 'Employee',
+      locked: true,
+      value: (row) => row.employeeName,
+    },
+    { id: 'pin', label: 'PIN', value: (row) => row.devicePin },
+    {
+      id: 'status',
+      label: 'Status',
+      locked: true,
+      value: (row) =>
+        row.isLate
+          ? 'late'
+          : row.isEarlyLeave && row.status === 'present'
+            ? 'early_leave'
+            : row.displayStatus || row.status,
+    },
+    {
+      id: 'schedule',
+      label: 'Schedule',
+      value: (row) => formatScheduleLabel(row.scheduleLabel),
+    },
+    {
+      id: 'checkIn',
+      label: 'Check-in',
+      value: (row) => (row.checkInAt ? formatClock(row.checkInAt) : ''),
+    },
+    {
+      id: 'checkOut',
+      label: 'Check-out',
+      value: (row) => (row.checkOutAt ? formatClock(row.checkOutAt) : ''),
+    },
+    {
+      id: 'worked',
+      label: 'Worked (min)',
+      value: (row) => row.workedMinutes,
+    },
+    { id: 'late', label: 'Late (min)', value: (row) => row.lateMinutes },
+    {
+      id: 'early',
+      label: 'Early (min)',
+      value: (row) => row.earlyLeaveMinutes,
+    },
+  ];
 
-export function mapAttendanceExportRows(rows: AttendanceDailyRow[]) {
-  return rows.map((row) => [
-    row.date,
-    row.employeeName,
-    row.devicePin,
-    row.isLate
-      ? 'late'
-      : row.isEarlyLeave && row.status === 'present'
-        ? 'early_leave'
-        : row.displayStatus || row.status,
-    formatScheduleLabel(row.scheduleLabel),
-    row.checkInAt ? formatClock(row.checkInAt) : '',
-    row.checkOutAt ? formatClock(row.checkOutAt) : '',
-    row.workedMinutes,
-    row.lateMinutes,
-    row.earlyLeaveMinutes,
-  ]);
+/** @deprecated Prefer ATTENDANCE_EXPORT_COLUMNS + buildVisibleExport */
+export const ATTENDANCE_EXPORT_HEADERS = ATTENDANCE_EXPORT_COLUMNS.map(
+  (c) => c.label,
+);
+
+export function mapAttendanceExportRows(
+  rows: AttendanceDailyRow[],
+  hiddenColumns?: Set<string>,
+) {
+  return buildVisibleExport(
+    ATTENDANCE_EXPORT_COLUMNS,
+    hiddenColumns ?? new Set(),
+    rows,
+  ).rows;
 }
 
 export function exportAttendanceRows(
   rows: AttendanceDailyRow[],
   filename: string,
   brand?: ReportBrand,
+  hiddenColumns?: Set<string>,
 ) {
-  downloadCsvAndExcel(
-    filename,
-    [...ATTENDANCE_EXPORT_HEADERS],
-    mapAttendanceExportRows(rows),
-    brand,
+  const bundle = buildVisibleExport(
+    ATTENDANCE_EXPORT_COLUMNS,
+    hiddenColumns ?? new Set(),
+    rows,
   );
+  downloadCsvAndExcel(filename, bundle.headers, bundle.rows, brand);
 }
 
 export function exportAttendanceTable(
@@ -389,14 +438,14 @@ export function exportAttendanceTable(
   filename: string,
   format: TableExportFormat,
   brand?: ReportBrand,
+  hiddenColumns?: Set<string>,
 ) {
-  downloadTable(
-    filename,
-    [...ATTENDANCE_EXPORT_HEADERS],
-    mapAttendanceExportRows(rows),
-    format,
-    brand,
+  const bundle = buildVisibleExport(
+    ATTENDANCE_EXPORT_COLUMNS,
+    hiddenColumns ?? new Set(),
+    rows,
   );
+  downloadTable(filename, bundle.headers, bundle.rows, format, brand);
 }
 
 export function AttendanceSummaryCards({
@@ -613,11 +662,46 @@ type AttendanceDailyTableBaseProps = {
   showSearch?: boolean;
   enableExport?: boolean;
   isLoading?: boolean;
+  /** Extra controls rendered at the start of the toolbar (e.g. department). */
+  toolbarStart?: React.ReactNode;
 };
 
 type AttendanceDailyTableClientProps = AttendanceDailyTableBaseProps & {
   mode?: 'client';
 };
+
+export type AttendanceListSortBy = 'date' | 'name' | 'employeeId';
+
+const ATTENDANCE_SORT_OPTIONS: Array<{
+  value: string;
+  label: string;
+  sortBy: AttendanceListSortBy;
+  sortDir: 'asc' | 'desc';
+}> = [
+  { value: 'date:desc', label: 'Date · newest', sortBy: 'date', sortDir: 'desc' },
+  { value: 'date:asc', label: 'Date · oldest', sortBy: 'date', sortDir: 'asc' },
+  { value: 'name:asc', label: 'Name · A–Z', sortBy: 'name', sortDir: 'asc' },
+  { value: 'name:desc', label: 'Name · Z–A', sortBy: 'name', sortDir: 'desc' },
+  {
+    value: 'employeeId:asc',
+    label: 'ID · A–Z',
+    sortBy: 'employeeId',
+    sortDir: 'asc',
+  },
+  {
+    value: 'employeeId:desc',
+    label: 'ID · Z–A',
+    sortBy: 'employeeId',
+    sortDir: 'desc',
+  },
+];
+
+function attendanceSortValue(
+  sortBy: AttendanceListSortBy,
+  sortDir: 'asc' | 'desc',
+) {
+  return `${sortBy}:${sortDir}`;
+}
 
 type AttendanceDailyTableServerProps = AttendanceDailyTableBaseProps & {
   mode: 'server';
@@ -626,12 +710,22 @@ type AttendanceDailyTableServerProps = AttendanceDailyTableBaseProps & {
   pageSize: number;
   search: string;
   status: AttendanceStatusFilter;
+  sortBy?: AttendanceListSortBy;
   sortDir: 'asc' | 'desc';
   onSearchChange: (value: string) => void;
   onStatusChange: (status: AttendanceStatusFilter) => void;
   onPageChange: (page: number) => void;
   onPageSizeChange: (pageSize: number) => void;
+  onSortByChange?: (sortBy: AttendanceListSortBy) => void;
   onSortDirChange: (sortDir: 'asc' | 'desc') => void;
+  /** Full-range export (respects current column visibility). */
+  onExport?: (
+    format: import('@/lib/export-csv').TableExportFormat,
+    brand: import('@/lib/export-csv').ReportBrand,
+    hiddenColumns: Set<string>,
+  ) => void | Promise<void>;
+  exportFilename?: string;
+  exportSubtitle?: string;
 };
 
 export function AttendanceDailyTable(
@@ -645,17 +739,26 @@ export function AttendanceDailyTable(
     showSearch = true,
     enableExport = true,
     isLoading = false,
+    toolbarStart,
   } = props;
   const isServer = props.mode === 'server';
 
+  const [clientSortBy, setClientSortBy] =
+    React.useState<AttendanceListSortBy>('date');
   const [clientSortDir, setClientSortDir] = React.useState<'desc' | 'asc'>(
     'desc',
   );
   const [clientStatus, setClientStatus] =
     React.useState<AttendanceStatusFilter>('');
   const [clientSearch, setClientSearch] = React.useState('');
+  const [hiddenColumns, setHiddenColumns] = usePersistedHiddenColumns(
+    showEmployee
+      ? 'hr.attendance.dailyLog.hiddenColumns'
+      : 'hr.attendance.dailyLog.personal.hiddenColumns',
+  );
   const today = todayInTimeZone(timezone);
 
+  const sortBy = isServer ? (props.sortBy ?? 'date') : clientSortBy;
   const sortDir = isServer ? props.sortDir : clientSortDir;
   const status = isServer ? props.status : clientStatus;
   const search = isServer ? props.search : clientSearch;
@@ -670,14 +773,25 @@ export function AttendanceDailyTable(
       })
         .slice()
         .sort((a, b) => {
-          const dateCmp = a.date.localeCompare(b.date);
-          if (dateCmp !== 0) return sortDir === 'asc' ? dateCmp : -dateCmp;
-          return a.employeeName.localeCompare(b.employeeName, undefined, {
+          const nameCmp = a.employeeName.localeCompare(b.employeeName, undefined, {
             sensitivity: 'base',
+            numeric: true,
           });
+          const idCmp = a.devicePin.localeCompare(b.devicePin, undefined, {
+            numeric: true,
+          });
+          const dateCmp = a.date.localeCompare(b.date);
+          const dir = sortDir === 'asc' ? 1 : -1;
+          if (sortBy === 'name') {
+            return nameCmp !== 0 ? dir * nameCmp : dateCmp;
+          }
+          if (sortBy === 'employeeId') {
+            return idCmp !== 0 ? dir * idCmp : nameCmp || dateCmp;
+          }
+          return dateCmp !== 0 ? dir * dateCmp : nameCmp;
         });
 
-  const filterKey = `${status}|${search}|${sortDir}|${showEmployee ? 1 : 0}`;
+  const filterKey = `${status}|${search}|${sortBy}|${sortDir}|${showEmployee ? 1 : 0}`;
   const clientPaged = useClientPagedRows(isServer ? [] : visible, {
     initialPageSize: 25,
     resetKey: filterKey,
@@ -690,6 +804,47 @@ export function AttendanceDailyTable(
   const showPagination = isServer
     ? props.total > 0
     : clientPaged.showPagination;
+
+  const columnChoices = React.useMemo(() => {
+    const choices: Array<{ id: string; label: string; locked?: boolean }> = [
+      { id: 'date', label: 'Date', locked: true },
+    ];
+    if (showEmployee) {
+      choices.push(
+        { id: 'employee', label: 'Employee', locked: true },
+        { id: 'pin', label: 'PIN' },
+      );
+    }
+    choices.push(
+      { id: 'schedule', label: 'Schedule' },
+      { id: 'status', label: 'Status', locked: true },
+      { id: 'checkIn', label: 'Check-in' },
+      { id: 'checkOut', label: 'Check-out' },
+      { id: 'worked', label: 'Worked' },
+      { id: 'late', label: 'Late' },
+      { id: 'early', label: 'Early' },
+    );
+    return choices;
+  }, [showEmployee]);
+
+  const exportHide = React.useMemo(() => {
+    const hide = new Set(hiddenColumns);
+    if (!showEmployee) {
+      hide.add('employee');
+      hide.add('pin');
+    }
+    return hide;
+  }, [hiddenColumns, showEmployee]);
+
+  const exportBundle = React.useMemo(
+    () => buildVisibleExport(ATTENDANCE_EXPORT_COLUMNS, exportHide, visible),
+    [exportHide, visible],
+  );
+
+  const serverExport = isServer ? props.onExport : undefined;
+  const exportFilename =
+    (isServer ? props.exportFilename : undefined) ?? `attendance-${today}`;
+  const exportSubtitle = isServer ? props.exportSubtitle : undefined;
 
   const columns = React.useMemo((): CrmColumnDef<AttendanceDailyRow>[] => {
     const cols: CrmColumnDef<AttendanceDailyRow>[] = [
@@ -733,10 +888,16 @@ export function AttendanceDailyTable(
         meta: { priority: 'primary', label: 'Employee' },
         cell: ({ row }) => (
           <div>
-            <div className="font-medium">{row.original.employeeName}</div>
-            <div className="text-[11px] text-muted-foreground">
-              PIN {row.original.devicePin}
-            </div>
+            <EmployeeNameLink
+              employeeId={row.original.employeeId}
+              name={row.original.employeeName}
+              className="text-sm"
+            />
+            {!hiddenColumns.has('pin') ? (
+              <div className="text-[11px] text-muted-foreground">
+                PIN {row.original.devicePin}
+              </div>
+            ) : null}
           </div>
         ),
       });
@@ -762,18 +923,39 @@ export function AttendanceDailyTable(
         id: 'checkIn',
         header: 'Check-in',
         meta: { priority: 'secondary', label: 'Check-in' },
-        cell: ({ row }) => (
-          <div>
-            <span className={cn(row.original.isLate && 'text-amber-600')}>
-              {formatClock(row.original.checkInAt)}
-            </span>
-            {row.original.isLate ? (
-              <div className="text-[10px] text-amber-600">
-                {formatMinutes(row.original.lateMinutes)} late
-              </div>
-            ) : null}
-          </div>
-        ),
+        cell: ({ row }) => {
+          const r = row.original;
+          return (
+            <div>
+              <span
+                className={cn(
+                  r.isLate && !r.lateConsidered && 'text-amber-600',
+                )}
+              >
+                {formatClock(r.checkInAt)}
+                {r.isLate && r.lateConsidered ? (
+                  <span className="ml-1 text-[10px] font-medium text-sky-700 dark:text-sky-300">
+                    (Considered)
+                  </span>
+                ) : null}
+              </span>
+              {r.isLate ? (
+                <div
+                  className={cn(
+                    'text-[10px]',
+                    r.lateConsidered
+                      ? 'text-sky-700 dark:text-sky-300'
+                      : 'text-amber-600',
+                  )}
+                  title={r.lateConsiderationRemark ?? undefined}
+                >
+                  {formatMinutes(r.lateMinutes)} late
+                  {r.lateConsidered ? ' · no salary cut' : ''}
+                </div>
+              ) : null}
+            </div>
+          );
+        },
       },
       {
         id: 'checkOut',
@@ -804,7 +986,17 @@ export function AttendanceDailyTable(
         meta: { priority: 'hidden-mobile', label: 'Late' },
         cell: ({ row }) =>
           row.original.isLate ? (
-            formatMinutes(row.original.lateMinutes)
+            <span
+              title={row.original.lateConsiderationRemark ?? undefined}
+              className={
+                row.original.lateConsidered
+                  ? 'text-sky-700 dark:text-sky-300'
+                  : undefined
+              }
+            >
+              {formatMinutes(row.original.lateMinutes)}
+              {row.original.lateConsidered ? ' · considered' : ''}
+            </span>
           ) : (
             <DataTableEmptyValue />
           ),
@@ -821,12 +1013,13 @@ export function AttendanceDailyTable(
           ),
       },
     );
-    return cols;
-  }, [showEmployee]);
+    return cols.filter((col) => !col.id || !hiddenColumns.has(col.id));
+  }, [showEmployee, hiddenColumns]);
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-2">
+        {toolbarStart}
         {enableFilters ? (
           <>
             <FormField label="Status" className="w-[170px]">
@@ -868,57 +1061,48 @@ export function AttendanceDailyTable(
               ? `${tableTotal} row${tableTotal === 1 ? '' : 's'}`
               : 'No rows'}
           </p>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              const next = sortDir === 'desc' ? 'asc' : 'desc';
-              if (isServer) props.onSortDirChange(next);
-              else setClientSortDir(next);
-            }}
-            aria-label={
-              sortDir === 'desc'
-                ? 'Sort oldest dates first'
-                : 'Sort newest dates first'
-            }
-          >
-            <ArrowUpDown className="size-3.5" />
-            {sortDir === 'desc' ? 'Newest first' : 'Oldest first'}
-          </Button>
+          <ReportColumnsMenu
+            columns={columnChoices}
+            hidden={hiddenColumns}
+            onHiddenChange={setHiddenColumns}
+          />
+          <FormField label="Sort" className="w-[160px]">
+            <FormSelect
+              value={attendanceSortValue(sortBy, sortDir)}
+              onChange={(v) => {
+                const opt =
+                  ATTENDANCE_SORT_OPTIONS.find((o) => o.value === v) ??
+                  ATTENDANCE_SORT_OPTIONS[0]!;
+                if (isServer) {
+                  props.onSortByChange?.(opt.sortBy);
+                  props.onSortDirChange(opt.sortDir);
+                } else {
+                  setClientSortBy(opt.sortBy);
+                  setClientSortDir(opt.sortDir);
+                }
+              }}
+              searchable={false}
+              options={ATTENDANCE_SORT_OPTIONS.map((o) => ({
+                value: o.value,
+                label: o.label,
+              }))}
+              portal
+            />
+          </FormField>
           {enableExport ? (
             <ExportMenu
-              filename={`attendance-${today}`}
+              filename={exportFilename}
               title="Attendance export"
-              disabled={!visible.length}
-              headers={[
-                'Date',
-                'Employee',
-                'PIN',
-                'Status',
-                'Schedule',
-                'Check-in',
-                'Check-out',
-                'Worked (min)',
-                'Late (min)',
-                'Early (min)',
-              ]}
-              rows={visible.map((row) => [
-                row.date,
-                row.employeeName,
-                row.devicePin,
-                row.isLate
-                  ? 'late'
-                  : row.isEarlyLeave && row.status === 'present'
-                    ? 'early_leave'
-                    : row.status,
-                formatScheduleLabel(row.scheduleLabel),
-                row.checkInAt ? formatClock(row.checkInAt) : '',
-                row.checkOutAt ? formatClock(row.checkOutAt) : '',
-                row.workedMinutes,
-                row.lateMinutes,
-                row.earlyLeaveMinutes,
-              ])}
+              subtitle={exportSubtitle}
+              disabled={isServer ? tableTotal === 0 : !visible.length}
+              headers={exportBundle.headers}
+              rows={exportBundle.rows}
+              onExport={
+                serverExport
+                  ? (format, brand) =>
+                      void serverExport(format, brand, exportHide)
+                  : undefined
+              }
             />
           ) : null}
         </div>
@@ -976,6 +1160,12 @@ type AttendanceTodayBoardBaseProps = {
     absent: number;
     weekend: number;
   };
+  /** Extra controls at the start of the toolbar (e.g. department). */
+  toolbarStart?: React.ReactNode;
+  sortBy?: AttendanceListSortBy;
+  sortDir?: 'asc' | 'desc';
+  onSortByChange?: (sortBy: AttendanceListSortBy) => void;
+  onSortDirChange?: (sortDir: 'asc' | 'desc') => void;
 };
 
 type AttendanceTodayBoardClientProps = AttendanceTodayBoardBaseProps & {
@@ -994,6 +1184,7 @@ type AttendanceTodayBoardServerProps = AttendanceTodayBoardBaseProps & {
   onExport?: (
     format: import('@/lib/export-csv').TableExportFormat,
     brand: import('@/lib/export-csv').ReportBrand,
+    hiddenColumns: Set<string>,
   ) => void | Promise<void>;
 };
 
@@ -1008,14 +1199,27 @@ export function AttendanceTodayBoard(
     isLoading = false,
     summaryCounts,
     onDateChange,
+    toolbarStart,
+    sortBy = 'name',
+    sortDir = 'asc',
+    onSortByChange,
+    onSortDirChange,
   } = props;
   const isServer = props.mode === 'server';
 
   const [clientSearch, setClientSearch] = React.useState('');
+  const [hiddenColumns, setHiddenColumns] = usePersistedHiddenColumns(
+    showEmployee
+      ? 'hr.attendance.dayBoard.hiddenColumns'
+      : 'hr.attendance.dayBoard.personal.hiddenColumns',
+  );
   const today = todayInTimeZone(timezone);
   const day = props.date ?? today;
   const dayLabel = day === today ? 'today' : 'this day';
   const search = isServer ? props.search : clientSearch;
+  const todaySortOptions = ATTENDANCE_SORT_OPTIONS.filter(
+    (o) => o.sortBy !== 'date',
+  );
 
   const status: AttendanceStatusFilter = props.status ?? '';
   const todayRows = isServer
@@ -1045,6 +1249,46 @@ export function AttendanceTodayBoard(
     ? props.total > 0
     : clientPaged.showPagination;
 
+  const todayColumnChoices = React.useMemo(() => {
+    const choices: Array<{ id: string; label: string; locked?: boolean }> = [];
+    if (showEmployee) {
+      choices.push(
+        { id: 'employee', label: 'Employee', locked: true },
+        { id: 'pin', label: 'PIN' },
+      );
+    }
+    choices.push(
+      { id: 'schedule', label: 'Schedule' },
+      { id: 'status', label: 'Status', locked: true },
+      { id: 'checkIn', label: 'Check-in' },
+      { id: 'checkOut', label: 'Check-out' },
+      { id: 'worked', label: 'Worked' },
+      { id: 'late', label: 'Late' },
+      { id: 'early', label: 'Early' },
+    );
+    return choices;
+  }, [showEmployee]);
+
+  const todayExportHide = React.useMemo(() => {
+    const hide = new Set(hiddenColumns);
+    hide.add('date');
+    if (!showEmployee) {
+      hide.add('employee');
+      hide.add('pin');
+    }
+    return hide;
+  }, [hiddenColumns, showEmployee]);
+
+  const todayExportBundle = React.useMemo(
+    () =>
+      buildVisibleExport(
+        ATTENDANCE_EXPORT_COLUMNS,
+        todayExportHide,
+        isServer ? [] : todayRows,
+      ),
+    [todayExportHide, isServer, todayRows],
+  );
+
   const todayColumns = React.useMemo((): CrmColumnDef<AttendanceDailyRow>[] => {
     const cols: CrmColumnDef<AttendanceDailyRow>[] = [];
     if (showEmployee) {
@@ -1055,15 +1299,38 @@ export function AttendanceTodayBoard(
         meta: { priority: 'primary', label: 'Employee' },
         cell: ({ row }) => (
           <div>
-            <div className="font-medium">{row.original.employeeName}</div>
-            <div className="text-[11px] text-muted-foreground">
-              PIN {row.original.devicePin}
-            </div>
+            <EmployeeNameLink
+              employeeId={row.original.employeeId}
+              name={row.original.employeeName}
+              className="text-sm"
+            />
+            {!hiddenColumns.has('pin') ? (
+              <div className="text-[11px] text-muted-foreground">
+                PIN {row.original.devicePin}
+                {row.original.department
+                  ? ` · ${row.original.department}`
+                  : ''}
+              </div>
+            ) : row.original.department ? (
+              <div className="text-[11px] text-muted-foreground">
+                {row.original.department}
+              </div>
+            ) : null}
           </div>
         ),
       });
     }
     cols.push(
+      {
+        id: 'schedule',
+        header: 'Schedule',
+        meta: { priority: 'secondary', label: 'Schedule' },
+        cell: ({ row }) => (
+          <span className="text-xs text-muted-foreground">
+            {formatScheduleLabel(row.original.scheduleLabel)}
+          </span>
+        ),
+      },
       {
         id: 'status',
         header: 'Status',
@@ -1074,7 +1341,22 @@ export function AttendanceTodayBoard(
         id: 'checkIn',
         header: 'Check-in',
         meta: { priority: 'secondary', label: 'Check-in' },
-        cell: ({ row }) => formatClock(row.original.checkInAt),
+        cell: ({ row }) => {
+          const r = row.original;
+          return (
+            <span>
+              {formatClock(r.checkInAt)}
+              {r.isLate && r.lateConsidered ? (
+                <span
+                  className="ml-1 text-[10px] font-medium text-sky-700 dark:text-sky-300"
+                  title={r.lateConsiderationRemark ?? undefined}
+                >
+                  (Considered)
+                </span>
+              ) : null}
+            </span>
+          );
+        },
       },
       {
         id: 'checkOut',
@@ -1088,9 +1370,41 @@ export function AttendanceTodayBoard(
         meta: { priority: 'hidden-mobile', label: 'Worked' },
         cell: ({ row }) => formatMinutes(row.original.workedMinutes),
       },
+      {
+        id: 'late',
+        header: 'Late',
+        meta: { priority: 'hidden-mobile', label: 'Late' },
+        cell: ({ row }) =>
+          row.original.isLate ? (
+            <span
+              title={row.original.lateConsiderationRemark ?? undefined}
+              className={
+                row.original.lateConsidered
+                  ? 'text-sky-700 dark:text-sky-300'
+                  : undefined
+              }
+            >
+              {formatMinutes(row.original.lateMinutes)}
+              {row.original.lateConsidered ? ' · considered' : ''}
+            </span>
+          ) : (
+            <DataTableEmptyValue />
+          ),
+      },
+      {
+        id: 'early',
+        header: 'Early',
+        meta: { priority: 'hidden-mobile', label: 'Early' },
+        cell: ({ row }) =>
+          row.original.isEarlyLeave ? (
+            formatMinutes(row.original.earlyLeaveMinutes)
+          ) : (
+            <DataTableEmptyValue />
+          ),
+      },
     );
-    return cols;
-  }, [showEmployee]);
+    return cols.filter((col) => !col.id || !hiddenColumns.has(col.id));
+  }, [showEmployee, hiddenColumns]);
 
   const allToday = isServer
     ? []
@@ -1181,11 +1495,12 @@ export function AttendanceTodayBoard(
       title="Attendance"
       subtitle={status ? `${day} · ${status}` : day}
       disabled={isServer ? tableTotal === 0 : todayRows.length === 0}
-      headers={[...ATTENDANCE_EXPORT_HEADERS]}
-      rows={isServer ? [] : mapAttendanceExportRows(todayRows)}
+      headers={todayExportBundle.headers}
+      rows={todayExportBundle.rows}
       onExport={
         isServer && props.onExport
-          ? (format, brand) => void props.onExport?.(format, brand)
+          ? (format, brand) =>
+              void props.onExport?.(format, brand, todayExportHide)
           : isServer
             ? undefined
             : (format, brand) => {
@@ -1194,6 +1509,7 @@ export function AttendanceTodayBoard(
                   `attendance-${day}${status ? `-${status}` : ''}`,
                   format,
                   brand,
+                  todayExportHide,
                 );
               }
       }
@@ -1303,13 +1619,39 @@ export function AttendanceTodayBoard(
   if (embedded) {
     return (
       <div className="space-y-3">
-        <div className="flex flex-wrap items-end justify-between gap-2">
+        <div className="flex flex-wrap items-end gap-2">
+          {toolbarStart}
           <div className="space-y-2">
             {dayNav}
             {chips}
           </div>
-          <div className="flex flex-wrap items-end gap-2">
+          <div className="ml-auto flex flex-wrap items-end gap-2">
             {searchField}
+            {onSortByChange && onSortDirChange ? (
+              <FormField label="Sort" className="w-[150px]">
+                <FormSelect
+                  value={attendanceSortValue(sortBy, sortDir)}
+                  onChange={(v) => {
+                    const opt =
+                      todaySortOptions.find((o) => o.value === v) ??
+                      todaySortOptions[0]!;
+                    onSortByChange(opt.sortBy);
+                    onSortDirChange(opt.sortDir);
+                  }}
+                  searchable={false}
+                  options={todaySortOptions.map((o) => ({
+                    value: o.value,
+                    label: o.label,
+                  }))}
+                  portal
+                />
+              </FormField>
+            ) : null}
+            <ReportColumnsMenu
+              columns={todayColumnChoices}
+              hidden={hiddenColumns}
+              onHiddenChange={setHiddenColumns}
+            />
             {exportControl}
           </div>
         </div>
@@ -1442,7 +1784,10 @@ export function AttendanceTodayAlertsPanel({
                 >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium">
-                      {item.employeeName}
+                      <EmployeeNameLink
+                        employeeId={item.employeeId}
+                        name={item.employeeName}
+                      />
                     </p>
                     <p className="text-[11px] text-muted-foreground">
                       PIN {item.devicePin}

@@ -49,6 +49,9 @@ import {
   LeaveSegmentedControl,
   LeaveStatusBadge,
 } from '@/features/leave/components/leave-ui';
+import { HrLateConsiderationPanel } from '@/features/attendance/components/hr-late-consideration-panel';
+import { HrLeaveTrackerPanel } from '@/features/leave/components/hr-leave-tracker-panel';
+import { EmployeeNameLink } from '@/features/employees/components/employee-name-link';
 import { useLeavePrintOrg } from '@/features/leave/hooks/use-leave-print-org';
 import { printLeaveApplication } from '@/features/leave/lib/leave-application-print';
 import {
@@ -60,7 +63,7 @@ import {
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 
-type HrTab = 'inbox' | 'calendar' | 'balances' | 'audit';
+type HrTab = 'inbox' | 'tracker' | 'late' | 'calendar' | 'balances' | 'audit';
 
 export function HrLeavePage() {
   const searchParams = useSearchParams();
@@ -70,6 +73,10 @@ export function HrLeavePage() {
   const printOrg = useLeavePrintOrg();
   const canManageLeave = can('leave.manage');
   const canReviewAsManager = can('leave.view') || canManageLeave;
+  const canLateConsider =
+    can('attendance.view') ||
+    can('attendance.manage') ||
+    can('settings.manage');
   const [actorEmployeeCode, setActorEmployeeCode] = React.useState<string | null>(
     null,
   );
@@ -93,6 +100,9 @@ export function HrLeavePage() {
   const [debouncedInboxQuery, setDebouncedInboxQuery] = React.useState(
     queryParam(searchParams, 'q'),
   );
+  const [inboxSortMode, setInboxSortMode] = React.useState<
+    'name:asc' | 'name:desc' | 'id:asc' | 'id:desc'
+  >('name:asc');
   usePersistQuery(
     [
       { key: 'month', value: yearMonth, omit: currentYearMonth() },
@@ -232,10 +242,32 @@ export function HrLeavePage() {
         leaveApi.listTypes(),
         leaveApi.balancesSummary(),
       ]);
+      const [sortField, sortDir] = inboxSortMode.split(':') as [
+        'name' | 'id',
+        'asc' | 'desc',
+      ];
+      const sortSign = sortDir === 'asc' ? 1 : -1;
       const pendingMerged = [
         ...pendingManager.items,
         ...pendingHr.items,
-      ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      ].sort((a, b) => {
+        if (sortField === 'id') {
+          const aId = (a.employeeCode || a.devicePin || a.employeeId).trim();
+          const bId = (b.employeeCode || b.devicePin || b.employeeId).trim();
+          return (
+            sortSign *
+            aId.localeCompare(bId, undefined, { numeric: true })
+          );
+        }
+        const byName =
+          sortSign *
+          a.employeeName.localeCompare(b.employeeName, undefined, {
+            sensitivity: 'base',
+            numeric: true,
+          });
+        if (byName !== 0) return byName;
+        return b.createdAt.localeCompare(a.createdAt);
+      });
       setPendingTotal(pendingManager.total + pendingHr.total);
       setPendingManagerTotal(pendingManager.total);
       setPendingHrTotal(pendingHr.total);
@@ -268,6 +300,7 @@ export function HrLeavePage() {
     yearMonth,
     calendarTypeId,
     debouncedInboxQuery,
+    inboxSortMode,
     pendingPage,
     approvedPage,
     inboxPageSize,
@@ -478,34 +511,61 @@ export function HrLeavePage() {
   }
 
   async function handleExport(format: TableExportFormat) {
+    const toastId = toast.loading('Preparing leave export…');
     try {
-      const csv = await leaveApi.exportRequestsCsv();
-      downloadCsvText(`leave-requests-${Date.now()}`, csv, format, leaveBrand);
+      const { from, to } = monthRange(yearMonth);
+      const result = await leaveApi.exportRequestsCsv({ from, to });
+      downloadCsvText(
+        `leave-requests-${from}_${to}`,
+        result.csv,
+        format,
+        leaveBrand,
+      );
       toast.success(
-        format === 'pdf'
-          ? 'Print dialog opened — choose Save as PDF'
-          : `${format.toUpperCase()} exported`,
+        result.truncated
+          ? `Exported ${result.count} of ${result.total} (narrow the month if needed)`
+          : format === 'pdf'
+            ? `PDF ready · ${result.count} request(s)`
+            : `${format.toUpperCase()} · ${result.count} request(s)`,
+        { id: toastId },
       );
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Export failed');
+      toast.error(error instanceof Error ? error.message : 'Export failed', {
+        id: toastId,
+      });
     }
   }
 
   const balanceGroups = React.useMemo(() => {
-    const grouped = balances.reduce<Record<string, LeaveBalance[]>>((acc, b) => {
-      (acc[b.employeeName] ??= []).push(b);
+    const grouped = balances.reduce<
+      Record<string, { employeeId: string; employeeName: string; rows: LeaveBalance[] }>
+    >((acc, b) => {
+      const key = b.employeeId || b.employeeName;
+      const existing = acc[key];
+      if (existing) existing.rows.push(b);
+      else
+        acc[key] = {
+          employeeId: b.employeeId,
+          employeeName: b.employeeName,
+          rows: [b],
+        };
       return acc;
     }, {});
-    return Object.entries(grouped).sort(([a], [b]) => a.localeCompare(b));
+    return Object.values(grouped).sort((a, b) =>
+      a.employeeName.localeCompare(b.employeeName, undefined, {
+        sensitivity: 'base',
+        numeric: true,
+      }),
+    );
   }, [balances]);
 
   return (
     <PageShell
-      title="Leave"
-      description="Review requests, team calendar, balances, and audit history."
+      title="Leave & late"
+      description="Leave requests plus late consideration (waive salary cut, keep real check-in)."
       breadcrumbs={[
         { label: 'HR', href: '/dashboard/hr/attendance' },
-        { label: 'Leave' },
+        { label: 'Leave & late' },
       ]}
     >
       <div className={cn(ORDER_PAGE_GAP)}>
@@ -523,6 +583,7 @@ export function HrLeavePage() {
               <ExportMenu
                 filename={`leave-requests-${yearMonth}`}
                 title="Leave requests"
+                subtitle={`Month ${yearMonth}`}
                 headers={[]}
                 rows={[[]]}
                 onExport={(format) => void handleExport(format)}
@@ -661,7 +722,11 @@ export function HrLeavePage() {
                 value={tab}
                 onChange={setTab}
                 options={[
-                  { value: 'inbox', label: 'Inbox', count: pendingTotal },
+                  { value: 'inbox', label: 'Leave inbox', count: pendingTotal },
+                  { value: 'tracker', label: 'Leave tracker' },
+                  ...(canLateConsider
+                    ? [{ value: 'late' as const, label: 'Late consider' }]
+                    : []),
                   { value: 'calendar', label: 'Calendar' },
                   { value: 'balances', label: 'Balances', count: balancesTotal },
                   { value: 'audit', label: 'Audit' },
@@ -675,6 +740,25 @@ export function HrLeavePage() {
                     onChange={(e) => setInboxQuery(e.target.value)}
                     placeholder="Search employee or type…"
                   />
+                  <FormField label="Sort" className="w-[140px]">
+                    <FormSelect
+                      value={inboxSortMode}
+                      onChange={(v) => {
+                        setInboxSortMode(
+                          v as 'name:asc' | 'name:desc' | 'id:asc' | 'id:desc',
+                        );
+                        setPendingPage(1);
+                      }}
+                      searchable={false}
+                      options={[
+                        { value: 'name:asc', label: 'Name · A–Z' },
+                        { value: 'name:desc', label: 'Name · Z–A' },
+                        { value: 'id:asc', label: 'ID · A–Z' },
+                        { value: 'id:desc', label: 'ID · Z–A' },
+                      ]}
+                      portal
+                    />
+                  </FormField>
                   <p className="text-xs text-muted-foreground">
                     {approvedTotal} approved · {pendingTotal + approvedTotal} in range
                   </p>
@@ -771,7 +855,12 @@ export function HrLeavePage() {
                                 />
                               ) : null}
                               <div className="min-w-0 flex-1 space-y-0.5">
-                              <p className="text-sm font-medium">{r.employeeName}</p>
+                              <p className="text-sm font-medium">
+                                <EmployeeNameLink
+                                  employeeId={r.employeeId}
+                                  name={r.employeeName}
+                                />
+                              </p>
                               <p className="text-xs text-muted-foreground">
                                 {r.leaveTypeName} · {r.fromDate}
                                 {r.toDate !== r.fromDate ? ` → ${r.toDate}` : ''} ·{' '}
@@ -1080,7 +1169,10 @@ export function HrLeavePage() {
                         >
                           <div className="min-w-0">
                             <p className="text-sm font-medium">
-                              {r.employeeName}
+                              <EmployeeNameLink
+                                employeeId={r.employeeId}
+                                name={r.employeeName}
+                              />
                               <span className="font-normal text-muted-foreground">
                                 {' '}
                                 · {r.leaveTypeName}
@@ -1215,6 +1307,12 @@ export function HrLeavePage() {
               </div>
             ) : null}
 
+            {tab === 'tracker' ? (
+              <HrLeaveTrackerPanel types={types} syncYearMonth={yearMonth} />
+            ) : null}
+
+            {tab === 'late' ? <HrLateConsiderationPanel /> : null}
+
             {tab === 'calendar' ? (
               <Card className={ORDER_CARD_CLASS}>
                 <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
@@ -1266,11 +1364,16 @@ export function HrLeavePage() {
                     />
                   ) : (
                     <div className="space-y-4">
-                      {balanceGroups.map(([name, rows]) => (
-                        <div key={name} className="space-y-2">
-                          <p className="text-sm font-medium">{name}</p>
+                      {balanceGroups.map((group) => (
+                        <div key={group.employeeId || group.employeeName} className="space-y-2">
+                          <p className="text-sm font-medium">
+                            <EmployeeNameLink
+                              employeeId={group.employeeId}
+                              name={group.employeeName}
+                            />
+                          </p>
                           <LeaveBalanceCards
-                            balances={rows}
+                            balances={group.rows}
                             editable={canManageLeave}
                             onSaveEntitled={async (id, entitledDays) => {
                               try {

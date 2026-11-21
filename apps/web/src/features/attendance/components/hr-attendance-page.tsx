@@ -4,36 +4,34 @@ import * as React from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import type {
-  AttendanceCorrectionRequest,
   AttendanceDailyRow,
   AttendancePeriodSummary,
   AttendancePunch,
   AttendanceTodayAlerts,
-  CustomRole,
-  OrgTeam,
+  HrOrgOption,
 } from '@laam/types';
+import { startOfMonth } from 'date-fns';
 import { RefreshCw } from 'lucide-react';
+import type { DateRange } from 'react-day-picker';
 import { toast } from 'sonner';
 import type { ReportBrand, TableExportFormat } from '@/lib/export-csv';
 
 import { Can } from '@/components/auth/can';
 import { clampCrmPageSize } from '@/components/data-table';
+import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import { FormField } from '@/components/form/form-field';
 import { FormSelect } from '@/components/form/form-select';
 import { PageShell } from '@/components/layout/page-shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { HrCorrectionRequestsCard } from '@/features/attendance/components/attendance-correction-ui';
 import {
   AttendanceDailyTable,
-  AttendanceMonthPicker,
   AttendanceSummaryCards,
   AttendanceTodayAlertsPanel,
   AttendanceTodayBoard,
   ATTENDANCE_TIMEZONE,
+  type AttendanceListSortBy,
   type AttendanceStatusFilter,
-  currentYearMonth,
-  monthRange,
   todayInTimeZone,
   toApiAttendanceDailyStatus,
   exportAttendanceTable,
@@ -43,10 +41,8 @@ import {
   HrManualPunchesCard,
 } from '@/features/attendance/components/hr-manual-punches-card';
 import { ManualAttendancePunchDialog } from '@/features/attendance/components/manual-attendance-punch-dialog';
-import { EmployeePicker } from '@/features/employees/components/employee-picker';
 import { useAuth } from '@/features/auth/hooks/use-auth';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
-import { rbacApi } from '@/features/rbac/api/rbac-api';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
 import {
   ORDER_CARD_CLASS,
@@ -54,8 +50,18 @@ import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
+import { rangeFromISO, toISODateRange } from '@/lib/date-range';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
+
+function defaultRangeIso(): { from: string; to: string } {
+  const to = todayInTimeZone(ATTENDANCE_TIMEZONE);
+  const fromDate = startOfMonth(new Date(`${to}T12:00:00`));
+  const y = fromDate.getFullYear();
+  const m = String(fromDate.getMonth() + 1).padStart(2, '0');
+  const d = String(fromDate.getDate()).padStart(2, '0');
+  return { from: `${y}-${m}-${d}`, to };
+}
 
 export function HrAttendancePage() {
   const searchParams = useSearchParams();
@@ -64,16 +70,17 @@ export function HrAttendancePage() {
   const canCorrect = can('attendance.manage') || can('settings.manage');
   const organizationId = user?.organizationId ?? '';
 
-  const [yearMonth, setYearMonth] = React.useState(
-    queryParam(searchParams, 'month', currentYearMonth()),
+  const defaults = React.useMemo(() => defaultRangeIso(), []);
+  const [rangeFrom, setRangeFrom] = React.useState(
+    queryParam(searchParams, 'from', defaults.from),
   );
-  const [employeeId, setEmployeeId] = React.useState(
-    () => searchParams.get('employeeId')?.trim() || '',
+  const [rangeTo, setRangeTo] = React.useState(
+    queryParam(searchParams, 'to', defaults.to),
   );
-  const [teamId, setTeamId] = React.useState(queryParam(searchParams, 'team'));
-  const [customRoleId, setCustomRoleId] = React.useState(queryParam(searchParams, 'role'));
-  const [teams, setTeams] = React.useState<OrgTeam[]>([]);
-  const [roles, setRoles] = React.useState<CustomRole[]>([]);
+  const [department, setDepartment] = React.useState(
+    queryParam(searchParams, 'dept'),
+  );
+  const [departments, setDepartments] = React.useState<HrOrgOption[]>([]);
   const [summary, setSummary] = React.useState<AttendancePeriodSummary | null>(
     null,
   );
@@ -92,8 +99,23 @@ export function HrAttendancePage() {
   const [monthStatus, setMonthStatus] = React.useState<AttendanceStatusFilter>(
     queryParam(searchParams, 'status') as AttendanceStatusFilter,
   );
+  const [monthSortBy, setMonthSortBy] = React.useState<AttendanceListSortBy>(
+    () => {
+      const s = searchParams.get('sortBy');
+      return s === 'name' || s === 'employeeId' || s === 'date' ? s : 'date';
+    },
+  );
   const [monthSortDir, setMonthSortDir] = React.useState<'asc' | 'desc'>(
     searchParams.get('sort') === 'asc' ? 'asc' : 'desc',
+  );
+  const [todaySortBy, setTodaySortBy] = React.useState<AttendanceListSortBy>(
+    () => {
+      const s = searchParams.get('tsortBy');
+      return s === 'employeeId' || s === 'name' ? s : 'name';
+    },
+  );
+  const [todaySortDir, setTodaySortDir] = React.useState<'asc' | 'desc'>(
+    searchParams.get('tsort') === 'desc' ? 'desc' : 'asc',
   );
   const [todayRows, setTodayRows] = React.useState<AttendanceDailyRow[]>([]);
   const [todayTotal, setTodayTotal] = React.useState(0);
@@ -121,24 +143,25 @@ export function HrAttendancePage() {
   const [editingPunch, setEditingPunch] = React.useState<AttendancePunch | null>(
     null,
   );
-  const [corrections, setCorrections] = React.useState<
-    AttendanceCorrectionRequest[]
-  >([]);
   const [alerts, setAlerts] = React.useState<AttendanceTodayAlerts | null>(
     null,
   );
-  const [manualPunches, setManualPunches] = React.useState<AttendancePunch[]>(
-    [],
-  );
-  const [reviewingId, setReviewingId] = React.useState<string | null>(null);
+  const [punchRefreshKey, setPunchRefreshKey] = React.useState(0);
   const [deletingPunchId, setDeletingPunchId] = React.useState<string | null>(
     null,
   );
 
-  React.useEffect(() => {
-    const fromUrl = searchParams.get('employeeId')?.trim() || '';
-    setEmployeeId((prev) => (prev === fromUrl ? prev : fromUrl));
-  }, [searchParams]);
+  const dateRange = React.useMemo(
+    () => rangeFromISO(rangeFrom, rangeTo),
+    [rangeFrom, rangeTo],
+  );
+
+  function applyDateRange(next: DateRange | undefined) {
+    const iso = toISODateRange(next);
+    if (!iso) return;
+    setRangeFrom(iso.from);
+    setRangeTo(iso.to);
+  }
 
   React.useEffect(() => {
     const t = window.setTimeout(
@@ -164,45 +187,53 @@ export function HrAttendancePage() {
     }
     setMonthPage(1);
   }, [
-    yearMonth,
-    employeeId,
-    teamId,
-    customRoleId,
+    rangeFrom,
+    rangeTo,
+    department,
     debouncedMonthSearch,
     monthStatus,
+    monthSortBy,
     monthSortDir,
   ]);
 
   usePersistQuery(
     [
-      { key: 'month', value: yearMonth, omit: currentYearMonth() },
-      { key: 'employeeId', value: employeeId },
-      { key: 'team', value: teamId },
-      { key: 'role', value: customRoleId },
+      { key: 'from', value: rangeFrom, omit: defaults.from },
+      { key: 'to', value: rangeTo, omit: defaults.to },
+      { key: 'dept', value: department },
       { key: 'page', value: String(monthPage), omit: '1' },
       { key: 'pageSize', value: String(monthPageSize), omit: '25' },
       { key: 'q', value: debouncedMonthSearch },
       { key: 'status', value: monthStatus },
+      { key: 'sortBy', value: monthSortBy, omit: 'date' },
       { key: 'sort', value: monthSortDir, omit: 'desc' },
       { key: 'tq', value: debouncedTodaySearch },
       { key: 'ds', value: todayStatus },
+      { key: 'tsortBy', value: todaySortBy, omit: 'name' },
+      { key: 'tsort', value: todaySortDir, omit: 'asc' },
       { key: 'date', value: boardDate, omit: todayInTimeZone(ATTENDANCE_TIMEZONE) },
       { key: 'log', value: logView, omit: 'today' },
     ],
     (next) => {
-      setYearMonth(next.month || currentYearMonth());
-      setEmployeeId(next.employeeId || '');
-      setTeamId(next.team || '');
-      setCustomRoleId(next.role || '');
+      setRangeFrom(next.from || defaults.from);
+      setRangeTo(next.to || defaults.to);
+      setDepartment(next.dept || '');
       setMonthPage(Number(next.page) || 1);
       setMonthPageSize(clampCrmPageSize(Number(next.pageSize) || 25));
       setMonthSearch(next.q || '');
       setDebouncedMonthSearch(next.q || '');
       setMonthStatus((next.status || '') as AttendanceStatusFilter);
+      setMonthSortBy(
+        next.sortBy === 'name' || next.sortBy === 'employeeId'
+          ? next.sortBy
+          : 'date',
+      );
       setMonthSortDir(next.sort === 'asc' ? 'asc' : 'desc');
       setTodaySearch(next.tq || '');
       setDebouncedTodaySearch(next.tq || '');
       setTodayStatus((next.ds || '') as AttendanceStatusFilter);
+      setTodaySortBy(next.tsortBy === 'employeeId' ? 'employeeId' : 'name');
+      setTodaySortDir(next.tsort === 'desc' ? 'desc' : 'asc');
       setBoardDate(next.date || todayInTimeZone(ATTENDANCE_TIMEZONE));
       setLogView(next.log === 'month' ? 'month' : 'today');
     },
@@ -210,42 +241,37 @@ export function HrAttendancePage() {
 
   React.useEffect(() => {
     setTodayPage(1);
-  }, [employeeId, teamId, customRoleId, debouncedTodaySearch, boardDate, todayStatus]);
+  }, [
+    department,
+    debouncedTodaySearch,
+    boardDate,
+    todayStatus,
+    todaySortBy,
+    todaySortDir,
+  ]);
 
   React.useEffect(() => {
     if (!organizationId) return;
-    void Promise.all([
-      rbacApi.listTeams(organizationId),
-      rbacApi.listRoles(organizationId),
-    ])
-      .then(([teamRows, roleRows]) => {
-        setTeams(teamRows);
-        setRoles(roleRows.filter((role) => !role.isSystem));
-      })
-      .catch(() => {
-        setTeams([]);
-        setRoles([]);
-      });
+    void attendanceApi
+      .listHrOptions('department')
+      .then((rows) => setDepartments(rows.filter((r) => r.isActive !== false)))
+      .catch(() => setDepartments([]));
   }, [organizationId]);
 
   const scopeFilters = React.useMemo(
     () => ({
-      employeeId: employeeId || undefined,
-      teamId: teamId || undefined,
-      customRoleId: customRoleId || undefined,
+      department: department || undefined,
     }),
-    [employeeId, teamId, customRoleId],
+    [department],
   );
 
   const todayYmd = todayInTimeZone(ATTENDANCE_TIMEZONE);
   const isBoardToday = boardDate === todayYmd;
 
-  /** Month cards — heavy; does not block the day board. */
   const refreshMonthSummary = React.useCallback(async () => {
     setLoading(true);
-    const { from, to } = monthRange(yearMonth);
     try {
-      setSummary(await attendanceApi.summary(from, to, scopeFilters));
+      setSummary(await attendanceApi.summary(rangeFrom, rangeTo, scopeFilters));
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : 'Failed to load summary',
@@ -253,53 +279,49 @@ export function HrAttendancePage() {
     } finally {
       setLoading(false);
     }
-  }, [yearMonth, scopeFilters]);
+  }, [rangeFrom, rangeTo, scopeFilters]);
 
-  /** Side panels — after first paint so Day view can show first. */
   const refreshSidePanels = React.useCallback(async () => {
-    const results = await Promise.allSettled([
-      attendanceApi.listCorrectionRequests(),
-      attendanceApi.todayAlerts(),
-      canCorrect
-        ? attendanceApi.listPunches({ limit: 30, manualOnly: true })
-        : Promise.resolve([] as AttendancePunch[]),
-    ]);
-    const [corrR, alertsR, manualR] = results;
-    if (corrR.status === 'fulfilled') setCorrections(corrR.value);
-    if (alertsR.status === 'fulfilled') setAlerts(alertsR.value);
-    if (manualR.status === 'fulfilled') setManualPunches(manualR.value);
+    try {
+      setAlerts(await attendanceApi.todayAlerts());
+    } catch {
+      // alerts are best-effort; daily log still works
+    }
+    if (canCorrect) setPunchRefreshKey((k) => k + 1);
   }, [canCorrect]);
 
   const refreshMonthRows = React.useCallback(async () => {
     setMonthLoading(true);
-    const { from, to } = monthRange(yearMonth);
     try {
       const paged = await attendanceApi.listDailyPaged({
-        from,
-        to,
+        from: rangeFrom,
+        to: rangeTo,
         ...scopeFilters,
         q: debouncedMonthSearch || undefined,
         status: toApiAttendanceDailyStatus(monthStatus),
         page: monthPage,
         pageSize: monthPageSize,
+        sortBy: monthSortBy,
         sortDir: monthSortDir,
       });
       setRows(paged.items);
       setRowsTotal(paged.total);
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Failed to load month log',
+        error instanceof Error ? error.message : 'Failed to load range log',
       );
     } finally {
       setMonthLoading(false);
     }
   }, [
-    yearMonth,
+    rangeFrom,
+    rangeTo,
     scopeFilters,
     debouncedMonthSearch,
     monthStatus,
     monthPage,
     monthPageSize,
+    monthSortBy,
     monthSortDir,
   ]);
 
@@ -307,7 +329,6 @@ export function HrAttendancePage() {
     setTodayLoading(true);
     try {
       const boardIsToday = boardDate === todayInTimeZone(ATTENDANCE_TIMEZONE);
-      // Today: day counts come from alerts (same compute). Other dates: one summary call.
       const [paged, daySum] = await Promise.all([
         attendanceApi.listDailyPaged({
           from: boardDate,
@@ -317,7 +338,8 @@ export function HrAttendancePage() {
           status: toApiAttendanceDailyStatus(todayStatus),
           page: todayPage,
           pageSize: todayPageSize,
-          sortDir: 'asc',
+          sortBy: todaySortBy,
+          sortDir: todaySortDir,
         }),
         boardIsToday
           ? Promise.resolve(null)
@@ -341,6 +363,8 @@ export function HrAttendancePage() {
     todayStatus,
     todayPage,
     todayPageSize,
+    todaySortBy,
+    todaySortDir,
   ]);
 
   const refresh = React.useCallback(async () => {
@@ -359,7 +383,6 @@ export function HrAttendancePage() {
     refreshMonthRows,
   ]);
 
-  // Fast path first: day board, then side panels, then month summary.
   React.useEffect(() => {
     void refreshTodayRows();
   }, [refreshTodayRows]);
@@ -378,46 +401,111 @@ export function HrAttendancePage() {
     return () => window.clearTimeout(t);
   }, [refreshMonthSummary]);
 
-  // Month log only when that tab is open (employees × days is expensive).
   React.useEffect(() => {
     if (logView !== 'month') return;
     void refreshMonthRows();
   }, [logView, refreshMonthRows]);
 
+  async function fetchAttendanceExportRows(opts: {
+    from: string;
+    to: string;
+    q?: string;
+    status: typeof todayStatus;
+    sortBy: AttendanceListSortBy;
+    sortDir: 'asc' | 'desc';
+  }) {
+    const pageSize = 500;
+    const items: AttendanceDailyRow[] = [];
+    let page = 1;
+    let total = Number.POSITIVE_INFINITY;
+    while (items.length < total) {
+      const paged = await attendanceApi.listDailyPaged({
+        from: opts.from,
+        to: opts.to,
+        ...scopeFilters,
+        q: opts.q || undefined,
+        status: toApiAttendanceDailyStatus(opts.status),
+        page,
+        pageSize,
+        sortBy: opts.sortBy,
+        sortDir: opts.sortDir,
+      });
+      total = paged.total;
+      items.push(...paged.items);
+      if (!paged.items.length) break;
+      page += 1;
+    }
+    return items;
+  }
+
   async function handleExportToday(
     format: TableExportFormat,
     brand: ReportBrand,
+    hiddenColumns: Set<string>,
   ) {
+    const toastId = toast.loading('Preparing attendance export…');
     try {
-      const pageSize = 500;
-      const items: AttendanceDailyRow[] = [];
-      let page = 1;
-      let total = Number.POSITIVE_INFINITY;
-      while (items.length < total) {
-        const paged = await attendanceApi.listDailyPaged({
-          from: boardDate,
-          to: boardDate,
-          ...scopeFilters,
-          q: debouncedTodaySearch || undefined,
-          status: toApiAttendanceDailyStatus(todayStatus),
-          page,
-          pageSize,
-          sortDir: 'asc',
-        });
-        total = paged.total;
-        items.push(...paged.items);
-        if (!paged.items.length) break;
-        page += 1;
-      }
+      const items = await fetchAttendanceExportRows({
+        from: boardDate,
+        to: boardDate,
+        q: debouncedTodaySearch,
+        status: todayStatus,
+        sortBy: todaySortBy,
+        sortDir: todaySortDir,
+      });
       exportAttendanceTable(
         items,
         `attendance-${boardDate}${todayStatus ? `-${todayStatus}` : ''}`,
         format,
         brand,
+        hiddenColumns,
+      );
+      toast.success(
+        format === 'pdf'
+          ? `PDF ready · ${items.length} row(s)`
+          : `${format.toUpperCase()} · ${items.length} row(s)`,
+        { id: toastId },
       );
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : 'Failed to export attendance',
+        { id: toastId },
+      );
+    }
+  }
+
+  async function handleExportRange(
+    format: TableExportFormat,
+    brand: ReportBrand,
+    hiddenColumns: Set<string>,
+  ) {
+    const toastId = toast.loading('Preparing attendance export…');
+    try {
+      const items = await fetchAttendanceExportRows({
+        from: rangeFrom,
+        to: rangeTo,
+        q: debouncedMonthSearch,
+        status: monthStatus,
+        sortBy: monthSortBy,
+        sortDir: monthSortDir,
+      });
+      exportAttendanceTable(
+        items,
+        `attendance-${rangeFrom}_${rangeTo}${monthStatus ? `-${monthStatus}` : ''}`,
+        format,
+        brand,
+        hiddenColumns,
+      );
+      toast.success(
+        format === 'pdf'
+          ? `PDF ready · ${items.length} row(s)`
+          : `${format.toUpperCase()} · ${items.length} row(s)`,
+        { id: toastId },
+      );
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Failed to export attendance',
+        { id: toastId },
       );
     }
   }
@@ -429,37 +517,6 @@ export function HrAttendancePage() {
       if (ok) await refresh();
     } finally {
       setDeletingPunchId(null);
-    }
-  }
-
-  async function handleApprove(id: string) {
-    setReviewingId(id);
-    try {
-      await attendanceApi.approveCorrectionRequest(id);
-      toast.success('Correction approved — punches added');
-      await refresh();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Approve failed');
-    } finally {
-      setReviewingId(null);
-    }
-  }
-
-  async function handleReject(id: string) {
-    const note =
-      window.prompt('Optional note for the employee (reject reason):') ??
-      undefined;
-    setReviewingId(id);
-    try {
-      await attendanceApi.rejectCorrectionRequest(id, {
-        reviewNote: note?.trim() || null,
-      });
-      toast.success('Correction rejected');
-      await refresh();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Reject failed');
-    } finally {
-      setReviewingId(null);
     }
   }
 
@@ -481,6 +538,38 @@ export function HrAttendancePage() {
     };
   }, [alerts, daySummary, isBoardToday]);
 
+  const departmentField = (
+    <FormField label="Department" className="w-[200px]">
+      <FormSelect
+        value={department}
+        onChange={setDepartment}
+        placeholder="All employees"
+        searchPlaceholder="Search departments…"
+        options={[
+          { value: '', label: 'All employees' },
+          ...departments.map((d) => ({
+            value: d.label,
+            label: d.label,
+          })),
+        ]}
+        portal
+      />
+    </FormField>
+  );
+
+  const dateRangeField = (
+    <FormField label="Date range" className="w-auto min-w-[220px]">
+      <DateRangePicker
+        value={dateRange}
+        onChange={applyDateRange}
+        allowAllTime={false}
+        disableFuture
+        placeholder="Select range"
+        align="start"
+      />
+    </FormField>
+  );
+
   return (
     <PageShell
       title="Attendance"
@@ -491,118 +580,56 @@ export function HrAttendancePage() {
       ]}
     >
       <div className={ORDER_PAGE_GAP}>
-        <Card className={ORDER_CARD_CLASS}>
-          <CardContent
-            className={cn(
-              ORDER_SECTION_BODY_CLASS,
-              'flex flex-col gap-3 py-3 sm:flex-row sm:flex-wrap sm:items-end',
-            )}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void refresh()}
           >
-            <FormField label="Month" className="w-auto">
-              <AttendanceMonthPicker
-                value={yearMonth}
-                onChange={setYearMonth}
-              />
-            </FormField>
-            <FormField label="Team" className="w-[180px]">
-              <FormSelect
-                value={teamId}
-                onChange={setTeamId}
-                placeholder="All teams"
-                searchPlaceholder="Search teams…"
-                options={[
-                  { value: '', label: 'All teams' },
-                  ...teams.map((team) => ({
-                    value: team.id,
-                    label: team.name,
-                  })),
-                ]}
-                portal
-              />
-            </FormField>
-            <FormField label="Role" className="w-[180px]">
-              <FormSelect
-                value={customRoleId}
-                onChange={setCustomRoleId}
-                placeholder="All roles"
-                searchPlaceholder="Search roles…"
-                options={[
-                  { value: '', label: 'All roles' },
-                  ...roles.map((role) => ({
-                    value: role.id,
-                    label: role.name,
-                  })),
-                ]}
-                portal
-              />
-            </FormField>
-            <FormField label="Employee" className="min-w-[220px] flex-1">
-              <EmployeePicker
-                value={employeeId}
-                onChange={setEmployeeId}
-                allowEmpty
-                emptyLabel="All employees"
-                placeholder="All employees"
-                searchPlaceholder="Search employee…"
-                portal
-              />
-            </FormField>
-            <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => void refresh()}
-              >
-                <RefreshCw className="size-3.5" />
-                Refresh
-              </Button>
-              {canCorrect ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => {
-                    setEditingPunch(null);
-                    setManualOpen(true);
-                  }}
-                >
-                  Add punch
-                </Button>
-              ) : null}
-              <Can permission={['attendance.manage', 'settings.manage']}>
-                <Button type="button" size="sm" variant="outline" asChild>
-                  <Link href="/dashboard/settings/attendance">Setup</Link>
-                </Button>
-              </Can>
-              <Can permission={['settings.manage']}>
-                <Button type="button" size="sm" variant="outline" asChild>
-                  <Link href="/dashboard/settings/integrations/attendance-devices">
-                    Devices
-                  </Link>
-                </Button>
-              </Can>
-              <Button type="button" size="sm" variant="ghost" asChild>
-                <Link href="/dashboard/hr/my-attendance">My attendance</Link>
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        {(teamId || customRoleId) && (
-          <p className="text-xs text-muted-foreground">
-            Team/Role filters only include employees linked to a CRM user.
-          </p>
-        )}
+            <RefreshCw className="size-3.5" />
+            Refresh
+          </Button>
+          {canCorrect ? (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setEditingPunch(null);
+                setManualOpen(true);
+              }}
+            >
+              Add punch
+            </Button>
+          ) : null}
+          <Can permission={['attendance.manage', 'settings.manage']}>
+            <Button type="button" size="sm" variant="outline" asChild>
+              <Link href="/dashboard/settings/attendance">Setup</Link>
+            </Button>
+          </Can>
+          <Can permission={['settings.manage']}>
+            <Button type="button" size="sm" variant="outline" asChild>
+              <Link href="/dashboard/settings/integrations/attendance-devices">
+                Devices
+              </Link>
+            </Button>
+          </Can>
+          <Button type="button" size="sm" variant="ghost" asChild>
+            <Link href="/dashboard/hr/my-attendance">My attendance</Link>
+          </Button>
+        </div>
 
         <AttendanceSummaryCards summary={summary} />
         {loading && !summary ? (
-          <p className="-mt-2 text-xs text-muted-foreground">Updating month summary…</p>
+          <p className="-mt-2 text-xs text-muted-foreground">
+            Updating summary…
+          </p>
         ) : null}
 
         <div
           className={cn(
             'grid grid-cols-1 gap-4',
-            canCorrect ? 'lg:grid-cols-2 xl:grid-cols-3' : 'lg:grid-cols-2',
+            canCorrect ? 'lg:grid-cols-2' : 'lg:grid-cols-1',
           )}
         >
           <AttendanceTodayAlertsPanel
@@ -627,23 +654,16 @@ export function HrAttendancePage() {
               setLogView('today');
             }}
           />
-          <HrCorrectionRequestsCard
-            requests={corrections}
-            reviewingId={reviewingId}
-            canReview={canCorrect}
-            onApprove={handleApprove}
-            onReject={handleReject}
-          />
           {canCorrect ? (
             <HrManualPunchesCard
-              punches={manualPunches}
+              selfFetch
+              refreshKey={punchRefreshKey}
               deletingId={deletingPunchId}
               onEdit={(punch) => {
                 setEditingPunch(punch);
                 setManualOpen(true);
               }}
               onDelete={handleUndoManualPunch}
-              className="lg:col-span-2 xl:col-span-1"
             />
           ) : null}
         </div>
@@ -679,7 +699,7 @@ export function HrAttendancePage() {
                 className="h-7 px-3 text-xs"
                 onClick={() => setLogView('month')}
               >
-                Month log
+                Range log
               </Button>
             </div>
           </CardHeader>
@@ -699,7 +719,7 @@ export function HrAttendancePage() {
                   setTodayPage(1);
                 }}
                 timezone={ATTENDANCE_TIMEZONE}
-                showEmployee={!employeeId}
+                showEmployee
                 embedded
                 isLoading={todayLoading}
                 summaryCounts={daySummaryCounts}
@@ -708,6 +728,11 @@ export function HrAttendancePage() {
                 status={todayStatus}
                 onStatusChange={setTodayStatus}
                 onExport={handleExportToday}
+                toolbarStart={departmentField}
+                sortBy={todaySortBy}
+                sortDir={todaySortDir}
+                onSortByChange={setTodaySortBy}
+                onSortDirChange={setTodaySortDir}
               />
             ) : (
               <AttendanceDailyTable
@@ -718,6 +743,7 @@ export function HrAttendancePage() {
                 pageSize={monthPageSize}
                 search={monthSearch}
                 status={monthStatus}
+                sortBy={monthSortBy}
                 sortDir={monthSortDir}
                 onSearchChange={setMonthSearch}
                 onStatusChange={setMonthStatus}
@@ -726,10 +752,20 @@ export function HrAttendancePage() {
                   setMonthPageSize(clampCrmPageSize(size, 25));
                   setMonthPage(1);
                 }}
+                onSortByChange={setMonthSortBy}
                 onSortDirChange={setMonthSortDir}
-                showEmployee={!employeeId}
+                onExport={handleExportRange}
+                exportFilename={`attendance-${rangeFrom}_${rangeTo}`}
+                exportSubtitle={`${rangeFrom} → ${rangeTo}`}
+                showEmployee
                 timezone={ATTENDANCE_TIMEZONE}
                 isLoading={monthLoading}
+                toolbarStart={
+                  <>
+                    {departmentField}
+                    {dateRangeField}
+                  </>
+                }
               />
             )}
           </CardContent>
@@ -742,7 +778,6 @@ export function HrAttendancePage() {
           setManualOpen(open);
           if (!open) setEditingPunch(null);
         }}
-        defaultEmployeeId={employeeId || undefined}
         editingPunch={editingPunch}
         onSaved={refresh}
       />

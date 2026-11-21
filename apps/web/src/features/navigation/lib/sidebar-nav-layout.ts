@@ -128,6 +128,7 @@ function takeMany(
 const HRM_LEAF_IDS = [
   'hr-employees',
   'hr-attendance',
+  'hr-corrections',
   'hr-roster',
   'hr-leave',
   'hr-payroll',

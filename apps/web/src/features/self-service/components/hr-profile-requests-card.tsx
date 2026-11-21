@@ -23,6 +23,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
+import { EmployeeNameLink } from '@/features/employees/components/employee-name-link';
 import { refreshNavBadges } from '@/features/navigation/lib/nav-meta-fetch';
 import {
   ORDER_CARD_CLASS,
@@ -331,7 +332,11 @@ export function HrProfileRequestsCard({
                     ) : null}
                     <div className="min-w-0 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-sm font-medium">{req.employeeName}</span>
+                        <EmployeeNameLink
+                          employeeId={req.employeeId}
+                          name={req.employeeName}
+                          className="truncate text-sm"
+                        />
                         <span className="text-[11px] text-muted-foreground">
                           PIN {req.devicePin}
                         </span>

@@ -156,7 +156,13 @@ const NAV_ACTIONS: ReadonlyArray<{
   { id: 'calendar', label: 'Calendar', href: '/dashboard/calendar' },
   { id: 'employees', label: 'Employees', href: '/dashboard/hr/employees', keywords: 'staff hr people' },
   { id: 'attendance', label: 'Attendance', href: '/dashboard/hr/attendance' },
-  { id: 'leave', label: 'Leave', href: '/dashboard/hr/leave' },
+  { id: 'corrections', label: 'Corrections', href: '/dashboard/hr/corrections' },
+  { id: 'leave', label: 'Leave & late', href: '/dashboard/hr/leave' },
+  {
+    id: 'late-consider',
+    label: 'Late consider',
+    href: '/dashboard/hr/leave?tab=late',
+  },
   { id: 'roster', label: 'Roster', href: '/dashboard/hr/roster', keywords: 'shift' },
   { id: 'payroll', label: 'Payroll', href: '/dashboard/hr/payroll', keywords: 'salary' },
   {

@@ -355,6 +355,9 @@ export function buildDailyRow(input: {
     leaveIsUnpaid,
     halfDayAbsent,
     displayStatus: computeDisplayStatus(status, leaveMeta, halfDayAbsent),
+    lateConsidered: false,
+    lateConsiderationRemark: null,
+    lateConsiderationId: null,
   };
 }
 
@@ -387,6 +390,9 @@ export function applyEmploymentWindow(
     leaveDayPart: null,
     leaveIsUnpaid: false,
     displayStatus: 'Not employed',
+    lateConsidered: false,
+    lateConsiderationRemark: null,
+    lateConsiderationId: null,
   };
 }
 
@@ -563,7 +569,7 @@ export function buildAttendanceTodayAlerts(
       });
       continue;
     }
-    if (row.isLate) {
+    if (row.isLate && !row.lateConsidered) {
       items.push({
         employeeId: row.employeeId,
         employeeName: row.employeeName,

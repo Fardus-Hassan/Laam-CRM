@@ -58,6 +58,7 @@ export class NavBadgesController {
         support: 0,
         lowStock: 0,
         attendance: 0,
+        corrections: 0,
         leave: 0,
         profileRequests: 0,
       };
@@ -72,6 +73,7 @@ export class NavBadgesController {
       support,
       lowStock,
       attendance,
+      corrections,
       leave,
       profileRequests,
     ] = await Promise.all([
@@ -82,7 +84,8 @@ export class NavBadgesController {
       this.courierHub.readyCount(orgId).catch(() => 0),
       this.support.openCount(orgId).catch(() => 0),
       this.inventory.lowStockCount(orgId).catch(() => 0),
-      this.attendance.todayNavBadgeCount(orgId).catch(() => 0),
+      this.attendance.todayAlertBadgeCount(orgId).catch(() => 0),
+      this.attendance.pendingCorrectionCount(orgId).catch(() => 0),
       this.leave.pendingCount(orgId, user.userId).catch(() => 0),
       this.profileRequestsCount(orgId, user.userId).catch(() => 0),
     ]);
@@ -96,6 +99,7 @@ export class NavBadgesController {
       support,
       lowStock,
       attendance,
+      corrections,
       leave,
       profileRequests,
     };

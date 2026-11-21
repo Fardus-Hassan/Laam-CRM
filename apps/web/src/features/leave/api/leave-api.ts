@@ -122,16 +122,35 @@ export const leaveApi = {
     const result = await leaveApi.listRequests({ ...opts, page, pageSize });
     return coercePagedResult(result, page, pageSize);
   },
+  /** Fetch every matching request (paginated) for exports / trackers. */
+  listAllRequests: async (opts?: ListLeaveRequestsQuery) => {
+    const pageSize = 200;
+    const items: LeaveRequest[] = [];
+    let page = 1;
+    let total = Number.POSITIVE_INFINITY;
+    while (items.length < total) {
+      const paged = await leaveApi.listRequestsPaged({
+        ...opts,
+        page,
+        pageSize,
+      });
+      total = paged.total;
+      items.push(...paged.items);
+      if (!paged.items.length) break;
+      page += 1;
+      if (page > 250) break; // hard safety (~50k rows)
+    }
+    return { items, total, truncated: items.length < total };
+  },
   exportRequestsCsv: async (opts?: ListLeaveRequestsQuery) => {
-    const rows = await leaveApi.listRequests(opts);
-    const items = Array.isArray(rows) ? rows : rows.items;
+    const { items, total, truncated } = await leaveApi.listAllRequests(opts);
     const header =
-      'id,employee,devicePin,leaveType,fromDate,toDate,dayPart,days,status,reason,reviewNote,createdAt';
+      'id,employee,devicePin,leaveType,fromDate,toDate,dayPart,days,paidDays,withoutPayDays,status,reason,reviewNote,createdAt';
     const esc = (v: string | number | null | undefined) => {
       const raw = v == null ? '' : String(v);
       return /[",\n]/.test(raw) ? `"${raw.replaceAll('"', '""')}"` : raw;
     };
-    return `${[
+    const body = [
       header,
       ...items.map((r) =>
         [
@@ -143,6 +162,8 @@ export const leaveApi = {
           r.toDate,
           r.dayPart,
           r.days,
+          r.paidDays ?? '',
+          r.withoutPayDays ?? '',
           r.status,
           r.reason,
           r.reviewNote,
@@ -151,7 +172,13 @@ export const leaveApi = {
           .map(esc)
           .join(','),
       ),
-    ].join('\n')}\n`;
+    ].join('\n');
+    return {
+      csv: `${body}\n`,
+      count: items.length,
+      total,
+      truncated,
+    };
   },
   myRequests: (opts?: {
     status?: string;

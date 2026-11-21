@@ -26,6 +26,7 @@ type EmployeeDataTableProps = EmployeeTableActions & {
   sort?: CrmSortState | null;
   onSortChange?: (sort: CrmSortState | null) => void;
   emptyMessage?: string;
+  hiddenColumns?: Set<string>;
 };
 
 export function EmployeeDataTable({
@@ -50,6 +51,7 @@ export function EmployeeDataTable({
   onDeactivate,
   onReactivate,
   onDelete,
+  hiddenColumns,
 }: EmployeeDataTableProps) {
   const actions = React.useMemo(
     () => ({
@@ -65,8 +67,8 @@ export function EmployeeDataTable({
   );
 
   const columns = React.useMemo(
-    () => buildEmployeeTableColumns(actions),
-    [actions],
+    () => buildEmployeeTableColumns(actions, hiddenColumns),
+    [actions, hiddenColumns],
   );
 
   const mobileCard = React.useCallback(

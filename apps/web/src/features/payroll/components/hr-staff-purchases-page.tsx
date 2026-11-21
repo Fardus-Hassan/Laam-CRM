@@ -20,6 +20,7 @@ import {
 import { FormField } from '@/components/form/form-field';
 import { PageShell } from '@/components/layout/page-shell';
 import { EmployeePicker } from '@/features/employees/components/employee-picker';
+import { EmployeeNameLink } from '@/features/employees/components/employee-name-link';
 import {
   AttendanceMonthPicker,
   currentYearMonth,
@@ -289,9 +290,15 @@ export function HrStaffPurchasesPage() {
         accessorKey: 'employeeName',
         header: 'Employee',
         meta: { priority: 'primary', label: 'Employee' },
+        enableSorting: true,
         cell: ({ row }) => (
           <div>
-            <div className="font-medium">{row.original.employeeName}</div>
+            <div className="font-medium">
+              <EmployeeNameLink
+                employeeId={row.original.employeeId}
+                name={row.original.employeeName}
+              />
+            </div>
             <div className="text-xs text-muted-foreground">
               {row.original.employeeCode || '—'}
             </div>
