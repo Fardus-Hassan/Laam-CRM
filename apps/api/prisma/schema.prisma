@@ -2376,6 +2376,8 @@ model ShiftTemplate {
   startTime      String
   /// HH:mm local end (may be earlier than start for overnight)
   endTime        String
+  /// Late grace after start (minutes). Overrides org attendance policy for this shift.
+  bufferMinutes  Int          @default(10)
   color          String?
   isActive       Boolean      @default(true)
   sortOrder      Int          @default(0)

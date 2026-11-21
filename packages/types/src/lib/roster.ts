@@ -16,6 +16,11 @@ export const shiftTemplateSchema = z.object({
   name: z.string(),
   startTime: hmTime,
   endTime: hmTime,
+  /**
+   * Late grace after shift start (minutes). Used for attendance late/absent
+   * instead of the org-wide policy when this shift is scheduled.
+   */
+  bufferMinutes: z.number().int().min(0).max(180),
   color: z.string().nullable().optional(),
   isActive: z.boolean(),
   sortOrder: z.number().int(),
@@ -44,6 +49,8 @@ const shiftTemplatePayloadBaseSchema = z.object({
     .regex(/^[a-z0-9_-]+$/i, 'Use letters, numbers, _ or -'),
   startTime: hmTime,
   endTime: hmTime,
+  /** Late buffer / grace minutes after start (0–180). Default 10. */
+  bufferMinutes: z.number().int().min(0).max(180).optional(),
   color: z
     .string()
     .trim()

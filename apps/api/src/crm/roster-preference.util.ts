@@ -6,6 +6,7 @@ export type RosterPreferenceShift = {
   code: string;
   startTime: string;
   endTime: string;
+  bufferMinutes?: number | null;
   color: string | null;
 };
 

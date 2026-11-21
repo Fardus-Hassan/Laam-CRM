@@ -24,6 +24,8 @@ export type EffectiveRosterDay = {
   isOff: boolean;
   startTime: string | null;
   endTime: string | null;
+  /** Late grace for this day from the shift template (null = use org policy). */
+  bufferMinutes: number | null;
 };
 
 export const PREFERENCE_SHIFT_SELECT = {
@@ -32,6 +34,7 @@ export const PREFERENCE_SHIFT_SELECT = {
   code: true,
   startTime: true,
   endTime: true,
+  bufferMinutes: true,
   color: true,
 } as const;
 
@@ -144,19 +147,32 @@ export async function loadEffectiveScheduleMap(
       date: { gte: from, lte: to },
       ...(scope ? { employeeId: { in: scope } } : {}),
     },
-    include: { shiftTemplate: { select: { startTime: true, endTime: true } } },
+    include: {
+      shiftTemplate: {
+        select: { startTime: true, endTime: true, bufferMinutes: true },
+      },
+    },
   });
   const map = new Map<string, EffectiveRosterDay>();
   for (const row of rows) {
     const key = `${row.employeeId}:${row.date}`;
     if (row.isOff) {
-      map.set(key, { isOff: true, startTime: null, endTime: null });
+      map.set(key, {
+        isOff: true,
+        startTime: null,
+        endTime: null,
+        bufferMinutes: null,
+      });
       continue;
     }
+    const fromTemplate = Boolean(row.shiftTemplate);
     map.set(key, {
       isOff: false,
       startTime: row.startTime?.trim() || row.shiftTemplate?.startTime || null,
       endTime: row.endTime?.trim() || row.shiftTemplate?.endTime || null,
+      bufferMinutes: fromTemplate
+        ? (row.shiftTemplate?.bufferMinutes ?? 10)
+        : null,
     });
   }
   const picked = await loadPreferenceDays(db, organizationId, from, to, {
@@ -168,8 +184,21 @@ export async function loadEffectiveScheduleMap(
     map.set(
       key,
       day.isOff
-        ? { isOff: true, startTime: null, endTime: null }
-        : { isOff: false, startTime: day.startTime, endTime: day.endTime },
+        ? {
+            isOff: true,
+            startTime: null,
+            endTime: null,
+            bufferMinutes: null,
+          }
+        : {
+            isOff: false,
+            startTime: day.startTime,
+            endTime: day.endTime,
+            bufferMinutes:
+              day.shift?.bufferMinutes != null
+                ? day.shift.bufferMinutes
+                : null,
+          },
     );
   }
   return map;
