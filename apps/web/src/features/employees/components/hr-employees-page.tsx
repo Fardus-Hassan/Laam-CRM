@@ -511,6 +511,11 @@ export function HrEmployeesPage() {
               headers={[]}
               rows={[[]]}
               disabled={loading || listTotal === 0}
+              disabledHint={
+                loading
+                  ? 'Loading…'
+                  : 'No employees match the current filters'
+              }
               onExport={(format, brand) => void handleExport(format, brand)}
             />
             <Button

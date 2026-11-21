@@ -46,6 +46,12 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -657,19 +663,19 @@ export function HrRosterPage() {
             </FormField>
             {rangeFrom !== monthBounds.from || rangeTo !== monthBounds.to ? (
               <Badge variant="outline" className="mb-2 font-normal">
-                Custom range · month label = {yearMonth}
+                Custom dates · up to {MAX_ROSTER_RANGE_DAYS} days
               </Badge>
             ) : (
               <p className="pb-2 text-[11px] text-muted-foreground">
-                Max {MAX_ROSTER_RANGE_DAYS} days · month sets full month
+                Month picks the full month · max {MAX_ROSTER_RANGE_DAYS} days
               </p>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <ReportColumnsMenu
               label="Columns"
-              menuTitle="Board + export columns"
-              menuHint="PIN / Department also show on the board. Date / Shift / Status apply to PDF · CSV · Excel (respects highlight filter)."
+              menuTitle="Show / hide"
+              menuHint="PIN & Department also appear on the board. Other fields affect export."
               columns={[
                 { id: 'employee', label: 'Employee', locked: true },
                 { id: 'pin', label: 'PIN' },
@@ -681,13 +687,6 @@ export function HrRosterPage() {
               hidden={hiddenColumns}
               onHiddenChange={setHiddenColumns}
             />
-            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Checkbox
-                checked={exportIncludeEmpty}
-                onCheckedChange={(v) => setExportIncludeEmpty(v === true)}
-              />
-              Include empty
-            </label>
             <ExportMenu
               filename={`roster-${rangeFrom}_${rangeTo}`}
               title="Roster"
@@ -706,6 +705,20 @@ export function HrRosterPage() {
               headers={[]}
               rows={[[]]}
               disabled={boardTotal === 0}
+              disabledHint={
+                boardTotal === 0
+                  ? 'No people on the board to export'
+                  : undefined
+              }
+              menuExtra={
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
+                  <Checkbox
+                    checked={exportIncludeEmpty}
+                    onCheckedChange={(v) => setExportIncludeEmpty(v === true)}
+                  />
+                  Include empty cells
+                </label>
+              }
               onExport={(format, brand) =>
                 void handleRosterExport(format, brand)
               }
@@ -721,12 +734,21 @@ export function HrRosterPage() {
               <RefreshCw className={cn('size-3.5', loading && 'animate-spin')} />
               Refresh
             </Button>
-            <Button type="button" variant="outline" size="sm" asChild>
-              <Link href="/dashboard/hr/my-roster">My roster</Link>
-            </Button>
-            <Button type="button" variant="outline" size="sm" asChild>
-              <Link href="/dashboard/hr/attendance">Attendance</Link>
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" variant="outline" size="sm">
+                  More
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem asChild>
+                  <Link href="/dashboard/hr/my-roster">My roster</Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link href="/dashboard/hr/attendance">Attendance</Link>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
 

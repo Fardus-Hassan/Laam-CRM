@@ -375,8 +375,8 @@ export function HrCorrectionRequestsCard({
     setPageSize,
     showPagination,
   } = useClientPagedRows(sortedRequests, {
-    initialPageSize: 5,
-    pageSizeOptions: [5, 10, 25],
+    initialPageSize: 10,
+    pageSizeOptions: [10, 25, 50],
     resetKey: `${requests.length}|${sortMode}`,
   });
 
@@ -391,34 +391,53 @@ export function HrCorrectionRequestsCard({
           'flex-row flex-wrap items-center justify-between gap-2',
         )}
       >
-        <CardTitle className="text-sm">
-          Correction requests
-          {pending.length ? ` (${pending.length} pending)` : ''}
-        </CardTitle>
-        <FormField label="Sort" className="w-[140px]">
-          <FormSelect
-            value={sortMode}
-            onChange={(v) =>
-              setSortMode(v as 'name:asc' | 'name:desc' | 'id:asc' | 'id:desc')
-            }
-            searchable={false}
-            options={[
-              { value: 'name:asc', label: 'Name · A–Z' },
-              { value: 'name:desc', label: 'Name · Z–A' },
-              { value: 'id:asc', label: 'PIN · A–Z' },
-              { value: 'id:desc', label: 'PIN · Z–A' },
-            ]}
-            portal
-          />
-        </FormField>
+        <div>
+          <CardTitle className="text-sm">
+            Requests
+            {requests.length
+              ? ` · ${requests.length}`
+              : ''}
+            {pending.length ? (
+              <span className="ml-1.5 text-xs font-normal text-amber-700 dark:text-amber-300">
+                {pending.length} pending
+              </span>
+            ) : null}
+          </CardTitle>
+          {requests.length ? (
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              Pending show first · approve or reject from each row
+            </p>
+          ) : null}
+        </div>
+        {requests.length ? (
+          <FormField label="Sort" className="w-[140px]">
+            <FormSelect
+              value={sortMode}
+              onChange={(v) =>
+                setSortMode(v as 'name:asc' | 'name:desc' | 'id:asc' | 'id:desc')
+              }
+              searchable={false}
+              options={[
+                { value: 'name:asc', label: 'Name · A–Z' },
+                { value: 'name:desc', label: 'Name · Z–A' },
+                { value: 'id:asc', label: 'PIN · A–Z' },
+                { value: 'id:desc', label: 'PIN · Z–A' },
+              ]}
+              portal
+            />
+          </FormField>
+        ) : null}
       </CardHeader>
       <CardContent
         className={cn(ORDER_SECTION_BODY_CLASS, 'flex min-h-0 flex-1 flex-col gap-2')}
       >
         {!requests.length ? (
-          <p className="text-sm text-muted-foreground">
-            No employee correction requests.
-          </p>
+          <div className="rounded-md border border-dashed px-4 py-8 text-center">
+            <p className="text-sm font-medium">No requests in this range</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              When employees submit punch fixes, they appear here for review.
+            </p>
+          </div>
         ) : (
           <>
             <div className="min-h-0 flex-1 space-y-2 overflow-auto">

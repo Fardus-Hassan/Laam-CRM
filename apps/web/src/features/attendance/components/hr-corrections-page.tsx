@@ -202,7 +202,6 @@ export function HrCorrectionsPage() {
     }
   }
 
-  const pending = requests.filter((r) => r.status === 'pending').length;
   const columnChoices = React.useMemo(
     () =>
       CORRECTION_EXPORT_COLUMNS.map((c) => ({
@@ -255,6 +254,11 @@ export function HrCorrectionsPage() {
               title="Correction requests"
               subtitle={`${from} → ${to}`}
               disabled={loading || total === 0}
+              disabledHint={
+                loading
+                  ? 'Loading…'
+                  : 'No correction requests in this date range'
+              }
               headers={[]}
               rows={[[]]}
               onExport={(format, brand) => void handleExport(format, brand)}
@@ -263,15 +267,8 @@ export function HrCorrectionsPage() {
         </div>
         {truncated ? (
           <p className="text-xs text-amber-700 dark:text-amber-300">
-            Showing {requests.length} of {total} requests — narrow the date
-            range to load the rest.
-          </p>
-        ) : total > 0 ? (
-          <p className="text-xs text-muted-foreground">
-            {total} request{total === 1 ? '' : 's'} in range
-            {pending
-              ? ` · ${pending} pending`
-              : ''}
+            Showing {requests.length} of {total} — pick a shorter date range to
+            load everything.
           </p>
         ) : null}
         {loading && !requests.length ? (

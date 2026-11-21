@@ -114,7 +114,7 @@ export function buildPayrollLineColumns(actions: {
       id: 'code',
       accessorKey: 'employeeCode',
       header: 'Code',
-      meta: { priority: 'secondary', label: 'Code', align: 'middle' },
+      meta: { priority: 'primary', label: 'Code', align: 'middle' },
       enableSorting: false,
       cell: ({ row }) => (
         <span className="tabular-nums text-muted-foreground">
@@ -138,7 +138,7 @@ export function buildPayrollLineColumns(actions: {
       id: 'basic',
       accessorKey: 'basicBdt',
       header: 'Basic',
-      meta: { priority: 'secondary', label: 'Basic', align: 'middle' },
+      meta: { priority: 'primary', label: 'Basic', align: 'middle' },
       cell: ({ row }) => (
         <span className="tabular-nums">৳{money(row.original.basicBdt)}</span>
       ),
@@ -292,7 +292,7 @@ export function buildSalaryProfileColumns(actions: {
       id: 'code',
       accessorKey: 'employeeCode',
       header: 'Code',
-      meta: { priority: 'secondary', label: 'Code', align: 'middle' },
+      meta: { priority: 'primary', label: 'Code', align: 'middle' },
       enableSorting: false,
       cell: ({ row }) => (
         <span className="tabular-nums text-muted-foreground">
@@ -304,7 +304,7 @@ export function buildSalaryProfileColumns(actions: {
       id: 'basic',
       accessorKey: 'basicBdt',
       header: 'Basic',
-      meta: { priority: 'secondary', label: 'Basic', align: 'middle' },
+      meta: { priority: 'primary', label: 'Basic', align: 'middle' },
       cell: ({ row }) => (
         <span className="tabular-nums">৳{money(row.original.basicBdt)}</span>
       ),
@@ -335,7 +335,7 @@ export function buildSalaryProfileColumns(actions: {
       id: 'from',
       accessorKey: 'effectiveFrom',
       header: 'From',
-      meta: { priority: 'secondary', label: 'From', align: 'middle' },
+      meta: { priority: 'hidden-mobile', label: 'From', align: 'middle' },
       cell: ({ row }) => (
         <span className="tabular-nums text-muted-foreground">
           {row.original.effectiveFrom}

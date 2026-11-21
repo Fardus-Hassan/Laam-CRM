@@ -1205,6 +1205,13 @@ export function HrPayrollPage() {
                       title={`Payslips ${yearMonth}`}
                       subtitle={formatPeriodRange(runRange.from, runRange.to)}
                       disabled={linesTotal === 0}
+                      disabledHint={
+                        !period || period.yearMonth !== yearMonth
+                          ? 'Generate payroll for this month first'
+                          : debouncedQuery
+                            ? 'No payslips match your search'
+                            : 'No payslips to export'
+                      }
                       headers={[]}
                       rows={[[]]}
                       onExport={(format, brand) =>
@@ -1704,6 +1711,11 @@ export function HrPayrollPage() {
                       filename={`salary-profiles`}
                       title="Salary profiles"
                       disabled={profilesTotal === 0}
+                      disabledHint={
+                        debouncedProfilesQuery
+                          ? 'No profiles match your search'
+                          : 'Add a salary profile first'
+                      }
                       headers={[]}
                       rows={[[]]}
                       onExport={(format, brand) =>
