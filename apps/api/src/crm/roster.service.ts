@@ -45,6 +45,7 @@ const DEFAULT_SHIFTS: Array<{
   endTime: string;
   color: string;
   sortOrder: number;
+  bufferMinutes: number;
 }> = [
   {
     name: 'Morning',
@@ -53,6 +54,7 @@ const DEFAULT_SHIFTS: Array<{
     endTime: '17:00',
     color: '#0F766E',
     sortOrder: 1,
+    bufferMinutes: 10,
   },
   {
     name: 'Evening',
@@ -61,6 +63,7 @@ const DEFAULT_SHIFTS: Array<{
     endTime: '22:00',
     color: '#B45309',
     sortOrder: 2,
+    bufferMinutes: 10,
   },
   {
     name: 'Night',
@@ -69,6 +72,7 @@ const DEFAULT_SHIFTS: Array<{
     endTime: '06:00',
     color: '#4338CA',
     sortOrder: 3,
+    bufferMinutes: 10,
   },
 ];
 
@@ -118,18 +122,24 @@ export class RosterService {
     name: string;
     startTime: string;
     endTime: string;
+    bufferMinutes?: number | null;
     color: string | null;
     isActive: boolean;
     sortOrder: number;
     createdAt: Date;
     updatedAt: Date;
   }): ShiftTemplate {
+    const buffer = Math.max(
+      0,
+      Math.min(180, Math.round(row.bufferMinutes ?? 10)),
+    );
     return {
       id: row.id,
       code: row.code,
       name: row.name,
       startTime: row.startTime,
       endTime: row.endTime,
+      bufferMinutes: buffer,
       color: row.color,
       isActive: row.isActive,
       sortOrder: row.sortOrder,
@@ -193,6 +203,7 @@ export class RosterService {
         code: s.code,
         startTime: s.startTime,
         endTime: s.endTime,
+        bufferMinutes: s.bufferMinutes,
         color: s.color,
         sortOrder: s.sortOrder,
         isActive: true,
@@ -320,6 +331,10 @@ export class RosterService {
   ): Promise<ShiftTemplate> {
     await this.ensureDefaultTemplates(organizationId);
     try {
+      const bufferMinutes = Math.max(
+        0,
+        Math.min(180, Math.round(payload.bufferMinutes ?? 10)),
+      );
       const row = await this.prisma.shiftTemplate.create({
         data: {
           organizationId,
@@ -327,6 +342,7 @@ export class RosterService {
           code: payload.code.trim().toLowerCase(),
           startTime: payload.startTime,
           endTime: payload.endTime,
+          bufferMinutes,
           color: payload.color?.trim() || null,
           isActive: payload.isActive ?? true,
           sortOrder: payload.sortOrder ?? 100,
@@ -370,6 +386,14 @@ export class RosterService {
           ? { startTime: payload.startTime }
           : {}),
         ...(payload.endTime !== undefined ? { endTime: payload.endTime } : {}),
+        ...(payload.bufferMinutes !== undefined
+          ? {
+              bufferMinutes: Math.max(
+                0,
+                Math.min(180, Math.round(payload.bufferMinutes)),
+              ),
+            }
+          : {}),
         ...(payload.color !== undefined
           ? { color: payload.color?.trim() || null }
           : {}),

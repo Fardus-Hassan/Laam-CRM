@@ -26,6 +26,7 @@ function makeService(opts: {
     name: 'Special 10',
     startTime: '10:00',
     endTime: '20:00',
+    bufferMinutes: 10,
     color: null,
     isActive: true,
     sortOrder: 100,

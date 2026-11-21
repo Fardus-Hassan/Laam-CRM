@@ -136,6 +136,8 @@ export function HrRosterPage() {
   >(null);
   const [query, setQuery] = React.useState('');
   const [debouncedQuery, setDebouncedQuery] = React.useState('');
+  /** Board view filter: which shift (or off / empty) to highlight. */
+  const [boardShiftFilter, setBoardShiftFilter] = React.useState<string>('all');
   const [boardPage, setBoardPage] = React.useState(1);
   const [boardPageSize, setBoardPageSize] = React.useState(25);
   const [dutyDate, setDutyDate] = React.useState(todayInTimeZone());
@@ -144,6 +146,7 @@ export function HrRosterPage() {
     code: '',
     startTime: '09:00',
     endTime: '17:00',
+    bufferMinutes: '10',
     color: '#0F766E',
   });
   const [savingShift, setSavingShift] = React.useState(false);
@@ -152,6 +155,7 @@ export function HrRosterPage() {
     name: '',
     startTime: '09:00',
     endTime: '17:00',
+    bufferMinutes: '10',
     color: '#0F766E',
   });
   const [savingEdit, setSavingEdit] = React.useState(false);
@@ -276,6 +280,11 @@ export function HrRosterPage() {
   async function createShift(e: React.FormEvent) {
     e.preventDefault();
     if (!canManage) return;
+    const buffer = Number(shiftForm.bufferMinutes);
+    if (!Number.isFinite(buffer) || buffer < 0 || buffer > 180) {
+      toast.error('Buffer time must be 0–180 minutes');
+      return;
+    }
     setSavingShift(true);
     try {
       await rosterApi.createTemplate({
@@ -283,6 +292,7 @@ export function HrRosterPage() {
         code: shiftForm.code.trim().toLowerCase(),
         startTime: shiftForm.startTime,
         endTime: shiftForm.endTime,
+        bufferMinutes: Math.round(buffer),
         color: shiftForm.color,
       });
       toast.success('Shift template created');
@@ -291,6 +301,7 @@ export function HrRosterPage() {
         code: '',
         startTime: '09:00',
         endTime: '17:00',
+        bufferMinutes: '10',
         color: '#0F766E',
       });
       await refresh();
@@ -328,6 +339,7 @@ export function HrRosterPage() {
       name: t.name,
       startTime: t.startTime,
       endTime: t.endTime,
+      bufferMinutes: String(t.bufferMinutes ?? 10),
       color: t.color || '#64748b',
     });
   }
@@ -339,11 +351,17 @@ export function HrRosterPage() {
       toast.error('Start and end time must differ');
       return;
     }
+    const buffer = Number(editForm.bufferMinutes);
+    if (!Number.isFinite(buffer) || buffer < 0 || buffer > 180) {
+      toast.error('Buffer time must be 0–180 minutes');
+      return;
+    }
     setSavingEdit(true);
     try {
       await rosterApi.updateTemplate(editTarget.id, {
         name: editForm.name.trim(),
         color: editForm.color,
+        bufferMinutes: Math.round(buffer),
         ...(editTarget.usedOnPastDays
           ? {}
           : { startTime: editForm.startTime, endTime: editForm.endTime }),
@@ -388,6 +406,26 @@ export function HrRosterPage() {
 
   const activeTemplates = templates.filter((t) => t.isActive);
   const hiddenTemplates = templates.filter((t) => !t.isActive);
+
+  function cellMatchesBoardFilter(a: RosterAssignment | null | undefined) {
+    if (boardShiftFilter === 'all') return true;
+    if (boardShiftFilter === 'empty') return !a;
+    if (boardShiftFilter === 'off') return Boolean(a?.isOff);
+    return a?.shiftTemplateId === boardShiftFilter;
+  }
+
+  const boardFilterMatchCount = React.useMemo(() => {
+    if (boardShiftFilter === 'all' || !board) return 0;
+    let n = 0;
+    for (const emp of board.employees) {
+      for (const d of dates) {
+        if (cellMatchesBoardFilter(emp.days[d])) n += 1;
+      }
+    }
+    return n;
+    // cellMatchesBoardFilter closes over boardShiftFilter
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [board, dates, boardShiftFilter]);
   const visibleTemplates = showHiddenShifts ? templates : activeTemplates;
 
   return (
@@ -530,6 +568,31 @@ export function HrRosterPage() {
                     placeholder="Name, PIN, department"
                   />
                 </FormField>
+                <FormField
+                  label="Shift filter"
+                  hint="Highlight only days that use the selected shift (or Off / Empty). Makes it easy to see Morning vs Evening across the month."
+                  className="min-w-[180px]"
+                >
+                  <FormSelect
+                    value={boardShiftFilter}
+                    onChange={setBoardShiftFilter}
+                    options={[
+                      { value: 'all', label: 'All shifts' },
+                      { value: 'off', label: 'Off days only' },
+                      { value: 'empty', label: 'Empty cells only' },
+                      ...templates.map((t) => ({
+                        value: t.id,
+                        label: `${t.name}${t.isActive ? '' : ' (hidden)'}`,
+                      })),
+                    ]}
+                  />
+                </FormField>
+                {boardShiftFilter !== 'all' ? (
+                  <Badge variant="secondary" className="mb-0.5 text-[10px]">
+                    {boardFilterMatchCount} matching day
+                    {boardFilterMatchCount === 1 ? '' : 's'}
+                  </Badge>
+                ) : null}
                 <Can permission={['attendance.manage', 'settings.manage']}>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="mr-1 text-xs text-muted-foreground">
@@ -543,7 +606,7 @@ export function HrRosterPage() {
                         variant={paintMode === t.id ? 'default' : 'outline'}
                         className="h-8 gap-1.5 text-xs"
                         onClick={() => setPaintMode(t.id)}
-                        title={`${t.name} ${formatHmAmPm(t.startTime)}–${formatHmAmPm(t.endTime)}`}
+                        title={`${t.name} ${formatHmAmPm(t.startTime)}–${formatHmAmPm(t.endTime)} · buffer ${t.bufferMinutes ?? 10}m`}
                       >
                         <span
                           className="size-2 rounded-full"
@@ -670,6 +733,9 @@ export function HrRosterPage() {
                             );
                             const holiday = board?.holidays.includes(d);
                             const key = `${emp.employeeId}:${d}`;
+                            const filterDim =
+                              boardShiftFilter !== 'all' &&
+                              !cellMatchesBoardFilter(a);
                             return (
                               <td
                                 key={d}
@@ -689,8 +755,15 @@ export function HrRosterPage() {
                                   }
                                   className={cn(
                                     'relative flex h-9 w-11 items-center justify-center rounded-md border text-[10px] font-semibold uppercase tracking-wide transition',
+                                    filterDim && 'opacity-20 saturate-0',
+                                    !filterDim &&
+                                      boardShiftFilter !== 'all' &&
+                                      'ring-2 ring-primary/40',
                                     a?.source === 'employee' &&
-                                      'border-dashed opacity-80',
+                                      'border-dashed',
+                                    a?.source === 'employee' &&
+                                      !filterDim &&
+                                      'opacity-80',
                                     !a &&
                                       'border-dashed border-border/70 text-muted-foreground hover:border-foreground/30',
                                     a?.isOff &&
@@ -962,6 +1035,7 @@ export function HrRosterPage() {
                           <div className="text-xs text-muted-foreground">
                             {formatHmAmPm(t.startTime)} –{' '}
                             {formatHmAmPm(t.endTime)}
+                            {` · buffer ${t.bufferMinutes ?? 10}m`}
                             {t.isOvernight ? ' · overnight' : ''}
                             {!t.isActive ? ' · hidden' : ''}
                             {(t.usedInRosterDays ?? 0) + (t.usedInEmployeePrefs ?? 0) > 0
@@ -1076,6 +1150,25 @@ export function HrRosterPage() {
                         />
                       </FormField>
                     </div>
+                    <FormField
+                      label="Buffer time (minutes)"
+                      hint="Late grace after shift start. Example: start 09:00 + buffer 10 → late after 09:10. Each shift can differ (5, 10, …)."
+                    >
+                      <Input
+                        type="number"
+                        min={0}
+                        max={180}
+                        step={1}
+                        required
+                        value={shiftForm.bufferMinutes}
+                        onChange={(e) =>
+                          setShiftForm((s) => ({
+                            ...s,
+                            bufferMinutes: e.target.value,
+                          }))
+                        }
+                      />
+                    </FormField>
                     <FormField label="Color">
                       <Input
                         type="color"
@@ -1095,6 +1188,7 @@ export function HrRosterPage() {
                               code: 'morning2',
                               startTime: '09:00',
                               endTime: '17:00',
+                              bufferMinutes: '10',
                               color: '#0F766E',
                             });
                           if (v === 'evening')
@@ -1103,6 +1197,7 @@ export function HrRosterPage() {
                               code: 'evening2',
                               startTime: '14:00',
                               endTime: '22:00',
+                              bufferMinutes: '10',
                               color: '#B45309',
                             });
                           if (v === 'night')
@@ -1111,6 +1206,7 @@ export function HrRosterPage() {
                               code: 'night2',
                               startTime: '22:00',
                               endTime: '06:00',
+                              bufferMinutes: '10',
                               color: '#4338CA',
                             });
                         }}
@@ -1180,17 +1276,37 @@ export function HrRosterPage() {
                 />
               </FormField>
             </div>
+            <FormField
+              label="Buffer time (minutes)"
+              hint="Late grace after this shift’s start. Overrides the org-wide attendance grace when the day uses this shift."
+            >
+              <Input
+                type="number"
+                min={0}
+                max={180}
+                step={1}
+                required
+                value={editForm.bufferMinutes}
+                onChange={(e) =>
+                  setEditForm((s) => ({
+                    ...s,
+                    bufferMinutes: e.target.value,
+                  }))
+                }
+              />
+            </FormField>
             {editTarget?.usedOnPastDays ? (
               <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-700 dark:text-amber-300">
                 This shift is already used on past days, so its hours are locked
-                (changing them would recalculate past attendance). To use new
-                hours, create a new shift and use it from now on.
+                (changing them would recalculate past attendance). Buffer can
+                still be updated. For new hours, create a new shift.
               </p>
             ) : (editTarget?.usedInRosterDays ?? 0) +
                 (editTarget?.usedInEmployeePrefs ?? 0) >
               0 ? (
               <p className="text-xs text-muted-foreground">
-                New hours apply to every upcoming day that uses this shift.
+                New hours / buffer apply to every day that uses this shift when
+                attendance is calculated.
               </p>
             ) : null}
             <FormField label="Color">
@@ -1250,8 +1366,9 @@ export function HrRosterPage() {
             ) : null}
           </ul>
           <p className="text-sm text-muted-foreground">
-            Replace it with another shift everywhere first, then delete. If you
-            only want to stop new use, hide it instead — past days stay as-is.
+            Replace it with another shift on the Board (use Shift filter to find
+            days), then delete. To stop new use only, hide it — past days stay
+            as-is for attendance history.
           </p>
           {inUseTarget?.usedOnPastDays ? (
             <p className="text-xs text-muted-foreground">
@@ -1259,25 +1376,40 @@ export function HrRosterPage() {
               usually the right choice.
             </p>
           ) : null}
-          <DialogFooter>
-            {inUseTarget?.isActive ? (
-              <Button
-                type="button"
-                variant="outline"
-                className="gap-1.5"
-                onClick={() => {
-                  const t = inUseTarget;
-                  setInUseTarget(null);
-                  if (t) void toggleTemplateActive(t);
-                }}
-              >
-                <EyeOff className="size-3.5" />
-                Hide instead
-              </Button>
-            ) : null}
-            <Button type="button" onClick={() => setInUseTarget(null)}>
-              OK
+          <DialogFooter className="flex-wrap gap-2 sm:justify-between">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                if (inUseTarget) {
+                  setBoardShiftFilter(inUseTarget.id);
+                  setTab('board');
+                }
+                setInUseTarget(null);
+              }}
+            >
+              Find on board
             </Button>
+            <div className="flex flex-wrap gap-2">
+              {inUseTarget?.isActive ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="gap-1.5"
+                  onClick={() => {
+                    const t = inUseTarget;
+                    setInUseTarget(null);
+                    if (t) void toggleTemplateActive(t);
+                  }}
+                >
+                  <EyeOff className="size-3.5" />
+                  Hide instead
+                </Button>
+              ) : null}
+              <Button type="button" onClick={() => setInUseTarget(null)}>
+                OK
+              </Button>
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>

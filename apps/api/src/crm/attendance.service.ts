@@ -2456,6 +2456,13 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
             rosterDay && !rosterDay.isOff && rosterDay.endTime
               ? rosterDay.endTime
               : policy.workEndTime,
+          // Per-shift late buffer overrides org policy when the day uses a template.
+          lateGraceMinutes:
+            rosterDay &&
+            !rosterDay.isOff &&
+            rosterDay.bufferMinutes != null
+              ? rosterDay.bufferMinutes
+              : policy.lateGraceMinutes,
         };
 
         let previousOvernightEndTime: string | null = null;
