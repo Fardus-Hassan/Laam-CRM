@@ -3790,8 +3790,26 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     const fromAt = new Date(`${from}T00:00:00+06:00`);
     const toAt = new Date(`${to}T23:59:59.999+06:00`);
     const createdWhere = { gte: fromAt, lte: toAt };
+    const listTake = 5;
 
-    const [leaveRows, lateRows, correctionRows] = await Promise.all([
+    const punchedAt = { gte: fromAt, lte: toAt };
+    const manualWhere = {
+      organizationId,
+      serialNumber: 'MANUAL',
+      deletedAt: null,
+      punchedAt,
+    };
+
+    const [
+      leaveRows,
+      lateRows,
+      correctionRows,
+      manualRows,
+      leaveCount,
+      lateCount,
+      correctionCount,
+      manualCount,
+    ] = await Promise.all([
       this.prisma.leaveRequest.findMany({
         where: { organizationId, createdAt: createdWhere },
         include: {
@@ -3799,7 +3817,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           leaveType: { select: { name: true } },
         },
         orderBy: { createdAt: 'desc' },
-        take: 40,
+        take: listTake,
       }),
       this.prisma.attendanceLateConsideration.findMany({
         where: { organizationId, createdAt: createdWhere },
@@ -3807,7 +3825,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           employee: { select: { id: true, name: true } },
         },
         orderBy: { createdAt: 'desc' },
-        take: 40,
+        take: listTake,
       }),
       this.prisma.attendanceCorrectionRequest.findMany({
         where: { organizationId, createdAt: createdWhere },
@@ -3815,11 +3833,16 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           employee: { select: { id: true, name: true } },
         },
         orderBy: { createdAt: 'desc' },
-        take: 40,
+        take: listTake,
       }),
-    ]);
-
-    const [leaveCount, lateCount, correctionCount] = await Promise.all([
+      this.prisma.attendancePunch.findMany({
+        where: manualWhere,
+        include: {
+          employee: { select: { id: true, name: true } },
+        },
+        orderBy: { punchedAt: 'desc' },
+        take: listTake,
+      }),
       this.prisma.leaveRequest.count({
         where: { organizationId, createdAt: createdWhere },
       }),
@@ -3829,35 +3852,13 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       this.prisma.attendanceCorrectionRequest.count({
         where: { organizationId, createdAt: createdWhere },
       }),
+      this.prisma.attendancePunch.count({ where: manualWhere }),
     ]);
 
-    const total = leaveCount + lateCount + correctionCount;
-    const pct = (value: number) =>
-      total > 0 ? Math.round((value / total) * 1000) / 10 : 0;
-
-    const segments = [
-      {
-        id: 'leave' as const,
-        label: 'Leave',
-        value: leaveCount,
-        percent: pct(leaveCount),
-        href: '/dashboard/hr/leave',
-      },
-      {
-        id: 'late_consider' as const,
-        label: 'Late consider',
-        value: lateCount,
-        percent: pct(lateCount),
-        href: '/dashboard/hr/attendance',
-      },
-      {
-        id: 'correction' as const,
-        label: 'Correction',
-        value: correctionCount,
-        percent: pct(correctionCount),
-        href: '/dashboard/hr/corrections',
-      },
-    ];
+    const leaveHref = '/dashboard/hr/leave';
+    const lateHref = '/dashboard/hr/leave?tab=late';
+    const correctionHref = '/dashboard/hr/corrections';
+    const manualHref = '/dashboard/hr/attendance';
 
     const leaveItems: HrRequestActivityItem[] = leaveRows.map((row) => ({
       id: row.id,
@@ -3865,10 +3866,13 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       kindLabel: 'Leave',
       employeeId: row.employeeId,
       employeeName: row.employee?.name ?? 'Employee',
-      summary: `${row.leaveType?.name ?? 'Leave'}: ${row.fromDate} → ${row.toDate} (${row.days}d)`,
+      summary: `${row.leaveType?.name ?? 'Leave'}: ${row.fromDate}${
+        row.toDate !== row.fromDate ? ` → ${row.toDate}` : ''
+      } (${row.days}d)`,
+      detail: row.reason?.trim() || null,
       status: row.status,
       createdAt: row.createdAt.toISOString(),
-      href: '/dashboard/hr/leave',
+      href: leaveHref,
     }));
 
     const lateItems: HrRequestActivityItem[] = lateRows.map((row) => ({
@@ -3878,9 +3882,10 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       employeeId: row.employeeId,
       employeeName: row.employee?.name ?? 'Employee',
       summary: `Late consider · ${row.date}`,
+      detail: row.remark?.trim() || null,
       status: row.status,
       createdAt: row.createdAt.toISOString(),
-      href: `/dashboard/hr/attendance?date=${encodeURIComponent(row.date)}`,
+      href: lateHref,
     }));
 
     const correctionItems: HrRequestActivityItem[] = correctionRows.map(
@@ -3891,17 +3896,71 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         employeeId: row.employeeId,
         employeeName: row.employee?.name ?? 'Employee',
         summary: `Punch fix · ${row.date}`,
+        detail: row.reason?.trim() || null,
         status: row.status,
         createdAt: row.createdAt.toISOString(),
-        href: '/dashboard/hr/corrections',
+        href: correctionHref,
       }),
     );
 
-    const items = [...leaveItems, ...lateItems, ...correctionItems]
-      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
-      .slice(0, 12);
+    const manualItems: HrRequestActivityItem[] = manualRows.map((row) => {
+      const when = row.punchedAt.toLocaleString('en-GB', {
+        timeZone: ATTENDANCE_TIMEZONE,
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+      return {
+        id: row.id,
+        kind: 'manual_punch' as const,
+        kindLabel: 'Manual punch',
+        employeeId: row.employeeId,
+        employeeName: row.employee?.name ?? row.devicePin,
+        summary: `Manual punch · ${when}`,
+        detail: row.rawLine?.trim() || null,
+        status: 'recorded',
+        createdAt: row.createdAt.toISOString(),
+        href: manualHref,
+      };
+    });
 
-    return { from, to, segments, items };
+    return {
+      from,
+      to,
+      sections: [
+        {
+          id: 'leave',
+          label: 'Leave requests',
+          total: leaveCount,
+          href: leaveHref,
+          items: leaveItems,
+        },
+        {
+          id: 'late_consider',
+          label: 'Late consider',
+          total: lateCount,
+          href: lateHref,
+          items: lateItems,
+        },
+        {
+          id: 'correction',
+          label: 'Attendance correction',
+          total: correctionCount,
+          href: correctionHref,
+          items: correctionItems,
+        },
+        {
+          id: 'manual_punch',
+          label: 'Manual punch',
+          total: manualCount,
+          href: manualHref,
+          items: manualItems,
+        },
+      ],
+    };
   }
 
   /** Confirmed late/absent (after grace) + early leave. */

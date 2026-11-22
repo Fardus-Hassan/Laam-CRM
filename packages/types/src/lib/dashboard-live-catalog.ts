@@ -297,9 +297,10 @@ export const LIVE_DASHBOARD_WIDGETS = [
   {
     id: 'hr-requests-overview',
     label: 'HR requests',
-    description: 'Who applied for leave, late consider, or correction',
+    description:
+      'Leave, late consider, correction, and manual punch — 5 each with view all',
     kind: 'chart' as const,
-    defaultW: 5,
+    defaultW: 12,
     templates: ['executive', 'team_leader', 'sales_head', 'default'] as const,
     permissionKey: 'hr' as const,
   },

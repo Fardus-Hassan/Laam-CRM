@@ -51,35 +51,42 @@ export const hrAttendanceTrendSchema = z.object({
 });
 export type HrAttendanceTrend = z.infer<typeof hrAttendanceTrendSchema>;
 
+export const hrRequestKindSchema = z.enum([
+  'leave',
+  'late_consider',
+  'correction',
+  'manual_punch',
+]);
+export type HrRequestKind = z.infer<typeof hrRequestKindSchema>;
+
 export const hrRequestActivityItemSchema = z.object({
   id: z.string(),
-  kind: z.enum(['leave', 'late_consider', 'correction']),
+  kind: hrRequestKindSchema,
   kindLabel: z.string(),
   employeeId: z.string().nullable(),
   employeeName: z.string(),
   summary: z.string(),
+  /** Reason / remark for the view dialog (null when none). */
+  detail: z.string().nullable().optional(),
   status: z.string(),
   createdAt: z.string(),
   href: z.string(),
 });
 export type HrRequestActivityItem = z.infer<typeof hrRequestActivityItemSchema>;
 
-export const hrRequestBreakdownSegmentSchema = z.object({
-  id: z.enum(['leave', 'late_consider', 'correction']),
+export const hrRequestSectionSchema = z.object({
+  id: hrRequestKindSchema,
   label: z.string(),
-  value: z.number().int().nonnegative(),
-  percent: z.number().nonnegative(),
+  total: z.number().int().nonnegative(),
   href: z.string(),
+  items: z.array(hrRequestActivityItemSchema),
 });
-export type HrRequestBreakdownSegment = z.infer<
-  typeof hrRequestBreakdownSegmentSchema
->;
+export type HrRequestSection = z.infer<typeof hrRequestSectionSchema>;
 
 export const hrRequestsOverviewSchema = z.object({
   from: ymd,
   to: ymd,
-  segments: z.array(hrRequestBreakdownSegmentSchema),
-  items: z.array(hrRequestActivityItemSchema),
+  sections: z.array(hrRequestSectionSchema),
   sample: z.boolean().optional(),
 });
 export type HrRequestsOverview = z.infer<typeof hrRequestsOverviewSchema>;
