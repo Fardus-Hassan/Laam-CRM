@@ -10,11 +10,13 @@ export function DenseField({
   value,
   className,
   wrap = false,
+  hint,
 }: {
   label: string;
   value?: React.ReactNode;
   className?: string;
   wrap?: boolean;
+  hint?: string;
 }) {
   const empty =
     value == null ||
@@ -38,6 +40,9 @@ export function DenseField({
       >
         {empty ? '—' : value}
       </dd>
+      {hint ? (
+        <p className="mt-1 text-[10px] leading-snug text-muted-foreground">{hint}</p>
+      ) : null}
     </div>
   );
 }
@@ -255,6 +260,7 @@ export function EditableDenseField({
   onChange,
   type = 'text',
   placeholder,
+  hint,
   className,
   wrap = false,
   children,
@@ -265,6 +271,8 @@ export function EditableDenseField({
   onChange?: (next: string) => void;
   type?: React.HTMLInputTypeAttribute;
   placeholder?: string;
+  /** Shown under the control while editing (and in view when value present). */
+  hint?: string;
   className?: string;
   wrap?: boolean;
   /** When editing, optional custom control (select, etc.) */
@@ -277,6 +285,7 @@ export function EditableDenseField({
         value={value}
         className={className}
         wrap={wrap}
+        hint={hint}
       />
     );
   }
@@ -302,6 +311,9 @@ export function EditableDenseField({
           />
         )}
       </div>
+      {hint ? (
+        <p className="mt-1 text-[10px] leading-snug text-muted-foreground">{hint}</p>
+      ) : null}
     </div>
   );
 }

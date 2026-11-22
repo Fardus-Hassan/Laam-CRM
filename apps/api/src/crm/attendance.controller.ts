@@ -172,6 +172,74 @@ export class AttendanceController {
     return this.attendance.getTodayAlerts(user.organizationId!);
   }
 
+  @Get('hr-dashboard')
+  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  @ApiOperation({
+    summary: 'HR dashboard: status, attendance trend ratios, request activity',
+  })
+  hrDashboard(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('date') date?: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const range = requireDateRange(from, to);
+    return this.attendance.getHrAttendanceDashboard(user.organizationId!, {
+      ...range,
+      date: date?.trim() || undefined,
+    });
+  }
+
+  @Get('hr-dashboard/status')
+  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  @ApiOperation({ summary: 'HR attendance status for a single date' })
+  hrDashboardStatus(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('date') date?: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const day = date?.trim();
+    if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      throw new BadRequestException('date must be YYYY-MM-DD');
+    }
+    return this.attendance.getHrAttendanceStatus(user.organizationId!, day);
+  }
+
+  @Get('hr-dashboard/trend')
+  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  @ApiOperation({ summary: 'HR attendance trend ratios by day' })
+  hrDashboardTrend(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const range = requireDateRange(from, to);
+    return this.attendance.getHrAttendanceTrend(
+      user.organizationId!,
+      range.from,
+      range.to,
+    );
+  }
+
+  @Get('hr-dashboard/requests')
+  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  @ApiOperation({ summary: 'Who applied for leave / late consider / correction' })
+  hrDashboardRequests(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const range = requireDateRange(from, to);
+    return this.attendance.getHrRequestsOverview(
+      user.organizationId!,
+      range.from,
+      range.to,
+    );
+  }
+
   @Get('me/daily')
   @RequirePermissions('attendance.self')
   async myDaily(

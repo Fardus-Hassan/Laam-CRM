@@ -5,6 +5,8 @@
 
 export type PayrollLineCalcSettings = {
   deductionBase: 'basic' | 'gross';
+  /** Day-rate basis for unpaid leave / LWP (defaults to deductionBase). */
+  lwpDeductionBase?: 'basic' | 'gross';
   lateEveryDays: number;
   lateDeductDays: number;
   earlyLeaveEveryDays: number;
@@ -217,13 +219,24 @@ export function calcPayrollLineAmounts(
     input.expectedWorkingDays > 0
       ? deductionPoolBdt / input.expectedWorkingDays
       : 0;
+  const lwpBasis = settings.lwpDeductionBase ?? settings.deductionBase;
+  const lwpPoolBdt =
+    lwpBasis === 'gross'
+      ? roundMoney(input.basicBdt + input.allowancesBdt)
+      : input.basicBdt;
+  const lwpDayRate =
+    input.expectedWorkingDays > 0
+      ? lwpPoolBdt / input.expectedWorkingDays
+      : 0;
 
   const absentDeductionBdt = roundMoney(dayRate * input.absentDays);
   const notEmployedDeductionBdt = Math.min(
     deductionPoolBdt,
     roundMoney(dayRate * Math.max(0, input.notEmployedDays ?? 0)),
   );
-  const unpaidLeaveDeductionBdt = roundMoney(dayRate * input.unpaidLeaveDays);
+  const unpaidLeaveDeductionBdt = roundMoney(
+    lwpDayRate * input.unpaidLeaveDays,
+  );
 
   let latePenaltyBdt = 0;
   if (input.latePenaltyFlatBdt > 0) {

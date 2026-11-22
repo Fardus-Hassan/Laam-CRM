@@ -34,6 +34,15 @@ import {
   formatDateInTimeZone,
 } from './attendance-daily.util';
 import {
+  allocationDaysByTypeYear,
+  estimateLwpCutBdt,
+  isUnpaidLeaveType,
+  resolveLeaveAllocations,
+  synthesizeAllocationsFromLegacy,
+  type LeaveAllocationResolved,
+  type LeaveTypeRef,
+} from './leave-allocations.util';
+import {
   applyLeaveDayPart,
   countLeaveWorkingDaysByYear,
   daysByYearFromJson,
@@ -59,10 +68,20 @@ const DEFAULT_LEAVE_TYPES: Array<{
   code: string;
   daysPerYear: number;
   sortOrder: number;
+  isPaid?: boolean;
+  employeeVisible?: boolean;
 }> = [
   { name: 'Casual', code: 'casual', daysPerYear: 10, sortOrder: 1 },
   { name: 'Sick', code: 'sick', daysPerYear: 14, sortOrder: 2 },
   { name: 'Annual', code: 'annual', daysPerYear: 15, sortOrder: 3 },
+  {
+    name: 'Leave Without Pay',
+    code: 'lwp',
+    daysPerYear: 0,
+    sortOrder: 90,
+    isPaid: false,
+    employeeVisible: false,
+  },
 ];
 
 @Injectable()
@@ -123,6 +142,7 @@ export class LeaveService {
     maxCarryForwardDays: number;
     isPaid: boolean;
     isActive: boolean;
+    employeeVisible?: boolean;
     sortOrder: number;
     createdAt: Date;
     updatedAt: Date;
@@ -135,6 +155,7 @@ export class LeaveService {
       maxCarryForwardDays: row.maxCarryForwardDays ?? 0,
       isPaid: row.isPaid,
       isActive: row.isActive,
+      employeeVisible: row.employeeVisible ?? true,
       sortOrder: row.sortOrder,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
@@ -184,17 +205,45 @@ export class LeaveService {
       joiningDate?: string | null;
       manager?: { name: string } | null;
     };
-    leaveType: { name: string; code: string };
+    leaveType: { name: string; code: string; isPaid?: boolean };
+    allocations?: Array<{
+      leaveTypeId: string;
+      days: number;
+      sortOrder: number;
+      leaveType: { name: string; code: string; isPaid: boolean };
+    }>;
   },
     reviewer?: {
       name: string | null;
       employeeCode: string | null;
     } | null,
+    lwpType?: LeaveTypeRef | null,
   ): LeaveRequest {
     const status = row.status as LeaveRequest['status'];
     const frozen = daysByYearFromJson(row.daysByYear);
     const reasonKind =
       row.reasonKind === 'unplanned' ? 'unplanned' : 'planned';
+    const allocations: LeaveAllocationResolved[] =
+      row.allocations && row.allocations.length > 0
+        ? [...row.allocations]
+            .sort((a, b) => a.sortOrder - b.sortOrder)
+            .map((a) => ({
+              leaveTypeId: a.leaveTypeId,
+              leaveTypeName: a.leaveType.name,
+              leaveTypeCode: a.leaveType.code,
+              isPaid: !isUnpaidLeaveType(a.leaveType),
+              days: a.days,
+              sortOrder: a.sortOrder,
+            }))
+        : synthesizeAllocationsFromLegacy({
+            totalDays: row.days,
+            leaveTypeId: row.leaveTypeId,
+            leaveTypeName: row.leaveType.name,
+            leaveTypeCode: row.leaveType.code,
+            leaveTypeIsPaid: row.leaveType.isPaid ?? true,
+            withoutPayDays: row.withoutPayDays,
+            lwpType: lwpType ?? null,
+          });
     return {
       id: row.id,
       employeeId: row.employeeId,
@@ -226,6 +275,7 @@ export class LeaveService {
       emergencyMobile: row.emergencyMobile ?? null,
       withoutPayDays: row.withoutPayDays ?? null,
       paidDays: paidLeaveDays(row.days, row.withoutPayDays),
+      allocations,
       attachmentNames: row.attachmentNames ?? [],
       attachmentUrls: row.attachmentUrls ?? [],
       status,
@@ -286,16 +336,23 @@ export class LeaveService {
     organizationId: string,
     rows: Parameters<LeaveService['mapRequest']>[0][],
   ): Promise<LeaveRequest[]> {
-    const reviewers = await this.resolveReviewerSignatures(
-      organizationId,
-      rows.map((r) => r.reviewedByUserId),
-    );
+    const [reviewers, lwpType] = await Promise.all([
+      this.resolveReviewerSignatures(
+        organizationId,
+        rows.map((r) => r.reviewedByUserId),
+      ),
+      this.prisma.leaveType.findFirst({
+        where: { organizationId, code: 'lwp' },
+        select: { id: true, code: true, name: true, isPaid: true },
+      }),
+    ]);
     return rows.map((row) =>
       this.mapRequest(
         row,
         row.reviewedByUserId
           ? reviewers.get(row.reviewedByUserId) ?? null
           : null,
+        lwpType,
       ),
     );
   }
@@ -345,24 +402,71 @@ export class LeaveService {
     const count = await this.prisma.leaveType.count({
       where: { organizationId },
     });
-    if (count > 0) return;
-    await this.prisma.leaveType.createMany({
-      data: DEFAULT_LEAVE_TYPES.map((t) => ({
-        organizationId,
-        name: t.name,
-        code: t.code,
-        daysPerYear: t.daysPerYear,
-        sortOrder: t.sortOrder,
-        isPaid: true,
-        isActive: true,
-      })),
-    });
+    if (count === 0) {
+      await this.prisma.leaveType.createMany({
+        data: DEFAULT_LEAVE_TYPES.map((t) => ({
+          organizationId,
+          name: t.name,
+          code: t.code,
+          daysPerYear: t.daysPerYear,
+          sortOrder: t.sortOrder,
+          isPaid: t.isPaid ?? true,
+          isActive: true,
+          employeeVisible: t.employeeVisible ?? true,
+        })),
+      });
+      return;
+    }
+    // Existing orgs: ensure LWP type exists (idempotent).
+    await this.ensureLwpType(organizationId);
   }
 
-  async listTypes(organizationId: string): Promise<LeaveType[]> {
+  async ensureLwpType(organizationId: string): Promise<LeaveTypeRef> {
+    const existing = await this.prisma.leaveType.findFirst({
+      where: { organizationId, code: 'lwp' },
+      select: { id: true, code: true, name: true, isPaid: true },
+    });
+    if (existing) return existing;
+    try {
+      return await this.prisma.leaveType.create({
+        data: {
+          organizationId,
+          name: 'Leave Without Pay',
+          code: 'lwp',
+          daysPerYear: 0,
+          maxCarryForwardDays: 0,
+          isPaid: false,
+          isActive: true,
+          employeeVisible: false,
+          sortOrder: 90,
+        },
+        select: { id: true, code: true, name: true, isPaid: true },
+      });
+    } catch {
+      const again = await this.prisma.leaveType.findFirst({
+        where: { organizationId, code: 'lwp' },
+        select: { id: true, code: true, name: true, isPaid: true },
+      });
+      if (!again) throw new ConflictException('Could not create LWP leave type');
+      return again;
+    }
+  }
+
+  /**
+   * @param audience `employee` hides types with employeeVisible=false (e.g. LWP).
+   */
+  async listTypes(
+    organizationId: string,
+    options?: { audience?: 'employee' | 'hr' },
+  ): Promise<LeaveType[]> {
     await this.ensureDefaultTypes(organizationId);
     const rows = await this.prisma.leaveType.findMany({
-      where: { organizationId },
+      where: {
+        organizationId,
+        ...(options?.audience === 'employee'
+          ? { employeeVisible: true, isActive: true }
+          : {}),
+      },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
     });
     return rows.map((r) => this.mapType(r));
@@ -384,6 +488,7 @@ export class LeaveService {
           maxCarryForwardDays: payload.maxCarryForwardDays ?? 0,
           isPaid: payload.isPaid ?? true,
           isActive: payload.isActive ?? true,
+          employeeVisible: payload.employeeVisible ?? true,
           sortOrder: payload.sortOrder ?? 100,
         },
       });
@@ -427,6 +532,9 @@ export class LeaveService {
           ...(payload.isPaid !== undefined ? { isPaid: payload.isPaid } : {}),
           ...(payload.isActive !== undefined
             ? { isActive: payload.isActive }
+            : {}),
+          ...(payload.employeeVisible !== undefined
+            ? { employeeVisible: payload.employeeVisible }
             : {}),
           ...(payload.sortOrder !== undefined
             ? { sortOrder: payload.sortOrder }
@@ -747,6 +855,7 @@ export class LeaveService {
     fromStatus: string,
     data: {
       status: string;
+      leaveTypeId?: string;
       reviewNote?: string | null;
       reviewedByUserId?: string | null;
       reviewedAt?: Date | null;
@@ -778,7 +887,13 @@ export class LeaveService {
         manager: { select: { name: true } },
       },
     },
-    leaveType: { select: { name: true, code: true } },
+    leaveType: { select: { name: true, code: true, isPaid: true } },
+    allocations: {
+      orderBy: { sortOrder: 'asc' as const },
+      include: {
+        leaveType: { select: { name: true, code: true, isPaid: true } },
+      },
+    },
   } as const;
 
   private async loadRequestMapped(
@@ -1168,6 +1283,18 @@ export class LeaveService {
     });
     if (!leaveType) throw new NotFoundException('Leave type not found');
 
+    // Staff applying for themselves cannot pick HR-only types (e.g. hidden LWP).
+    const isSelfApply = employee.userId === actorUserId;
+    if (
+      isSelfApply &&
+      leaveType.employeeVisible === false &&
+      !(await this.actorCanManageLeave(actorUserId))
+    ) {
+      throw new BadRequestException(
+        'This leave type can only be assigned by HR / manager on review',
+      );
+    }
+
     const today = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
     if (payload.fromDate > payload.toDate) {
       throw new BadRequestException('fromDate must be on or before toDate');
@@ -1256,18 +1383,20 @@ export class LeaveService {
           'Overlapping pending or approved leave already exists for these dates',
         );
       }
-      const unpaid = this.parseWithoutPayOrThrow(
-        payload.withoutPayDays,
-        days,
-      );
+      const typeUnpaid = isUnpaidLeaveType(leaveType);
+      const unpaid = typeUnpaid
+        ? days
+        : this.parseWithoutPayOrThrow(payload.withoutPayDays, days);
       const paidHold = paidDaysByYear(byYear, unpaid);
-      await this.reservePendingDays(
-        tx,
-        organizationId,
-        employeeId,
-        leaveType.id,
-        paidHold,
-      );
+      if (sumDaysByYear(paidHold) > 0) {
+        await this.reservePendingDays(
+          tx,
+          organizationId,
+          employeeId,
+          leaveType.id,
+          paidHold,
+        );
+      }
       return tx.leaveRequest.create({
         data: {
           organizationId,
@@ -1906,17 +2035,28 @@ export class LeaveService {
       current,
     );
     const daysTotal = quantizeLeaveDays(sumDaysByYear(byYear));
+    const typesById = await this.loadTypesById(organizationId);
     const oldUnpaid = this.parseWithoutPayOrThrow(
       current.withoutPayDays,
       daysTotal,
     );
-    const unpaid =
-      payload.withoutPayDays != null
-        ? this.parseWithoutPayOrThrow(payload.withoutPayDays, daysTotal)
-        : oldUnpaid;
+    const hasAllocationEdit =
+      Boolean(payload.allocations?.length) ||
+      payload.leaveTypeId != null ||
+      payload.withoutPayDays != null;
+    const plan = hasAllocationEdit
+      ? this.resolveReviewAllocationsOrThrow(
+          daysTotal,
+          current.leaveTypeId,
+          typesById,
+          payload,
+        )
+      : null;
+    const unpaid = plan?.withoutPayDays ?? oldUnpaid;
+    const nextTypeId = plan?.primaryLeaveTypeId ?? current.leaveTypeId;
 
     const mapped = await this.prisma.$transaction(async (tx) => {
-      if (unpaid !== oldUnpaid) {
+      if (unpaid !== oldUnpaid || nextTypeId !== current.leaveTypeId) {
         await this.adjustPendingDays(
           tx,
           organizationId,
@@ -1929,7 +2069,7 @@ export class LeaveService {
           tx,
           organizationId,
           current.employeeId,
-          current.leaveTypeId,
+          nextTypeId,
           paidDaysByYear(byYear, unpaid),
         );
       }
@@ -1940,6 +2080,7 @@ export class LeaveService {
         'pending_manager',
         {
           status: 'pending',
+          leaveTypeId: nextTypeId,
           reviewNote: payload.reviewNote?.trim() || null,
           withoutPayDays: unpaid,
           reviewedByUserId: reviewerUserId,
@@ -1947,6 +2088,9 @@ export class LeaveService {
         },
         'Leave request was already reviewed',
       );
+      if (plan) {
+        await this.replaceRequestAllocations(tx, current.id, plan.allocations);
+      }
       return this.loadRequestMapped(tx, organizationId, current.id);
     });
 
@@ -2060,6 +2204,90 @@ export class LeaveService {
     return mapped;
   }
 
+  private async loadTypesById(
+    organizationId: string,
+  ): Promise<Map<string, LeaveTypeRef>> {
+    await this.ensureDefaultTypes(organizationId);
+    const rows = await this.prisma.leaveType.findMany({
+      where: { organizationId, isActive: true },
+      select: { id: true, code: true, name: true, isPaid: true },
+    });
+    return new Map(rows.map((r) => [r.id, r]));
+  }
+
+  private resolveReviewAllocationsOrThrow(
+    daysTotal: number,
+    primaryLeaveTypeId: string,
+    typesById: Map<string, LeaveTypeRef>,
+    payload: {
+      leaveTypeId?: string;
+      allocations?: Array<{ leaveTypeId: string; days: number }>;
+      withoutPayDays?: number | null;
+    },
+  ) {
+    try {
+      if (payload.allocations && payload.allocations.length > 0) {
+        return resolveLeaveAllocations({
+          totalDays: daysTotal,
+          primaryLeaveTypeId:
+            payload.leaveTypeId?.trim() || primaryLeaveTypeId,
+          allocations: payload.allocations,
+          typesById,
+        });
+      }
+      const nextTypeId = payload.leaveTypeId?.trim() || primaryLeaveTypeId;
+      if (!typesById.has(nextTypeId)) {
+        throw new Error('Leave type not found');
+      }
+      const unpaid =
+        payload.withoutPayDays != null
+          ? this.parseWithoutPayOrThrow(payload.withoutPayDays, daysTotal)
+          : isUnpaidLeaveType(typesById.get(nextTypeId)!)
+            ? daysTotal
+            : 0;
+      const lwp = [...typesById.values()].find((t) => t.code === 'lwp');
+      const synthesized = synthesizeAllocationsFromLegacy({
+        totalDays: daysTotal,
+        leaveTypeId: nextTypeId,
+        leaveTypeName: typesById.get(nextTypeId)!.name,
+        leaveTypeCode: typesById.get(nextTypeId)!.code,
+        leaveTypeIsPaid: typesById.get(nextTypeId)!.isPaid,
+        withoutPayDays: unpaid,
+        lwpType: lwp ?? null,
+      });
+      return resolveLeaveAllocations({
+        totalDays: daysTotal,
+        primaryLeaveTypeId: nextTypeId,
+        allocations: synthesized.map((a) => ({
+          leaveTypeId: a.leaveTypeId,
+          days: a.days,
+        })),
+        typesById,
+      });
+    } catch (error) {
+      throw new BadRequestException(
+        error instanceof Error ? error.message : 'Invalid leave allocations',
+      );
+    }
+  }
+
+  private async replaceRequestAllocations(
+    tx: LeaveTx,
+    leaveRequestId: string,
+    allocations: LeaveAllocationResolved[],
+  ): Promise<void> {
+    await tx.leaveRequestAllocation.deleteMany({ where: { leaveRequestId } });
+    if (!allocations.length) return;
+    await tx.leaveRequestAllocation.createMany({
+      data: allocations.map((a) => ({
+        leaveRequestId,
+        leaveTypeId: a.leaveTypeId,
+        days: a.days,
+        sortOrder: a.sortOrder,
+      })),
+    });
+  }
+
   private async finalizeApprove(
     organizationId: string,
     current: {
@@ -2085,20 +2313,47 @@ export class LeaveService {
         'Leave range has no working days under current holiday/weekend policy',
       );
     }
+    const typesById = await this.loadTypesById(organizationId);
+    const plan = this.resolveReviewAllocationsOrThrow(
+      daysTotal,
+      current.leaveTypeId,
+      typesById,
+      payload,
+    );
+    const unpaid = plan.withoutPayDays;
     const oldUnpaid = this.parseWithoutPayOrThrow(
       current.withoutPayDays,
       daysTotal,
     );
-    const unpaid =
-      payload.withoutPayDays != null
-        ? this.parseWithoutPayOrThrow(payload.withoutPayDays, daysTotal)
-        : oldUnpaid;
     const oldPaidHold = paidDaysByYear(
       daysByYearFromJson(current.daysByYear) ?? byYear,
       oldUnpaid,
     );
-    const paidByYear = paidDaysByYear(byYear, unpaid);
-    const paidTotal = paidLeaveDays(daysTotal, unpaid);
+    const holidays = await this.holidaySet(
+      organizationId,
+      current.fromDate,
+      current.toDate,
+    );
+    const isRest = await loadRestDayCheck(
+      this.prisma,
+      organizationId,
+      current.fromDate,
+      current.toDate,
+      [current.employeeId],
+    );
+    const workingDates = listLeaveWorkingDates(
+      current.fromDate,
+      current.toDate,
+      (date) => isRest(current.employeeId, date),
+      holidays,
+    );
+    const dayPart = this.normalizeDayPart(current.dayPart);
+    const { paidByTypeYear } = allocationDaysByTypeYear({
+      workingDates,
+      dayPart,
+      allocations: plan.allocations,
+    });
+    const paidTotal = plan.paidDays;
 
     for (const year of byYear.keys()) {
       await this.ensureBalancesForEmployee(
@@ -2106,6 +2361,15 @@ export class LeaveService {
         current.employeeId,
         year,
       );
+    }
+    for (const leaveTypeId of paidByTypeYear.keys()) {
+      for (const year of paidByTypeYear.get(leaveTypeId)!.keys()) {
+        await this.ensureBalancesForEmployee(
+          organizationId,
+          current.employeeId,
+          year,
+        );
+      }
     }
 
     const fromStatus = current.status;
@@ -2117,6 +2381,7 @@ export class LeaveService {
         fromStatus,
         {
           status: 'approved',
+          leaveTypeId: plan.primaryLeaveTypeId,
           reviewNote: payload.reviewNote?.trim() || null,
           withoutPayDays: unpaid > 0 ? unpaid : 0,
           reviewedByUserId: reviewerUserId,
@@ -2126,8 +2391,9 @@ export class LeaveService {
         },
         'Leave request was already reviewed',
       );
+      await this.replaceRequestAllocations(tx, current.id, plan.allocations);
 
-      // Release exact pending hold (paid portion), then charge paid used.
+      // Release exact pending hold (paid portion on original type), then charge.
       await this.adjustPendingDays(
         tx,
         organizationId,
@@ -2136,12 +2402,12 @@ export class LeaveService {
         oldPaidHold,
         -1,
       );
-      if (paidTotal > 0) {
+      for (const [leaveTypeId, typeByYear] of paidByTypeYear) {
         await this.assertEnoughBalance(
           organizationId,
           current.employeeId,
-          current.leaveTypeId,
-          paidByYear,
+          leaveTypeId,
+          typeByYear,
           tx,
           { includePending: true },
         );
@@ -2149,8 +2415,8 @@ export class LeaveService {
           tx,
           organizationId,
           current.employeeId,
-          current.leaveTypeId,
-          paidByYear,
+          leaveTypeId,
+          typeByYear,
           1,
         );
       }
@@ -2158,15 +2424,14 @@ export class LeaveService {
     });
 
     const note = payload.reviewNote?.trim();
-    const unpaidLabel =
-      unpaid > 0
-        ? ` · ${paidTotal}d from ${current.leaveType.name}, ${unpaid}d without pay`
-        : '';
+    const allocLabel = plan.allocations
+      .map((a) => `${a.days}d ${a.leaveTypeName}`)
+      .join(' + ');
     await this.notifyEmployeeLeaveUpdate({
       organizationId,
       userId: current.employee.userId,
       title: 'Leave approved',
-      body: `${current.leaveType.name}: ${current.fromDate} → ${current.toDate}${unpaidLabel}${
+      body: `${allocLabel}: ${current.fromDate} → ${current.toDate}${
         note ? ` — ${note}` : ''
       }`,
     });
@@ -2178,7 +2443,7 @@ export class LeaveService {
       leaveRequestId: current.id,
       action: 'approved',
       label: `Leave approved — ${current.employee.name}`,
-      description: `${current.leaveType.name}: ${current.fromDate} → ${current.toDate} (${paidTotal}d balance${
+      description: `${allocLabel} (${current.fromDate} → ${current.toDate}; ${paidTotal}d balance${
         unpaid > 0 ? `, ${unpaid}d LWP` : ''
       })`,
       actorUserId: reviewerUserId,
@@ -2758,8 +3023,7 @@ export class LeaveService {
   }
 
   /**
-   * HR: change LWP on an approved request and rebalance used days.
-   * Increasing paid needs available balance; decreasing paid restores used.
+   * HR: change type split / LWP on an approved request and rebalance used days.
    */
   async adjustApprovedWithoutPay(
     organizationId: string,
@@ -2771,13 +3035,19 @@ export class LeaveService {
       where: { id: requestId, organizationId },
       include: {
         employee: { select: { name: true, devicePin: true, userId: true } },
-        leaveType: { select: { name: true, code: true } },
+        leaveType: { select: { name: true, code: true, isPaid: true } },
+        allocations: {
+          orderBy: { sortOrder: 'asc' },
+          include: {
+            leaveType: { select: { name: true, code: true, isPaid: true } },
+          },
+        },
       },
     });
     if (!current) throw new NotFoundException('Leave request not found');
     if (current.status !== 'approved') {
       throw new BadRequestException(
-        'Only approved leave can have LWP adjusted',
+        'Only approved leave can have type / LWP adjusted',
       );
     }
 
@@ -2786,20 +3056,59 @@ export class LeaveService {
       byYear = await this.resolveRequestDaysByYear(organizationId, current);
     }
     const daysTotal = quantizeLeaveDays(sumDaysByYear(byYear));
-    const oldUnpaid = this.parseWithoutPayOrThrow(
-      current.withoutPayDays,
+    const typesById = await this.loadTypesById(organizationId);
+    const oldPlan = this.resolveReviewAllocationsOrThrow(
       daysTotal,
+      current.leaveTypeId,
+      typesById,
+      {
+        allocations:
+          current.allocations.length > 0
+            ? current.allocations.map((a) => ({
+                leaveTypeId: a.leaveTypeId,
+                days: a.days,
+              }))
+            : undefined,
+        withoutPayDays: current.withoutPayDays,
+        leaveTypeId: current.leaveTypeId,
+      },
     );
-    const newUnpaid = this.parseWithoutPayOrThrow(
-      payload.withoutPayDays,
+    const newPlan = this.resolveReviewAllocationsOrThrow(
       daysTotal,
+      current.leaveTypeId,
+      typesById,
+      payload,
     );
-    if (oldUnpaid === newUnpaid) {
-      return this.loadRequestMapped(this.prisma, organizationId, current.id);
-    }
 
-    const oldPaid = paidDaysByYear(byYear, oldUnpaid);
-    const newPaid = paidDaysByYear(byYear, newUnpaid);
+    const holidays = await this.holidaySet(
+      organizationId,
+      current.fromDate,
+      current.toDate,
+    );
+    const isRest = await loadRestDayCheck(
+      this.prisma,
+      organizationId,
+      current.fromDate,
+      current.toDate,
+      [current.employeeId],
+    );
+    const workingDates = listLeaveWorkingDates(
+      current.fromDate,
+      current.toDate,
+      (date) => isRest(current.employeeId, date),
+      holidays,
+    );
+    const dayPart = this.normalizeDayPart(current.dayPart);
+    const oldCharge = allocationDaysByTypeYear({
+      workingDates,
+      dayPart,
+      allocations: oldPlan.allocations,
+    });
+    const newCharge = allocationDaysByTypeYear({
+      workingDates,
+      dayPart,
+      allocations: newPlan.allocations,
+    });
 
     for (const year of byYear.keys()) {
       await this.ensureBalancesForEmployee(
@@ -2810,23 +3119,25 @@ export class LeaveService {
     }
 
     const mapped = await this.prisma.$transaction(async (tx) => {
-      // Reverse old paid charge, apply new paid charge.
-      if (sumDaysByYear(oldPaid) > 0) {
-        await this.applyUsedDelta(
-          tx,
-          organizationId,
-          current.employeeId,
-          current.leaveTypeId,
-          oldPaid,
-          -1,
-        );
+      for (const [leaveTypeId, typeByYear] of oldCharge.paidByTypeYear) {
+        if (sumDaysByYear(typeByYear) > 0) {
+          await this.applyUsedDelta(
+            tx,
+            organizationId,
+            current.employeeId,
+            leaveTypeId,
+            typeByYear,
+            -1,
+          );
+        }
       }
-      if (sumDaysByYear(newPaid) > 0) {
+      for (const [leaveTypeId, typeByYear] of newCharge.paidByTypeYear) {
+        if (sumDaysByYear(typeByYear) <= 0) continue;
         await this.assertEnoughBalance(
           organizationId,
           current.employeeId,
-          current.leaveTypeId,
-          newPaid,
+          leaveTypeId,
+          typeByYear,
           tx,
           { includePending: true },
         );
@@ -2834,38 +3145,147 @@ export class LeaveService {
           tx,
           organizationId,
           current.employeeId,
-          current.leaveTypeId,
-          newPaid,
+          leaveTypeId,
+          typeByYear,
           1,
         );
       }
       await tx.leaveRequest.update({
         where: { id: current.id },
         data: {
-          withoutPayDays: newUnpaid > 0 ? newUnpaid : 0,
+          leaveTypeId: newPlan.primaryLeaveTypeId,
+          withoutPayDays:
+            newPlan.withoutPayDays > 0 ? newPlan.withoutPayDays : 0,
           reviewNote:
             payload.reviewNote?.trim() ||
             current.reviewNote ||
-            `LWP adjusted ${oldUnpaid} → ${newUnpaid}`,
+            'Leave type / LWP adjusted',
           reviewedByUserId: actorUserId,
           reviewedAt: new Date(),
         },
       });
+      await this.replaceRequestAllocations(tx, current.id, newPlan.allocations);
       return this.loadRequestMapped(tx, organizationId, current.id);
     });
 
+    const oldLabel = oldPlan.allocations
+      .map((a) => `${a.days}d ${a.leaveTypeName}`)
+      .join(' + ');
+    const newLabel = newPlan.allocations
+      .map((a) => `${a.days}d ${a.leaveTypeName}`)
+      .join(' + ');
     await this.recordActivity({
       organizationId,
       entityType: 'leave_request',
       entityId: current.id,
       leaveRequestId: current.id,
-      action: 'lwp_adjusted',
-      label: `LWP adjusted — ${current.employee.name}`,
-      description: `${current.leaveType.name}: LWP ${oldUnpaid} → ${newUnpaid} (paid ${paidLeaveDays(daysTotal, oldUnpaid)} → ${paidLeaveDays(daysTotal, newUnpaid)})`,
+      action: 'allocations_adjusted',
+      label: `Leave split adjusted — ${current.employee.name}`,
+      description: `${oldLabel} → ${newLabel}`,
       actorUserId,
     });
 
     return mapped;
+  }
+
+  async getLwpSettings(organizationId: string): Promise<{
+    lwpDeductionBase: 'basic' | 'gross';
+  }> {
+    const row = await this.prisma.payrollOrgSettings.findUnique({
+      where: { organizationId },
+      select: { lwpDeductionBase: true },
+    });
+    const basis = row?.lwpDeductionBase === 'gross' ? 'gross' : 'basic';
+    return { lwpDeductionBase: basis };
+  }
+
+  async updateLwpSettings(
+    organizationId: string,
+    payload: { lwpDeductionBase: 'basic' | 'gross' },
+  ): Promise<{ lwpDeductionBase: 'basic' | 'gross' }> {
+    const basis = payload.lwpDeductionBase === 'gross' ? 'gross' : 'basic';
+    await this.prisma.payrollOrgSettings.upsert({
+      where: { organizationId },
+      create: { organizationId, lwpDeductionBase: basis },
+      update: { lwpDeductionBase: basis },
+    });
+    return { lwpDeductionBase: basis };
+  }
+
+  async estimateLwpCutForEmployee(
+    organizationId: string,
+    employeeId: string,
+    unpaidDays: number,
+  ): Promise<{
+    unpaidDays: number;
+    basis: 'basic' | 'gross';
+    basicBdt: number;
+    allowancesBdt: number;
+    expectedWorkingDays: number;
+    estimatedCutBdt: number;
+  }> {
+    const settings = await this.getLwpSettings(organizationId);
+    const emp = await this.prisma.attendanceEmployee.findFirst({
+      where: { id: employeeId, organizationId },
+      select: { id: true },
+    });
+    if (!emp) throw new NotFoundException('Employee not found');
+
+    const profile = await this.prisma.employeeSalaryProfile.findFirst({
+      where: {
+        organizationId,
+        employeeId,
+        OR: [{ effectiveTo: null }, { effectiveTo: '' }],
+      },
+      orderBy: { effectiveFrom: 'desc' },
+      select: {
+        basicBdt: true,
+        grossBdt: true,
+        houseRentBdt: true,
+        medicalBdt: true,
+        conveyanceBdt: true,
+        lunchBdt: true,
+        otherAllowanceBdt: true,
+        expectedWorkingDays: true,
+      },
+    });
+    const orgSettings = await this.prisma.payrollOrgSettings.findUnique({
+      where: { organizationId },
+      select: { fixedWorkingDays: true },
+    });
+    const basicBdt = profile?.basicBdt ?? 0;
+    const legacyAllowances =
+      (profile?.houseRentBdt ?? 0) +
+      (profile?.medicalBdt ?? 0) +
+      (profile?.conveyanceBdt ?? 0) +
+      (profile?.lunchBdt ?? 0) +
+      (profile?.otherAllowanceBdt ?? 0);
+    const fromGross =
+      profile && profile.grossBdt > basicBdt
+        ? profile.grossBdt - basicBdt
+        : 0;
+    const allowancesBdt = Math.max(legacyAllowances, fromGross);
+    const expectedWorkingDays =
+      profile?.expectedWorkingDays && profile.expectedWorkingDays > 0
+        ? profile.expectedWorkingDays
+        : orgSettings?.fixedWorkingDays && orgSettings.fixedWorkingDays > 0
+          ? orgSettings.fixedWorkingDays
+          : 26;
+    const days = quantizeLeaveDays(Math.max(0, unpaidDays));
+    return {
+      unpaidDays: days,
+      basis: settings.lwpDeductionBase,
+      basicBdt,
+      allowancesBdt,
+      expectedWorkingDays,
+      estimatedCutBdt: estimateLwpCutBdt({
+        unpaidDays: days,
+        basicBdt,
+        allowancesBdt,
+        expectedWorkingDays,
+        basis: settings.lwpDeductionBase,
+      }),
+    };
   }
 
   async exportRequestsCsv(
@@ -3189,11 +3609,6 @@ export class LeaveService {
       select: { id: true },
     });
     if (!org) throw new NotFoundException('Organization not found');
-    await this.ensureDefaultTypes(org.id);
-    const rows = await this.prisma.leaveType.findMany({
-      where: { organizationId: org.id, isActive: true },
-      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-    });
-    return rows.map((r) => this.mapType(r));
+    return this.listTypes(org.id, { audience: 'employee' });
   }
 }

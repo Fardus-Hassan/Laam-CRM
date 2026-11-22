@@ -232,21 +232,37 @@ export function CorrectionRequestDialog({
   );
 }
 
+const MY_REQUESTS_PAGE_SIZE = 5;
+
 export function MyCorrectionRequestsCard({
   requests,
   onRequest,
   onEdit,
   onCancel,
   busyId,
+  className,
 }: {
   requests: AttendanceCorrectionRequest[];
   onRequest: () => void;
   onEdit: (req: AttendanceCorrectionRequest) => void;
   onCancel: (id: string) => void | Promise<void>;
   busyId?: string | null;
+  className?: string;
 }) {
+  const [page, setPage] = React.useState(1);
+  const pageCount = Math.max(1, Math.ceil(requests.length / MY_REQUESTS_PAGE_SIZE));
+  const safePage = Math.min(page, pageCount);
+  const paged = React.useMemo(() => {
+    const start = (safePage - 1) * MY_REQUESTS_PAGE_SIZE;
+    return requests.slice(start, start + MY_REQUESTS_PAGE_SIZE);
+  }, [requests, safePage]);
+
+  React.useEffect(() => {
+    setPage(1);
+  }, [requests.length]);
+
   return (
-    <Card className={ORDER_CARD_CLASS}>
+    <Card className={cn(ORDER_CARD_CLASS, className)}>
       <CardHeader
         className={cn(
           ORDER_SECTION_HEADER_CLASS,
@@ -258,64 +274,94 @@ export function MyCorrectionRequestsCard({
           Request correction
         </Button>
       </CardHeader>
-      <CardContent className={cn(ORDER_SECTION_BODY_CLASS)}>
+      <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
         {!requests.length ? (
           <p className="text-sm text-muted-foreground">
             No requests yet. Use this if a device missed your punch.
           </p>
         ) : (
-          <div className="space-y-2">
-            {requests.map((req) => (
-              <div
-                key={req.id}
-                className="flex flex-wrap items-start justify-between gap-2 rounded-md border px-3 py-2"
-              >
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-medium">{req.date}</span>
-                    {statusBadge(req.status)}
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {req.checkInTime
-                      ? `In ${formatHmAmPm(req.checkInTime)}`
-                      : null}
-                    {req.checkInTime && req.checkOutTime ? ' · ' : null}
-                    {req.checkOutTime
-                      ? `Out ${formatHmAmPm(req.checkOutTime)}`
-                      : null}
-                  </p>
-                  <p className="text-xs">{req.reason}</p>
-                  {req.reviewNote ? (
-                    <p className="text-[11px] text-muted-foreground">
-                      HR: {req.reviewNote}
+          <>
+            <div className="space-y-2">
+              {paged.map((req) => (
+                <div
+                  key={req.id}
+                  className="flex flex-wrap items-start justify-between gap-2 rounded-md border px-3 py-2"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-medium">{req.date}</span>
+                      {statusBadge(req.status)}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {req.checkInTime
+                        ? `In ${formatHmAmPm(req.checkInTime)}`
+                        : null}
+                      {req.checkInTime && req.checkOutTime ? ' · ' : null}
+                      {req.checkOutTime
+                        ? `Out ${formatHmAmPm(req.checkOutTime)}`
+                        : null}
                     </p>
+                    <p className="text-xs">{req.reason}</p>
+                    {req.reviewNote ? (
+                      <p className="text-[11px] text-muted-foreground">
+                        HR: {req.reviewNote}
+                      </p>
+                    ) : null}
+                  </div>
+                  {req.status === 'pending' ? (
+                    <div className="flex shrink-0 gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={busyId === req.id}
+                        onClick={() => onEdit(req)}
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={busyId === req.id}
+                        onClick={() => void onCancel(req.id)}
+                      >
+                        Withdraw
+                      </Button>
+                    </div>
                   ) : null}
                 </div>
-                {req.status === 'pending' ? (
-                  <div className="flex shrink-0 gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={busyId === req.id}
-                      onClick={() => onEdit(req)}
-                    >
-                      Edit
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      disabled={busyId === req.id}
-                      onClick={() => void onCancel(req.id)}
-                    >
-                      Withdraw
-                    </Button>
-                  </div>
-                ) : null}
+              ))}
+            </div>
+            {requests.length > MY_REQUESTS_PAGE_SIZE ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
+                <p className="text-[11px] text-muted-foreground">
+                  Page {safePage} of {pageCount} · {requests.length} total ·{' '}
+                  {MY_REQUESTS_PAGE_SIZE}/page
+                </p>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    Previous
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={safePage >= pageCount}
+                    onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+                  >
+                    Next
+                  </Button>
+                </div>
               </div>
-            ))}
-          </div>
+            ) : null}
+          </>
         )}
       </CardContent>
     </Card>

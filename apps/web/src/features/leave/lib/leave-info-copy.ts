@@ -7,9 +7,9 @@ export const LEAVE_INFO = {
 
   applyLwp: `Employees do not set LWP when applying. Manager/HR may assign LWP on review if balance is short or policy requires unpaid days.`,
 
-  approveLwp: `Set how many days are without pay. Only paid days (Total − LWP) hit the leave balance. Clearing the field to 0 removes LWP. Must be a multiple of 0.5 and ≤ total days. Estimated salary cut is finalized in payroll.`,
+  approveLwp: `Split the request across leave types. Example: 5 Sick → 3 Sick + 2 Leave Without Pay. Days must add up to the total. Paid types hit balance; unpaid (LWP) cuts salary in payroll (basic or gross — set in Leave setup).`,
 
-  adjustLwp: `HR can change LWP after approval. Increasing paid days needs available balance; decreasing paid days restores used balance. Attendance unpaid marks update from the new LWP.`,
+  adjustLwp: `After approval, HR can still change the type split (including LWP). Balance and attendance unpaid marks rebalance automatically.`,
 
   bulkLwp: `Optional: apply the same LWP value to every request approved in this bulk action. Leave empty to keep each request’s own LWP (or 0).`,
 

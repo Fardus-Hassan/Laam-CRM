@@ -10,7 +10,7 @@ import type {
   LeaveRequest,
   LeaveType,
 } from '@laam/types';
-import { RefreshCw } from 'lucide-react';
+import { Eye, Pencil, Printer, RefreshCw, X } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { PageShell } from '@/components/layout/page-shell';
@@ -18,6 +18,17 @@ import { FormField } from '@/components/form/form-field';
 import { FormSelect } from '@/components/form/form-select';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import {
   AttendanceMonthPicker,
   currentYearMonth,
@@ -30,8 +41,6 @@ import {
   LeaveLwpNotice,
   LeaveEmptyState,
   LeaveMonthCalendar,
-  LeaveReasonText,
-  LeaveSegmentedControl,
   LeaveStatusBadge,
 } from '@/features/leave/components/leave-ui';
 import { useLeavePrintOrg } from '@/features/leave/hooks/use-leave-print-org';
@@ -99,7 +108,8 @@ export function MyLeavePage() {
   const [requests, setRequests] = React.useState<LeaveRequest[]>([]);
   const [requestsTotal, setRequestsTotal] = React.useState(0);
   const [requestPage, setRequestPage] = React.useState(1);
-  const [requestPageSize] = React.useState(25);
+  const requestPageSize = 5;
+  const [reasonView, setReasonView] = React.useState<LeaveRequest | null>(null);
   const [filterCounts, setFilterCounts] = React.useState({
     all: 0,
     pending: 0,
@@ -152,7 +162,7 @@ export function MyLeavePage() {
         approvedCount,
         historyCount,
       ] = await Promise.all([
-        leaveApi.listTypes(),
+        leaveApi.listTypes({ audience: 'employee' }),
         leaveApi.myBalances(),
         leaveApi.applicationContext(),
         fetchMyRequestsByFilter(filter, requestPage, requestPageSize),
@@ -263,7 +273,7 @@ export function MyLeavePage() {
               <LeaveBalanceCards balances={balances} />
             </section>
 
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]">
+            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(320px,400px)] xl:items-start">
               <LeaveApplicationForm
                 context={context}
                 types={types}
@@ -277,236 +287,336 @@ export function MyLeavePage() {
                 onUpload={onUpload}
               />
 
-              <Card className={ORDER_CARD_CLASS}>
-                <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <CardTitle className="text-sm">This month</CardTitle>
-                    <FormSelect
-                      value={calendarTypeId || '__all__'}
-                      onChange={(v) =>
-                        setCalendarTypeId(v === '__all__' ? '' : v)
-                      }
-                      options={[
-                        { value: '__all__', label: 'All types' },
-                        ...types.map((t) => ({ value: t.id, label: t.name })),
-                      ]}
+              <div className="space-y-4">
+                <Card className={ORDER_CARD_CLASS}>
+                  <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <CardTitle className="text-sm">This month</CardTitle>
+                      <FormSelect
+                        value={calendarTypeId || '__all__'}
+                        onChange={(v) =>
+                          setCalendarTypeId(v === '__all__' ? '' : v)
+                        }
+                        options={[
+                          { value: '__all__', label: 'All types' },
+                          ...types.map((t) => ({ value: t.id, label: t.name })),
+                        ]}
+                      />
+                    </div>
+                  </CardHeader>
+                  <CardContent className={ORDER_SECTION_BODY_CLASS}>
+                    <LeaveMonthCalendar
+                      yearMonth={yearMonth}
+                      items={calendar}
+                      compactEmployee
                     />
-                  </div>
-                </CardHeader>
-                <CardContent className={ORDER_SECTION_BODY_CLASS}>
-                  <LeaveMonthCalendar
-                    yearMonth={yearMonth}
-                    items={calendar}
-                    compactEmployee
-                  />
-                </CardContent>
-              </Card>
+                  </CardContent>
+                </Card>
+
+                <Card className={ORDER_CARD_CLASS}>
+                  <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <CardTitle className="text-sm">My applications</CardTitle>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          {requestsTotal} total · {requestPageSize}/page
+                        </p>
+                      </div>
+                      <FormSelect
+                        value={filter}
+                        onChange={(v) => setFilter(v as RequestFilter)}
+                        options={[
+                          {
+                            value: 'all',
+                            label: `All (${filterCounts.all})`,
+                          },
+                          {
+                            value: 'pending',
+                            label: `Pending (${filterCounts.pending})`,
+                          },
+                          {
+                            value: 'approved',
+                            label: `Approved (${filterCounts.approved})`,
+                          },
+                          {
+                            value: 'history',
+                            label: `History (${filterCounts.history})`,
+                          },
+                        ]}
+                      />
+                    </div>
+                  </CardHeader>
+                  <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2')}>
+                    {requestsTotal === 0 ? (
+                      <LeaveEmptyState
+                        title="No applications yet"
+                        description="Submit a leave application to get started."
+                      />
+                    ) : (
+                      <div className="space-y-2">
+                        {requests.map((r) => {
+                          const canEdit =
+                            r.status === 'pending' ||
+                            r.status === 'pending_manager';
+                          const canCancel =
+                            canEdit ||
+                            (r.status === 'approved' && r.fromDate >= todayYmd);
+                          const canDownloadReport =
+                            r.status === 'pending' ||
+                            r.status === 'pending_manager' ||
+                            r.status === 'approved';
+                          return (
+                            <div
+                              key={r.id}
+                              className="rounded-lg border px-2.5 py-2"
+                            >
+                              <div className="flex items-start gap-2">
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <p className="truncate text-sm font-medium">
+                                      {r.leaveTypeName}
+                                    </p>
+                                    <LeaveStatusBadge status={r.status} />
+                                  </div>
+                                  <p className="text-[11px] text-muted-foreground">
+                                    {r.fromDate}
+                                    {r.toDate !== r.fromDate
+                                      ? ` → ${r.toDate}`
+                                      : ''}{' '}
+                                    · {r.days}d
+                                    {r.dayPart && r.dayPart !== 'full'
+                                      ? ` · ${r.dayPart.toUpperCase()}`
+                                      : ''}
+                                    {leaveChargeSuffix(
+                                      r.days,
+                                      r.withoutPayDays,
+                                    )}
+                                  </p>
+                                  {r.withoutPayDays != null &&
+                                  r.withoutPayDays > 0 ? (
+                                    <LeaveLwpNotice
+                                      className="mt-1.5"
+                                      withoutPayDays={r.withoutPayDays}
+                                    />
+                                  ) : null}
+                                </div>
+                                <div className="flex shrink-0 items-center gap-0.5">
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <Button
+                                        type="button"
+                                        size="icon"
+                                        variant="ghost"
+                                        className="size-8"
+                                        aria-label="View reason"
+                                        onClick={() => setReasonView(r)}
+                                      >
+                                        <Eye className="size-3.5" />
+                                      </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>View reason</TooltipContent>
+                                  </Tooltip>
+                                  {canDownloadReport ? (
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <Button
+                                          type="button"
+                                          size="icon"
+                                          variant="ghost"
+                                          className="size-8"
+                                          aria-label="Download"
+                                          onClick={() => {
+                                            try {
+                                              printLeaveApplication(
+                                                r,
+                                                printOrg,
+                                                balances,
+                                              );
+                                            } catch (e) {
+                                              toast.error(
+                                                e instanceof Error
+                                                  ? e.message
+                                                  : 'Could not open report',
+                                              );
+                                            }
+                                          }}
+                                        >
+                                          <Printer className="size-3.5" />
+                                        </Button>
+                                      </TooltipTrigger>
+                                      <TooltipContent>Download</TooltipContent>
+                                    </Tooltip>
+                                  ) : null}
+                                  {canEdit ? (
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <Button
+                                          type="button"
+                                          size="icon"
+                                          variant="ghost"
+                                          className="size-8"
+                                          aria-label="Edit"
+                                          onClick={() => {
+                                            setEditingRequestId(r.id);
+                                            setEditingRequest(r);
+                                            window.scrollTo({
+                                              top: 0,
+                                              behavior: 'smooth',
+                                            });
+                                          }}
+                                        >
+                                          <Pencil className="size-3.5" />
+                                        </Button>
+                                      </TooltipTrigger>
+                                      <TooltipContent>Edit</TooltipContent>
+                                    </Tooltip>
+                                  ) : null}
+                                  {canCancel ? (
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <Button
+                                          type="button"
+                                          size="icon"
+                                          variant="ghost"
+                                          className="size-8 text-destructive hover:text-destructive"
+                                          aria-label="Cancel"
+                                          onClick={() =>
+                                            void leaveApi
+                                              .cancelMyRequest(r.id)
+                                              .then(() => {
+                                                toast.success(
+                                                  r.status === 'approved'
+                                                    ? 'Leave cancelled — balance restored'
+                                                    : 'Application cancelled',
+                                                );
+                                                if (editingRequestId === r.id) {
+                                                  resetRequestForm();
+                                                }
+                                                return refresh();
+                                              })
+                                              .catch((e) =>
+                                                toast.error(
+                                                  e instanceof Error
+                                                    ? e.message
+                                                    : 'Cancel failed',
+                                                ),
+                                              )
+                                          }
+                                        >
+                                          <X className="size-3.5" />
+                                        </Button>
+                                      </TooltipTrigger>
+                                      <TooltipContent>Cancel</TooltipContent>
+                                    </Tooltip>
+                                  ) : null}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {requestsTotal > requestPageSize ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
+                        <p className="text-[11px] text-muted-foreground">
+                          Page {requestPage} of{' '}
+                          {Math.max(
+                            1,
+                            Math.ceil(requestsTotal / requestPageSize),
+                          )}
+                        </p>
+                        <div className="flex gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={requestPage <= 1}
+                            onClick={() =>
+                              setRequestPage((p) => Math.max(1, p - 1))
+                            }
+                          >
+                            Previous
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={
+                              requestPage * requestPageSize >= requestsTotal
+                            }
+                            onClick={() => setRequestPage((p) => p + 1)}
+                          >
+                            Next
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </CardContent>
+                </Card>
+              </div>
             </div>
 
-            <Card className={ORDER_CARD_CLASS}>
-              <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <CardTitle className="text-sm">My applications</CardTitle>
-                  <LeaveSegmentedControl
-                    value={filter}
-                    onChange={setFilter}
-                    options={[
-                      { value: 'all', label: 'All', count: filterCounts.all },
-                      {
-                        value: 'pending',
-                        label: 'Pending',
-                        count: filterCounts.pending,
-                      },
-                      {
-                        value: 'approved',
-                        label: 'Approved',
-                        count: filterCounts.approved,
-                      },
-                      {
-                        value: 'history',
-                        label: 'History',
-                        count: filterCounts.history,
-                      },
-                    ]}
-                  />
-                </div>
-              </CardHeader>
-              <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2')}>
-                {requestsTotal === 0 ? (
-                  <LeaveEmptyState
-                    title="No applications yet"
-                    description="Submit a leave application to get started."
-                  />
-                ) : (
-                  requests.map((r) => {
-                    const canEdit =
-                      r.status === 'pending' || r.status === 'pending_manager';
-                    const canCancel =
-                      canEdit ||
-                      (r.status === 'approved' && r.fromDate >= todayYmd);
-                    const canDownloadReport =
-                      r.status === 'pending' ||
-                      r.status === 'pending_manager' ||
-                      r.status === 'approved';
-                    return (
-                      <div
-                        key={r.id}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2.5"
-                      >
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className="text-sm font-medium">
-                              {r.leaveTypeName}
-                            </p>
-                            <LeaveStatusBadge status={r.status} />
-                            {r.reasonKind === 'unplanned' ? (
-                              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
-                                Unplanned
-                              </span>
-                            ) : null}
-                          </div>
-                          <p className="text-xs text-muted-foreground">
-                            {r.fromDate}
-                            {r.toDate !== r.fromDate ? ` → ${r.toDate}` : ''} ·{' '}
-                            {r.days}d
-                            {r.dayPart && r.dayPart !== 'full'
-                              ? ` · ${r.dayPart.toUpperCase()}`
-                              : ''}
-                            {leaveChargeSuffix(r.days, r.withoutPayDays)}
-                          </p>
-                          {r.withoutPayDays != null &&
-                          r.withoutPayDays > 0 ? (
-                            <LeaveLwpNotice
-                              className="mt-2"
-                              withoutPayDays={r.withoutPayDays}
-                            />
-                          ) : null}
-                          <LeaveReasonText text={r.reason} />
-                          {r.handoverName ? (
-                            <p className="text-[11px] text-muted-foreground">
-                              Handover: {r.handoverName}
-                              {r.handoverMobile ? ` · ${r.handoverMobile}` : ''}
-                            </p>
-                          ) : null}
-                          <p className="text-[11px] text-muted-foreground">
-                            Signature: {r.employeeName}
-                            {r.employeeCode ? ` · ID ${r.employeeCode}` : ''}
-                          </p>
-                          {r.reviewedByUserId ? (
-                            <p className="text-[11px] text-muted-foreground">
-                              Reviewed by: {r.reviewedByName || 'Reviewer'}
-                              {r.reviewedByEmployeeCode
-                                ? ` · ID ${r.reviewedByEmployeeCode}`
-                                : ''}
-                            </p>
-                          ) : null}
-                        </div>
-                        {canDownloadReport || canEdit || canCancel ? (
-                          <div className="flex flex-wrap gap-2">
-                            {canDownloadReport ? (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                  try {
-                                    printLeaveApplication(r, printOrg, balances);
-                                  } catch (e) {
-                                    toast.error(
-                                      e instanceof Error
-                                        ? e.message
-                                        : 'Could not open report',
-                                    );
-                                  }
-                                }}
-                              >
-                                Download
-                              </Button>
-                            ) : null}
-                            {canEdit ? (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                  setEditingRequestId(r.id);
-                                  setEditingRequest(r);
-                                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                                }}
-                              >
-                                Edit
-                              </Button>
-                            ) : null}
-                            {canCancel ? (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() =>
-                                  void leaveApi
-                                    .cancelMyRequest(r.id)
-                                    .then(() => {
-                                      toast.success(
-                                        r.status === 'approved'
-                                          ? 'Leave cancelled — balance restored'
-                                          : 'Application cancelled',
-                                      );
-                                      if (editingRequestId === r.id) {
-                                        resetRequestForm();
-                                      }
-                                      return refresh();
-                                    })
-                                    .catch((e) =>
-                                      toast.error(
-                                        e instanceof Error
-                                          ? e.message
-                                          : 'Cancel failed',
-                                      ),
-                                    )
-                                }
-                              >
-                                Cancel
-                              </Button>
-                            ) : null}
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  })
-                )}
-                {requestsTotal > requestPageSize ? (
-                  <div className="flex items-center justify-between gap-2 pt-2">
-                    <p className="text-xs text-muted-foreground">
-                      Page {requestPage} · {requestsTotal} applications
-                    </p>
-                    <div className="flex gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={requestPage <= 1}
-                        onClick={() =>
-                          setRequestPage((p) => Math.max(1, p - 1))
-                        }
-                      >
-                        Previous
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={
-                          requestPage * requestPageSize >= requestsTotal
-                        }
-                        onClick={() => setRequestPage((p) => p + 1)}
-                      >
-                        Next
-                      </Button>
+            <Dialog
+              open={Boolean(reasonView)}
+              onOpenChange={(open) => {
+                if (!open) setReasonView(null);
+              }}
+            >
+              <DialogContent className="max-w-md">
+                <DialogHeader>
+                  <DialogTitle>Leave reason</DialogTitle>
+                </DialogHeader>
+                {reasonView ? (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-medium">
+                        {reasonView.leaveTypeName}
+                      </p>
+                      <LeaveStatusBadge status={reasonView.status} />
+                      {reasonView.reasonKind === 'unplanned' ? (
+                        <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                          Unplanned
+                        </span>
+                      ) : null}
                     </div>
+                    <p className="text-xs text-muted-foreground">
+                      {reasonView.fromDate}
+                      {reasonView.toDate !== reasonView.fromDate
+                        ? ` → ${reasonView.toDate}`
+                        : ''}{' '}
+                      · {reasonView.days}d
+                      {reasonView.dayPart && reasonView.dayPart !== 'full'
+                        ? ` · ${reasonView.dayPart.toUpperCase()}`
+                        : ''}
+                    </p>
+                    <div className="rounded-lg border bg-muted/30 px-3 py-2.5">
+                      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                        Reason
+                      </p>
+                      <p className="mt-1 whitespace-pre-wrap break-words text-sm">
+                        {reasonView.reason?.trim() || 'No reason provided'}
+                      </p>
+                    </div>
+                    {reasonView.handoverName ? (
+                      <p className="text-xs text-muted-foreground">
+                        Handover: {reasonView.handoverName}
+                        {reasonView.handoverMobile
+                          ? ` · ${reasonView.handoverMobile}`
+                          : ''}
+                      </p>
+                    ) : null}
+                    {reasonView.reviewedByUserId ? (
+                      <p className="text-xs text-muted-foreground">
+                        Reviewed by: {reasonView.reviewedByName || 'Reviewer'}
+                        {reasonView.reviewedByEmployeeCode
+                          ? ` · ID ${reasonView.reviewedByEmployeeCode}`
+                          : ''}
+                      </p>
+                    ) : null}
                   </div>
                 ) : null}
-              </CardContent>
-            </Card>
+              </DialogContent>
+            </Dialog>
           </>
         )}
       </div>

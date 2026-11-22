@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { InfoHint } from '@/components/ui/info-hint';
 import { Input } from '@/components/ui/input';
+import { leaveApi } from '@/features/leave/api/leave-api';
 import { LEAVE_INFO } from '@/features/leave/lib/leave-info-copy';
 import {
   ORDER_CARD_CLASS,
@@ -117,7 +118,56 @@ export function LeaveApplicationForm({
     () => types.filter((t) => t.isActive),
     [types],
   );
+  const selectedType = activeTypes.find((t) => t.id === leaveTypeId);
+  const selectedIsUnpaid = Boolean(
+    selectedType &&
+      (!selectedType.isPaid ||
+        selectedType.code.trim().toLowerCase() === 'lwp'),
+  );
   const selectedBalance = balances.find((b) => b.leaveTypeId === leaveTypeId);
+  const [lwpCutLabel, setLwpCutLabel] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!selectedIsUnpaid || !employee?.id) {
+      setLwpCutLabel(null);
+      return;
+    }
+    // Rough day count for estimate (inclusive calendar span; HR finalizes exact working days).
+    const start = fromDate || context?.today || '';
+    const end =
+      dayPart === 'full' ? toDate || fromDate || start : fromDate || start;
+    let days = dayPart === 'full' ? 1 : 0.5;
+    if (start && end && dayPart === 'full' && end >= start) {
+      const a = new Date(`${start}T00:00:00`);
+      const b = new Date(`${end}T00:00:00`);
+      days = Math.max(
+        0.5,
+        Math.floor((b.getTime() - a.getTime()) / 86_400_000) + 1,
+      );
+    }
+    let cancelled = false;
+    void leaveApi
+      .estimateLwpCut(employee.id, days)
+      .then((est) => {
+        if (cancelled) return;
+        setLwpCutLabel(
+          `≈ ৳${Math.round(est.estimatedCutBdt).toLocaleString('en-BD')} (${est.basis}, ~${est.unpaidDays}d)`,
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setLwpCutLabel('Finalized in payroll after approval');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    selectedIsUnpaid,
+    employee?.id,
+    fromDate,
+    toDate,
+    dayPart,
+    context?.today,
+  ]);
 
   React.useEffect(() => {
     if (!leaveTypeId && activeTypes[0]) setLeaveTypeId(activeTypes[0].id);
@@ -284,14 +334,20 @@ export function LeaveApplicationForm({
                 </FormField>
                 <div className="rounded-lg border bg-muted/30 px-3 py-2">
                   <p className="text-[11px] text-muted-foreground">
-                    Available balance
+                    {selectedIsUnpaid ? 'Est. salary cut' : 'Available balance'}
                   </p>
-                  <p className="text-lg font-semibold tabular-nums">
-                    {selectedBalance?.remainingDays ?? '—'}
-                    <span className="ml-1 text-xs font-normal text-muted-foreground">
-                      days
-                    </span>
-                  </p>
+                  {selectedIsUnpaid ? (
+                    <p className="text-sm font-semibold tabular-nums text-amber-800 dark:text-amber-200">
+                      {lwpCutLabel ?? 'Calculating…'}
+                    </p>
+                  ) : (
+                    <p className="text-lg font-semibold tabular-nums">
+                      {selectedBalance?.remainingDays ?? '—'}
+                      <span className="ml-1 text-xs font-normal text-muted-foreground">
+                        days
+                      </span>
+                    </p>
+                  )}
                 </div>
                 <FormField label="Nature of leave" required>
                   <FormSelect

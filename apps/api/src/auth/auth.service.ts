@@ -14,6 +14,11 @@ import { ROLE_DASHBOARD_TEMPLATE } from '@laam/types';
 import { PermissionResolverService } from '../common/permission-resolver.service';
 import { orderAccessFromRoleRow } from '../common/order-access-acl';
 import { isEmailMockMode } from '../common/tenant.util';
+import {
+  ATTENDANCE_TIMEZONE,
+  formatDateInTimeZone,
+  isPastLastWorkingDay,
+} from '../crm/attendance-daily.util';
 import { NotificationsService } from '../crm/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { OtpChallengeResult } from './otp.service';
@@ -96,6 +101,19 @@ export class AuthService {
         organizationId: user?.organizationId ?? null,
         userId: user?.id ?? null,
         userName: user?.name ?? email,
+        email,
+        status: 'failed',
+        deviceId,
+        meta,
+      });
+      throw new UnauthorizedException('Invalid email or password');
+    }
+
+    if (await this.enforcePastLastWorkingDay(user)) {
+      await this.recordLoginAudit({
+        organizationId: user.organizationId,
+        userId: user.id,
+        userName: user.name,
         email,
         status: 'failed',
         deviceId,
@@ -212,6 +230,13 @@ export class AuthService {
       throw new UnauthorizedException('Invalid request');
     }
 
+    if (await this.enforcePastLastWorkingDay(user)) {
+      throw new UnauthorizedException({
+        code: 'USER_SUSPENDED',
+        message: 'This account is suspended',
+      });
+    }
+
     this.assertLoginContext(user, tenantSlug);
 
     await this.otp.verify({ email: user.email, purpose: 'new_device', code });
@@ -238,6 +263,10 @@ export class AuthService {
   async getSession(userId: string): Promise<AuthSession | null> {
     const user = await this.findUserWithOrgById(userId);
     if (!user || user.status === 'suspended') {
+      return null;
+    }
+
+    if (await this.enforcePastLastWorkingDay(user)) {
       return null;
     }
 
@@ -531,6 +560,51 @@ export class AuthService {
       return 'Contact your Organization Admin — the OTP is in their Security inbox.';
     }
     return 'Check your email for the verification code.';
+  }
+
+  /**
+   * If linked employee last working day has passed, deactivate + suspend and
+   * return true so callers reject the session / login.
+   */
+  private async enforcePastLastWorkingDay(user: {
+    id: string;
+    organizationId: string | null;
+    status: string;
+  }): Promise<boolean> {
+    if (!user.organizationId || user.status === 'suspended') return false;
+
+    const employee = await this.prisma.attendanceEmployee.findFirst({
+      where: {
+        organizationId: user.organizationId,
+        userId: user.id,
+        lastWorkingDate: { not: null },
+      },
+      select: { id: true, lastWorkingDate: true, isActive: true },
+    });
+    if (!employee?.lastWorkingDate) return false;
+
+    const today = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
+    if (!isPastLastWorkingDay(employee.lastWorkingDate, today)) return false;
+
+    await Promise.all([
+      this.prisma.user.updateMany({
+        where: {
+          id: user.id,
+          organizationId: user.organizationId,
+          status: { in: ['active', 'invited'] },
+        },
+        data: { status: 'suspended' },
+      }),
+      this.prisma.attendanceEmployee.updateMany({
+        where: {
+          id: employee.id,
+          organizationId: user.organizationId,
+          isActive: true,
+        },
+        data: { isActive: false },
+      }),
+    ]);
+    return true;
   }
 
   private async findUserWithOrg(email: string): Promise<UserWithOrg | null> {

@@ -210,6 +210,7 @@ export function HrPayrollPage() {
   );
   const [settings, setSettings] = React.useState<PayrollOrgSettings>({
     deductionBase: 'basic',
+    lwpDeductionBase: 'basic',
     workingDaysMode: 'fixed',
     fixedWorkingDays: 26,
     lateEveryDays: 3,

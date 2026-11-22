@@ -87,7 +87,10 @@ export const attendanceEmployeeSchema = z.object({
   department: z.string().nullable().optional(),
   designation: z.string().nullable().optional(),
   joiningDate: z.string().nullable().optional(),
-  /** Last day on payroll (resigned / terminated). Null = still employed. */
+  /**
+   * Last day on payroll (resigned / terminated). Null = still employed.
+   * After this date (Asia/Dhaka), HR marks inactive and linked CRM login is auto-suspended.
+   */
   lastWorkingDate: z.string().nullable().optional(),
   employmentType: employmentTypeSchema.nullable().optional(),
   dateOfBirth: z.string().nullable().optional(),

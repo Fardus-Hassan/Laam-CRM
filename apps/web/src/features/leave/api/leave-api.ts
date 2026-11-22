@@ -64,7 +64,12 @@ function activitiesQuery(opts: ListLeaveActivitiesQuery = {}): string {
 }
 
 export const leaveApi = {
-  listTypes: () => apiRequest<LeaveType[]>(`${base}/types`),
+  listTypes: (opts?: { audience?: 'employee' | 'hr' }) => {
+    const q = new URLSearchParams();
+    if (opts?.audience) q.set('audience', opts.audience);
+    const qs = q.toString();
+    return apiRequest<LeaveType[]>(`${base}/types${qs ? `?${qs}` : ''}`);
+  },
   createType: (payload: CreateLeaveTypePayload) =>
     apiRequest<LeaveType>(`${base}/types`, {
       method: 'POST',
@@ -77,6 +82,24 @@ export const leaveApi = {
     }),
   deleteType: (id: string) =>
     apiRequest<{ ok: boolean }>(`${base}/types/${id}`, { method: 'DELETE' }),
+  getLwpSettings: () =>
+    apiRequest<{ lwpDeductionBase: 'basic' | 'gross' }>(`${base}/lwp-settings`),
+  updateLwpSettings: (payload: { lwpDeductionBase: 'basic' | 'gross' }) =>
+    apiRequest<{ lwpDeductionBase: 'basic' | 'gross' }>(`${base}/lwp-settings`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  estimateLwpCut: (employeeId: string, days: number) =>
+    apiRequest<{
+      unpaidDays: number;
+      basis: 'basic' | 'gross';
+      basicBdt: number;
+      allowancesBdt: number;
+      expectedWorkingDays: number;
+      estimatedCutBdt: number;
+    }>(
+      `${base}/employees/${encodeURIComponent(employeeId)}/lwp-cut-estimate?days=${encodeURIComponent(String(days))}`,
+    ),
   listBalances: (opts?: ListLeaveBalancesQuery) =>
     apiRequest<LeaveBalance[] | LeaveBalanceListResult>(
       `${base}/balances${balancesQuery(opts)}`,

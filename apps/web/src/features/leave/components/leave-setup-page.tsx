@@ -45,16 +45,19 @@ export function LeaveSetupPage() {
   const [holidayNames, setHolidayNames] = React.useState<Record<string, string>>({});
   const [holidayDates, setHolidayDates] = React.useState<Record<string, string>>({});
   const [carryForward, setCarryForward] = React.useState('0');
+  const [lwpBasis, setLwpBasis] = React.useState<'basic' | 'gross'>('basic');
 
   const refresh = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [t, h] = await Promise.all([
+      const [t, h, lwp] = await Promise.all([
         leaveApi.listTypes(),
         leaveApi.listHolidays(),
+        leaveApi.getLwpSettings().catch(() => ({ lwpDeductionBase: 'basic' as const })),
       ]);
       setTypes(t);
       setHolidays(h);
+      setLwpBasis(lwp.lwpDeductionBase === 'gross' ? 'gross' : 'basic');
       const days: Record<string, string> = {};
       const names: Record<string, string> = {};
       const carry: Record<string, string> = {};
@@ -154,9 +157,26 @@ export function LeaveSetupPage() {
     }
   }
 
+  async function saveLwpBasis(next: 'basic' | 'gross') {
+    setBusyId('lwp-basis');
+    try {
+      const saved = await leaveApi.updateLwpSettings({ lwpDeductionBase: next });
+      setLwpBasis(saved.lwpDeductionBase);
+      toast.success(
+        saved.lwpDeductionBase === 'gross'
+          ? 'LWP cut uses gross (basic + allowances)'
+          : 'LWP cut uses basic salary',
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Update failed');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function toggleType(
     t: LeaveType,
-    patch: { isActive?: boolean; isPaid?: boolean },
+    patch: { isActive?: boolean; isPaid?: boolean; employeeVisible?: boolean },
   ) {
     setBusyId(t.id);
     try {
@@ -373,6 +393,19 @@ export function LeaveSetupPage() {
                           variant="outline"
                           disabled={busyId === t.id}
                           onClick={() =>
+                            void toggleType(t, {
+                              employeeVisible: !t.employeeVisible,
+                            })
+                          }
+                        >
+                          {t.employeeVisible ? 'Visible to staff' : 'HR only'}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busyId === t.id}
+                          onClick={() =>
                             void toggleType(t, { isActive: !t.isActive })
                           }
                         >
@@ -394,6 +427,38 @@ export function LeaveSetupPage() {
               </CardContent>
             </Card>
 
+            <div className="space-y-4">
+            <Card className={ORDER_CARD_CLASS}>
+              <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
+                <CardTitle className="text-sm">LWP salary cut</CardTitle>
+              </CardHeader>
+              <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
+                <p className="text-xs text-muted-foreground">
+                  When leave is Leave Without Pay (or split includes LWP), payroll
+                  deducts day-rate × unpaid days from:
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={lwpBasis === 'basic' ? 'default' : 'outline'}
+                    disabled={busyId === 'lwp-basis'}
+                    onClick={() => void saveLwpBasis('basic')}
+                  >
+                    Basic
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={lwpBasis === 'gross' ? 'default' : 'outline'}
+                    disabled={busyId === 'lwp-basis'}
+                    onClick={() => void saveLwpBasis('gross')}
+                  >
+                    Gross
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
             <Card className={ORDER_CARD_CLASS}>
               <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
                 <CardTitle className="text-sm">Add leave type</CardTitle>
@@ -440,6 +505,7 @@ export function LeaveSetupPage() {
                 </Button>
               </CardContent>
             </Card>
+            </div>
           </div>
         ) : (
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">

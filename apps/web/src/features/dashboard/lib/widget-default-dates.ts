@@ -17,6 +17,9 @@ const WIDGET_DEFAULT_DATE_PRESET: Record<string, DateRangePresetId> = {
   'order-repeat': 'today',
   'order-agents': 'last_30',
   'district-map': 'today',
+  'hr-attendance-status': 'today',
+  'hr-attendance-trend': 'this_month',
+  'hr-requests-overview': 'this_month',
 };
 
 export function widgetDefaultDatePreset(

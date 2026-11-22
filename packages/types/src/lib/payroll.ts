@@ -23,6 +23,8 @@ export type PayrollWorkingDaysMode = z.infer<
 
 export const payrollOrgSettingsSchema = z.object({
   deductionBase: payrollDeductionBaseSchema,
+  /** Day-rate basis for Leave Without Pay / unpaid leave cut. */
+  lwpDeductionBase: payrollDeductionBaseSchema.default('basic'),
   workingDaysMode: payrollWorkingDaysModeSchema,
   fixedWorkingDays: z.number().int().min(1).max(31),
   lateEveryDays: z.number().int().min(0).max(31),

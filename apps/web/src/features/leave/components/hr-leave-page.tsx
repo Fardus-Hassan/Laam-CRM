@@ -31,10 +31,7 @@ import {
 import { leaveApi } from '@/features/leave/api/leave-api';
 import { EmployeePicker } from '@/features/employees/components/employee-picker';
 import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
-import {
-  leaveChargeSuffix,
-  quantizeHalfDay,
-} from '@/features/leave/lib/leave-charge';
+import { leaveChargeSuffix } from '@/features/leave/lib/leave-charge';
 import { LEAVE_INFO } from '@/features/leave/lib/leave-info-copy';
 import { downloadCsvText, type TableExportFormat } from '@/lib/export-csv';
 import { InfoHint } from '@/components/ui/info-hint';
@@ -49,6 +46,13 @@ import {
   LeaveSegmentedControl,
   LeaveStatusBadge,
 } from '@/features/leave/components/leave-ui';
+import {
+  LeaveAllocationEditor,
+  allocationPayloadFromDrafts,
+  draftsFromRequest,
+  sumAllocationDraft,
+  type LeaveAllocationDraftRow,
+} from '@/features/leave/components/leave-allocation-editor';
 import { HrLateConsiderationPanel } from '@/features/attendance/components/hr-late-consideration-panel';
 import { HrLeaveTrackerPanel } from '@/features/leave/components/hr-leave-tracker-panel';
 import { EmployeeNameLink } from '@/features/employees/components/employee-name-link';
@@ -143,6 +147,15 @@ export function HrLeavePage() {
   const [remainingTotal, setRemainingTotal] = React.useState(0);
   const [reviewNote, setReviewNote] = React.useState('');
   const [withoutPayDays, setWithoutPayDays] = React.useState('');
+  const [allocationDraft, setAllocationDraft] = React.useState<
+    LeaveAllocationDraftRow[]
+  >([]);
+  const [allocationEmployeeId, setAllocationEmployeeId] = React.useState<
+    string | null
+  >(null);
+  const [allocationCutBdt, setAllocationCutBdt] = React.useState<number | null>(
+    null,
+  );
   const [adjustLwpTargetId, setAdjustLwpTargetId] = React.useState<
     string | null
   >(null);
@@ -153,6 +166,58 @@ export function HrLeavePage() {
     id: string;
     decision: 'approve' | 'reject';
   } | null>(null);
+
+  const lwpTypeId = React.useMemo(
+    () => types.find((t) => t.code === 'lwp')?.id ?? null,
+    [types],
+  );
+
+  function beginAllocationEdit(r: LeaveRequest) {
+    setAllocationEmployeeId(r.employeeId);
+    setAllocationDraft(
+      draftsFromRequest({
+        totalDays: r.days,
+        leaveTypeId: r.leaveTypeId,
+        withoutPayDays: r.withoutPayDays,
+        allocations: r.allocations,
+        lwpTypeId,
+      }),
+    );
+    setAllocationCutBdt(null);
+  }
+
+  React.useEffect(() => {
+    if (!allocationEmployeeId || allocationDraft.length === 0) {
+      setAllocationCutBdt(null);
+      return;
+    }
+    const unpaid = allocationDraft.reduce((acc, row) => {
+      const t = types.find((x) => x.id === row.leaveTypeId);
+      const unpaidType = t && (!t.isPaid || t.code === 'lwp');
+      if (!unpaidType) return acc;
+      const n = Number(row.days);
+      return acc + (Number.isFinite(n) ? n : 0);
+    }, 0);
+    if (unpaid <= 0) {
+      setAllocationCutBdt(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void leaveApi
+        .estimateLwpCut(allocationEmployeeId, unpaid)
+        .then((est) => {
+          if (!cancelled) setAllocationCutBdt(est.estimatedCutBdt);
+        })
+        .catch(() => {
+          if (!cancelled) setAllocationCutBdt(null);
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [allocationDraft, allocationEmployeeId, types]);
 
   React.useEffect(() => {
     const t = window.setTimeout(() => setDebouncedInboxQuery(inboxQuery.trim()), 300);
@@ -318,31 +383,25 @@ export function HrLeavePage() {
   async function review(id: string, decision: 'approve' | 'reject', note?: string) {
     setBusyId(id);
     try {
-      const unpaidRaw = withoutPayDays.trim() === '' ? 0 : Number(withoutPayDays);
       const row = pendingRequests.find((r) => r.id === id);
-      if (decision === 'approve') {
-        if (!Number.isFinite(unpaidRaw) || unpaidRaw < 0) {
-          toast.error('Without-pay days must be a valid number (0.5 steps)');
-          return;
-        }
-        if (Math.abs(Math.round(unpaidRaw * 2) / 2 - unpaidRaw) > 1e-9) {
-          toast.error('Without-pay days must be in 0.5 steps');
-          return;
-        }
-        if (row && unpaidRaw > row.days) {
-          toast.error(
-            `Without-pay days (${unpaidRaw}) cannot exceed leave days (${row.days})`,
-          );
-          return;
-        }
-      }
-      // Always send LWP on approve (incl. 0) so HR can clear a manager recommendation.
-      const payload = {
+      let payload: {
+        reviewNote?: string;
+        allocations?: Array<{ leaveTypeId: string; days: number }>;
+      } = {
         ...(note?.trim() ? { reviewNote: note.trim() } : {}),
-        ...(decision === 'approve'
-          ? { withoutPayDays: unpaidRaw }
-          : {}),
       };
+      if (decision === 'approve') {
+        const allocations = allocationPayloadFromDrafts(allocationDraft);
+        if (!row || allocations.length === 0) {
+          toast.error('Add at least one leave type split');
+          return;
+        }
+        if (sumAllocationDraft(allocationDraft) !== row.days) {
+          toast.error(`Split days must add up to ${row.days}`);
+          return;
+        }
+        payload = { ...payload, allocations };
+      }
       const result =
         decision === 'approve'
           ? await leaveApi.approve(id, payload)
@@ -359,6 +418,8 @@ export function HrLeavePage() {
       setReviewTarget(null);
       setReviewNote('');
       setWithoutPayDays('');
+      setAllocationDraft([]);
+      setAllocationCutBdt(null);
       await refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Action failed');
@@ -491,20 +552,27 @@ export function HrLeavePage() {
   }
 
   async function adjustApprovedLwp(id: string) {
-    const unpaidRaw =
-      withoutPayDays.trim() === '' ? 0 : Number(withoutPayDays);
-    if (!Number.isFinite(unpaidRaw) || unpaidRaw < 0) {
-      toast.error('Enter a valid LWP value (0.5 steps)');
+    const row = approvedRequests.find((r) => r.id === id);
+    const allocations = allocationPayloadFromDrafts(allocationDraft);
+    if (!row || allocations.length === 0) {
+      toast.error('Add at least one leave type split');
+      return;
+    }
+    if (sumAllocationDraft(allocationDraft) !== row.days) {
+      toast.error(`Split days must add up to ${row.days}`);
       return;
     }
     setBusyId(id);
     try {
-      await leaveApi.adjustLwp(id, { withoutPayDays: unpaidRaw });
-      toast.success('LWP updated — balance rechecked');
+      await leaveApi.adjustLwp(id, { allocations });
+      toast.success('Leave split updated — balance rechecked');
       setWithoutPayDays('');
+      setAllocationDraft([]);
+      setAdjustLwpTargetId(null);
+      setAllocationCutBdt(null);
       await refresh();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'LWP adjust failed');
+      toast.error(error instanceof Error ? error.message : 'Update failed');
     } finally {
       setBusyId(null);
     }
@@ -920,11 +988,7 @@ export function HrLeavePage() {
                                         decision: 'approve',
                                       });
                                       setReviewNote('');
-                                      setWithoutPayDays(
-                                        r.withoutPayDays && r.withoutPayDays > 0
-                                          ? String(r.withoutPayDays)
-                                          : '',
-                                      );
+                                      beginAllocationEdit(r);
                                     }}
                                   >
                                     {r.status === 'pending_manager' &&
@@ -945,7 +1009,8 @@ export function HrLeavePage() {
                                         decision: 'reject',
                                       });
                                       setReviewNote('');
-                                      setWithoutPayDays('');
+                                      setAllocationDraft([]);
+                                      setAllocationEmployeeId(null);
                                     }}
                                   >
                                     Reject
@@ -1024,39 +1089,18 @@ export function HrLeavePage() {
                               />
                               {reviewTarget.decision === 'approve' ? (
                                 <div className="space-y-2">
-                                  <LeaveLwpNotice
-                                    withoutPayDays={r.withoutPayDays}
-                                    draftWithoutPay={
-                                      withoutPayDays.trim() === ''
-                                        ? 0
-                                        : Number.isFinite(Number(withoutPayDays))
-                                          ? quantizeHalfDay(
-                                              Number(withoutPayDays),
-                                            )
-                                          : 0
-                                    }
+                                  <LeaveAllocationEditor
+                                    totalDays={r.days}
+                                    types={types}
+                                    value={allocationDraft}
+                                    onChange={setAllocationDraft}
+                                    estimatedCutBdt={allocationCutBdt}
                                   />
-                                  <Input
-                                    type="number"
-                                    min={0}
-                                    max={r.days}
-                                    step="0.5"
-                                    value={withoutPayDays}
-                                    onChange={(e) =>
-                                      setWithoutPayDays(e.target.value)
-                                    }
-                                    placeholder="Without pay / LWP days (optional)"
-                                    aria-describedby={`lwp-hint-${r.id}`}
-                                  />
-                                  <p
-                                    id={`lwp-hint-${r.id}`}
-                                    className="inline-flex flex-wrap items-center gap-1 text-xs text-muted-foreground"
-                                  >
-                                    Only paid days (Total − LWP) deduct from{' '}
-                                    {r.leaveTypeName}. Notice updates as you
-                                    type.
+                                  <p className="inline-flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                                    Split days across types (e.g. 3 Sick + 2
+                                    LWP). Unpaid types cut salary in payroll.
                                     <InfoHint
-                                      label="Approve LWP help"
+                                      label="Approve split help"
                                       content={LEAVE_INFO.approveLwp}
                                     />
                                   </p>
@@ -1179,59 +1223,64 @@ export function HrLeavePage() {
                               {r.fromDate}
                               {r.toDate !== r.fromDate ? ` → ${r.toDate}` : ''} ·{' '}
                               {r.days}d
-                              {leaveChargeSuffix(r.days, r.withoutPayDays)}
+                              {r.allocations && r.allocations.length > 1
+                                ? ` · ${r.allocations
+                                    .map((a) => `${a.days}d ${a.leaveTypeName}`)
+                                    .join(' + ')}`
+                                : leaveChargeSuffix(r.days, r.withoutPayDays)}
                             </p>
                             <LeaveLwpNotice
                               className="mt-2 max-w-md"
                               withoutPayDays={r.withoutPayDays}
                             />
                             <Can permission="leave.manage">
-                              <div className="mt-2 flex flex-wrap items-center gap-2">
-                                <Input
-                                  className="h-8 w-24"
-                                  type="number"
-                                  min={0}
-                                  max={r.days}
-                                  step="0.5"
-                                  value={
-                                    adjustLwpTargetId === r.id
-                                      ? withoutPayDays
-                                      : r.withoutPayDays && r.withoutPayDays > 0
-                                        ? String(r.withoutPayDays)
-                                        : ''
-                                  }
-                                  onFocus={() => {
-                                    setAdjustLwpTargetId(r.id);
-                                    setWithoutPayDays(
-                                      r.withoutPayDays && r.withoutPayDays > 0
-                                        ? String(r.withoutPayDays)
-                                        : '0',
-                                    );
-                                  }}
-                                  onChange={(e) => {
-                                    setAdjustLwpTargetId(r.id);
-                                    setWithoutPayDays(e.target.value);
-                                  }}
-                                  placeholder="LWP"
-                                  aria-label="Adjust LWP"
-                                />
-                                <InfoHint
-                                  label="Adjust LWP help"
-                                  content={LEAVE_INFO.adjustLwp}
-                                />
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={
-                                    busyId === r.id ||
-                                    adjustLwpTargetId !== r.id
-                                  }
-                                  onClick={() => void adjustApprovedLwp(r.id)}
-                                >
-                                  Save LWP
-                                </Button>
-                              </div>
+                              {adjustLwpTargetId === r.id ? (
+                                <div className="mt-2 max-w-lg space-y-2">
+                                  <LeaveAllocationEditor
+                                    totalDays={r.days}
+                                    types={types}
+                                    value={allocationDraft}
+                                    onChange={setAllocationDraft}
+                                    estimatedCutBdt={allocationCutBdt}
+                                  />
+                                  <div className="flex flex-wrap gap-2">
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      disabled={busyId === r.id}
+                                      onClick={() => void adjustApprovedLwp(r.id)}
+                                    >
+                                      Save split
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      onClick={() => {
+                                        setAdjustLwpTargetId(null);
+                                        setAllocationDraft([]);
+                                        setAllocationEmployeeId(null);
+                                      }}
+                                    >
+                                      Cancel
+                                    </Button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="mt-2">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => {
+                                      setAdjustLwpTargetId(r.id);
+                                      beginAllocationEdit(r);
+                                    }}
+                                  >
+                                    Edit types / LWP
+                                  </Button>
+                                </div>
+                              )}
                             </Can>
                           </div>
                           <div className="flex flex-wrap gap-2">

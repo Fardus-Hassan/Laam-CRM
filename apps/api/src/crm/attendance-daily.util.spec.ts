@@ -10,6 +10,7 @@ import {
   formatHmAmPm,
   isOvernightHm,
   isPastAttendanceAlertCutoff,
+  isPastLastWorkingDay,
   selectPunchesForWorkDay,
   summarizeDailyRows,
 } from './attendance-daily.util';
@@ -349,6 +350,13 @@ describe('attendance-daily.util', () => {
     });
     expect(worked.status).toBe('present');
     expect(worked.halfDayAbsent).toBe(false);
+  });
+
+  it('isPastLastWorkingDay is true only after the exit date', () => {
+    expect(isPastLastWorkingDay(null, '2026-09-10')).toBe(false);
+    expect(isPastLastWorkingDay('2026-09-10', '2026-09-10')).toBe(false);
+    expect(isPastLastWorkingDay('2026-09-10', '2026-09-11')).toBe(true);
+    expect(isPastLastWorkingDay('2026-09-10', '2026-09-09')).toBe(false);
   });
 
   it('marks days outside the employment window as not employed (not absent)', () => {

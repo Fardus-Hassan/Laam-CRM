@@ -275,6 +275,34 @@ export const LIVE_DASHBOARD_WIDGETS = [
     permissionKey: 'hr' as const,
   },
   {
+    id: 'hr-attendance-status',
+    label: 'Attendance status',
+    description:
+      'Present, absent, late consider, leave, and pending requests by date',
+    kind: 'card' as const,
+    defaultW: 12,
+    templates: ['executive', 'team_leader', 'sales_head'] as const,
+    permissionKey: 'hr' as const,
+  },
+  {
+    id: 'hr-attendance-trend',
+    label: 'Attendance trend',
+    description: 'Daily present / leave / late ratios over the selected period',
+    kind: 'chart' as const,
+    defaultW: 7,
+    templates: ['executive', 'team_leader', 'sales_head'] as const,
+    permissionKey: 'hr' as const,
+  },
+  {
+    id: 'hr-requests-overview',
+    label: 'HR requests',
+    description: 'Who applied for leave, late consider, or correction',
+    kind: 'chart' as const,
+    defaultW: 5,
+    templates: ['executive', 'team_leader', 'sales_head'] as const,
+    permissionKey: 'hr' as const,
+  },
+  {
     id: 'hr-leave-queue',
     label: 'Leave queue',
     description: 'Pending manager and HR reviews',
@@ -369,6 +397,9 @@ export const DEFAULT_DASHBOARD_VISIBLE_IDS: ReadonlySet<string> = new Set([
   'order-repeat',
   'order-agents',
   'district-map',
+  'hr-attendance-status',
+  'hr-attendance-trend',
+  'hr-requests-overview',
 ]);
 
 /**

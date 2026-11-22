@@ -8,7 +8,6 @@ import type {
   AttendanceTodayAlerts,
 } from '@laam/types';
 import {
-  CalendarDays,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -494,20 +493,17 @@ export function AttendanceSummaryCards({
 }) {
   const present = summary?.totalPresent ?? summary?.presentDays ?? 0;
   const absent = summary?.totalAbsent ?? summary?.absentDays ?? 0;
-  const weekends = summary?.weekendDays ?? 0;
   const late = summary?.totalLate ?? summary?.lateCheckIns ?? 0;
   const early =
     summary?.totalEarlyLeave ??
     summary?.earlyLeaveDays ??
     summary?.earlyCheckOuts ??
     0;
-  const worked = formatMinutes(summary?.totalWorkedMinutes ?? 0);
   const onTime = Math.max(0, present - late);
   const twd = summary?.totalWorkingDays ?? present + absent;
   const tal = summary?.totalApprovedLeave ?? 0;
   const tul = summary?.totalUnpaidLeave ?? 0;
   const thd = summary?.totalHalfDayLeave ?? 0;
-  const ot = summary?.overtimeDays ?? 0;
   const leaveDays = tal + tul;
   const rangeLabel =
     summary?.from && summary?.to
@@ -566,32 +562,19 @@ export function AttendanceSummaryCards({
       label: 'Late',
       short: 'TL',
       value: late,
-      hint: `${early} early leave`,
+      hint: late > 0 ? 'After shift start' : 'On time',
       tone: 'text-amber-700 dark:text-amber-300',
       icon: Clock3,
     },
-    ...(dayMode
-      ? []
-      : [
-          {
-            key: 'duty',
-            label: 'Duty days',
-            short: 'TWD',
-            value: twd,
-            hint: `${weekends} weekend days`,
-            tone: 'text-foreground',
-            icon: CalendarDays,
-          },
-          {
-            key: 'worked',
-            label: 'Worked',
-            short: 'Hrs',
-            value: worked,
-            hint: ot > 0 ? `${ot} OT days` : 'Total hours',
-            tone: 'text-[var(--brand-primary,#127a3b)]',
-            icon: Timer,
-          },
-        ]),
+    {
+      key: 'early',
+      label: 'Early leave',
+      short: 'EL',
+      value: early,
+      hint: early > 0 ? 'Before shift end' : 'None',
+      tone: 'text-orange-700 dark:text-orange-300',
+      icon: Timer,
+    },
   ];
 
   return (
@@ -609,8 +592,8 @@ export function AttendanceSummaryCards({
           <p className="mt-0.5 text-xs text-muted-foreground">
             {description ??
               (dayMode
-                ? 'Present, absent, leave, and late for the selected day'
-                : 'One glance across duty, presence, leave, and hours')}
+                ? 'Present, absent, leave, late, and early leave for the selected day'
+                : 'Present, absent, leave, late, and early leave for this period')}
             {rangeLabel ? ` · ${rangeLabel}` : ''}
           </p>
         </div>

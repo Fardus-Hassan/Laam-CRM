@@ -852,7 +852,7 @@ export function EmployeeFormDialog({
                   {editing ? (
                     <FormField
                       label="Last working date"
-                      hint="Set when resigning — salary stops after this day"
+                      hint="Salary stops after this day. CRM login auto-suspends the next day."
                     >
                       <Input
                         type="date"

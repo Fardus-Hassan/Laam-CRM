@@ -429,11 +429,30 @@ export function EmployeeProfilePage({ employeeId }: Props) {
 
     setSaving(true);
     try {
-      await attendanceApi.updateEmployee(employee.id, payload);
+      const updated = await attendanceApi.updateEmployee(employee.id, payload);
       if (photoFile) {
         await attendanceApi.uploadEmployeePhoto(employee.id, photoFile);
       }
-      toast.success('Employee updated');
+      const lwd = draft.lastWorkingDate.trim();
+      const todayBd = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Dhaka',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+      if (lwd && todayBd > lwd) {
+        toast.success(
+          updated.userStatus === 'suspended' || !updated.isActive
+            ? 'Saved — past last working day: employee inactive, CRM login suspended'
+            : 'Employee updated',
+        );
+      } else if (lwd && todayBd === lwd) {
+        toast.success(
+          'Saved — CRM login will auto-suspend after this last working day',
+        );
+      } else {
+        toast.success('Employee updated');
+      }
       if (photoPreview?.startsWith('blob:')) URL.revokeObjectURL(photoPreview);
       setEditing(false);
       setDraft(null);
@@ -1106,6 +1125,7 @@ export function EmployeeProfilePage({ employeeId }: Props) {
                     type="date"
                     value={view?.lastWorkingDate ?? employee.lastWorkingDate}
                     onChange={(v) => patchDraft('lastWorkingDate', v)}
+                    hint="Salary stops after this day. Linked CRM login auto-suspends the next calendar day (Asia/Dhaka)."
                   />
                 </DenseSection>
               </DensePanel>

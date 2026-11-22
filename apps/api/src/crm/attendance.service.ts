@@ -30,8 +30,13 @@ import type {
   CreateHrOrgOptionPayload,
   CreateManualAttendancePunchPayload,
   UpdateManualAttendancePunchPayload,
+  HrAttendanceDashboard,
+  HrAttendanceStatus,
+  HrAttendanceTrend,
   HrOrgOption,
   HrOrgOptionKind,
+  HrRequestActivityItem,
+  HrRequestsOverview,
   ListAttendanceEmployeesQuery,
   ReviewAttendanceCorrectionRequestPayload,
   SimulateAttendancePunchPayload,
@@ -56,6 +61,7 @@ import {
   formatDateInTimeZone,
   isOvernightHm,
   isPastAttendanceAlertCutoff,
+  isPastLastWorkingDay,
   selectPunchesForWorkDay,
   summarizeDailyRows,
 } from './attendance-daily.util';
@@ -97,6 +103,28 @@ function countLabel(
   return `${count} ${count === 1 ? one : many}`;
 }
 
+function shortAttendanceDayLabel(ymd: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!match) return ymd;
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  const day = Number(match[3]);
+  const month = months[Number(match[2]) - 1] ?? match[2];
+  return `${day} ${month}`;
+}
+
 /** Natural order by Employee ID ("EMP-2" before "EMP-10"); rows without an ID go last. */
 export function compareEmployeeIds(
   a: { employeeCode: string | null; devicePin: string; name: string },
@@ -135,13 +163,25 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
+    const runExitSweep = () => {
+      if (process.env['NODE_ENV'] === 'test') return;
+      void this.sweepExpiredEmploymentAccess().catch((error) => {
+        this.logger.warn(
+          `Employment exit sweep failed: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      });
+    };
     this.alertScanTimer = setInterval(() => {
       void this.scanAndNotifyLateAbsent();
+      runExitSweep();
     }, ALERT_SCAN_MS);
     if (typeof this.alertScanTimer.unref === 'function') {
       this.alertScanTimer.unref();
     }
     setTimeout(() => void this.scanAndNotifyLateAbsent(), 60_000).unref?.();
+    setTimeout(runExitSweep, 90_000).unref?.();
   }
 
   onModuleDestroy() {
@@ -947,7 +987,14 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         salaryAccount,
         invitedByUserId,
       );
-      return this.mapEmployee(row, view);
+      await this.applyEmploymentExitIfDue(organizationId, row);
+      return this.mapEmployee(
+        await this.prisma.attendanceEmployee.findFirstOrThrow({
+          where: { id: row.id },
+          include: this.employeeInclude,
+        }),
+        view,
+      );
     }
 
     const devicePin =
@@ -1013,8 +1060,16 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         salaryAccount,
         invitedByUserId,
       );
-      return this.mapEmployee(row, view);
-    } catch {
+      await this.applyEmploymentExitIfDue(organizationId, row);
+      return this.mapEmployee(
+        await this.prisma.attendanceEmployee.findFirstOrThrow({
+          where: { id: row.id },
+          include: this.employeeInclude,
+        }),
+        view,
+      );
+    } catch (error) {
+      if (error instanceof BadRequestException) throw error;
       throw new ConflictException(
         'Device PIN or CRM user is already linked to another attendance employee',
       );
@@ -1224,11 +1279,14 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           where: {
             id: row.userId,
             organizationId,
-            status: 'active',
+            status: { in: ['active', 'invited'] },
           },
           data: { status: 'suspended' },
         });
       }
+
+      // Last working day already over → deactivate + suspend CRM login now.
+      await this.applyEmploymentExitIfDue(organizationId, row);
 
       await Promise.all([
         this.ensureHrOption(organizationId, 'department', row.department),
@@ -1263,6 +1321,85 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * After last working day (Asia/Dhaka), mark HR inactive and suspend CRM login.
+   * Last working day itself remains allowed.
+   */
+  async applyEmploymentExitIfDue(
+    organizationId: string,
+    employee: {
+      id: string;
+      userId: string | null;
+      lastWorkingDate: string | null;
+      isActive: boolean;
+    },
+    now = new Date(),
+  ): Promise<boolean> {
+    const today = formatDateInTimeZone(now, ATTENDANCE_TIMEZONE);
+    if (!isPastLastWorkingDay(employee.lastWorkingDate, today)) return false;
+
+    const tasks: Promise<unknown>[] = [];
+    if (employee.isActive) {
+      tasks.push(
+        this.prisma.attendanceEmployee.updateMany({
+          where: { id: employee.id, organizationId, isActive: true },
+          data: { isActive: false },
+        }),
+      );
+    }
+    if (employee.userId) {
+      tasks.push(
+        this.prisma.user.updateMany({
+          where: {
+            id: employee.userId,
+            organizationId,
+            status: { in: ['active', 'invited'] },
+          },
+          data: { status: 'suspended' },
+        }),
+      );
+    }
+    if (tasks.length) await Promise.all(tasks);
+    return true;
+  }
+
+  /** Periodic: anyone whose last working day has passed loses CRM access. */
+  async sweepExpiredEmploymentAccess(now = new Date()): Promise<number> {
+    const today = formatDateInTimeZone(now, ATTENDANCE_TIMEZONE);
+    const rows = await this.prisma.attendanceEmployee.findMany({
+      where: {
+        lastWorkingDate: { not: null, lt: today },
+        OR: [
+          { isActive: true },
+          { user: { is: { status: { in: ['active', 'invited'] } } } },
+        ],
+      },
+      select: {
+        id: true,
+        organizationId: true,
+        userId: true,
+        lastWorkingDate: true,
+        isActive: true,
+      },
+      take: 500,
+    });
+    let changed = 0;
+    for (const row of rows) {
+      const did = await this.applyEmploymentExitIfDue(
+        row.organizationId,
+        row,
+        now,
+      );
+      if (did) changed += 1;
+    }
+    if (changed > 0) {
+      this.logger.log(
+        `Employment exit: suspended/deactivated ${changed} employee(s) past last working day`,
+      );
+    }
+    return changed;
+  }
+
   async deleteEmployee(organizationId: string, id: string): Promise<void> {
     const current = await this.prisma.attendanceEmployee.findFirst({
       where: { id, organizationId },
@@ -1280,13 +1417,13 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
             formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE),
         },
       });
-      // Person left / deactivated → suspend CRM login (keep invited as invited)
+      // Person left / deactivated → suspend CRM login (incl. unused invites)
       if (current.userId) {
         await tx.user.updateMany({
           where: {
             id: current.userId,
             organizationId,
-            status: 'active',
+            status: { in: ['active', 'invited'] },
           },
           data: { status: 'suspended' },
         });
@@ -3476,6 +3613,295 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       }),
       ...floorCountsFromDailyRows(todayRows, today),
     };
+  }
+
+  /** HR dashboard: floor status + trend ratios + who applied for what. */
+  async getHrAttendanceDashboard(
+    organizationId: string,
+    options: { from: string; to: string; date?: string },
+  ): Promise<HrAttendanceDashboard> {
+    const from = options.from.trim();
+    const to = options.to.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      throw new BadRequestException('from/to must be YYYY-MM-DD');
+    }
+    if (from > to) throw new BadRequestException('from must be <= to');
+
+    const today = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
+    const statusDateRaw = (options.date ?? to).trim();
+    const statusDate = /^\d{4}-\d{2}-\d{2}$/.test(statusDateRaw)
+      ? statusDateRaw
+      : today;
+
+    const [status, trend, requests] = await Promise.all([
+      this.getHrAttendanceStatus(organizationId, statusDate),
+      this.getHrAttendanceTrend(organizationId, from, to),
+      this.getHrRequestsOverview(organizationId, from, to),
+    ]);
+    return { status, trend, requests };
+  }
+
+  async getHrAttendanceStatus(
+    organizationId: string,
+    date: string,
+  ): Promise<HrAttendanceStatus> {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      throw new BadRequestException('date must be YYYY-MM-DD');
+    }
+
+    const [daily, leavePending, lateConsiderPending, correctionPending] =
+      await Promise.all([
+        this.listDaily(organizationId, {
+          from: date,
+          to: date,
+          todayPendingAsUpcoming: false,
+        }),
+        this.prisma.leaveRequest.count({
+          where: {
+            organizationId,
+            status: { in: ['pending', 'pending_manager'] },
+          },
+        }),
+        this.prisma.attendanceLateConsideration.count({
+          where: { organizationId, status: 'pending' },
+        }),
+        this.prisma.attendanceCorrectionRequest.count({
+          where: { organizationId, status: 'pending' },
+        }),
+      ]);
+
+    const flat = Array.isArray(daily) ? daily : daily.items;
+    const dayRows = flat.filter((row) => row.date === date);
+    const expected = dayRows.filter(
+      (row) =>
+        row.status !== 'weekend' &&
+        row.status !== 'holiday' &&
+        row.status !== 'no_shift' &&
+        row.status !== 'upcoming' &&
+        row.status !== 'not_employed',
+    ).length;
+
+    return {
+      date,
+      present: dayRows.filter((row) => row.status === 'present').length,
+      absent: dayRows.filter((row) => row.status === 'absent').length,
+      late: dayRows.filter((row) => row.isLate && !row.lateConsidered).length,
+      earlyLeave: dayRows.filter((row) => row.isEarlyLeave).length,
+      onLeave: dayRows.filter((row) => row.status === 'leave').length,
+      lateConsidered: dayRows.filter((row) => row.lateConsidered).length,
+      leavePending,
+      lateConsiderPending,
+      correctionPending,
+      expected,
+    };
+  }
+
+  async getHrAttendanceTrend(
+    organizationId: string,
+    from: string,
+    to: string,
+  ): Promise<HrAttendanceTrend> {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      throw new BadRequestException('from/to must be YYYY-MM-DD');
+    }
+    if (from > to) throw new BadRequestException('from must be <= to');
+
+    const clamped = clampRangeToToday(from, to, ATTENDANCE_TIMEZONE);
+    if (!clamped) {
+      return {
+        from,
+        to,
+        points: [],
+        totals: { present: 0, absent: 0, late: 0, leave: 0, duty: 0 },
+      };
+    }
+
+    const rows = await this.listDaily(organizationId, {
+      from: clamped.from,
+      to: clamped.to,
+      todayPendingAsUpcoming: false,
+    });
+    const flat = Array.isArray(rows) ? rows : rows.items;
+
+    const byDate = new Map<
+      string,
+      { present: number; absent: number; late: number; leave: number; duty: number }
+    >();
+    for (const ymd of eachDateInclusive(clamped.from, clamped.to)) {
+      byDate.set(ymd, { present: 0, absent: 0, late: 0, leave: 0, duty: 0 });
+    }
+    for (const row of flat) {
+      const bucket = byDate.get(row.date);
+      if (!bucket) continue;
+      const expected =
+        row.status !== 'weekend' &&
+        row.status !== 'holiday' &&
+        row.status !== 'no_shift' &&
+        row.status !== 'upcoming' &&
+        row.status !== 'not_employed';
+      if (expected) bucket.duty += 1;
+      if (row.status === 'present') bucket.present += 1;
+      if (row.status === 'absent') bucket.absent += 1;
+      if (row.status === 'leave') bucket.leave += 1;
+      if (row.isLate && !row.lateConsidered) bucket.late += 1;
+    }
+
+    const rate = (part: number, whole: number) =>
+      whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0;
+
+    const points = [...byDate.entries()].map(([date, counts]) => ({
+      date,
+      label: shortAttendanceDayLabel(date),
+      present: counts.present,
+      absent: counts.absent,
+      late: counts.late,
+      leave: counts.leave,
+      duty: counts.duty,
+      presentRate: rate(counts.present, counts.duty),
+      absentRate: rate(counts.absent, counts.duty),
+      lateRate: rate(counts.late, counts.duty),
+    }));
+
+    const totals = points.reduce(
+      (acc, point) => {
+        acc.present += point.present;
+        acc.absent += point.absent;
+        acc.late += point.late;
+        acc.leave += point.leave;
+        acc.duty += point.duty;
+        return acc;
+      },
+      { present: 0, absent: 0, late: 0, leave: 0, duty: 0 },
+    );
+
+    return { from: clamped.from, to: clamped.to, points, totals };
+  }
+
+  async getHrRequestsOverview(
+    organizationId: string,
+    from: string,
+    to: string,
+  ): Promise<HrRequestsOverview> {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      throw new BadRequestException('from/to must be YYYY-MM-DD');
+    }
+    if (from > to) throw new BadRequestException('from must be <= to');
+
+    const fromAt = new Date(`${from}T00:00:00+06:00`);
+    const toAt = new Date(`${to}T23:59:59.999+06:00`);
+    const createdWhere = { gte: fromAt, lte: toAt };
+
+    const [leaveRows, lateRows, correctionRows] = await Promise.all([
+      this.prisma.leaveRequest.findMany({
+        where: { organizationId, createdAt: createdWhere },
+        include: {
+          employee: { select: { id: true, name: true } },
+          leaveType: { select: { name: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 40,
+      }),
+      this.prisma.attendanceLateConsideration.findMany({
+        where: { organizationId, createdAt: createdWhere },
+        include: {
+          employee: { select: { id: true, name: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 40,
+      }),
+      this.prisma.attendanceCorrectionRequest.findMany({
+        where: { organizationId, createdAt: createdWhere },
+        include: {
+          employee: { select: { id: true, name: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 40,
+      }),
+    ]);
+
+    const [leaveCount, lateCount, correctionCount] = await Promise.all([
+      this.prisma.leaveRequest.count({
+        where: { organizationId, createdAt: createdWhere },
+      }),
+      this.prisma.attendanceLateConsideration.count({
+        where: { organizationId, createdAt: createdWhere },
+      }),
+      this.prisma.attendanceCorrectionRequest.count({
+        where: { organizationId, createdAt: createdWhere },
+      }),
+    ]);
+
+    const total = leaveCount + lateCount + correctionCount;
+    const pct = (value: number) =>
+      total > 0 ? Math.round((value / total) * 1000) / 10 : 0;
+
+    const segments = [
+      {
+        id: 'leave' as const,
+        label: 'Leave',
+        value: leaveCount,
+        percent: pct(leaveCount),
+        href: '/dashboard/hr/leave',
+      },
+      {
+        id: 'late_consider' as const,
+        label: 'Late consider',
+        value: lateCount,
+        percent: pct(lateCount),
+        href: '/dashboard/hr/attendance',
+      },
+      {
+        id: 'correction' as const,
+        label: 'Correction',
+        value: correctionCount,
+        percent: pct(correctionCount),
+        href: '/dashboard/hr/corrections',
+      },
+    ];
+
+    const leaveItems: HrRequestActivityItem[] = leaveRows.map((row) => ({
+      id: row.id,
+      kind: 'leave' as const,
+      kindLabel: 'Leave',
+      employeeId: row.employeeId,
+      employeeName: row.employee?.name ?? 'Employee',
+      summary: `${row.leaveType?.name ?? 'Leave'}: ${row.fromDate} → ${row.toDate} (${row.days}d)`,
+      status: row.status,
+      createdAt: row.createdAt.toISOString(),
+      href: '/dashboard/hr/leave',
+    }));
+
+    const lateItems: HrRequestActivityItem[] = lateRows.map((row) => ({
+      id: row.id,
+      kind: 'late_consider' as const,
+      kindLabel: 'Late consider',
+      employeeId: row.employeeId,
+      employeeName: row.employee?.name ?? 'Employee',
+      summary: `Late consider · ${row.date}`,
+      status: row.status,
+      createdAt: row.createdAt.toISOString(),
+      href: `/dashboard/hr/attendance?date=${encodeURIComponent(row.date)}`,
+    }));
+
+    const correctionItems: HrRequestActivityItem[] = correctionRows.map(
+      (row) => ({
+        id: row.id,
+        kind: 'correction' as const,
+        kindLabel: 'Correction',
+        employeeId: row.employeeId,
+        employeeName: row.employee?.name ?? 'Employee',
+        summary: `Punch fix · ${row.date}`,
+        status: row.status,
+        createdAt: row.createdAt.toISOString(),
+        href: '/dashboard/hr/corrections',
+      }),
+    );
+
+    const items = [...leaveItems, ...lateItems, ...correctionItems]
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+      .slice(0, 12);
+
+    return { from, to, segments, items };
   }
 
   /** Confirmed late/absent (after grace) + early leave. */
