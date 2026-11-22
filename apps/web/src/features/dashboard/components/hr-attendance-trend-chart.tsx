@@ -12,7 +12,7 @@ import { DualAxisComboChart } from '@/components/charts/dual-axis-combo-chart';
 import { Badge } from '@/components/ui/badge';
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
 import { WidgetFilterAction } from '@/features/dashboard/components/dashboard-widget-filters';
-import { SAMPLE_HR_ATTENDANCE_TREND } from '@/features/dashboard/data/sample-hr-dashboard';
+import { sampleHrAttendanceTrend } from '@/features/dashboard/data/sample-hr-dashboard';
 import { fetchHrAttendanceDashboardBundle } from '@/features/dashboard/lib/hr-dashboard-fetch';
 import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
 import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
@@ -47,7 +47,7 @@ export function HrAttendanceTrendChart() {
   React.useEffect(() => {
     if (!from || !to) return;
     if (!env.useApi || preview) {
-      setChart(SAMPLE_HR_ATTENDANCE_TREND);
+      setChart(sampleHrAttendanceTrend(from, to));
       setStatus('idle');
       return;
     }
@@ -141,6 +141,7 @@ export function HrAttendanceTrendChart() {
             bar2Formatter={(value) => `${value}%`}
             lineFormatter={(value) => `${value}%`}
             heightClassName="h-[200px] w-full sm:h-[220px]"
+            xAxisInterval={chart.points.length > 20 ? 'preserveStartEnd' : 0}
             onPointClick={(point) => {
               const match = chart.points.find((row) => row.label === point.label);
               if (match) openDay(match.date);
