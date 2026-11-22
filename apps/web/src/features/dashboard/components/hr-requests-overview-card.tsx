@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  hrAttendanceDashboardSchema,
+  hrRequestsOverviewSchema,
   type HrRequestActivityItem,
   type HrRequestSection,
   type HrRequestsOverview,
@@ -26,10 +26,10 @@ import {
 } from '@/components/ui/tooltip';
 import { WidgetFilterAction } from '@/features/dashboard/components/dashboard-widget-filters';
 import { SAMPLE_HR_REQUESTS_OVERVIEW } from '@/features/dashboard/data/sample-hr-dashboard';
-import { fetchHrAttendanceDashboardBundle } from '@/features/dashboard/lib/hr-dashboard-fetch';
 import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
 import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
 import { env } from '@/config/env';
+import { attendanceApi } from '@/features/settings/api/attendance-api';
 import { formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -175,6 +175,7 @@ export function HrRequestsOverviewCard() {
 
   const from = isoRange?.from;
   const to = isoRange?.to;
+  const loading = status === 'loading';
 
   React.useEffect(() => {
     if (!from || !to) return;
@@ -186,13 +187,16 @@ export function HrRequestsOverviewCard() {
     const controller = new AbortController();
     setStatus('loading');
     setError(null);
-    fetchHrAttendanceDashboardBundle(from, to, to, {
-      signal: controller.signal,
-    })
+    // Light endpoint only — never wait on month-wide listDaily.
+    attendanceApi
+      .hrDashboardRequests(from, to, {
+        signal: controller.signal,
+        timeoutMs: 20_000,
+      })
       .then((payload) => {
-        const parsed = hrAttendanceDashboardSchema.safeParse(payload);
+        const parsed = hrRequestsOverviewSchema.safeParse(payload);
         if (!parsed.success) throw new Error('Could not read HR requests');
-        setData(parsed.data.requests);
+        setData(parsed.data);
         setStatus('idle');
       })
       .catch((err: unknown) => {
@@ -217,14 +221,16 @@ export function HrRequestsOverviewCard() {
   return (
     <>
       <DashboardCard
-        loading={status === 'loading'}
+        loading={loading}
         title="HR requests"
         description="Leave, late consider, correction, and manual punches — 5 latest each"
         compact
         subtitle={
-          from && to
-            ? `${from} → ${to} · ${formatNumber(total)} total`
-            : 'Applications in the selected dates'
+          loading
+            ? 'Loading applications…'
+            : from && to
+              ? `${from} → ${to} · ${formatNumber(total)} total`
+              : 'Applications in the selected dates'
         }
         action={
           <WidgetFilterAction
@@ -242,7 +248,9 @@ export function HrRequestsOverviewCard() {
         }
         className="min-w-0 h-full"
       >
-        {status === 'error' ? (
+        {loading ? (
+          <div className="min-h-[180px]" aria-hidden />
+        ) : status === 'error' ? (
           <p className="py-8 text-center text-sm text-destructive">{error}</p>
         ) : !data.sections.length ? (
           <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">

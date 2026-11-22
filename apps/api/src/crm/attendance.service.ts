@@ -3323,6 +3323,20 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       },
       orderBy: { punchedAt: 'asc' },
     });
+    // Index once — avoid O(employees × punches) filter inside the loop.
+    const punchesByEmployeeId = new Map<string, Date[]>();
+    const punchesByPin = new Map<string, Date[]>();
+    for (const punch of punches) {
+      if (punch.employeeId) {
+        const bucket = punchesByEmployeeId.get(punch.employeeId);
+        if (bucket) bucket.push(punch.punchedAt);
+        else punchesByEmployeeId.set(punch.employeeId, [punch.punchedAt]);
+      } else {
+        const bucket = punchesByPin.get(punch.devicePin);
+        if (bucket) bucket.push(punch.punchedAt);
+        else punchesByPin.set(punch.devicePin, [punch.punchedAt]);
+      }
+    }
     const rows: AttendanceDailyRow[] = [];
     const rosterFrom = addDaysYmd(effectiveFrom, -1);
     const [off, rosterMap] = await Promise.all([
@@ -3340,13 +3354,16 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     ]);
 
     for (const emp of employees) {
-      const empPunchPool = punches
-        .filter(
-          (p) =>
-            p.employeeId === emp.id ||
-            (!p.employeeId && p.devicePin === emp.devicePin),
-        )
-        .map((p) => p.punchedAt);
+      const byId = punchesByEmployeeId.get(emp.id);
+      const byPin = punchesByPin.get(emp.devicePin);
+      let empPunchPool: Date[] = [];
+      if (byId?.length && byPin?.length) {
+        empPunchPool = byId.concat(byPin).sort((a, b) => a.getTime() - b.getTime());
+      } else if (byId?.length) {
+        empPunchPool = byId;
+      } else if (byPin?.length) {
+        empPunchPool = byPin;
+      }
 
       for (const date of dates) {
         const leavePart = off.leaveByEmployee.get(emp.id)?.get(date) ?? null;
