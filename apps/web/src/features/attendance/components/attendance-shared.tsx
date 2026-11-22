@@ -619,10 +619,10 @@ export function AttendanceSummaryCards({
       <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-4')}>
         <div
           className={cn(
-            'grid grid-cols-2 gap-2',
+            'grid gap-2',
             dayMode
-              ? 'sm:grid-cols-4 xl:grid-cols-4'
-              : 'sm:grid-cols-3 xl:grid-cols-6',
+              ? 'grid-cols-5'
+              : 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-5',
           )}
         >
           {metrics.map((m) => (
