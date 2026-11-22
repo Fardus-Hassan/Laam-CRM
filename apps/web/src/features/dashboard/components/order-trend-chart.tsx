@@ -47,7 +47,7 @@ export function OrderTrendChart() {
 
   React.useEffect(() => {
     if (!from || !to) return;
-    if (!env.useApi) {
+    if (!env.useApi || preview) {
       setChart(sampleOrderTrendChart(storeIds));
       setStatus('idle');
       return;
@@ -79,7 +79,7 @@ export function OrderTrendChart() {
       });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from, to, storeKey]);
+  }, [from, to, storeKey, preview]);
 
   const showSample = Boolean(chart.sample);
   const grainLabel = chart.grain === 'week' ? 'by week' : 'by day';

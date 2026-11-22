@@ -10,6 +10,7 @@ import { SemiGaugeChart } from '@/components/charts/semi-gauge-chart';
 import { PreviewSafeLink } from '@/features/dashboard/components/preview-safe-link';
 import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-chart-frame';
 import { EMPTY_AGENT_KPI } from '@/features/dashboard/data/empty-dashboard-charts';
+import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
 import { env } from '@/config/env';
 import { apiRequest } from '@/lib/api/client';
 import { crmEndpoints } from '@/lib/api/endpoints';
@@ -89,12 +90,13 @@ function MetricTile({
 }
 
 export function AgentKpiCard() {
+  const preview = useIsDashboardPreview();
   const [data, setData] = React.useState<AgentKpiSnapshot>(EMPTY_AGENT_KPI);
 
-  const [loading, setLoading] = React.useState(env.useApi);
+  const [loading, setLoading] = React.useState(env.useApi && !preview);
 
   React.useEffect(() => {
-    if (!env.useApi) {
+    if (!env.useApi || preview) {
       setLoading(false);
       setData(SAMPLE);
       return;
@@ -116,7 +118,7 @@ export function AgentKpiCard() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [preview]);
 
   const showSample = Boolean(data.sample);
   const payable = data.payableValue ?? data.actualValue;

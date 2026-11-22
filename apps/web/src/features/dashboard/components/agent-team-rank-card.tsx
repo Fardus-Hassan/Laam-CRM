@@ -10,6 +10,7 @@ import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-c
 import { EMPTY_AGENT_TEAM } from '@/features/dashboard/data/empty-dashboard-charts';
 import { useAuth } from '@/features/auth/hooks/use-auth';
 import { DASHBOARD_PREVIEW_ROWS } from '@/features/dashboard/lib/dashboard-preview';
+import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
 import { env } from '@/config/env';
 import { apiRequest } from '@/lib/api/client';
 import { crmEndpoints } from '@/lib/api/endpoints';
@@ -97,15 +98,16 @@ function initials(name: string) {
 }
 
 export function AgentTeamRankCard() {
+  const preview = useIsDashboardPreview();
   const { user } = useAuth();
   const [data, setData] = React.useState<AgentTeamRank>(EMPTY_AGENT_TEAM);
   const [teamId, setTeamId] = React.useState<string>('');
   const [expanded, setExpanded] = React.useState(false);
-  const [loading, setLoading] = React.useState(env.useApi);
+  const [loading, setLoading] = React.useState(env.useApi && !preview);
   const listRef = React.useRef<HTMLUListElement | null>(null);
 
   React.useEffect(() => {
-    if (!env.useApi) {
+    if (!env.useApi || preview) {
       setLoading(false);
       setData(SAMPLE);
       return;
@@ -130,7 +132,7 @@ export function AgentTeamRankCard() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [teamId]);
+  }, [teamId, preview]);
 
   const showSample = Boolean(data.sample);
   const meRow = data.rows.find((row) => row.isMe);

@@ -83,7 +83,8 @@ export function useDashboardBreakdown({
 
   React.useEffect(() => {
     if (!from || !to) return;
-    if (!env.useApi) {
+    // Layout editor preview must not flood the API (Save was getting starved).
+    if (!env.useApi || preview) {
       setChart(sampleFor(storeIds));
       setStatus('idle');
       return;
@@ -109,7 +110,7 @@ export function useDashboardBreakdown({
       });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from, to, storeKey, endpoint]);
+  }, [from, to, storeKey, endpoint, preview]);
 
   const rows = React.useMemo<BreakdownRow[]>(
     () =>
