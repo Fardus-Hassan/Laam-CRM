@@ -21,6 +21,8 @@ type DatePickerProps = {
   placeholder?: string;
   variant?: React.ComponentProps<typeof Button>['variant'];
   size?: React.ComponentProps<typeof Button>['size'];
+  /** Override calendar disabled days (defaults to future dates). */
+  disabled?: React.ComponentProps<typeof Calendar>['disabled'];
 };
 
 export function DatePicker({
@@ -31,6 +33,7 @@ export function DatePicker({
   placeholder = 'Select date',
   variant = 'outline',
   size = 'sm',
+  disabled = { after: new Date() },
 }: DatePickerProps) {
   const [open, setOpen] = React.useState(false);
   const label = value ? format(value, 'd MMM yyyy') : placeholder;
@@ -62,7 +65,7 @@ export function DatePicker({
               setOpen(false);
             }
           }}
-          disabled={{ after: new Date() }}
+          disabled={disabled}
         />
       </PopoverContent>
     </Popover>

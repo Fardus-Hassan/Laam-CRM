@@ -22,6 +22,10 @@ import type {
   AttendancePolicy,
   AttendancePunch,
   AttendanceTodayAlerts,
+  HrAttendanceDashboard,
+  HrAttendanceStatus,
+  HrAttendanceTrend,
+  HrRequestsOverview,
   CompleteEmployeePromotionPayload,
   CreateAttendanceCorrectionRequestPayload,
   UpdateAttendanceCorrectionRequestPayload,
@@ -140,6 +144,36 @@ export const attendanceApi = {
   },
   todayAlerts: (init?: RequestInit) =>
     apiRequest<AttendanceTodayAlerts>(`${base}/alerts/today`, init),
+  hrDashboard: (
+    filters: { from: string; to: string; date?: string },
+    init?: RequestInit,
+  ) => {
+    const q = new URLSearchParams({ from: filters.from, to: filters.to });
+    if (filters.date) q.set('date', filters.date);
+    return apiRequest<HrAttendanceDashboard>(
+      `${base}/hr-dashboard?${q.toString()}`,
+      init,
+    );
+  },
+  hrDashboardStatus: (date: string, init?: RequestInit) =>
+    apiRequest<HrAttendanceStatus>(
+      `${base}/hr-dashboard/status?date=${encodeURIComponent(date)}`,
+      init,
+    ),
+  hrDashboardTrend: (from: string, to: string, init?: RequestInit) => {
+    const q = new URLSearchParams({ from, to });
+    return apiRequest<HrAttendanceTrend>(
+      `${base}/hr-dashboard/trend?${q.toString()}`,
+      init,
+    );
+  },
+  hrDashboardRequests: (from: string, to: string, init?: RequestInit) => {
+    const q = new URLSearchParams({ from, to });
+    return apiRequest<HrRequestsOverview>(
+      `${base}/hr-dashboard/requests?${q.toString()}`,
+      init,
+    );
+  },
   myDaily: (from: string, to: string) => {
     const q = new URLSearchParams({ from, to });
     return apiRequest<AttendanceDailyRow[]>(`${base}/me/daily?${q.toString()}`);

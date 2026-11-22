@@ -23,6 +23,11 @@ export const leaveTypeSchema = z.object({
   maxCarryForwardDays: z.number().int().nonnegative(),
   isPaid: z.boolean(),
   isActive: z.boolean(),
+  /**
+   * When false, employees cannot select this type when applying.
+   * HR/manager can still assign it on review/edit (typical for LWP).
+   */
+  employeeVisible: z.boolean(),
   sortOrder: z.number().int(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -41,6 +46,7 @@ export const createLeaveTypePayloadSchema = z.object({
   maxCarryForwardDays: z.number().int().min(0).max(366).optional(),
   isPaid: z.boolean().optional(),
   isActive: z.boolean().optional(),
+  employeeVisible: z.boolean().optional(),
   sortOrder: z.number().int().optional(),
 });
 export type CreateLeaveTypePayload = z.infer<typeof createLeaveTypePayloadSchema>;
@@ -49,6 +55,47 @@ export const updateLeaveTypePayloadSchema = createLeaveTypePayloadSchema
   .omit({ code: true })
   .partial();
 export type UpdateLeaveTypePayload = z.infer<typeof updateLeaveTypePayloadSchema>;
+
+/** One slice of a leave request across leave types (e.g. 3 Sick + 2 LWP). */
+export const leaveRequestAllocationSchema = z.object({
+  leaveTypeId: z.string().min(1),
+  leaveTypeName: z.string(),
+  leaveTypeCode: z.string(),
+  isPaid: z.boolean(),
+  days: z.number().positive(),
+  sortOrder: z.number().int().nonnegative(),
+});
+export type LeaveRequestAllocation = z.infer<
+  typeof leaveRequestAllocationSchema
+>;
+
+export const leaveAllocationInputSchema = z.object({
+  leaveTypeId: z.string().min(1),
+  days: z.number().positive().max(366).multipleOf(0.5),
+});
+export type LeaveAllocationInput = z.infer<typeof leaveAllocationInputSchema>;
+
+/** Org rule for LWP salary cut + live estimate helpers. */
+export const leaveLwpSettingsSchema = z.object({
+  /** Day-rate pool for LWP cut. */
+  lwpDeductionBase: z.enum(['basic', 'gross']),
+});
+export type LeaveLwpSettings = z.infer<typeof leaveLwpSettingsSchema>;
+
+export const updateLeaveLwpSettingsPayloadSchema = leaveLwpSettingsSchema;
+export type UpdateLeaveLwpSettingsPayload = z.infer<
+  typeof updateLeaveLwpSettingsPayloadSchema
+>;
+
+export const leaveLwpCutEstimateSchema = z.object({
+  unpaidDays: z.number().nonnegative(),
+  basis: z.enum(['basic', 'gross']),
+  basicBdt: z.number().nonnegative(),
+  allowancesBdt: z.number().nonnegative(),
+  expectedWorkingDays: z.number().positive(),
+  estimatedCutBdt: z.number().nonnegative(),
+});
+export type LeaveLwpCutEstimate = z.infer<typeof leaveLwpCutEstimateSchema>;
 
 export const leaveBalanceSchema = z.object({
   id: z.string(),
@@ -154,10 +201,16 @@ export const leaveRequestSchema = z.object({
   /**
    * Leave-without-pay (LWP) portion set on manager/HR review.
    * Only (days − withoutPayDays) is deducted from the leave-type balance.
+   * Kept in sync with unpaid rows in `allocations`.
    */
   withoutPayDays: z.number().nonnegative().nullable().optional(),
   /** Computed: days charged to leave-type balance after LWP. */
   paidDays: z.number().nonnegative().optional(),
+  /**
+   * Day split across leave types (e.g. 3 Sick + 2 LWP).
+   * When empty/missing, UI synthesizes from leaveType + withoutPayDays.
+   */
+  allocations: z.array(leaveRequestAllocationSchema).optional(),
   attachmentNames: z.array(z.string()),
   attachmentUrls: z.array(z.string()),
   status: leaveRequestStatusSchema,
@@ -337,7 +390,17 @@ export type CreateLeaveRequestForEmployeePayload = z.infer<
 
 export const reviewLeaveRequestPayloadSchema = z.object({
   reviewNote: z.string().trim().max(500).optional(),
-  /** Leave-without-pay days (0.5 steps). Balance is charged for days − this. */
+  /** Optional: change the primary / sole leave type on approve. */
+  leaveTypeId: z.string().min(1).optional(),
+  /**
+   * Split total working days across types (must sum to request days).
+   * Example: [{ sick, 3 }, { lwp, 2 }].
+   */
+  allocations: z.array(leaveAllocationInputSchema).min(1).max(8).optional(),
+  /**
+   * Legacy LWP days (0.5 steps). Used when `allocations` is omitted.
+   * Balance is charged for days − this on the (possibly changed) leave type.
+   */
   withoutPayDays: z
     .number()
     .min(0)
@@ -365,11 +428,24 @@ export type BulkReviewLeaveRequestsPayload = z.infer<
   typeof bulkReviewLeaveRequestsPayloadSchema
 >;
 
-/** HR: change LWP on an already-approved request (rebalances used days). */
-export const adjustLeaveWithoutPayPayloadSchema = z.object({
-  withoutPayDays: z.number().min(0).max(366).multipleOf(0.5),
-  reviewNote: z.string().trim().max(500).optional(),
-});
+/**
+ * HR: change type split / LWP on an already-approved request (rebalances used).
+ * Prefer `allocations`; `withoutPayDays` alone keeps the current primary type.
+ */
+export const adjustLeaveWithoutPayPayloadSchema = z
+  .object({
+    leaveTypeId: z.string().min(1).optional(),
+    allocations: z.array(leaveAllocationInputSchema).min(1).max(8).optional(),
+    withoutPayDays: z.number().min(0).max(366).multipleOf(0.5).optional(),
+    reviewNote: z.string().trim().max(500).optional(),
+  })
+  .refine(
+    (v) =>
+      v.allocations != null ||
+      v.withoutPayDays != null ||
+      v.leaveTypeId != null,
+    { message: 'Provide allocations, leaveTypeId, or withoutPayDays' },
+  );
 export type AdjustLeaveWithoutPayPayload = z.infer<
   typeof adjustLeaveWithoutPayPayloadSchema
 >;

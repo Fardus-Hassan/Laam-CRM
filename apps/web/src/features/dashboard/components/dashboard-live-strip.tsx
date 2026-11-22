@@ -11,12 +11,15 @@ import { DashboardLayoutBody } from '@/features/dashboard/components/dashboard-l
 import { DistrictSalesMap } from '@/features/dashboard/components/district-sales-map';
 import { DistrictTopTable } from '@/features/dashboard/components/district-top-table';
 import { FollowupDueCard } from '@/features/dashboard/components/followup-due-card';
+import { HrAttendanceStatusCard } from '@/features/dashboard/components/hr-attendance-status-card';
+import { HrAttendanceTrendChart } from '@/features/dashboard/components/hr-attendance-trend-chart';
 import { HrCareerDueCard } from '@/features/dashboard/components/hr-career-due-card';
 import { HrCorrectionQueueCard } from '@/features/dashboard/components/hr-correction-queue-card';
 import { HrLeaveQueueCard } from '@/features/dashboard/components/hr-leave-queue-card';
 import { HrOffTodayCard } from '@/features/dashboard/components/hr-off-today-card';
 import { HrPayrollPeriodCard } from '@/features/dashboard/components/hr-payroll-period-card';
 import { HrProfileQueueCard } from '@/features/dashboard/components/hr-profile-queue-card';
+import { HrRequestsOverviewCard } from '@/features/dashboard/components/hr-requests-overview-card';
 import { HrRosterTodayCard } from '@/features/dashboard/components/hr-roster-today-card';
 import { HrStaffPurchasesCard } from '@/features/dashboard/components/hr-staff-purchases-card';
 import { HrTodayFloorCard } from '@/features/dashboard/components/hr-today-floor-card';
@@ -86,6 +89,9 @@ export function DashboardLiveStrip() {
     'courier-floor': <CourierFloorCard />,
     'org-setup-gaps': <OrgSetupGapsCard />,
     'hr-today-floor': <HrTodayFloorCard />,
+    'hr-attendance-status': <HrAttendanceStatusCard />,
+    'hr-attendance-trend': <HrAttendanceTrendChart />,
+    'hr-requests-overview': <HrRequestsOverviewCard />,
     'hr-leave-queue': <HrLeaveQueueCard />,
     'hr-correction-queue': <HrCorrectionQueueCard />,
     'hr-roster-today': <HrRosterTodayCard />,

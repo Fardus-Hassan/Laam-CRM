@@ -22,6 +22,7 @@ import {
   createLeaveRequestPayloadSchema,
   createLeaveTypePayloadSchema,
   createOrgHolidayPayloadSchema,
+  updateLeaveLwpSettingsPayloadSchema,
   updateLeaveRequestPayloadSchema,
   updateOrgHolidayPayloadSchema,
   listLeaveBalancesQuerySchema,
@@ -55,9 +56,50 @@ export class LeaveController {
 
   @Get('types')
   @RequirePermissions('leave.self', 'leave.view', 'leave.manage')
-  listTypes(@CurrentUser() user: AuthUserPayload) {
+  listTypes(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('audience') audience?: string,
+  ) {
     this.leave.requireOrg(user.organizationId);
-    return this.leave.listTypes(user.organizationId!);
+    return this.leave.listTypes(user.organizationId!, {
+      audience: audience === 'employee' ? 'employee' : 'hr',
+    });
+  }
+
+  @Get('lwp-settings')
+  @RequirePermissions('leave.manage', 'leave.view', 'leave.self')
+  getLwpSettings(@CurrentUser() user: AuthUserPayload) {
+    this.leave.requireOrg(user.organizationId);
+    return this.leave.getLwpSettings(user.organizationId!);
+  }
+
+  @Put('lwp-settings')
+  @RequirePermissions('leave.manage')
+  updateLwpSettings(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+    this.leave.requireOrg(user.organizationId);
+    return this.leave.updateLwpSettings(
+      user.organizationId!,
+      parseBody(updateLeaveLwpSettingsPayloadSchema, body),
+    );
+  }
+
+  @Get('employees/:employeeId/lwp-cut-estimate')
+  @RequirePermissions('leave.manage', 'leave.view', 'leave.self')
+  estimateLwpCut(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('employeeId') employeeId: string,
+    @Query('days') days?: string,
+  ) {
+    this.leave.requireOrg(user.organizationId);
+    const unpaidDays = Number(days ?? 0);
+    if (!Number.isFinite(unpaidDays) || unpaidDays < 0) {
+      throw new BadRequestException('days must be a non-negative number');
+    }
+    return this.leave.estimateLwpCutForEmployee(
+      user.organizationId!,
+      employeeId,
+      unpaidDays,
+    );
   }
 
   @Post('types')

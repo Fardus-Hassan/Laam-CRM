@@ -2452,6 +2452,8 @@ model PayrollOrgSettings {
   organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   /// basic | gross (gross = basic + allowances; excludes incentive)
   deductionBase     String       @default("basic")
+  /// basic | gross — day-rate basis for Leave Without Pay salary cut
+  lwpDeductionBase  String       @default("basic")
   /// fixed | calendar
   workingDaysMode   String       @default("fixed")
   /// Used when workingDaysMode = fixed (e.g. 22 or 26)
@@ -2891,24 +2893,27 @@ model AttendanceLateConsideration {
   @@map("AttendanceLateConsiderations")
 }
 
-/// Org leave categories (Casual / Sick / Annual…).
+/// Org leave categories (Casual / Sick / Annual / Leave Without Pay…).
 model LeaveType {
   id                   String         @id @default(cuid())
   organizationId       String
   organization         Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   name                 String
-  /// Stable key e.g. casual | sick | annual
+  /// Stable key e.g. casual | sick | annual | lwp
   code                 String
   daysPerYear          Int            @default(0)
   /// Cap on unused prior-year days rolled into a new year balance (0 = off).
   maxCarryForwardDays  Int            @default(0)
   isPaid               Boolean        @default(true)
   isActive             Boolean        @default(true)
+  /// When false, employees cannot pick this type on apply (HR/manager still can).
+  employeeVisible      Boolean        @default(true)
   sortOrder            Int            @default(0)
   createdAt            DateTime       @default(now())
   updatedAt            DateTime       @updatedAt
   balances             LeaveBalance[]
   requests             LeaveRequest[]
+  allocations          LeaveRequestAllocation[]
 
   @@unique([organizationId, code])
   @@index([organizationId, isActive])
@@ -2973,6 +2978,7 @@ model LeaveRequest {
   emergencyMobile   String?
   /// LWP (leave without pay) set on manager/HR review.
   /// Balance deducts only (days − withoutPayDays); unpaid is not charged to leave type.
+  /// Prefer allocations[]; this field stays synced for attendance/payroll.
   withoutPayDays    Float?
   attachmentNames   String[]           @default([])
   attachmentUrls    String[]           @default([])
@@ -2983,10 +2989,27 @@ model LeaveRequest {
   reviewedAt        DateTime?
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
+  allocations       LeaveRequestAllocation[]
 
   @@index([organizationId, status, createdAt])
   @@index([organizationId, employeeId, fromDate, toDate])
   @@map("LeaveRequests")
+}
+
+/// Split of a leave request across leave types (e.g. 3 Sick + 2 LWP).
+model LeaveRequestAllocation {
+  id             String       @id @default(cuid())
+  leaveRequestId String
+  leaveRequest   LeaveRequest @relation(fields: [leaveRequestId], references: [id], onDelete: Cascade)
+  leaveTypeId    String
+  leaveType      LeaveType    @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  /// Working days assigned to this type (0.5 steps). Must sum to request.days.
+  days           Float
+  sortOrder      Int          @default(0)
+
+  @@index([leaveRequestId])
+  @@index([leaveTypeId])
+  @@map("LeaveRequestAllocations")
 }
 
 /// Org public / company holidays (attendance not marked absent).

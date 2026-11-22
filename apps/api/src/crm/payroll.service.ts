@@ -199,6 +199,7 @@ const DEFAULT_ALLOWANCE_SEED: Array<{ name: string; code: string; sortOrder: num
 
 const DEFAULT_PAYROLL_SETTINGS: PayrollOrgSettings = {
   deductionBase: 'basic',
+  lwpDeductionBase: 'basic',
   workingDaysMode: 'fixed',
   fixedWorkingDays: 26,
   lateEveryDays: 3,
@@ -312,6 +313,7 @@ export class PayrollService {
 
   private mapSettings(row: {
     deductionBase: string;
+    lwpDeductionBase?: string | null;
     workingDaysMode: string;
     fixedWorkingDays: number;
     lateEveryDays: number;
@@ -333,6 +335,8 @@ export class PayrollService {
     return {
       deductionBase:
         row.deductionBase === 'gross' ? 'gross' : 'basic',
+      lwpDeductionBase:
+        row.lwpDeductionBase === 'gross' ? 'gross' : 'basic',
       workingDaysMode:
         row.workingDaysMode === 'calendar' ? 'calendar' : 'fixed',
       fixedWorkingDays: row.fixedWorkingDays,
@@ -2648,7 +2652,9 @@ export class PayrollService {
           productPurchaseDeductionBdt: ppc?.total ?? 0,
         },
         {
-          deductionBase: settings.deductionBase,
+          deductionBase: settings.deductionBase as 'basic' | 'gross',
+          lwpDeductionBase:
+            settings.lwpDeductionBase === 'gross' ? 'gross' : 'basic',
           lateEveryDays: settings.lateEveryDays,
           lateDeductDays: settings.lateDeductDays,
           earlyLeaveEveryDays: settings.earlyLeaveEveryDays,

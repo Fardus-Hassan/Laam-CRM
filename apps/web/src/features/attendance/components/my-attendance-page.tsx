@@ -164,47 +164,6 @@ export function MyAttendancePage() {
 
             <AttendanceSummaryCards summary={summary} />
 
-            <MyCorrectionRequestsCard
-              requests={corrections}
-              busyId={correctionBusyId}
-              onRequest={() => {
-                setEditingCorrection(null);
-                setRequestOpen(true);
-              }}
-              onEdit={(req) => {
-                setEditingCorrection(req);
-                setRequestOpen(true);
-              }}
-              onCancel={async (id) => {
-                setCorrectionBusyId(id);
-                try {
-                  await attendanceApi.cancelCorrectionRequest(id);
-                  toast.success('Correction request withdrawn');
-                  await refresh();
-                } catch (error) {
-                  toast.error(
-                    error instanceof Error ? error.message : 'Withdraw failed',
-                  );
-                } finally {
-                  setCorrectionBusyId(null);
-                }
-              }}
-            />
-
-            <MyLateConsiderCard
-              requests={lateConsiders}
-              lateDays={rows}
-              busyId={lateBusyId}
-              onChanged={async () => {
-                setLateBusyId('refresh');
-                try {
-                  await refresh();
-                } finally {
-                  setLateBusyId(null);
-                }
-              }}
-            />
-
             <Card className={ORDER_CARD_CLASS}>
               <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'pt-4')}>
                 <div className="mb-3">
@@ -221,6 +180,51 @@ export function MyAttendancePage() {
                 />
               </CardContent>
             </Card>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <MyCorrectionRequestsCard
+                className="min-w-0"
+                requests={corrections}
+                busyId={correctionBusyId}
+                onRequest={() => {
+                  setEditingCorrection(null);
+                  setRequestOpen(true);
+                }}
+                onEdit={(req) => {
+                  setEditingCorrection(req);
+                  setRequestOpen(true);
+                }}
+                onCancel={async (id) => {
+                  setCorrectionBusyId(id);
+                  try {
+                    await attendanceApi.cancelCorrectionRequest(id);
+                    toast.success('Correction request withdrawn');
+                    await refresh();
+                  } catch (error) {
+                    toast.error(
+                      error instanceof Error ? error.message : 'Withdraw failed',
+                    );
+                  } finally {
+                    setCorrectionBusyId(null);
+                  }
+                }}
+              />
+
+              <MyLateConsiderCard
+                className="min-w-0"
+                requests={lateConsiders}
+                lateDays={rows}
+                busyId={lateBusyId}
+                onChanged={async () => {
+                  setLateBusyId('refresh');
+                  try {
+                    await refresh();
+                  } finally {
+                    setLateBusyId(null);
+                  }
+                }}
+              />
+            </div>
           </>
         )}
       </div>

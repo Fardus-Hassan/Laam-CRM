@@ -111,7 +111,8 @@ export const SELF_SERVICE_FIELD_RISKS: Partial<Record<SelfServiceProfileField, s
   designation: 'Changes reports and incentive roles.',
   employmentType: 'Full time / part time / contract — used in HR reports.',
   joiningDate: 'Changes payroll day counts.',
-  lastWorkingDate: 'Changes payroll day counts and when salary stops.',
+  lastWorkingDate:
+    'Changes payroll day counts and when salary stops. After this date the linked CRM login is auto-suspended.',
   devicePin: 'Attendance machine ID — a wrong PIN moves punches to someone else.',
   manager: 'Changes who approves their leave.',
   salary: 'Employee sets their own gross salary. Works only when the salary structure is on.',

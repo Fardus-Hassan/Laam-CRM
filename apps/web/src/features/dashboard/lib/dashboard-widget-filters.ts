@@ -40,6 +40,9 @@ const WIDGET_FILTER_CAPS: Record<string, DashboardWidgetFilterCaps> = {
   'order-agents': DATE_AND_WEBSITE,
   'district-top': DATE_AND_WEBSITE,
   'district-map': DATE_AND_WEBSITE,
+  'hr-attendance-status': { date: true },
+  'hr-attendance-trend': { date: true },
+  'hr-requests-overview': { date: true },
 };
 
 export function widgetFilterCaps(

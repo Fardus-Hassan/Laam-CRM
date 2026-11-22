@@ -3,6 +3,11 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 
 import type { AuthUserPayload } from '../common/decorators';
+import {
+  ATTENDANCE_TIMEZONE,
+  formatDateInTimeZone,
+  isPastLastWorkingDay,
+} from '../crm/attendance-daily.util';
 import { PrismaService } from '../prisma/prisma.service';
 
 type JwtPayload = {
@@ -57,6 +62,46 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         throw new UnauthorizedException({
           code: 'ORG_SUSPENDED',
           message: 'This company account is suspended',
+        });
+      }
+
+      // Past last working day → suspend CRM access even mid-session.
+      const employee = await this.prisma.attendanceEmployee.findFirst({
+        where: {
+          organizationId: user.organizationId,
+          userId: user.id,
+          lastWorkingDate: { not: null },
+        },
+        select: { id: true, lastWorkingDate: true, isActive: true },
+      });
+      if (
+        employee?.lastWorkingDate &&
+        isPastLastWorkingDay(
+          employee.lastWorkingDate,
+          formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE),
+        )
+      ) {
+        await Promise.all([
+          this.prisma.user.updateMany({
+            where: {
+              id: user.id,
+              organizationId: user.organizationId,
+              status: { in: ['active', 'invited'] },
+            },
+            data: { status: 'suspended' },
+          }),
+          this.prisma.attendanceEmployee.updateMany({
+            where: {
+              id: employee.id,
+              organizationId: user.organizationId,
+              isActive: true,
+            },
+            data: { isActive: false },
+          }),
+        ]);
+        throw new UnauthorizedException({
+          code: 'USER_SUSPENDED',
+          message: 'This account is suspended',
         });
       }
     }

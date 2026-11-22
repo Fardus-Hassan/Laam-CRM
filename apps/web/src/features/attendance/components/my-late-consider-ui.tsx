@@ -7,8 +7,8 @@ import type {
 } from '@laam/types';
 import { toast } from 'sonner';
 
+import { DatePicker } from '@/components/date-range/date-picker';
 import { FormField } from '@/components/form/form-field';
-import { FormSelect } from '@/components/form/form-select';
 import { FormTextarea } from '@/components/form/form-textarea';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -28,6 +28,19 @@ import {
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { cn } from '@/lib/utils';
+
+function ymdLocal(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function parseYmdLocal(ymd: string): Date | undefined {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return undefined;
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(y!, m! - 1, d!, 12, 0, 0, 0);
+}
 
 function statusBadge(status: AttendanceLateConsideration['status']) {
   if (status === 'approved') {
@@ -94,6 +107,29 @@ export function MyLateConsiderCard({
     [lateDays, pendingDates],
   );
 
+  const eligibleDateSet = React.useMemo(
+    () => new Set(eligible.map((r) => r.date)),
+    [eligible],
+  );
+
+  const selectedLate = React.useMemo(
+    () => eligible.find((r) => r.date === date) ?? null,
+    [eligible, date],
+  );
+
+  const PAGE_SIZE = 5;
+  const [page, setPage] = React.useState(1);
+  const pageCount = Math.max(1, Math.ceil(requests.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount);
+  const paged = React.useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return requests.slice(start, start + PAGE_SIZE);
+  }, [requests, safePage]);
+
+  React.useEffect(() => {
+    setPage(1);
+  }, [requests.length]);
+
   React.useEffect(() => {
     if (!open) return;
     setDate(eligible[0]?.date ?? '');
@@ -101,8 +137,8 @@ export function MyLateConsiderCard({
   }, [open, eligible]);
 
   async function handleSubmit() {
-    if (!date) {
-      toast.error('Pick a late day');
+    if (!date || !eligibleDateSet.has(date)) {
+      toast.error('Pick a late day from the calendar');
       return;
     }
     if (remark.trim().length < 3) {
@@ -145,26 +181,26 @@ export function MyLateConsiderCard({
         <CardHeader
           className={cn(
             ORDER_SECTION_HEADER_CLASS,
-            'flex-row flex-wrap items-center justify-between gap-2',
+            'flex-row flex-wrap items-start justify-between gap-2',
           )}
         >
-          <div>
+          <div className="min-w-0 flex-1">
             <CardTitle className="text-sm">Late consider requests</CardTitle>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Ask HR to waive salary late cut for a late day — check-in time
-              stays as punched.
+              Ask HR to waive salary late cut — check-in stays as punched.
             </p>
           </div>
           <Button
             type="button"
             size="sm"
+            className="shrink-0"
             disabled={!eligible.length}
             onClick={() => setOpen(true)}
           >
             Request late consider
           </Button>
         </CardHeader>
-        <CardContent className={ORDER_SECTION_BODY_CLASS}>
+        <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
           {!requests.length ? (
             <p className="text-sm text-muted-foreground">
               {eligible.length
@@ -172,38 +208,68 @@ export function MyLateConsiderCard({
                 : 'No late days to request in this month.'}
             </p>
           ) : (
-            <div className="space-y-2">
-              {requests.map((row) => (
-                <div
-                  key={row.id}
-                  className="flex flex-wrap items-start justify-between gap-2 rounded-md border px-3 py-2"
-                >
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-medium">{row.date}</p>
-                      {statusBadge(row.status)}
+            <>
+              <div className="space-y-2">
+                {paged.map((row) => (
+                  <div
+                    key={row.id}
+                    className="flex flex-wrap items-start justify-between gap-2 rounded-md border px-3 py-2"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-medium">{row.date}</p>
+                        {statusBadge(row.status)}
+                      </div>
+                      <p className="text-xs text-muted-foreground">{row.remark}</p>
+                      {row.reviewNote ? (
+                        <p className="text-xs text-muted-foreground">
+                          HR: {row.reviewNote}
+                        </p>
+                      ) : null}
                     </div>
-                    <p className="text-xs text-muted-foreground">{row.remark}</p>
-                    {row.reviewNote ? (
-                      <p className="text-xs text-muted-foreground">
-                        HR: {row.reviewNote}
-                      </p>
+                    {row.status === 'pending' ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={busyId === row.id}
+                        onClick={() => void handleCancel(row.id)}
+                      >
+                        Withdraw
+                      </Button>
                     ) : null}
                   </div>
-                  {row.status === 'pending' ? (
+                ))}
+              </div>
+              {requests.length > PAGE_SIZE ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
+                  <p className="text-[11px] text-muted-foreground">
+                    Page {safePage} of {pageCount} · {requests.length} total ·{' '}
+                    {PAGE_SIZE}/page
+                  </p>
+                  <div className="flex gap-2">
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
-                      disabled={busyId === row.id}
-                      onClick={() => void handleCancel(row.id)}
+                      disabled={safePage <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
                     >
-                      Withdraw
+                      Previous
                     </Button>
-                  ) : null}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={safePage >= pageCount}
+                      onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+                    >
+                      Next
+                    </Button>
+                  </div>
                 </div>
-              ))}
-            </div>
+              ) : null}
+            </>
           )}
         </CardContent>
       </Card>
@@ -215,16 +281,41 @@ export function MyLateConsiderCard({
           </DialogHeader>
           <div className="space-y-3">
             <FormField label="Late day" required>
-              <FormSelect
-                value={date}
-                onChange={setDate}
-                searchable={false}
-                options={eligible.map((r) => ({
-                  value: r.date,
-                  label: `${r.date} · ${formatAttendanceDateTime(r.checkInAt)} · ${r.lateMinutes}m late`,
-                }))}
-                portal
+              <DatePicker
+                value={parseYmdLocal(date)}
+                onChange={(d) => {
+                  if (!d) {
+                    setDate('');
+                    return;
+                  }
+                  const ymd = ymdLocal(d);
+                  if (!eligibleDateSet.has(ymd)) {
+                    toast.error('Pick a late day from this month’s late list');
+                    return;
+                  }
+                  setDate(ymd);
+                }}
+                align="start"
+                className="h-9 w-full"
+                size="default"
+                placeholder="Pick late day"
+                disabled={(day) => !eligibleDateSet.has(ymdLocal(day))}
               />
+              {selectedLate ? (
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  Check-in {formatAttendanceDateTime(selectedLate.checkInAt)} ·{' '}
+                  {selectedLate.lateMinutes}m late
+                </p>
+              ) : eligible.length ? (
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  Only late days in this month are selectable (
+                  {eligible.length} available).
+                </p>
+              ) : (
+                <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300">
+                  No late days available to request this month.
+                </p>
+              )}
             </FormField>
             <FormField label="Reason" required>
               <FormTextarea

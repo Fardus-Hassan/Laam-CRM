@@ -362,6 +362,19 @@ export function buildDailyRow(input: {
 }
 
 /**
+ * True when calendar day is strictly after the last working day
+ * (employee may still work / log in on the last working day itself).
+ */
+export function isPastLastWorkingDay(
+  lastWorkingDate: string | null | undefined,
+  todayYmd: string,
+): boolean {
+  const last = lastWorkingDate?.trim() || null;
+  if (!last) return false;
+  return todayYmd > last;
+}
+
+/**
  * Days outside the employment window (before joining / after last working date)
  * are not duty days. Punches still win (evidence the person worked).
  */
