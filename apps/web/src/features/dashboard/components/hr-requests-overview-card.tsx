@@ -4,13 +4,26 @@ import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import {
   hrRequestsOverviewSchema,
+  type HrRequestActivityItem,
+  type HrRequestSection,
   type HrRequestsOverview,
 } from '@laam/types';
-import { Inbox } from 'lucide-react';
+import { Eye, Inbox } from 'lucide-react';
 
-import { DonutChart } from '@/components/charts/donut-chart';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { WidgetFilterAction } from '@/features/dashboard/components/dashboard-widget-filters';
 import { SAMPLE_HR_REQUESTS_OVERVIEW } from '@/features/dashboard/data/sample-hr-dashboard';
 import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
@@ -23,14 +36,14 @@ import { cn } from '@/lib/utils';
 const EMPTY: HrRequestsOverview = {
   from: '',
   to: '',
-  segments: [],
-  items: [],
+  sections: [],
 };
 
-const KIND_TONE: Record<string, string> = {
+const SECTION_TONE: Record<string, string> = {
   leave: 'bg-sky-500/10 text-sky-700 dark:text-sky-400',
   late_consider: 'bg-amber-500/10 text-amber-800 dark:text-amber-400',
   correction: 'bg-violet-500/10 text-violet-700 dark:text-violet-400',
+  manual_punch: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
 };
 
 function statusLabel(status: string) {
@@ -39,7 +52,112 @@ function statusLabel(status: string) {
   if (status === 'approved') return 'Approved';
   if (status === 'rejected') return 'Rejected';
   if (status === 'cancelled') return 'Cancelled';
+  if (status === 'recorded') return 'Recorded';
   return status;
+}
+
+function RequestSectionCard({
+  section,
+  preview,
+  showSample,
+  onOpen,
+  onViewDetail,
+}: {
+  section: HrRequestSection;
+  preview: boolean;
+  showSample: boolean;
+  onOpen: (href: string) => void;
+  onViewDetail: (item: HrRequestActivityItem) => void;
+}) {
+  return (
+    <div className="flex min-h-0 flex-col rounded-xl border border-border/70 bg-card/40">
+      <div className="flex items-start justify-between gap-2 border-b border-border/60 px-3 py-2.5">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={cn(
+                'inline-flex rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide',
+                SECTION_TONE[section.id] ?? 'bg-muted text-muted-foreground',
+              )}
+            >
+              {section.label}
+            </span>
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {formatNumber(section.total)}
+            </span>
+          </div>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            Latest {Math.min(5, section.items.length)} of{' '}
+            {formatNumber(section.total)}
+          </p>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="h-7 shrink-0 px-2 text-xs text-primary"
+          disabled={preview || showSample}
+          onClick={() => onOpen(section.href)}
+        >
+          View all
+        </Button>
+      </div>
+
+      {section.items.length === 0 ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-1 px-3 py-6 text-center">
+          <Inbox className="size-5 text-muted-foreground/70" />
+          <p className="text-xs text-muted-foreground">None in this range</p>
+        </div>
+      ) : (
+        <ul className="divide-y divide-border/50">
+          {section.items.slice(0, 5).map((item) => (
+            <li
+              key={`${item.kind}-${item.id}`}
+              className="flex items-start gap-2 px-3 py-2"
+            >
+              <button
+                type="button"
+                className="min-w-0 flex-1 text-left transition hover:opacity-90"
+                onClick={() => onOpen(item.href)}
+                disabled={preview || showSample}
+              >
+                <span className="block truncate text-sm font-medium">
+                  {item.employeeName}
+                </span>
+                <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                  {item.summary}
+                </span>
+              </button>
+              <div className="flex shrink-0 items-center gap-0.5">
+                <Badge
+                  variant="outline"
+                  className="font-normal text-muted-foreground"
+                >
+                  {statusLabel(item.status)}
+                </Badge>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-7"
+                      aria-label="View details"
+                      disabled={preview || showSample}
+                      onClick={() => onViewDetail(item)}
+                    >
+                      <Eye className="size-3.5" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>View details</TooltipContent>
+                </Tooltip>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 export function HrRequestsOverviewCard() {
@@ -51,6 +169,9 @@ export function HrRequestsOverviewCard() {
     env.useApi ? 'loading' : 'idle',
   );
   const [error, setError] = React.useState<string | null>(null);
+  const [detail, setDetail] = React.useState<HrRequestActivityItem | null>(
+    null,
+  );
 
   const from = isoRange?.from;
   const to = isoRange?.to;
@@ -85,104 +206,110 @@ export function HrRequestsOverviewCard() {
   }, [from, to]);
 
   const showSample = Boolean(data.sample);
-  const total = data.segments.reduce((sum, row) => sum + row.value, 0);
+  const total = data.sections.reduce((sum, row) => sum + row.total, 0);
 
   function open(href: string) {
     if (preview || showSample) return;
     router.push(href);
   }
 
-  const donutSegments = data.segments
-    .filter((row) => row.value > 0)
-    .map((row) => ({
-      id: row.id,
-      label: row.label,
-      value: row.value,
-      percent: row.percent,
-    }));
-
   return (
-    <DashboardCard
-      loading={status === 'loading'}
-      title="HR requests"
-      description="Who applied for leave, late consider, or punch correction"
-      compact
-      subtitle={
-        from && to
-          ? `${from} → ${to} · ${formatNumber(total)} applications`
-          : 'Applications in the selected dates'
-      }
-      action={
-        <WidgetFilterAction
-          extra={
-            showSample ? (
-              <Badge variant="outline" className="font-normal text-muted-foreground">
-                Sample
-              </Badge>
-            ) : null
-          }
-        />
-      }
-      className="min-w-0 h-full"
-    >
-      {status === 'error' ? (
-        <p className="py-8 text-center text-sm text-destructive">{error}</p>
-      ) : total <= 0 ? (
-        <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
-          <Inbox className="size-8 text-muted-foreground/70" />
-          <p className="text-sm font-medium">No requests in this range</p>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          <DonutChart
-            segments={donutSegments}
-            centerValue={formatNumber(total)}
-            centerLabel="Requests"
-            height={140}
-            legendPosition="responsive"
-            legendVariant="value-percent"
-            onSegmentClick={(segment) => {
-              const match = data.segments.find((row) => row.id === segment.id);
-              if (match) open(match.href);
-            }}
-          />
-
-          <ul className="divide-y divide-border/60 border-t border-border/70">
-            {data.items.map((item) => (
-              <li key={`${item.kind}-${item.id}`}>
-                <button
-                  type="button"
-                  onClick={() => open(item.href)}
-                  className="flex w-full items-start gap-3 py-2.5 text-left transition hover:bg-muted/40"
+    <>
+      <DashboardCard
+        loading={status === 'loading'}
+        title="HR requests"
+        description="Leave, late consider, correction, and manual punches — 5 latest each"
+        compact
+        subtitle={
+          from && to
+            ? `${from} → ${to} · ${formatNumber(total)} total`
+            : 'Applications in the selected dates'
+        }
+        action={
+          <WidgetFilterAction
+            extra={
+              showSample ? (
+                <Badge
+                  variant="outline"
+                  className="font-normal text-muted-foreground"
                 >
-                  <span
-                    className={cn(
-                      'mt-0.5 shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide',
-                      KIND_TONE[item.kind] ?? 'bg-muted text-muted-foreground',
-                    )}
-                  >
-                    {item.kindLabel}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">
-                      {item.employeeName}
-                    </span>
-                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                      {item.summary}
-                    </span>
-                  </span>
-                  <Badge
-                    variant="outline"
-                    className="shrink-0 font-normal text-muted-foreground"
-                  >
-                    {statusLabel(item.status)}
-                  </Badge>
-                </button>
-              </li>
+                  Sample
+                </Badge>
+              ) : null
+            }
+          />
+        }
+        className="min-w-0 h-full"
+      >
+        {status === 'error' ? (
+          <p className="py-8 text-center text-sm text-destructive">{error}</p>
+        ) : !data.sections.length ? (
+          <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
+            <Inbox className="size-8 text-muted-foreground/70" />
+            <p className="text-sm font-medium">No requests in this range</p>
+          </div>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {data.sections.map((section) => (
+              <RequestSectionCard
+                key={section.id}
+                section={section}
+                preview={preview}
+                showSample={showSample}
+                onOpen={open}
+                onViewDetail={setDetail}
+              />
             ))}
-          </ul>
-        </div>
-      )}
-    </DashboardCard>
+          </div>
+        )}
+      </DashboardCard>
+
+      <Dialog
+        open={Boolean(detail)}
+        onOpenChange={(next) => {
+          if (!next) setDetail(null);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {detail?.kindLabel ?? 'Request'} details
+            </DialogTitle>
+          </DialogHeader>
+          {detail ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-medium">{detail.employeeName}</p>
+                <Badge variant="outline" className="font-normal">
+                  {statusLabel(detail.status)}
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground">{detail.summary}</p>
+              <div className="rounded-lg border bg-muted/30 px-3 py-2.5">
+                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  {detail.kind === 'manual_punch' ? 'Note' : 'Reason'}
+                </p>
+                <p className="mt-1 whitespace-pre-wrap break-words text-sm">
+                  {detail.detail?.trim() || 'No details provided'}
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="w-full"
+                onClick={() => {
+                  const href = detail.href;
+                  setDetail(null);
+                  open(href);
+                }}
+              >
+                Open full page
+              </Button>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
