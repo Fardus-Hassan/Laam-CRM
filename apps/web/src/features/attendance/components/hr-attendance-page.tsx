@@ -18,6 +18,7 @@ import type { ReportBrand, TableExportFormat } from '@/lib/export-csv';
 
 import { Can } from '@/components/auth/can';
 import { clampCrmPageSize } from '@/components/data-table';
+import { DatePicker } from '@/components/date-range/date-picker';
 import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import { FormField } from '@/components/form/form-field';
 import { FormSelect } from '@/components/form/form-select';
@@ -131,6 +132,15 @@ export function HrAttendancePage() {
   const [boardDate, setBoardDate] = React.useState(
     () => queryParam(searchParams, 'date', todayInTimeZone(ATTENDANCE_TIMEZONE)),
   );
+  /** Pulse cards: single day (default today). */
+  const [statsDate, setStatsDate] = React.useState(
+    () =>
+      queryParam(
+        searchParams,
+        'stats',
+        todayInTimeZone(ATTENDANCE_TIMEZONE),
+      ),
+  );
   const [daySummary, setDaySummary] =
     React.useState<AttendancePeriodSummary | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -212,6 +222,11 @@ export function HrAttendancePage() {
       { key: 'tsortBy', value: todaySortBy, omit: 'name' },
       { key: 'tsort', value: todaySortDir, omit: 'asc' },
       { key: 'date', value: boardDate, omit: todayInTimeZone(ATTENDANCE_TIMEZONE) },
+      {
+        key: 'stats',
+        value: statsDate,
+        omit: todayInTimeZone(ATTENDANCE_TIMEZONE),
+      },
       { key: 'log', value: logView, omit: 'today' },
     ],
     (next) => {
@@ -235,6 +250,7 @@ export function HrAttendancePage() {
       setTodaySortBy(next.tsortBy === 'employeeId' ? 'employeeId' : 'name');
       setTodaySortDir(next.tsort === 'desc' ? 'desc' : 'asc');
       setBoardDate(next.date || todayInTimeZone(ATTENDANCE_TIMEZONE));
+      setStatsDate(next.stats || todayInTimeZone(ATTENDANCE_TIMEZONE));
       setLogView(next.log === 'month' ? 'month' : 'today');
     },
   );
@@ -271,7 +287,9 @@ export function HrAttendancePage() {
   const refreshMonthSummary = React.useCallback(async () => {
     setLoading(true);
     try {
-      setSummary(await attendanceApi.summary(rangeFrom, rangeTo, scopeFilters));
+      setSummary(
+        await attendanceApi.summary(statsDate, statsDate, scopeFilters),
+      );
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : 'Failed to load summary',
@@ -279,7 +297,7 @@ export function HrAttendancePage() {
     } finally {
       setLoading(false);
     }
-  }, [rangeFrom, rangeTo, scopeFilters]);
+  }, [statsDate, scopeFilters]);
 
   const refreshSidePanels = React.useCallback(async () => {
     try {
@@ -619,54 +637,30 @@ export function HrAttendancePage() {
           </Button>
         </div>
 
-        <AttendanceSummaryCards summary={summary} />
+        <AttendanceSummaryCards
+          summary={summary}
+          variant="day"
+          headerEnd={
+            <DatePicker
+              value={new Date(`${statsDate}T12:00:00`)}
+              onChange={(date) => {
+                if (!date) return;
+                const y = date.getFullYear();
+                const m = String(date.getMonth() + 1).padStart(2, '0');
+                const d = String(date.getDate()).padStart(2, '0');
+                setStatsDate(`${y}-${m}-${d}`);
+              }}
+              align="end"
+              className="w-[160px]"
+              placeholder="Pick date"
+            />
+          }
+        />
         {loading && !summary ? (
           <p className="-mt-2 text-xs text-muted-foreground">
             Updating summary…
           </p>
         ) : null}
-
-        <div
-          className={cn(
-            'grid grid-cols-1 gap-4',
-            canCorrect ? 'lg:grid-cols-2' : 'lg:grid-cols-1',
-          )}
-        >
-          <AttendanceTodayAlertsPanel
-            alerts={
-              alerts ?? {
-                date: todayYmd,
-                lateCount: 0,
-                absentCount: 0,
-                earlyLeaveCount: 0,
-                total: 0,
-                badgeCount: 0,
-                alertWindowOpen: false,
-                items: [],
-                expectedCount: 0,
-                inCount: 0,
-                presentCount: 0,
-                onLeaveCount: 0,
-              }
-            }
-            onOpenToday={() => {
-              setBoardDate(todayYmd);
-              setLogView('today');
-            }}
-          />
-          {canCorrect ? (
-            <HrManualPunchesCard
-              selfFetch
-              refreshKey={punchRefreshKey}
-              deletingId={deletingPunchId}
-              onEdit={(punch) => {
-                setEditingPunch(punch);
-                setManualOpen(true);
-              }}
-              onDelete={handleUndoManualPunch}
-            />
-          ) : null}
-        </div>
 
         <Card className={ORDER_CARD_CLASS}>
           <CardHeader
@@ -770,6 +764,48 @@ export function HrAttendancePage() {
             )}
           </CardContent>
         </Card>
+
+        <div
+          className={cn(
+            'grid grid-cols-1 gap-4',
+            canCorrect ? 'lg:grid-cols-2' : 'lg:grid-cols-1',
+          )}
+        >
+          <AttendanceTodayAlertsPanel
+            alerts={
+              alerts ?? {
+                date: todayYmd,
+                lateCount: 0,
+                absentCount: 0,
+                earlyLeaveCount: 0,
+                total: 0,
+                badgeCount: 0,
+                alertWindowOpen: false,
+                items: [],
+                expectedCount: 0,
+                inCount: 0,
+                presentCount: 0,
+                onLeaveCount: 0,
+              }
+            }
+            onOpenToday={() => {
+              setBoardDate(todayYmd);
+              setLogView('today');
+            }}
+          />
+          {canCorrect ? (
+            <HrManualPunchesCard
+              selfFetch
+              refreshKey={punchRefreshKey}
+              deletingId={deletingPunchId}
+              onEdit={(punch) => {
+                setEditingPunch(punch);
+                setManualOpen(true);
+              }}
+              onDelete={handleUndoManualPunch}
+            />
+          ) : null}
+        </div>
       </div>
 
       <ManualAttendancePunchDialog

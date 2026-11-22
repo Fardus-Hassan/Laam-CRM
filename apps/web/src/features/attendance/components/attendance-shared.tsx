@@ -450,8 +450,17 @@ export function exportAttendanceTable(
 
 export function AttendanceSummaryCards({
   summary,
+  /** HR attendance: Present / Absent / Leave / Late only. */
+  variant = 'period',
+  title,
+  description,
+  headerEnd,
 }: {
   summary: AttendancePeriodSummary | null;
+  variant?: 'period' | 'day';
+  title?: string;
+  description?: string;
+  headerEnd?: React.ReactNode;
 }) {
   const present = summary?.totalPresent ?? summary?.presentDays ?? 0;
   const absent = summary?.totalAbsent ?? summary?.absentDays ?? 0;
@@ -476,6 +485,7 @@ export function AttendanceSummaryCards({
         ? summary.from
         : `${summary.from} → ${summary.to}`
       : null;
+  const dayMode = variant === 'day';
 
   const dutyDenom = Math.max(1, twd);
   const presentPct = Math.min(100, Math.round((present / dutyDenom) * 100));
@@ -530,24 +540,28 @@ export function AttendanceSummaryCards({
       tone: 'text-amber-700 dark:text-amber-300',
       icon: Clock3,
     },
-    {
-      key: 'duty',
-      label: 'Duty days',
-      short: 'TWD',
-      value: twd,
-      hint: `${weekends} weekend days`,
-      tone: 'text-foreground',
-      icon: CalendarDays,
-    },
-    {
-      key: 'worked',
-      label: 'Worked',
-      short: 'Hrs',
-      value: worked,
-      hint: ot > 0 ? `${ot} OT days` : 'Total hours',
-      tone: 'text-[var(--brand-primary,#127a3b)]',
-      icon: Timer,
-    },
+    ...(dayMode
+      ? []
+      : [
+          {
+            key: 'duty',
+            label: 'Duty days',
+            short: 'TWD',
+            value: twd,
+            hint: `${weekends} weekend days`,
+            tone: 'text-foreground',
+            icon: CalendarDays,
+          },
+          {
+            key: 'worked',
+            label: 'Worked',
+            short: 'Hrs',
+            value: worked,
+            hint: ot > 0 ? `${ot} OT days` : 'Total hours',
+            tone: 'text-[var(--brand-primary,#127a3b)]',
+            icon: Timer,
+          },
+        ]),
   ];
 
   return (
@@ -559,30 +573,45 @@ export function AttendanceSummaryCards({
         )}
       >
         <div>
-          <CardTitle className="text-sm">Period pulse</CardTitle>
+          <CardTitle className="text-sm">
+            {title ?? (dayMode ? 'Day pulse' : 'Period pulse')}
+          </CardTitle>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            One glance across duty, presence, leave, and hours
+            {description ??
+              (dayMode
+                ? 'Present, absent, leave, and late for the selected day'
+                : 'One glance across duty, presence, leave, and hours')}
             {rangeLabel ? ` · ${rangeLabel}` : ''}
           </p>
         </div>
-        {absent > 0 ? (
-          <Badge
-            variant="secondary"
-            className="bg-rose-500/15 text-rose-800 dark:text-rose-300"
-          >
-            {absent} absent to review
-          </Badge>
-        ) : (
-          <Badge
-            variant="secondary"
-            className="bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
-          >
-            Attendance healthy
-          </Badge>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {headerEnd}
+          {absent > 0 ? (
+            <Badge
+              variant="secondary"
+              className="bg-rose-500/15 text-rose-800 dark:text-rose-300"
+            >
+              {absent} absent to review
+            </Badge>
+          ) : (
+            <Badge
+              variant="secondary"
+              className="bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+            >
+              Attendance healthy
+            </Badge>
+          )}
+        </div>
       </CardHeader>
       <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-4')}>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+        <div
+          className={cn(
+            'grid grid-cols-2 gap-2',
+            dayMode
+              ? 'sm:grid-cols-4 xl:grid-cols-4'
+              : 'sm:grid-cols-3 xl:grid-cols-6',
+          )}
+        >
           {metrics.map((m) => (
             <div
               key={m.key}
