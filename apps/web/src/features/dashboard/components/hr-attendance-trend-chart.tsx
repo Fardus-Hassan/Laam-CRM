@@ -90,7 +90,7 @@ export function HrAttendanceTrendChart() {
     <DashboardCard
       loading={loading}
       title="Attendance trend"
-      description="Daily present, leave, and late ratios for the selected period"
+      description="Daily present, leave, and late headcounts for the selected period"
       compact
       subtitle={
         loading
@@ -98,8 +98,8 @@ export function HrAttendanceTrendChart() {
             ? `Loading ${from} → ${to}…`
             : 'Loading…'
           : from && to
-            ? `${from} → ${to} · present ${presentRate}% of duty`
-            : 'Selected dates · present / leave / late ratios'
+            ? `${from} → ${to} · ${formatNumber(chart.totals.present)} present`
+            : 'Selected dates · present / leave / late counts'
       }
       action={
         <WidgetFilterAction
@@ -128,28 +128,30 @@ export function HrAttendanceTrendChart() {
           <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
             <div>
               <p className="text-2xl font-semibold tracking-tight tabular-nums">
-                {presentRate}%
+                {formatNumber(chart.totals.present)}
               </p>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                present rate · {formatNumber(chart.totals.present)} present ·{' '}
-                {formatNumber(chart.totals.leave)} leave ·{' '}
+                present · {formatNumber(chart.totals.leave)} leave ·{' '}
                 {formatNumber(chart.totals.late)} late
+                {chart.totals.duty > 0
+                  ? ` · ${presentRate}% of duty`
+                  : ''}
               </p>
             </div>
           </div>
           <DualAxisComboChart
             data={chart.points.map((point) => ({
               label: point.label,
-              bar: point.presentRate,
-              bar2: rate(point.leave, point.duty),
-              line: point.lateRate,
+              bar: point.present,
+              bar2: point.leave,
+              line: point.late,
             }))}
-            barLabel="Present %"
-            bar2Label="Leave %"
-            lineLabel="Late %"
-            barFormatter={(value) => `${value}%`}
-            bar2Formatter={(value) => `${value}%`}
-            lineFormatter={(value) => `${value}%`}
+            barLabel="Present"
+            bar2Label="Leave"
+            lineLabel="Late"
+            barFormatter={(value) => formatNumber(value)}
+            bar2Formatter={(value) => formatNumber(value)}
+            lineFormatter={(value) => formatNumber(value)}
             heightClassName="h-[200px] w-full sm:h-[220px]"
             xAxisInterval={chart.points.length > 20 ? 'preserveStartEnd' : 0}
             onPointClick={(point) => {
