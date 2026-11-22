@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  hrAttendanceDashboardSchema,
+  hrAttendanceTrendSchema,
   type HrAttendanceTrend,
 } from '@laam/types';
 import { Users } from 'lucide-react';
@@ -13,10 +13,10 @@ import { Badge } from '@/components/ui/badge';
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
 import { WidgetFilterAction } from '@/features/dashboard/components/dashboard-widget-filters';
 import { sampleHrAttendanceTrend } from '@/features/dashboard/data/sample-hr-dashboard';
-import { fetchHrAttendanceDashboardBundle } from '@/features/dashboard/lib/hr-dashboard-fetch';
 import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
 import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
 import { env } from '@/config/env';
+import { attendanceApi } from '@/features/settings/api/attendance-api';
 import { formatNumber } from '@/lib/format';
 
 const EMPTY: HrAttendanceTrend = {
@@ -54,13 +54,16 @@ export function HrAttendanceTrendChart() {
     const controller = new AbortController();
     setStatus('loading');
     setError(null);
-    fetchHrAttendanceDashboardBundle(from, to, to, {
-      signal: controller.signal,
-    })
+    // Trend-only endpoint — do not share with requests (listDaily is heavy).
+    attendanceApi
+      .hrDashboardTrend(from, to, {
+        signal: controller.signal,
+        timeoutMs: 90_000,
+      })
       .then((payload) => {
-        const parsed = hrAttendanceDashboardSchema.safeParse(payload);
+        const parsed = hrAttendanceTrendSchema.safeParse(payload);
         if (!parsed.success) throw new Error('Could not read attendance trend');
-        setChart(parsed.data.trend);
+        setChart(parsed.data);
         setStatus('idle');
       })
       .catch((err: unknown) => {
@@ -76,6 +79,7 @@ export function HrAttendanceTrendChart() {
 
   const showSample = Boolean(chart.sample);
   const presentRate = rate(chart.totals.present, chart.totals.duty);
+  const loading = status === 'loading';
 
   function openDay(date: string) {
     if (preview || showSample) return;
@@ -84,14 +88,18 @@ export function HrAttendanceTrendChart() {
 
   return (
     <DashboardCard
-      loading={status === 'loading'}
+      loading={loading}
       title="Attendance trend"
       description="Daily present, leave, and late ratios for the selected period"
       compact
       subtitle={
-        from && to
-          ? `${from} → ${to} · present ${presentRate}% of duty`
-          : 'Selected dates · present / leave / late ratios'
+        loading
+          ? from && to
+            ? `Loading ${from} → ${to}…`
+            : 'Loading…'
+          : from && to
+            ? `${from} → ${to} · present ${presentRate}% of duty`
+            : 'Selected dates · present / leave / late ratios'
       }
       action={
         <WidgetFilterAction
@@ -106,7 +114,9 @@ export function HrAttendanceTrendChart() {
       }
       className="min-w-0"
     >
-      {status === 'error' ? (
+      {loading ? (
+        <div className="h-[200px] sm:h-[220px]" aria-hidden />
+      ) : status === 'error' ? (
         <p className="py-8 text-center text-sm text-destructive">{error}</p>
       ) : !chart.points.length ? (
         <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
