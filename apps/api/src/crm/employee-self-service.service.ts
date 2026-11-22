@@ -158,6 +158,11 @@ const EMPLOYEE_SNAPSHOT_SELECT = {
   workStartTime: true,
   workEndTime: true,
   imageUrl: true,
+  paymentMethod: true,
+  bankName: true,
+  bankBranch: true,
+  bankRoutingNumber: true,
+  bankAccount: true,
 } as const;
 
 type RequestRow = {

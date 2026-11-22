@@ -17,9 +17,8 @@ import { FormField } from '@/components/form/form-field';
 import { PageShell } from '@/components/layout/page-shell';
 import { Button } from '@/components/ui/button';
 import {
-  currentYearMonth,
   formatHmAmPm,
-  monthRange,
+  recentDateRange,
 } from '@/features/attendance/components/attendance-shared';
 import { HrCorrectionRequestsCard } from '@/features/attendance/components/attendance-correction-ui';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
@@ -71,15 +70,17 @@ const CORRECTION_EXPORT_COLUMNS: ExportColumnDef<AttendanceCorrectionRequest>[] 
 export function HrCorrectionsPage() {
   const { can } = usePermissions();
   const canReview = can('attendance.manage') || can('settings.manage');
-  const defaults = React.useMemo(() => monthRange(currentYearMonth()), []);
+  const CORRECTIONS_PAGE_SIZE = 50;
+  const defaults = React.useMemo(() => recentDateRange(14), []);
   const [from, setFrom] = React.useState(defaults.from);
   const [to, setTo] = React.useState(defaults.to);
   const [requests, setRequests] = React.useState<AttendanceCorrectionRequest[]>(
     [],
   );
   const [total, setTotal] = React.useState(0);
-  const [truncated, setTruncated] = React.useState(false);
+  const [page, setPage] = React.useState(1);
   const [loading, setLoading] = React.useState(true);
+  const [loadingMore, setLoadingMore] = React.useState(false);
   const [reviewingId, setReviewingId] = React.useState<string | null>(null);
   const [hiddenColumns, setHiddenColumns] = usePersistedHiddenColumns(
     'hr.corrections.hiddenColumns',
@@ -88,6 +89,7 @@ export function HrCorrectionsPage() {
   const correctionsBrand = useReportBrand('Correction requests');
 
   const dateRange = React.useMemo(() => rangeFromISO(from, to), [from, to]);
+  const hasMore = requests.length < total;
 
   function applyRange(next: DateRange | undefined) {
     const iso = toISODateRange(next);
@@ -96,45 +98,50 @@ export function HrCorrectionsPage() {
     setTo(iso.to);
   }
 
-  const refresh = React.useCallback(async () => {
-    setLoading(true);
-    try {
-      const result = await attendanceApi.listAllCorrectionRequests({
-        from,
-        to,
-      });
-      setRequests(result.items);
-      setTotal(result.total);
-      setTruncated(result.truncated);
-      if (result.truncated) {
-        toast.message(
-          `Loaded ${result.items.length} of ${result.total} — narrow the date range if needed`,
+  const loadPage = React.useCallback(
+    async (nextPage: number, append: boolean) => {
+      if (append) setLoadingMore(true);
+      else setLoading(true);
+      try {
+        const result = await attendanceApi.listCorrectionRequestsPaged({
+          from,
+          to,
+          page: nextPage,
+          pageSize: CORRECTIONS_PAGE_SIZE,
+        });
+        setTotal(result.total);
+        setPage(nextPage);
+        setRequests((prev) =>
+          append ? [...prev, ...result.items] : result.items,
         );
+      } catch (error) {
+        if (!append) {
+          setRequests([]);
+          setTotal(0);
+        }
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : 'Failed to load correction requests',
+        );
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
       }
-    } catch (error) {
-      setRequests([]);
-      setTotal(0);
-      setTruncated(false);
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : 'Failed to load correction requests',
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [from, to]);
+    },
+    [from, to],
+  );
 
   React.useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    void loadPage(1, false);
+  }, [loadPage]);
 
   async function handleApprove(id: string) {
     setReviewingId(id);
     try {
       await attendanceApi.approveCorrectionRequest(id);
       toast.success('Correction approved — punches added');
-      await refresh();
+      await loadPage(1, false);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Approve failed');
     } finally {
@@ -152,7 +159,7 @@ export function HrCorrectionsPage() {
         reviewNote: note?.trim() || null,
       });
       toast.success('Correction rejected');
-      await refresh();
+      await loadPage(1, false);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Reject failed');
     } finally {
@@ -237,7 +244,7 @@ export function HrCorrectionsPage() {
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => void refresh()}
+            onClick={() => void loadPage(1, false)}
             disabled={loading}
           >
             <RefreshCw className="size-3.5" />
@@ -265,10 +272,10 @@ export function HrCorrectionsPage() {
             />
           </div>
         </div>
-        {truncated ? (
-          <p className="text-xs text-amber-700 dark:text-amber-300">
-            Showing {requests.length} of {total} — pick a shorter date range to
-            load everything.
+        {hasMore ? (
+          <p className="text-xs text-muted-foreground">
+            Showing {requests.length} of {total} — load more below, or export
+            for the full range.
           </p>
         ) : null}
         {loading && !requests.length ? (
@@ -283,6 +290,20 @@ export function HrCorrectionsPage() {
           onReject={handleReject}
           className="min-h-[28rem]"
         />
+        {hasMore ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="w-full"
+            disabled={loadingMore}
+            onClick={() => void loadPage(page + 1, true)}
+          >
+            {loadingMore
+              ? 'Loading…'
+              : `Load more (${requests.length} of ${total})`}
+          </Button>
+        ) : null}
       </div>
     </PageShell>
   );

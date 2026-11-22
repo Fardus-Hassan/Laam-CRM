@@ -67,6 +67,7 @@ import {
   currentYearMonth,
   formatHmAmPm,
   monthRange,
+  recentDateRange,
   todayInTimeZone,
 } from '@/features/attendance/components/attendance-shared';
 import {
@@ -225,8 +226,11 @@ export function HrRosterPage() {
   const { confirm, confirmDialog } = useConfirmDialog();
 
   const monthBounds = React.useMemo(() => monthRange(yearMonth), [yearMonth]);
-  const [rangeFrom, setRangeFrom] = React.useState(monthBounds.from);
-  const [rangeTo, setRangeTo] = React.useState(monthBounds.to);
+  /** Fast default: last 14 days (month picker still expands to full month). */
+  const [rangeFrom, setRangeFrom] = React.useState(
+    () => recentDateRange(14).from,
+  );
+  const [rangeTo, setRangeTo] = React.useState(() => recentDateRange(14).to);
   const [exportIncludeEmpty, setExportIncludeEmpty] = React.useState(false);
   const [hiddenColumns, setHiddenColumns] = usePersistedHiddenColumns(
     'hr.roster.hiddenColumns',
@@ -274,33 +278,48 @@ export function HrRosterPage() {
     setYearMonth(iso.from.slice(0, 7));
   }
 
-  const refresh = React.useCallback(async () => {
+  const refreshBoard = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [b, duty, miss, t] = await Promise.all([
-        rosterApi.getBoard(rangeFrom, rangeTo, {
-          q: debouncedQuery || undefined,
-          page: boardPage,
-          pageSize: boardPageSize,
-        }),
-        rosterApi.onDuty(dutyDate),
-        rosterApi.mismatches(dutyDate),
-        rosterApi.listTemplates(),
-      ]);
+      const b = await rosterApi.getBoard(rangeFrom, rangeTo, {
+        q: debouncedQuery || undefined,
+        page: boardPage,
+        pageSize: boardPageSize,
+      });
       setBoard(b);
-      setOnDuty(duty);
-      setMismatches(miss);
-      setTemplates(t);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to load roster');
     } finally {
       setLoading(false);
     }
-  }, [rangeFrom, rangeTo, dutyDate, debouncedQuery, boardPage, boardPageSize]);
+  }, [rangeFrom, rangeTo, debouncedQuery, boardPage, boardPageSize]);
+
+  const refreshSidePanels = React.useCallback(async () => {
+    try {
+      const [duty, miss, t] = await Promise.all([
+        rosterApi.onDuty(dutyDate),
+        rosterApi.mismatches(dutyDate),
+        rosterApi.listTemplates(),
+      ]);
+      setOnDuty(duty);
+      setMismatches(miss);
+      setTemplates(t);
+    } catch {
+      // Side panels are best-effort; board still usable.
+    }
+  }, [dutyDate]);
+
+  const refresh = React.useCallback(async () => {
+    await Promise.all([refreshBoard(), refreshSidePanels()]);
+  }, [refreshBoard, refreshSidePanels]);
 
   React.useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    void refreshBoard();
+  }, [refreshBoard]);
+
+  React.useEffect(() => {
+    void refreshSidePanels();
+  }, [refreshSidePanels]);
 
   const boardEmployees = board?.employees ?? [];
   const boardTotal = board?.total ?? 0;

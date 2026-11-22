@@ -42,6 +42,11 @@ import {
 } from '@/features/orders/components/create-order/section-layout';
 import { usePersistedHiddenColumns } from '@/hooks/use-persisted-hidden-columns';
 import { rangeFromISO, toISODateRange } from '@/lib/date-range';
+import {
+  downloadTable,
+  type ReportBrand,
+  type TableExportFormat,
+} from '@/lib/export-csv';
 import { cn } from '@/lib/utils';
 
 type LeaveTrackerRow = {
@@ -174,20 +179,24 @@ export function HrLeaveTrackerPanel({
   const refresh = React.useCallback(async () => {
     setLoading(true);
     try {
-      const { items, truncated: cut } = await leaveApi.listAllRequests({
+      // Screen load: one page only (fast). Export still pulls the full set.
+      const paged = await leaveApi.listRequestsPaged({
         status: 'approved',
         from,
         to,
         employeeId: employeeId || undefined,
+        page: 1,
+        pageSize: 100,
       });
+      const cut = paged.total > paged.items.length;
       setTruncated(cut);
       const scoped = leaveTypeId
-        ? items.filter((r) => r.leaveTypeId === leaveTypeId)
-        : items;
+        ? paged.items.filter((r) => r.leaveTypeId === leaveTypeId)
+        : paged.items;
       setRows(expandApprovedRequests(scoped, from, to));
       if (cut) {
         toast.message(
-          'Leave tracker loaded a large result set; some older rows may be missing. Narrow the date range.',
+          `Showing ${paged.items.length} of ${paged.total} approved requests — narrow the date range or use export for the full set`,
         );
       }
     } catch (error) {
@@ -388,6 +397,49 @@ export function HrLeaveTrackerPanel({
     [hiddenColumns, filtered],
   );
 
+  async function handleExport(format: TableExportFormat, brand: ReportBrand) {
+    const toastId = toast.loading('Preparing leave tracker export…');
+    try {
+      const { items, truncated: cut } = await leaveApi.listAllRequests({
+        status: 'approved',
+        from,
+        to,
+        employeeId: employeeId || undefined,
+      });
+      const scoped = leaveTypeId
+        ? items.filter((r) => r.leaveTypeId === leaveTypeId)
+        : items;
+      const dayRows = expandApprovedRequests(scoped, from, to);
+      if (!dayRows.length) {
+        toast.error('Nothing to export for this range', { id: toastId });
+        return;
+      }
+      const bundle = buildVisibleExport(
+        TRACKER_EXPORT_COLUMNS,
+        hiddenColumns,
+        dayRows,
+      );
+      downloadTable(
+        `leave-tracker-${from}_${to}`,
+        bundle.headers,
+        bundle.rows,
+        format,
+        brand,
+      );
+      toast.success(
+        cut
+          ? `Exported ${dayRows.length} day rows (source truncated — narrow range if needed)`
+          : `Exported ${dayRows.length} day row(s)`,
+        { id: toastId },
+      );
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Export failed',
+        { id: toastId },
+      );
+    }
+  }
+
   return (
     <Card className={cn(ORDER_CARD_CLASS, className)}>
       <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
@@ -488,9 +540,13 @@ export function HrLeaveTrackerPanel({
               filename={`leave-tracker-${from}_${to}`}
               title="Leave tracker"
               subtitle={`${from} → ${to}`}
-              disabled={!filtered.length}
+              disabled={loading || (!filtered.length && !truncated)}
+              disabledHint={
+                loading ? 'Loading…' : 'No approved leave in this date range'
+              }
               headers={exportBundle.headers}
               rows={exportBundle.rows}
+              onExport={(format, brand) => void handleExport(format, brand)}
             />
           </div>
         </div>

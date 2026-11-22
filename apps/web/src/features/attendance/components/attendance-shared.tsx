@@ -2090,6 +2090,22 @@ export function monthRange(yearMonth: string): { from: string; to: string } {
   };
 }
 
+/** Inclusive recent window ending today (Asia/Dhaka). Prefer for fast list loads. */
+export function recentDateRange(
+  daysInclusive: number,
+  timeZone = ATTENDANCE_TIMEZONE,
+): { from: string; to: string } {
+  const to = todayInTimeZone(timeZone);
+  const span = Math.max(1, Math.floor(daysInclusive));
+  const end = new Date(`${to}T12:00:00.000+06:00`);
+  const start = new Date(end);
+  start.setDate(start.getDate() - (span - 1));
+  const y = start.getFullYear();
+  const m = String(start.getMonth() + 1).padStart(2, '0');
+  const d = String(start.getDate()).padStart(2, '0');
+  return { from: `${y}-${m}-${d}`, to };
+}
+
 export function currentYearMonth() {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
