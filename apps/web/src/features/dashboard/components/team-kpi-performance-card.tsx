@@ -9,6 +9,7 @@ import {
 import { SimpleBarChart } from '@/components/charts/simple-bar-chart';
 import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-chart-frame';
 import { EMPTY_TEAM_KPI_PERFORMANCE } from '@/features/dashboard/data/empty-dashboard-charts';
+import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
 import { env } from '@/config/env';
 import { apiRequest } from '@/lib/api/client';
 import { crmEndpoints } from '@/lib/api/endpoints';
@@ -83,14 +84,15 @@ function MetricTile({
 }
 
 export function TeamKpiPerformanceCard() {
+  const preview = useIsDashboardPreview();
   const [data, setData] = React.useState<TeamKpiPerformance>(
     EMPTY_TEAM_KPI_PERFORMANCE,
   );
   const [teamId, setTeamId] = React.useState<string>('');
-  const [loading, setLoading] = React.useState(env.useApi);
+  const [loading, setLoading] = React.useState(env.useApi && !preview);
 
   React.useEffect(() => {
-    if (!env.useApi) {
+    if (!env.useApi || preview) {
       setLoading(false);
       setData(SAMPLE);
       return;
@@ -116,7 +118,7 @@ export function TeamKpiPerformanceCard() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [teamId]);
+  }, [teamId, preview]);
 
   const showSample = Boolean(data.sample);
   const teams = data.selectableTeams ?? [];

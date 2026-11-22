@@ -312,8 +312,8 @@ export function DashboardLayoutSettingsPage() {
   const onDragCancel = () => setActiveId(null);
 
   const handleSave = async () => {
+    if (saving) return;
     setSaving(true);
-    await new Promise((resolve) => setTimeout(resolve, 50));
     try {
       const response = await saveDashboardLayout({
         roleId,
@@ -331,8 +331,8 @@ export function DashboardLayoutSettingsPage() {
   };
 
   const handleReset = async () => {
+    if (saving) return;
     setSaving(true);
-    await new Promise((resolve) => setTimeout(resolve, 50));
     try {
       const response = await resetDashboardLayout({ roleId });
       applyResponse(response);
@@ -483,12 +483,12 @@ export function DashboardLayoutSettingsPage() {
               </p>
             </CardHeader>
             <CardContent className="p-0">
-              <div className="max-h-[78vh] overflow-auto bg-background">
-                {saving ? (
+              <div className="relative max-h-[78vh] overflow-auto bg-background">
+                {loading ? (
                   <p className="p-4 text-sm text-muted-foreground">
-                    Saving layout to server…
+                    Loading preview…
                   </p>
-                ) : !loading ? (
+                ) : (
                   <DashboardPreviewModeProvider>
                     <DashboardLayoutProvider
                       key={draftKey}
@@ -496,16 +496,22 @@ export function DashboardLayoutSettingsPage() {
                       roleId={roleId}
                       draftWidgets={draftWidgets}
                     >
-                      <div className="pointer-events-none select-none">
+                      <div
+                        className={cn(
+                          'pointer-events-none select-none',
+                          saving && 'opacity-60',
+                        )}
+                      >
                         <DashboardByKind data={previewData} />
                       </div>
                     </DashboardLayoutProvider>
                   </DashboardPreviewModeProvider>
-                ) : (
-                  <p className="p-4 text-sm text-muted-foreground">
-                    Loading preview…
-                  </p>
                 )}
+                {saving ? (
+                  <div className="pointer-events-none absolute inset-x-0 top-0 z-10 border-b border-border/60 bg-background/90 px-4 py-2 text-sm text-muted-foreground backdrop-blur-sm">
+                    Saving layout to server…
+                  </div>
+                ) : null}
               </div>
             </CardContent>
           </Card>

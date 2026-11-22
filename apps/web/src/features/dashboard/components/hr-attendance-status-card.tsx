@@ -60,7 +60,7 @@ export function HrAttendanceStatusCard() {
 
   React.useEffect(() => {
     if (!date) return;
-    if (!env.useApi) {
+    if (!env.useApi || preview) {
       setData(SAMPLE_HR_ATTENDANCE_STATUS);
       setShowSample(true);
       setLoading(false);
@@ -69,7 +69,7 @@ export function HrAttendanceStatusCard() {
     const controller = new AbortController();
     setLoading(true);
     attendanceApi
-      .hrDashboardStatus(date, { signal: controller.signal })
+      .hrDashboardStatus(date, { signal: controller.signal, timeoutMs: 30_000 })
       .then((payload) => {
         if (controller.signal.aborted) return;
         const parsed = hrAttendanceStatusSchema.safeParse(payload);
@@ -87,7 +87,7 @@ export function HrAttendanceStatusCard() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [date]);
+  }, [date, preview]);
 
   function open(href: string) {
     if (preview || showSample) return;

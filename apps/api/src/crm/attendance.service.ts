@@ -3615,7 +3615,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  /** HR dashboard: floor status + trend ratios + who applied for what. */
+  /** HR dashboard: one listDaily for the range, then status + trend + requests. */
   async getHrAttendanceDashboard(
     organizationId: string,
     options: { from: string; to: string; date?: string },
@@ -3633,29 +3633,44 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       ? statusDateRaw
       : today;
 
-    const [status, trend, requests] = await Promise.all([
-      this.getHrAttendanceStatus(organizationId, statusDate),
-      this.getHrAttendanceTrend(organizationId, from, to),
+    // Cover both the trend range and the status day in one heavy pass.
+    const rangeFrom = statusDate < from ? statusDate : from;
+    const rangeTo = statusDate > to ? statusDate : to;
+    const clamped = clampRangeToToday(rangeFrom, rangeTo, ATTENDANCE_TIMEZONE);
+
+    const [daily, pending, requests] = await Promise.all([
+      clamped
+        ? this.listDaily(organizationId, {
+            from: clamped.from,
+            to: clamped.to,
+            todayPendingAsUpcoming: false,
+          })
+        : Promise.resolve([] as AttendanceDailyRow[]),
+      this.countHrPendingQueues(organizationId),
       this.getHrRequestsOverview(organizationId, from, to),
     ]);
-    return { status, trend, requests };
+
+    const flat = Array.isArray(daily) ? daily : daily.items;
+    const trendClamped = clampRangeToToday(from, to, ATTENDANCE_TIMEZONE);
+
+    return {
+      status: this.buildHrAttendanceStatusFromRows(
+        flat,
+        statusDate,
+        pending,
+      ),
+      trend: this.buildHrAttendanceTrendFromRows(
+        flat,
+        trendClamped?.from ?? from,
+        trendClamped?.to ?? to,
+      ),
+      requests,
+    };
   }
 
-  async getHrAttendanceStatus(
-    organizationId: string,
-    date: string,
-  ): Promise<HrAttendanceStatus> {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      throw new BadRequestException('date must be YYYY-MM-DD');
-    }
-
-    const [daily, leavePending, lateConsiderPending, correctionPending] =
+  private async countHrPendingQueues(organizationId: string) {
+    const [leavePending, lateConsiderPending, correctionPending] =
       await Promise.all([
-        this.listDaily(organizationId, {
-          from: date,
-          to: date,
-          todayPendingAsUpcoming: false,
-        }),
         this.prisma.leaveRequest.count({
           where: {
             organizationId,
@@ -3669,9 +3684,19 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           where: { organizationId, status: 'pending' },
         }),
       ]);
+    return { leavePending, lateConsiderPending, correctionPending };
+  }
 
-    const flat = Array.isArray(daily) ? daily : daily.items;
-    const dayRows = flat.filter((row) => row.date === date);
+  private buildHrAttendanceStatusFromRows(
+    rows: AttendanceDailyRow[],
+    date: string,
+    pending: {
+      leavePending: number;
+      lateConsiderPending: number;
+      correctionPending: number;
+    },
+  ): HrAttendanceStatus {
+    const dayRows = rows.filter((row) => row.date === date);
     const expected = dayRows.filter(
       (row) =>
         row.status !== 'weekend' &&
@@ -3689,25 +3714,19 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       earlyLeave: dayRows.filter((row) => row.isEarlyLeave).length,
       onLeave: dayRows.filter((row) => row.status === 'leave').length,
       lateConsidered: dayRows.filter((row) => row.lateConsidered).length,
-      leavePending,
-      lateConsiderPending,
-      correctionPending,
+      leavePending: pending.leavePending,
+      lateConsiderPending: pending.lateConsiderPending,
+      correctionPending: pending.correctionPending,
       expected,
     };
   }
 
-  async getHrAttendanceTrend(
-    organizationId: string,
+  private buildHrAttendanceTrendFromRows(
+    rows: AttendanceDailyRow[],
     from: string,
     to: string,
-  ): Promise<HrAttendanceTrend> {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
-      throw new BadRequestException('from/to must be YYYY-MM-DD');
-    }
-    if (from > to) throw new BadRequestException('from must be <= to');
-
-    const clamped = clampRangeToToday(from, to, ATTENDANCE_TIMEZONE);
-    if (!clamped) {
+  ): HrAttendanceTrend {
+    if (from > to) {
       return {
         from,
         to,
@@ -3716,21 +3735,14 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       };
     }
 
-    const rows = await this.listDaily(organizationId, {
-      from: clamped.from,
-      to: clamped.to,
-      todayPendingAsUpcoming: false,
-    });
-    const flat = Array.isArray(rows) ? rows : rows.items;
-
     const byDate = new Map<
       string,
       { present: number; absent: number; late: number; leave: number; duty: number }
     >();
-    for (const ymd of eachDateInclusive(clamped.from, clamped.to)) {
+    for (const ymd of eachDateInclusive(from, to)) {
       byDate.set(ymd, { present: 0, absent: 0, late: 0, leave: 0, duty: 0 });
     }
-    for (const row of flat) {
+    for (const row of rows) {
       const bucket = byDate.get(row.date);
       if (!bucket) continue;
       const expected =
@@ -3774,7 +3786,61 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       { present: 0, absent: 0, late: 0, leave: 0, duty: 0 },
     );
 
-    return { from: clamped.from, to: clamped.to, points, totals };
+    return { from, to, points, totals };
+  }
+
+  async getHrAttendanceStatus(
+    organizationId: string,
+    date: string,
+  ): Promise<HrAttendanceStatus> {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      throw new BadRequestException('date must be YYYY-MM-DD');
+    }
+
+    const [daily, pending] = await Promise.all([
+      this.listDaily(organizationId, {
+        from: date,
+        to: date,
+        todayPendingAsUpcoming: false,
+      }),
+      this.countHrPendingQueues(organizationId),
+    ]);
+
+    const flat = Array.isArray(daily) ? daily : daily.items;
+    return this.buildHrAttendanceStatusFromRows(flat, date, pending);
+  }
+
+  async getHrAttendanceTrend(
+    organizationId: string,
+    from: string,
+    to: string,
+  ): Promise<HrAttendanceTrend> {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      throw new BadRequestException('from/to must be YYYY-MM-DD');
+    }
+    if (from > to) throw new BadRequestException('from must be <= to');
+
+    const clamped = clampRangeToToday(from, to, ATTENDANCE_TIMEZONE);
+    if (!clamped) {
+      return {
+        from,
+        to,
+        points: [],
+        totals: { present: 0, absent: 0, late: 0, leave: 0, duty: 0 },
+      };
+    }
+
+    const rows = await this.listDaily(organizationId, {
+      from: clamped.from,
+      to: clamped.to,
+      todayPendingAsUpcoming: false,
+    });
+    const flat = Array.isArray(rows) ? rows : rows.items;
+    return this.buildHrAttendanceTrendFromRows(
+      flat,
+      clamped.from,
+      clamped.to,
+    );
   }
 
   async getHrRequestsOverview(

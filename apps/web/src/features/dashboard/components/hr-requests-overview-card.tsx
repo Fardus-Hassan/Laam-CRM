@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  hrRequestsOverviewSchema,
+  hrAttendanceDashboardSchema,
   type HrRequestActivityItem,
   type HrRequestSection,
   type HrRequestsOverview,
@@ -26,10 +26,10 @@ import {
 } from '@/components/ui/tooltip';
 import { WidgetFilterAction } from '@/features/dashboard/components/dashboard-widget-filters';
 import { SAMPLE_HR_REQUESTS_OVERVIEW } from '@/features/dashboard/data/sample-hr-dashboard';
+import { fetchHrAttendanceDashboardBundle } from '@/features/dashboard/lib/hr-dashboard-fetch';
 import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
 import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
 import { env } from '@/config/env';
-import { attendanceApi } from '@/features/settings/api/attendance-api';
 import { formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -178,7 +178,7 @@ export function HrRequestsOverviewCard() {
 
   React.useEffect(() => {
     if (!from || !to) return;
-    if (!env.useApi) {
+    if (!env.useApi || preview) {
       setData(SAMPLE_HR_REQUESTS_OVERVIEW);
       setStatus('idle');
       return;
@@ -186,12 +186,13 @@ export function HrRequestsOverviewCard() {
     const controller = new AbortController();
     setStatus('loading');
     setError(null);
-    attendanceApi
-      .hrDashboardRequests(from, to, { signal: controller.signal })
+    fetchHrAttendanceDashboardBundle(from, to, to, {
+      signal: controller.signal,
+    })
       .then((payload) => {
-        const parsed = hrRequestsOverviewSchema.safeParse(payload);
+        const parsed = hrAttendanceDashboardSchema.safeParse(payload);
         if (!parsed.success) throw new Error('Could not read HR requests');
-        setData(parsed.data);
+        setData(parsed.data.requests);
         setStatus('idle');
       })
       .catch((err: unknown) => {
@@ -203,7 +204,7 @@ export function HrRequestsOverviewCard() {
         );
       });
     return () => controller.abort();
-  }, [from, to]);
+  }, [from, to, preview]);
 
   const showSample = Boolean(data.sample);
   const total = data.sections.reduce((sum, row) => sum + row.total, 0);

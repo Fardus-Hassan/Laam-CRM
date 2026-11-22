@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  hrAttendanceTrendSchema,
+  hrAttendanceDashboardSchema,
   type HrAttendanceTrend,
 } from '@laam/types';
 import { Users } from 'lucide-react';
@@ -13,10 +13,10 @@ import { Badge } from '@/components/ui/badge';
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
 import { WidgetFilterAction } from '@/features/dashboard/components/dashboard-widget-filters';
 import { SAMPLE_HR_ATTENDANCE_TREND } from '@/features/dashboard/data/sample-hr-dashboard';
+import { fetchHrAttendanceDashboardBundle } from '@/features/dashboard/lib/hr-dashboard-fetch';
 import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
 import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
 import { env } from '@/config/env';
-import { attendanceApi } from '@/features/settings/api/attendance-api';
 import { formatNumber } from '@/lib/format';
 
 const EMPTY: HrAttendanceTrend = {
@@ -46,7 +46,7 @@ export function HrAttendanceTrendChart() {
 
   React.useEffect(() => {
     if (!from || !to) return;
-    if (!env.useApi) {
+    if (!env.useApi || preview) {
       setChart(SAMPLE_HR_ATTENDANCE_TREND);
       setStatus('idle');
       return;
@@ -54,12 +54,13 @@ export function HrAttendanceTrendChart() {
     const controller = new AbortController();
     setStatus('loading');
     setError(null);
-    attendanceApi
-      .hrDashboardTrend(from, to, { signal: controller.signal })
+    fetchHrAttendanceDashboardBundle(from, to, to, {
+      signal: controller.signal,
+    })
       .then((payload) => {
-        const parsed = hrAttendanceTrendSchema.safeParse(payload);
+        const parsed = hrAttendanceDashboardSchema.safeParse(payload);
         if (!parsed.success) throw new Error('Could not read attendance trend');
-        setChart(parsed.data);
+        setChart(parsed.data.trend);
         setStatus('idle');
       })
       .catch((err: unknown) => {
@@ -71,7 +72,7 @@ export function HrAttendanceTrendChart() {
         );
       });
     return () => controller.abort();
-  }, [from, to]);
+  }, [from, to, preview]);
 
   const showSample = Boolean(chart.sample);
   const presentRate = rate(chart.totals.present, chart.totals.duty);

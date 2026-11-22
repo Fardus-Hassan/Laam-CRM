@@ -57,7 +57,7 @@ import type {
   UpdateHrOrgOptionPayload,
 } from '@laam/types';
 
-import { apiRequest } from '@/lib/api/client';
+import { apiRequest, type ApiRequestOptions } from '@/lib/api/client';
 import { coercePagedResult } from '@/lib/api/paged-result';
 
 const base = '/crm/attendance';
@@ -146,7 +146,7 @@ export const attendanceApi = {
     apiRequest<AttendanceTodayAlerts>(`${base}/alerts/today`, init),
   hrDashboard: (
     filters: { from: string; to: string; date?: string },
-    init?: RequestInit,
+    init?: ApiRequestOptions,
   ) => {
     const q = new URLSearchParams({ from: filters.from, to: filters.to });
     if (filters.date) q.set('date', filters.date);
@@ -155,19 +155,19 @@ export const attendanceApi = {
       init,
     );
   },
-  hrDashboardStatus: (date: string, init?: RequestInit) =>
+  hrDashboardStatus: (date: string, init?: ApiRequestOptions) =>
     apiRequest<HrAttendanceStatus>(
       `${base}/hr-dashboard/status?date=${encodeURIComponent(date)}`,
       init,
     ),
-  hrDashboardTrend: (from: string, to: string, init?: RequestInit) => {
+  hrDashboardTrend: (from: string, to: string, init?: ApiRequestOptions) => {
     const q = new URLSearchParams({ from, to });
     return apiRequest<HrAttendanceTrend>(
       `${base}/hr-dashboard/trend?${q.toString()}`,
       init,
     );
   },
-  hrDashboardRequests: (from: string, to: string, init?: RequestInit) => {
+  hrDashboardRequests: (from: string, to: string, init?: ApiRequestOptions) => {
     const q = new URLSearchParams({ from, to });
     return apiRequest<HrRequestsOverview>(
       `${base}/hr-dashboard/requests?${q.toString()}`,

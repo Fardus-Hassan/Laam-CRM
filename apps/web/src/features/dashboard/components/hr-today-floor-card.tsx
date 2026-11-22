@@ -39,7 +39,7 @@ export function HrTodayFloorCard() {
   const [loading, setLoading] = React.useState(env.useApi);
 
   React.useEffect(() => {
-    if (!env.useApi) {
+    if (!env.useApi || preview) {
       setLoading(false);
       setData(SAMPLE);
       setShowSample(true);
@@ -68,7 +68,7 @@ export function HrTodayFloorCard() {
     return () => {
       controller.abort();
     };
-  }, []);
+  }, [preview]);
 
   const href = data.date
     ? `/dashboard/hr/attendance?date=${encodeURIComponent(data.date)}`
