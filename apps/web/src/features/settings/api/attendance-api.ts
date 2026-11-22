@@ -4,10 +4,17 @@ import type {
   AttendanceCorrectionRequest,
   AttendanceCorrectionRequestListResult,
   AttendanceLateConsideration,
+  AttendanceLateConsiderationListResult,
   ListAttendanceCorrectionRequestsQuery,
+  ListAttendanceLateConsiderationsQuery,
   AttendanceDailyListResult,
   AttendanceDailyRow,
+  AttendanceBulkActionResult,
+  BulkLateConsiderPayload,
+  BulkMarkPresentPayload,
   CreateAttendanceLateConsiderationPayload,
+  CreateMyLateConsiderationPayload,
+  ReviewAttendanceLateConsiderationPayload,
   AttendanceDevice,
   AttendanceEmployee,
   AttendanceEmployeeCounts,
@@ -273,14 +280,32 @@ export const attendanceApi = {
         body: JSON.stringify(payload ?? {}),
       },
     ),
-  listLateConsiderations: (filters: {
-    from: string;
-    to: string;
-    employeeId?: string;
-  }) => {
+  myLateConsiderations: (filters?: { from?: string; to?: string }) => {
+    const q = new URLSearchParams();
+    if (filters?.from) q.set('from', filters.from);
+    if (filters?.to) q.set('to', filters.to);
+    const suffix = q.toString() ? `?${q.toString()}` : '';
+    return apiRequest<AttendanceLateConsideration[]>(
+      `${base}/me/late-considerations${suffix}`,
+    );
+  },
+  createMyLateConsideration: (payload: CreateMyLateConsiderationPayload) =>
+    apiRequest<AttendanceLateConsideration>(`${base}/me/late-considerations`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  cancelMyLateConsideration: (id: string) =>
+    apiRequest<{ deleted: true; id: string }>(
+      `${base}/me/late-considerations/${encodeURIComponent(id)}/cancel`,
+      { method: 'POST', body: JSON.stringify({}) },
+    ),
+  listLateConsiderations: (filters: ListAttendanceLateConsiderationsQuery) => {
     const q = new URLSearchParams({ from: filters.from, to: filters.to });
     if (filters.employeeId) q.set('employeeId', filters.employeeId);
-    return apiRequest<AttendanceLateConsideration[]>(
+    if (filters.status) q.set('status', filters.status);
+    if (filters.page != null) q.set('page', String(filters.page));
+    if (filters.pageSize != null) q.set('pageSize', String(filters.pageSize));
+    return apiRequest<AttendanceLateConsiderationListResult>(
       `${base}/late-considerations?${q.toString()}`,
     );
   },
@@ -289,11 +314,37 @@ export const attendanceApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  approveLateConsideration: (
+    id: string,
+    payload?: ReviewAttendanceLateConsiderationPayload,
+  ) =>
+    apiRequest<AttendanceLateConsideration>(
+      `${base}/late-considerations/${encodeURIComponent(id)}/approve`,
+      { method: 'POST', body: JSON.stringify(payload ?? {}) },
+    ),
+  rejectLateConsideration: (
+    id: string,
+    payload?: ReviewAttendanceLateConsiderationPayload,
+  ) =>
+    apiRequest<AttendanceLateConsideration>(
+      `${base}/late-considerations/${encodeURIComponent(id)}/reject`,
+      { method: 'POST', body: JSON.stringify(payload ?? {}) },
+    ),
   revokeLateConsideration: (id: string) =>
     apiRequest<{ deleted: true; id: string }>(
       `${base}/late-considerations/${encodeURIComponent(id)}`,
       { method: 'DELETE' },
     ),
+  bulkLateConsider: (payload: BulkLateConsiderPayload) =>
+    apiRequest<AttendanceBulkActionResult>(
+      `${base}/late-considerations/bulk`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  bulkMarkPresent: (payload: BulkMarkPresentPayload) =>
+    apiRequest<AttendanceBulkActionResult>(`${base}/punches/bulk-present`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   listEmployees: async (filters?: ListAttendanceEmployeesQuery) => {
     // Always paged on the server — return first page items for rare legacy callers.
     const result = await attendanceApi.listEmployeesPaged({

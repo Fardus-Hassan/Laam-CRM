@@ -2873,15 +2873,21 @@ model AttendanceLateConsideration {
   employee         AttendanceEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   /// YYYY-MM-DD (Asia/Dhaka work date)
   date             String
-  /// Why management waived the late cut
+  /// Employee reason (and/or HR note when approved)
   remark           String
+  /// pending | approved | rejected
+  status           String             @default("pending")
   createdByUserId  String
+  reviewedByUserId String?
+  reviewedAt       DateTime?
+  reviewNote       String?
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
 
   @@unique([organizationId, employeeId, date])
   @@index([organizationId, date])
   @@index([organizationId, employeeId, date])
+  @@index([organizationId, status, date])
   @@map("AttendanceLateConsiderations")
 }
 
