@@ -67,7 +67,6 @@ import {
   currentYearMonth,
   formatHmAmPm,
   monthRange,
-  recentDateRange,
   todayInTimeZone,
 } from '@/features/attendance/components/attendance-shared';
 import {
@@ -226,11 +225,8 @@ export function HrRosterPage() {
   const { confirm, confirmDialog } = useConfirmDialog();
 
   const monthBounds = React.useMemo(() => monthRange(yearMonth), [yearMonth]);
-  /** Fast default: last 14 days (month picker still expands to full month). */
-  const [rangeFrom, setRangeFrom] = React.useState(
-    () => recentDateRange(14).from,
-  );
-  const [rangeTo, setRangeTo] = React.useState(() => recentDateRange(14).to);
+  const [rangeFrom, setRangeFrom] = React.useState(monthBounds.from);
+  const [rangeTo, setRangeTo] = React.useState(monthBounds.to);
   const [exportIncludeEmpty, setExportIncludeEmpty] = React.useState(false);
   const [hiddenColumns, setHiddenColumns] = usePersistedHiddenColumns(
     'hr.roster.hiddenColumns',
