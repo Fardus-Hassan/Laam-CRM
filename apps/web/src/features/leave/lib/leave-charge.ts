@@ -14,15 +14,14 @@ export function paidLeaveDays(
   return quantizeHalfDay(Math.max(0, total - Math.min(total, unpaid)));
 }
 
-/** Compact label for lists: "2d balance, 3d unpaid" or empty when no LWP. */
+/** Compact label for lists: " · 3d LWP" or empty when no LWP. */
 export function leaveChargeSuffix(
-  totalDays: number,
+  _totalDays: number,
   withoutPayDays: number | null | undefined,
 ): string {
   const unpaid = quantizeHalfDay(Math.max(0, withoutPayDays ?? 0));
   if (unpaid <= 0) return '';
-  const paid = paidLeaveDays(totalDays, unpaid);
-  return ` · ${paid}d balance, ${unpaid}d unpaid`;
+  return ` · ${unpaid}d LWP`;
 }
 
 /** Human summary for print / tooltips. */

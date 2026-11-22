@@ -40,7 +40,7 @@ import { downloadCsvText, type TableExportFormat } from '@/lib/export-csv';
 import { InfoHint } from '@/components/ui/info-hint';
 import {
   LeaveBalanceCards,
-  LeaveChargeTable,
+  LeaveLwpNotice,
   LeaveDigitalSignature,
   LeaveEmptyState,
   LeaveKpiStrip,
@@ -872,10 +872,8 @@ export function HrLeavePage() {
                               </p>
                               {r.withoutPayDays != null &&
                               r.withoutPayDays > 0 ? (
-                                <LeaveChargeTable
+                                <LeaveLwpNotice
                                   className="mt-2"
-                                  leaveTypeName={r.leaveTypeName}
-                                  totalDays={r.days}
                                   withoutPayDays={r.withoutPayDays}
                                 />
                               ) : null}
@@ -1026,9 +1024,7 @@ export function HrLeavePage() {
                               />
                               {reviewTarget.decision === 'approve' ? (
                                 <div className="space-y-2">
-                                  <LeaveChargeTable
-                                    leaveTypeName={r.leaveTypeName}
-                                    totalDays={r.days}
+                                  <LeaveLwpNotice
                                     withoutPayDays={r.withoutPayDays}
                                     draftWithoutPay={
                                       withoutPayDays.trim() === ''
@@ -1056,8 +1052,9 @@ export function HrLeavePage() {
                                     id={`lwp-hint-${r.id}`}
                                     className="inline-flex flex-wrap items-center gap-1 text-xs text-muted-foreground"
                                   >
-                                    Table updates live: only Paid is deducted
-                                    from {r.leaveTypeName}.
+                                    Only paid days (Total − LWP) deduct from{' '}
+                                    {r.leaveTypeName}. Notice updates as you
+                                    type.
                                     <InfoHint
                                       label="Approve LWP help"
                                       content={LEAVE_INFO.approveLwp}
@@ -1184,10 +1181,8 @@ export function HrLeavePage() {
                               {r.days}d
                               {leaveChargeSuffix(r.days, r.withoutPayDays)}
                             </p>
-                            <LeaveChargeTable
+                            <LeaveLwpNotice
                               className="mt-2 max-w-md"
-                              leaveTypeName={r.leaveTypeName}
-                              totalDays={r.days}
                               withoutPayDays={r.withoutPayDays}
                             />
                             <Can permission="leave.manage">

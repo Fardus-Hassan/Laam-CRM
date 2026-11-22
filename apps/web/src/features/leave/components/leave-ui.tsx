@@ -7,14 +7,61 @@ import { CalendarDays, Inbox, PlaneTakeoff, Scale } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { InfoHint } from '@/components/ui/info-hint';
-import {
-  paidLeaveDays,
-  quantizeHalfDay,
-} from '@/features/leave/lib/leave-charge';
+import { quantizeHalfDay } from '@/features/leave/lib/leave-charge';
 import { LEAVE_INFO } from '@/features/leave/lib/leave-info-copy';
 import { cn } from '@/lib/utils';
 
-/** Industry-style charge table: Total / Paid (balance) / LWP. */
+/**
+ * Compact LWP notice — only when unpaid days exist (or draft LWP while HR types).
+ * Shows days + estimated salary cut when provided.
+ */
+export function LeaveLwpNotice({
+  withoutPayDays,
+  draftWithoutPay,
+  estimatedCutBdt,
+  className,
+}: {
+  withoutPayDays?: number | null;
+  draftWithoutPay?: number | null;
+  /** Approx. BDT cut (daily rate × LWP). Omit when unknown. */
+  estimatedCutBdt?: number | null;
+  className?: string;
+}) {
+  const unpaid = quantizeHalfDay(
+    Math.max(
+      0,
+      draftWithoutPay != null ? draftWithoutPay : (withoutPayDays ?? 0),
+    ),
+  );
+  if (unpaid <= 0) return null;
+
+  const cutLabel =
+    estimatedCutBdt != null && Number.isFinite(estimatedCutBdt)
+      ? `≈ ৳${Math.round(estimatedCutBdt).toLocaleString('en-BD')}`
+      : 'Finalized in payroll (daily rate × LWP)';
+
+  return (
+    <div
+      className={cn(
+        'flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs',
+        className,
+      )}
+    >
+      <span className="font-medium text-amber-900 dark:text-amber-200">
+        LWP · {unpaid} day{unpaid === 1 ? '' : 's'}
+      </span>
+      <span className="text-muted-foreground">
+        Est. salary cut:{' '}
+        <span className="font-semibold tabular-nums text-foreground">
+          {cutLabel}
+        </span>
+      </span>
+      <InfoHint label="LWP details" content={LEAVE_INFO.lwpGeneral} />
+    </div>
+  );
+}
+
+/** @deprecated Prefer LeaveLwpNotice — kept for HR review draft preview. */
 export function LeaveChargeTable({
   leaveTypeName,
   totalDays,
@@ -22,73 +69,26 @@ export function LeaveChargeTable({
   draftWithoutPay,
   className,
   showInfo = true,
+  estimatedCutBdt,
 }: {
   leaveTypeName?: string | null;
   totalDays: number;
   withoutPayDays?: number | null;
-  /** Live preview while HR types LWP (overrides stored value). */
   draftWithoutPay?: number | null;
   className?: string;
   showInfo?: boolean;
+  estimatedCutBdt?: number | null;
 }) {
-  const unpaid = quantizeHalfDay(
-    Math.max(
-      0,
-      draftWithoutPay != null
-        ? draftWithoutPay
-        : (withoutPayDays ?? 0),
-    ),
-  );
-  const paid = paidLeaveDays(totalDays, unpaid);
-
+  void leaveTypeName;
+  void totalDays;
+  void showInfo;
   return (
-    <div className={cn('space-y-1', className)}>
-      {showInfo ? (
-        <div className="flex items-center gap-1 px-0.5">
-          <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-            Leave charge
-          </p>
-          <InfoHint
-            label="Leave charge details"
-            content={LEAVE_INFO.chargeTable}
-          />
-        </div>
-      ) : null}
-      <div className="overflow-x-auto rounded-md border">
-        <table className="w-full min-w-[280px] text-left text-xs">
-          <thead className="bg-muted/50 text-[10px] uppercase tracking-wide text-muted-foreground">
-            <tr>
-              <th className="px-2.5 py-1.5 font-medium">Leave type</th>
-              <th className="px-2.5 py-1.5 text-right font-medium tabular-nums">
-                Total
-              </th>
-              <th className="px-2.5 py-1.5 text-right font-medium tabular-nums">
-                Paid (balance)
-              </th>
-              <th className="px-2.5 py-1.5 text-right font-medium tabular-nums">
-                LWP
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr className="border-t">
-              <td className="px-2.5 py-2 font-medium text-foreground">
-                {leaveTypeName?.trim() || '—'}
-              </td>
-              <td className="px-2.5 py-2 text-right tabular-nums">
-                {totalDays}
-              </td>
-              <td className="px-2.5 py-2 text-right tabular-nums font-semibold text-foreground">
-                {paid}
-              </td>
-              <td className="px-2.5 py-2 text-right tabular-nums text-muted-foreground">
-                {unpaid}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <LeaveLwpNotice
+      withoutPayDays={withoutPayDays}
+      draftWithoutPay={draftWithoutPay}
+      estimatedCutBdt={estimatedCutBdt}
+      className={className}
+    />
   );
 }
 
