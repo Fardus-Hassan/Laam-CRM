@@ -1,10 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import type {
-  AttendanceDailyRow,
-  AttendanceLateConsideration,
-} from '@laam/types';
+import type { AttendanceLateConsideration } from '@laam/types';
+import type { DateRange } from 'react-day-picker';
 import { toast } from 'sonner';
 
 import {
@@ -12,53 +10,41 @@ import {
   ReportColumnsMenu,
   type ExportColumnDef,
 } from '@/components/data-table';
+import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import { ExportMenu } from '@/components/export-menu';
-import {
-  downloadTable,
-  type ReportBrand,
-  type TableExportFormat,
-} from '@/lib/export-csv';
 import { FormField } from '@/components/form/form-field';
-import { FormTextarea } from '@/components/form/form-textarea';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  formatAttendanceDateTime,
-  recentDateRange,
-  toApiAttendanceDailyStatus,
-} from '@/features/attendance/components/attendance-shared';
-import { DateRangePicker } from '@/components/date-range/date-range-picker';
-import { rangeFromISO, toISODateRange } from '@/lib/date-range';
+import { Can } from '@/components/auth/can';
+import { EmployeeNameLink } from '@/features/employees/components/employee-name-link';
+import { recentDateRange } from '@/features/attendance/components/attendance-shared';
+import { HrBulkAttendanceDialog } from '@/features/attendance/components/hr-bulk-attendance-dialog';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
 import {
   ORDER_CARD_CLASS,
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
-import type { DateRange } from 'react-day-picker';
-import { Can } from '@/components/auth/can';
-import { EmployeeNameLink } from '@/features/employees/components/employee-name-link';
-import { FormSelect } from '@/components/form/form-select';
 import { usePersistedHiddenColumns } from '@/hooks/use-persisted-hidden-columns';
+import { rangeFromISO, toISODateRange } from '@/lib/date-range';
+import {
+  downloadTable,
+  type ReportBrand,
+  type TableExportFormat,
+} from '@/lib/export-csv';
 
-type LateExportRow = {
+const PAGE_SIZE = 10;
+
+type ExportRow = {
   date: string;
   employeeName: string;
   devicePin: string;
-  lateMinutes: number | '';
-  checkIn: string;
   status: string;
   remark: string;
+  reviewNote: string;
 };
 
-const LATE_EXPORT_COLUMNS: ExportColumnDef<LateExportRow>[] = [
+const EXPORT_COLUMNS: ExportColumnDef<ExportRow>[] = [
   { id: 'date', label: 'Date', locked: true, value: (r) => r.date },
   {
     id: 'employee',
@@ -67,141 +53,110 @@ const LATE_EXPORT_COLUMNS: ExportColumnDef<LateExportRow>[] = [
     value: (r) => r.employeeName,
   },
   { id: 'pin', label: 'PIN', value: (r) => r.devicePin },
-  { id: 'late', label: 'Late (min)', value: (r) => r.lateMinutes },
-  { id: 'checkIn', label: 'Check-in', value: (r) => r.checkIn },
   { id: 'status', label: 'Status', locked: true, value: (r) => r.status },
-  { id: 'remark', label: 'Remark', value: (r) => r.remark },
+  { id: 'remark', label: 'Reason', value: (r) => r.remark },
+  { id: 'reviewNote', label: 'HR note', value: (r) => r.reviewNote },
 ];
 
-const LATE_PAGE_SIZE = 50;
-
-function defaultRange() {
-  return recentDateRange(14);
-}
-
 export function HrLateConsiderationPanel() {
-  const defaults = React.useMemo(() => defaultRange(), []);
+  const defaults = React.useMemo(() => recentDateRange(14), []);
   const [from, setFrom] = React.useState(defaults.from);
   const [to, setTo] = React.useState(defaults.to);
-  const [lateRows, setLateRows] = React.useState<AttendanceDailyRow[]>([]);
-  const [lateTotal, setLateTotal] = React.useState(0);
-  const [latePage, setLatePage] = React.useState(1);
-  const [considered, setConsidered] = React.useState<
-    AttendanceLateConsideration[]
-  >([]);
+  const [pending, setPending] = React.useState<AttendanceLateConsideration[]>(
+    [],
+  );
+  const [pendingTotal, setPendingTotal] = React.useState(0);
+  const [pendingPage, setPendingPage] = React.useState(1);
+  const [approved, setApproved] = React.useState<AttendanceLateConsideration[]>(
+    [],
+  );
+  const [approvedTotal, setApprovedTotal] = React.useState(0);
+  const [approvedPage, setApprovedPage] = React.useState(1);
   const [loading, setLoading] = React.useState(true);
-  const [loadingMore, setLoadingMore] = React.useState(false);
-  const [exporting, setExporting] = React.useState(false);
   const [busyId, setBusyId] = React.useState<string | null>(null);
-  const [dialogRow, setDialogRow] = React.useState<AttendanceDailyRow | null>(
-    null,
-  );
-  const [remark, setRemark] = React.useState('');
-  const [saving, setSaving] = React.useState(false);
-  const [sortMode, setSortMode] = React.useState<'name:asc' | 'name:desc' | 'id:asc' | 'id:desc'>(
-    'name:asc',
-  );
+  const [exporting, setExporting] = React.useState(false);
+  const [bulkOpen, setBulkOpen] = React.useState(false);
   const [hiddenColumns, setHiddenColumns] = usePersistedHiddenColumns(
     'hr.lateConsider.hiddenColumns',
   );
 
   const dateRange = React.useMemo(() => rangeFromISO(from, to), [from, to]);
 
-  const sortRows = React.useCallback(
-    <T extends { employeeName: string; devicePin: string }>(list: T[]) => {
-      const [field, dir] = sortMode.split(':') as ['name' | 'id', 'asc' | 'desc'];
-      const sign = dir === 'asc' ? 1 : -1;
-      return list.slice().sort((a, b) => {
-        if (field === 'id') {
-          return (
-            sign *
-            a.devicePin.localeCompare(b.devicePin, undefined, { numeric: true })
-          );
-        }
-        return (
-          sign *
-          a.employeeName.localeCompare(b.employeeName, undefined, {
-            sensitivity: 'base',
-            numeric: true,
-          })
-        );
-      });
-    },
-    [sortMode],
-  );
-
   function applyRange(next: DateRange | undefined) {
     const iso = toISODateRange(next);
     if (!iso) return;
     setFrom(iso.from);
     setTo(iso.to);
+    setPendingPage(1);
+    setApprovedPage(1);
   }
 
-  const loadLatePage = React.useCallback(
-    async (page: number, append: boolean) => {
-      if (append) setLoadingMore(true);
-      else setLoading(true);
-      try {
-        const [paged, list] = await Promise.all([
-          attendanceApi.listDailyPaged({
-            from,
-            to,
-            status: toApiAttendanceDailyStatus('late'),
-            page,
-            pageSize: LATE_PAGE_SIZE,
-            sortDir: 'desc',
-          }),
-          append
-            ? Promise.resolve(null)
-            : attendanceApi.listLateConsiderations({ from, to }),
-        ]);
-        setLateTotal(paged.total);
-        setLatePage(page);
-        setLateRows((prev) =>
-          append ? [...prev, ...paged.items] : paged.items,
-        );
-        if (list) setConsidered(list);
-      } catch (error) {
-        toast.error(
-          error instanceof Error
-            ? error.message
-            : 'Failed to load late considerations',
-        );
-      } finally {
-        setLoading(false);
-        setLoadingMore(false);
-      }
-    },
-    [from, to],
-  );
-
-  React.useEffect(() => {
-    void loadLatePage(1, false);
-  }, [loadLatePage]);
-
-  async function handleConsider() {
-    if (!dialogRow) return;
-    if (remark.trim().length < 3) {
-      toast.error('Add a short remark (why this late is considered)');
-      return;
-    }
-    setSaving(true);
+  const refresh = React.useCallback(async () => {
+    setLoading(true);
     try {
-      await attendanceApi.createLateConsideration({
-        employeeId: dialogRow.employeeId,
-        date: dialogRow.date,
-        remark: remark.trim(),
-      });
-      toast.success('Late considered — salary cut waived; check-in unchanged');
-      setDialogRow(null);
-      setRemark('');
-      await loadLatePage(1, false);
+      const [pend, appr] = await Promise.all([
+        attendanceApi.listLateConsiderations({
+          from,
+          to,
+          status: 'pending',
+          page: pendingPage,
+          pageSize: PAGE_SIZE,
+        }),
+        attendanceApi.listLateConsiderations({
+          from,
+          to,
+          status: 'approved',
+          page: approvedPage,
+          pageSize: PAGE_SIZE,
+        }),
+      ]);
+      setPending(pend.items);
+      setPendingTotal(pend.total);
+      setApproved(appr.items);
+      setApprovedTotal(appr.total);
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : 'Could not consider late',
+        error instanceof Error
+          ? error.message
+          : 'Failed to load late-consider requests',
       );
     } finally {
-      setSaving(false);
+      setLoading(false);
+    }
+  }, [from, to, pendingPage, approvedPage]);
+
+  React.useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  async function handleApprove(id: string) {
+    setBusyId(id);
+    try {
+      await attendanceApi.approveLateConsideration(id);
+      toast.success('Late considered — salary cut waived');
+      await refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Approve failed');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleReject(id: string) {
+    const note =
+      window.prompt('Optional note for the employee (reject reason):') ??
+      undefined;
+    setBusyId(id);
+    try {
+      await attendanceApi.rejectLateConsideration(id, {
+        reviewNote: note?.trim() || null,
+      });
+      toast.success('Request rejected');
+      await refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Reject failed');
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -210,7 +165,7 @@ export function HrLateConsiderationPanel() {
     try {
       await attendanceApi.revokeLateConsideration(id);
       toast.success('Late consideration revoked');
-      await loadLatePage(1, false);
+      await refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Revoke failed');
     } finally {
@@ -218,76 +173,48 @@ export function HrLateConsiderationPanel() {
     }
   }
 
-  async function handleExportAll(
-    format: TableExportFormat,
-    brand: ReportBrand,
-  ) {
+  async function handleExport(format: TableExportFormat, brand: ReportBrand) {
     setExporting(true);
-    const toastId = toast.loading('Preparing late export…');
+    const toastId = toast.loading('Preparing late-consider export…');
     try {
-      const items: AttendanceDailyRow[] = [];
-      let page = 1;
-      let total = Number.POSITIVE_INFINITY;
-      while (items.length < total) {
-        const paged = await attendanceApi.listDailyPaged({
-          from,
-          to,
-          status: toApiAttendanceDailyStatus('late'),
-          page,
-          pageSize: 200,
-          sortDir: 'desc',
-        });
-        total = paged.total;
-        items.push(...paged.items);
-        if (!paged.items.length) break;
-        page += 1;
-        if (page > 100) break;
-      }
-      const list =
-        considered.length > 0
-          ? considered
-          : await attendanceApi.listLateConsiderations({ from, to });
-      const open = items.filter((r) => r.isLate && !r.lateConsidered);
-      const doneRows = items.filter((r) => r.isLate && r.lateConsidered);
-      const source: LateExportRow[] = [
-        ...open.map((r) => ({
-          date: r.date,
-          employeeName: r.employeeName,
-          devicePin: r.devicePin,
-          lateMinutes: r.lateMinutes,
-          checkIn: formatAttendanceDateTime(r.checkInAt),
-          status: 'open',
-          remark: '',
-        })),
-        ...(doneRows.length
-          ? doneRows.map((r) => ({
-              date: r.date,
-              employeeName: r.employeeName,
-              devicePin: r.devicePin,
-              lateMinutes: r.lateMinutes,
-              checkIn: formatAttendanceDateTime(r.checkInAt),
-              status: 'considered',
-              remark: r.lateConsiderationRemark ?? '',
-            }))
-          : list.map((c) => ({
-              date: c.date,
-              employeeName: c.employeeName,
-              devicePin: c.devicePin,
-              lateMinutes: '' as const,
-              checkIn: '',
-              status: 'considered',
-              remark: c.remark,
-            }))),
-      ];
+      const collect = async (status: 'pending' | 'approved' | 'rejected') => {
+        const items: AttendanceLateConsideration[] = [];
+        let page = 1;
+        let total = Number.POSITIVE_INFINITY;
+        while (items.length < total) {
+          const paged = await attendanceApi.listLateConsiderations({
+            from,
+            to,
+            status,
+            page,
+            pageSize: 100,
+          });
+          total = paged.total;
+          items.push(...paged.items);
+          if (!paged.items.length) break;
+          page += 1;
+          if (page > 50) break;
+        }
+        return items;
+      };
+      const [p, a, r] = await Promise.all([
+        collect('pending'),
+        collect('approved'),
+        collect('rejected'),
+      ]);
+      const source: ExportRow[] = [...p, ...a, ...r].map((row) => ({
+        date: row.date,
+        employeeName: row.employeeName,
+        devicePin: row.devicePin,
+        status: row.status,
+        remark: row.remark,
+        reviewNote: row.reviewNote ?? '',
+      }));
       if (!source.length) {
         toast.error('Nothing to export for this range', { id: toastId });
         return;
       }
-      const bundle = buildVisibleExport(
-        LATE_EXPORT_COLUMNS,
-        hiddenColumns,
-        source,
-      );
+      const bundle = buildVisibleExport(EXPORT_COLUMNS, hiddenColumns, source);
       downloadTable(
         `late-consideration-${from}_${to}`,
         bundle.headers,
@@ -295,12 +222,7 @@ export function HrLateConsiderationPanel() {
         format,
         brand,
       );
-      toast.success(
-        items.length < total
-          ? `Exported ${source.length} rows (${items.length} of ${total} late days)`
-          : `Exported ${source.length} row(s)`,
-        { id: toastId },
-      );
+      toast.success(`Exported ${source.length} row(s)`, { id: toastId });
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : 'Export failed',
@@ -311,20 +233,18 @@ export function HrLateConsiderationPanel() {
     }
   }
 
-  const openLates = sortRows(
-    lateRows.filter((r) => r.isLate && !r.lateConsidered),
-  );
-  const hasMoreLates = lateRows.length < lateTotal;
-
   const columnChoices = React.useMemo(
     () =>
-      LATE_EXPORT_COLUMNS.map((c) => ({
+      EXPORT_COLUMNS.map((c) => ({
         id: c.id,
         label: c.label,
         locked: c.locked,
       })),
     [],
   );
+
+  const pendingPages = Math.max(1, Math.ceil(pendingTotal / PAGE_SIZE));
+  const approvedPages = Math.max(1, Math.ceil(approvedTotal / PAGE_SIZE));
 
   return (
     <div className="space-y-4">
@@ -339,31 +259,24 @@ export function HrLateConsiderationPanel() {
             align="start"
           />
         </FormField>
-        <FormField label="Sort" className="w-[150px]">
-          <FormSelect
-            value={sortMode}
-            onChange={(v) =>
-              setSortMode(v as 'name:asc' | 'name:desc' | 'id:asc' | 'id:desc')
-            }
-            searchable={false}
-            options={[
-              { value: 'name:asc', label: 'Name · A–Z' },
-              { value: 'name:desc', label: 'Name · Z–A' },
-              { value: 'id:asc', label: 'PIN · A–Z' },
-              { value: 'id:desc', label: 'PIN · Z–A' },
-            ]}
-            portal
-          />
-        </FormField>
         <Button
           type="button"
           size="sm"
           variant="outline"
-          onClick={() => void loadLatePage(1, false)}
+          onClick={() => void refresh()}
           disabled={loading}
         >
           Refresh
         </Button>
+        <Can permission={['attendance.manage', 'settings.manage']}>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => setBulkOpen(true)}
+          >
+            Bulk consider
+          </Button>
+        </Can>
         <ReportColumnsMenu
           columns={columnChoices}
           hidden={hiddenColumns}
@@ -373,19 +286,19 @@ export function HrLateConsiderationPanel() {
           filename={`late-consideration-${from}_${to}`}
           title="Late consideration"
           subtitle={`${from} → ${to}`}
-          disabled={loading || exporting || (lateTotal === 0 && !considered.length)}
+          disabled={loading || exporting || pendingTotal + approvedTotal === 0}
           disabledHint={
             loading || exporting
               ? 'Loading…'
-              : 'No late rows in this date range'
+              : 'No late-consider requests in this range'
           }
           headers={[]}
           rows={[[]]}
-          onExport={(format, brand) => void handleExportAll(format, brand)}
+          onExport={(format, brand) => void handleExport(format, brand)}
         />
         <p className="text-xs text-muted-foreground">
-          Defaults to last 14 days for speed. Real check-in stays visible;
-          considered days skip salary late cut / late SMS.
+          Employees apply from My attendance with a reason. Approve to waive
+          salary late cut (check-in stays the same).
         </p>
       </div>
 
@@ -393,22 +306,116 @@ export function HrLateConsiderationPanel() {
         <Card className={ORDER_CARD_CLASS}>
           <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
             <CardTitle className="text-sm">
-              Late days to review ({openLates.length}
-              {hasMoreLates ? ` of ${lateTotal}` : ''})
+              Pending review ({pendingTotal})
             </CardTitle>
           </CardHeader>
           <CardContent className={ORDER_SECTION_BODY_CLASS}>
-            {loading && !lateRows.length ? (
+            {loading && !pending.length ? (
               <p className="text-sm text-muted-foreground">Loading…</p>
-            ) : !openLates.length ? (
+            ) : !pending.length ? (
               <p className="text-sm text-muted-foreground">
-                No open late days in this range.
+                No employee late-consider requests in this range.
               </p>
             ) : (
               <div className="space-y-2">
-                {openLates.map((row) => (
+                {pending.map((row) => (
                   <div
-                    key={`${row.employeeId}-${row.date}`}
+                    key={row.id}
+                    className="flex flex-wrap items-start justify-between gap-2 rounded-md border px-3 py-2"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="truncate text-sm font-medium">
+                        <EmployeeNameLink
+                          employeeId={row.employeeId}
+                          name={row.employeeName}
+                        />{' '}
+                        {!hiddenColumns.has('pin') ? (
+                          <span className="font-normal text-muted-foreground">
+                            PIN {row.devicePin}
+                          </span>
+                        ) : null}
+                      </p>
+                      <p className="text-xs text-muted-foreground">{row.date}</p>
+                      {!hiddenColumns.has('remark') && row.remark ? (
+                        <p className="text-xs">
+                          <span className="text-muted-foreground">Reason: </span>
+                          {row.remark}
+                        </p>
+                      ) : null}
+                    </div>
+                    <Can permission={['attendance.manage', 'settings.manage']}>
+                      <div className="flex flex-wrap gap-1">
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={busyId === row.id}
+                          onClick={() => void handleApprove(row.id)}
+                        >
+                          Approve
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busyId === row.id}
+                          onClick={() => void handleReject(row.id)}
+                        >
+                          Reject
+                        </Button>
+                      </div>
+                    </Can>
+                  </div>
+                ))}
+                {pendingTotal > PAGE_SIZE ? (
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={pendingPage <= 1 || loading}
+                      onClick={() => setPendingPage((p) => Math.max(1, p - 1))}
+                    >
+                      Previous
+                    </Button>
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      Page {pendingPage} of {pendingPages} · {PAGE_SIZE}/page
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={pendingPage >= pendingPages || loading}
+                      onClick={() =>
+                        setPendingPage((p) => Math.min(pendingPages, p + 1))
+                      }
+                    >
+                      Next
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className={ORDER_CARD_CLASS}>
+          <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
+            <CardTitle className="text-sm">
+              Approved ({approvedTotal})
+            </CardTitle>
+          </CardHeader>
+          <CardContent className={ORDER_SECTION_BODY_CLASS}>
+            {loading && !approved.length ? (
+              <p className="text-sm text-muted-foreground">Loading…</p>
+            ) : !approved.length ? (
+              <p className="text-sm text-muted-foreground">
+                No approved late considerations yet.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {approved.map((row) => (
+                  <div
+                    key={row.id}
                     className="flex flex-wrap items-start justify-between gap-2 rounded-md border px-3 py-2"
                   >
                     <div className="min-w-0 space-y-0.5">
@@ -424,101 +431,13 @@ export function HrLateConsiderationPanel() {
                         ) : null}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {row.date}
-                        {!hiddenColumns.has('checkIn')
-                          ? ` · ${formatAttendanceDateTime(row.checkInAt)}`
-                          : ''}
-                        {!hiddenColumns.has('late')
-                          ? ` · ${row.lateMinutes}m late`
-                          : ''}
+                        {row.date} · Considered
                       </p>
-                    </div>
-                    <Can permission={['attendance.manage', 'settings.manage']}>
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() => {
-                          setRemark('');
-                          setDialogRow(row);
-                        }}
-                      >
-                        Consider
-                      </Button>
-                    </Can>
-                  </div>
-                ))}
-                {hasMoreLates ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="w-full"
-                    disabled={loadingMore}
-                    onClick={() => void loadLatePage(latePage + 1, true)}
-                  >
-                    {loadingMore
-                      ? 'Loading…'
-                      : `Load more (${lateRows.length} of ${lateTotal})`}
-                  </Button>
-                ) : null}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className={ORDER_CARD_CLASS}>
-          <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-            <CardTitle className="text-sm">
-              Considered ({considered.length})
-            </CardTitle>
-          </CardHeader>
-          <CardContent className={ORDER_SECTION_BODY_CLASS}>
-            {!considered.length ? (
-              <p className="text-sm text-muted-foreground">
-                No considered late days yet.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {sortRows(considered).map((c) => {
-                  const item = {
-                    id: c.id,
-                    employeeId: c.employeeId,
-                    employeeName: c.employeeName,
-                    devicePin: c.devicePin,
-                    date: c.date,
-                    checkInLabel: undefined as string | undefined,
-                    lateMinutes: undefined as number | undefined,
-                    remark: c.remark,
-                  };
-                  return (
-                  <div
-                    key={item.id}
-                    className="flex flex-wrap items-start justify-between gap-2 rounded-md border px-3 py-2"
-                  >
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="truncate text-sm font-medium">
-                        <EmployeeNameLink
-                          employeeId={item.employeeId}
-                          name={item.employeeName}
-                        />{' '}
-                        {!hiddenColumns.has('pin') ? (
-                          <span className="font-normal text-muted-foreground">
-                            PIN {item.devicePin}
-                          </span>
-                        ) : null}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {item.date}
-                        {!hiddenColumns.has('checkIn') && item.checkInLabel
-                          ? ` · ${item.checkInLabel}`
-                          : ''}
-                        {!hiddenColumns.has('late') && item.lateMinutes != null
-                          ? ` · ${item.lateMinutes}m late`
-                          : ''}{' '}
-                        · Considered
-                      </p>
-                      {!hiddenColumns.has('remark') && item.remark ? (
-                        <p className="text-xs">{item.remark}</p>
+                      {!hiddenColumns.has('remark') && row.remark ? (
+                        <p className="text-xs">
+                          <span className="text-muted-foreground">Reason: </span>
+                          {row.remark}
+                        </p>
                       ) : null}
                     </div>
                     <Can permission={['attendance.manage', 'settings.manage']}>
@@ -526,74 +445,53 @@ export function HrLateConsiderationPanel() {
                         type="button"
                         size="sm"
                         variant="outline"
-                        disabled={busyId === item.id}
-                        onClick={() => void handleRevoke(item.id)}
+                        disabled={busyId === row.id}
+                        onClick={() => void handleRevoke(row.id)}
                       >
                         Revoke
                       </Button>
                     </Can>
                   </div>
-                  );
-                })}
+                ))}
+                {approvedTotal > PAGE_SIZE ? (
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={approvedPage <= 1 || loading}
+                      onClick={() => setApprovedPage((p) => Math.max(1, p - 1))}
+                    >
+                      Previous
+                    </Button>
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      Page {approvedPage} of {approvedPages} · {PAGE_SIZE}/page
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={approvedPage >= approvedPages || loading}
+                      onClick={() =>
+                        setApprovedPage((p) => Math.min(approvedPages, p + 1))
+                      }
+                    >
+                      Next
+                    </Button>
+                  </div>
+                ) : null}
               </div>
             )}
           </CardContent>
         </Card>
       </div>
 
-      <Dialog
-        open={Boolean(dialogRow)}
-        onOpenChange={(open) => {
-          if (!open) setDialogRow(null);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Consider late</DialogTitle>
-          </DialogHeader>
-          {dialogRow ? (
-            <div className="space-y-3">
-              <p className="text-sm">
-                <span className="font-medium">{dialogRow.employeeName}</span>
-                {' · '}
-                {dialogRow.date}
-                {' · '}
-                {formatAttendanceDateTime(dialogRow.checkInAt)}
-                {` (${dialogRow.lateMinutes}m late)`}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Check-in time will stay the same. Payroll will not count this
-                day toward late salary cut.
-              </p>
-              <FormField label="Remark" required>
-                <FormTextarea
-                  value={remark}
-                  onChange={(e) => setRemark(e.target.value)}
-                  rows={3}
-                  placeholder="e.g. Traffic / manager approved / half-day Saturday…"
-                />
-              </FormField>
-            </div>
-          ) : null}
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={saving}
-              onClick={() => setDialogRow(null)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              disabled={saving}
-              onClick={() => void handleConsider()}
-            >
-              {saving ? 'Saving…' : 'Consider late'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <HrBulkAttendanceDialog
+        open={bulkOpen}
+        onOpenChange={setBulkOpen}
+        mode="late-consider"
+        onDone={refresh}
+      />
     </div>
   );
 }

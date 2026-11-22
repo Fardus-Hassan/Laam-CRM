@@ -2315,7 +2315,11 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     employeeId: string;
     date: string;
     remark: string;
+    status: string;
     createdByUserId: string;
+    reviewedByUserId: string | null;
+    reviewedAt: Date | null;
+    reviewNote: string | null;
     createdAt: Date;
     updatedAt: Date;
     employee: {
@@ -2324,6 +2328,10 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       department: string | null;
     };
   }) {
+    const status =
+      row.status === 'approved' || row.status === 'rejected'
+        ? row.status
+        : 'pending';
     return {
       id: row.id,
       employeeId: row.employeeId,
@@ -2332,7 +2340,11 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       department: row.employee.department,
       date: row.date,
       remark: row.remark,
+      status,
       createdByUserId: row.createdByUserId,
+      reviewedByUserId: row.reviewedByUserId,
+      reviewedAt: row.reviewedAt?.toISOString() ?? null,
+      reviewNote: row.reviewNote,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
@@ -2340,7 +2352,14 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
 
   async listLateConsiderations(
     organizationId: string,
-    options: { from: string; to: string; employeeId?: string },
+    options: {
+      from: string;
+      to: string;
+      employeeId?: string;
+      status?: 'pending' | 'approved' | 'rejected';
+      page?: number;
+      pageSize?: number;
+    },
   ) {
     const from = options.from.trim();
     const to = options.to.trim();
@@ -2348,30 +2367,50 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('from/to must be YYYY-MM-DD');
     }
     if (from > to) throw new BadRequestException('from must be <= to');
-    const rows = await this.prisma.attendanceLateConsideration.findMany({
-      where: {
-        organizationId,
-        date: { gte: from, lte: to },
-        ...(options.employeeId ? { employeeId: options.employeeId } : {}),
-      },
-      include: {
-        employee: {
-          select: { name: true, devicePin: true, department: true },
+    const page = Math.max(1, options.page ?? 1);
+    const pageSize = Math.min(100, Math.max(1, options.pageSize ?? 10));
+    const where = {
+      organizationId,
+      date: { gte: from, lte: to },
+      ...(options.employeeId ? { employeeId: options.employeeId } : {}),
+      ...(options.status ? { status: options.status } : {}),
+    };
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.attendanceLateConsideration.count({ where }),
+      this.prisma.attendanceLateConsideration.findMany({
+        where,
+        include: {
+          employee: {
+            select: { name: true, devicePin: true, department: true },
+          },
         },
-      },
-      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
-    });
-    return rows.map((row) => this.mapLateConsideration(row));
+        orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+    ]);
+    return {
+      items: rows.map((row) => this.mapLateConsideration(row)),
+      total,
+      page,
+      pageSize,
+    };
   }
 
   async createLateConsideration(
     organizationId: string,
     userId: string,
-    payload: { employeeId: string; date: string; remark: string },
+    payload: {
+      employeeId: string;
+      date: string;
+      remark: string;
+      status?: 'pending' | 'approved' | 'rejected';
+    },
   ) {
     const employeeId = payload.employeeId.trim();
     const date = payload.date.trim();
     const remark = payload.remark.trim();
+    const status = payload.status ?? 'approved';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       throw new BadRequestException('date must be YYYY-MM-DD');
     }
@@ -2400,25 +2439,184 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       throw new ConflictException('This late day is already considered');
     }
 
+    const existing = await this.prisma.attendanceLateConsideration.findFirst({
+      where: { organizationId, employeeId, date },
+    });
+    if (existing?.status === 'approved') {
+      throw new ConflictException('This late day is already considered');
+    }
+    if (existing?.status === 'pending' && status === 'pending') {
+      throw new ConflictException('A late-consider request is already pending');
+    }
+
     try {
-      const row = await this.prisma.attendanceLateConsideration.create({
-        data: {
-          organizationId,
-          employeeId,
-          date,
-          remark,
-          createdByUserId: userId,
-        },
-        include: {
-          employee: {
-            select: { name: true, devicePin: true, department: true },
-          },
-        },
-      });
+      const row = existing
+        ? await this.prisma.attendanceLateConsideration.update({
+            where: { id: existing.id },
+            data: {
+              remark,
+              status,
+              createdByUserId: userId,
+              reviewedByUserId: status === 'approved' ? userId : null,
+              reviewedAt: status === 'approved' ? new Date() : null,
+              reviewNote: null,
+            },
+            include: {
+              employee: {
+                select: { name: true, devicePin: true, department: true },
+              },
+            },
+          })
+        : await this.prisma.attendanceLateConsideration.create({
+            data: {
+              organizationId,
+              employeeId,
+              date,
+              remark,
+              status,
+              createdByUserId: userId,
+              reviewedByUserId: status === 'approved' ? userId : null,
+              reviewedAt: status === 'approved' ? new Date() : null,
+            },
+            include: {
+              employee: {
+                select: { name: true, devicePin: true, department: true },
+              },
+            },
+          });
       return this.mapLateConsideration(row);
     } catch {
       throw new ConflictException('This late day is already considered');
     }
+  }
+
+  private async requireLinkedEmployee(organizationId: string, userId: string) {
+    const me = await this.getEmployeeByUserId(organizationId, userId);
+    if (!me) {
+      throw new NotFoundException(
+        'Your login is not linked to an attendance employee',
+      );
+    }
+    return me;
+  }
+
+  async createMyLateConsideration(
+    organizationId: string,
+    userId: string,
+    payload: { date: string; remark: string },
+  ) {
+    const me = await this.requireLinkedEmployee(organizationId, userId);
+    return this.createLateConsideration(organizationId, userId, {
+      employeeId: me.id,
+      date: payload.date,
+      remark: payload.remark,
+      status: 'pending',
+    });
+  }
+
+  async listMyLateConsiderations(
+    organizationId: string,
+    userId: string,
+    options?: { from?: string; to?: string },
+  ) {
+    const me = await this.requireLinkedEmployee(organizationId, userId);
+    const from = options?.from?.trim();
+    const to = options?.to?.trim();
+    const rows = await this.prisma.attendanceLateConsideration.findMany({
+      where: {
+        organizationId,
+        employeeId: me.id,
+        ...(from && to ? { date: { gte: from, lte: to } } : {}),
+      },
+      include: {
+        employee: {
+          select: { name: true, devicePin: true, department: true },
+        },
+      },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+      take: 60,
+    });
+    return rows.map((row) => this.mapLateConsideration(row));
+  }
+
+  async cancelMyLateConsideration(
+    organizationId: string,
+    userId: string,
+    id: string,
+  ) {
+    const me = await this.requireLinkedEmployee(organizationId, userId);
+    const existing = await this.prisma.attendanceLateConsideration.findFirst({
+      where: { id, organizationId, employeeId: me.id },
+    });
+    if (!existing) throw new NotFoundException('Request not found');
+    if (existing.status !== 'pending') {
+      throw new ConflictException('Only pending requests can be withdrawn');
+    }
+    await this.prisma.attendanceLateConsideration.delete({ where: { id } });
+    return { deleted: true as const, id };
+  }
+
+  async approveLateConsideration(
+    organizationId: string,
+    userId: string,
+    id: string,
+    payload?: { reviewNote?: string | null },
+  ) {
+    const existing = await this.prisma.attendanceLateConsideration.findFirst({
+      where: { id, organizationId },
+    });
+    if (!existing) throw new NotFoundException('Late consideration not found');
+    if (existing.status === 'approved') {
+      throw new ConflictException('Already approved');
+    }
+    const row = await this.prisma.attendanceLateConsideration.update({
+      where: { id },
+      data: {
+        status: 'approved',
+        reviewedByUserId: userId,
+        reviewedAt: new Date(),
+        reviewNote: payload?.reviewNote?.trim() || null,
+      },
+      include: {
+        employee: {
+          select: { name: true, devicePin: true, department: true },
+        },
+      },
+    });
+    return this.mapLateConsideration(row);
+  }
+
+  async rejectLateConsideration(
+    organizationId: string,
+    userId: string,
+    id: string,
+    payload?: { reviewNote?: string | null },
+  ) {
+    const existing = await this.prisma.attendanceLateConsideration.findFirst({
+      where: { id, organizationId },
+    });
+    if (!existing) throw new NotFoundException('Late consideration not found');
+    if (existing.status === 'rejected') {
+      throw new ConflictException('Already rejected');
+    }
+    if (existing.status === 'approved') {
+      throw new ConflictException('Revoke the approval instead of rejecting');
+    }
+    const row = await this.prisma.attendanceLateConsideration.update({
+      where: { id },
+      data: {
+        status: 'rejected',
+        reviewedByUserId: userId,
+        reviewedAt: new Date(),
+        reviewNote: payload?.reviewNote?.trim() || null,
+      },
+      include: {
+        employee: {
+          select: { name: true, devicePin: true, department: true },
+        },
+      },
+    });
+    return this.mapLateConsideration(row);
   }
 
   async revokeLateConsideration(organizationId: string, id: string) {
@@ -2431,6 +2629,307 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     return { deleted: true as const, id };
   }
 
+  private assertYmd(date: string, label = 'date') {
+    const d = date.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+      throw new BadRequestException(`${label} must be YYYY-MM-DD`);
+    }
+    return d;
+  }
+
+  /** Employees in scope who are employed on `date`. */
+  private async employeesForBulkScope(
+    organizationId: string,
+    options: {
+      date: string;
+      department?: string;
+      teamId?: string;
+      employeeIds?: string[];
+    },
+  ) {
+    const date = this.assertYmd(options.date);
+    const department = options.department?.trim() || undefined;
+    const teamId = options.teamId?.trim() || undefined;
+    const employeeIds = options.employeeIds
+      ?.map((id) => id.trim())
+      .filter(Boolean);
+    if (employeeIds && employeeIds.length > 500) {
+      throw new BadRequestException('Max 500 employees per bulk action');
+    }
+    return this.prisma.attendanceEmployee.findMany({
+      where: {
+        organizationId,
+        ...(employeeIds?.length ? { id: { in: employeeIds } } : {}),
+        ...(department ? { department } : {}),
+        AND: [employedDuringRangeWhere(date, date)],
+        ...(teamId
+          ? { user: { is: { teamId } } }
+          : {}),
+      },
+      select: {
+        id: true,
+        name: true,
+        devicePin: true,
+        workStartTime: true,
+        workEndTime: true,
+      },
+      orderBy: { name: 'asc' },
+      take: 2000,
+    });
+  }
+
+  /**
+   * HR bulk: approve late-consider for everyone / dept / team / selected members
+   * on one date (with shared reason). Only late days that are not already approved.
+   */
+  async bulkLateConsider(
+    organizationId: string,
+    userId: string,
+    payload: {
+      date: string;
+      remark: string;
+      department?: string;
+      teamId?: string;
+      employeeIds?: string[];
+    },
+  ) {
+    const date = this.assertYmd(payload.date);
+    const remark = payload.remark.trim();
+    if (remark.length < 3) {
+      throw new BadRequestException('Add a short reason (min 3 characters)');
+    }
+    const todayBd = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
+    if (date > todayBd) {
+      throw new BadRequestException('Cannot consider a future date');
+    }
+
+    const employees = await this.employeesForBulkScope(organizationId, payload);
+    if (!employees.length) {
+      return {
+        date,
+        matched: 0,
+        applied: 0,
+        skipped: 0,
+        skippedReasons: [] as Array<{ employeeId: string; reason: string }>,
+      };
+    }
+
+    const daily = await this.listDaily(organizationId, {
+      from: date,
+      to: date,
+      department: payload.department,
+      teamId: payload.teamId,
+      ...(payload.employeeIds?.length === 1
+        ? { employeeId: payload.employeeIds[0] }
+        : {}),
+    });
+    const rows = Array.isArray(daily) ? daily : daily.items;
+    const byEmp = new Map(rows.map((r) => [r.employeeId, r]));
+    const empSet = new Set(employees.map((e) => e.id));
+
+    let applied = 0;
+    let skipped = 0;
+    const skippedReasons: Array<{ employeeId: string; reason: string }> = [];
+    const now = new Date();
+
+    for (const emp of employees) {
+      if (!empSet.has(emp.id)) continue;
+      const day = byEmp.get(emp.id);
+      if (!day?.isLate) {
+        skipped += 1;
+        skippedReasons.push({
+          employeeId: emp.id,
+          reason: day ? 'Not late that day' : 'No attendance row',
+        });
+        continue;
+      }
+      if (day.lateConsidered) {
+        skipped += 1;
+        skippedReasons.push({
+          employeeId: emp.id,
+          reason: 'Already considered',
+        });
+        continue;
+      }
+      try {
+        // Direct upsert — avoid per-employee listDaily inside createLateConsideration.
+        await this.prisma.attendanceLateConsideration.upsert({
+          where: {
+            organizationId_employeeId_date: {
+              organizationId,
+              employeeId: emp.id,
+              date,
+            },
+          },
+          create: {
+            organizationId,
+            employeeId: emp.id,
+            date,
+            remark,
+            status: 'approved',
+            createdByUserId: userId,
+            reviewedByUserId: userId,
+            reviewedAt: now,
+          },
+          update: {
+            remark,
+            status: 'approved',
+            reviewedByUserId: userId,
+            reviewedAt: now,
+            reviewNote: null,
+          },
+        });
+        applied += 1;
+      } catch (error) {
+        skipped += 1;
+        skippedReasons.push({
+          employeeId: emp.id,
+          reason:
+            error instanceof Error ? error.message : 'Could not consider',
+        });
+      }
+    }
+
+    return {
+      date,
+      matched: employees.length,
+      applied,
+      skipped,
+      skippedReasons: skippedReasons.slice(0, 50),
+    };
+  }
+
+  /**
+   * HR bulk: when devices are offline, mark present via MANUAL check-in/out
+   * for everyone / dept / team / selected members on one date.
+   */
+  async bulkMarkPresent(
+    organizationId: string,
+    userId: string,
+    payload: {
+      date: string;
+      note: string;
+      department?: string;
+      teamId?: string;
+      employeeIds?: string[];
+      checkInTime?: string;
+      checkOutTime?: string;
+    },
+  ) {
+    const date = this.assertYmd(payload.date);
+    const note = payload.note.trim();
+    if (note.length < 3) {
+      throw new BadRequestException('Add a short note (min 3 characters)');
+    }
+    const todayBd = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
+    if (date > todayBd) {
+      throw new BadRequestException('Cannot mark a future date present');
+    }
+
+    const policy = await this.getPolicy(organizationId);
+    const checkInTime = payload.checkInTime?.trim() || policy.workStartTime;
+    const checkOutTime = payload.checkOutTime?.trim() || policy.workEndTime;
+
+    const employees = await this.employeesForBulkScope(organizationId, payload);
+    if (!employees.length) {
+      return {
+        date,
+        matched: 0,
+        applied: 0,
+        skipped: 0,
+        skippedReasons: [] as Array<{ employeeId: string; reason: string }>,
+      };
+    }
+
+    const daily = await this.listDaily(organizationId, {
+      from: date,
+      to: date,
+      department: payload.department,
+      teamId: payload.teamId,
+      ...(payload.employeeIds?.length === 1
+        ? { employeeId: payload.employeeIds[0] }
+        : {}),
+    });
+    const rows = Array.isArray(daily) ? daily : daily.items;
+    const byEmp = new Map(rows.map((r) => [r.employeeId, r]));
+
+    let applied = 0;
+    let skipped = 0;
+    const skippedReasons: Array<{ employeeId: string; reason: string }> = [];
+    const bulkNote = `device-off|${note}`.slice(0, 300);
+
+    for (const emp of employees) {
+      const day = byEmp.get(emp.id);
+      if (day?.status === 'present' && day.checkInAt) {
+        skipped += 1;
+        skippedReasons.push({
+          employeeId: emp.id,
+          reason: 'Already present',
+        });
+        continue;
+      }
+      if (day?.status === 'leave') {
+        skipped += 1;
+        skippedReasons.push({
+          employeeId: emp.id,
+          reason: 'On leave',
+        });
+        continue;
+      }
+      if (day?.status === 'weekend' || day?.status === 'holiday') {
+        skipped += 1;
+        skippedReasons.push({
+          employeeId: emp.id,
+          reason: 'Off day / holiday',
+        });
+        continue;
+      }
+      if (day?.status === 'not_employed') {
+        skipped += 1;
+        skippedReasons.push({
+          employeeId: emp.id,
+          reason: 'Not employed that day',
+        });
+        continue;
+      }
+
+      const inTime = emp.workStartTime?.trim() || checkInTime;
+      const outTime = emp.workEndTime?.trim() || checkOutTime;
+      try {
+        await this.createManualPunchIfAbsent(organizationId, userId, {
+          employeeId: emp.id,
+          date,
+          time: inTime,
+          note: bulkNote,
+        });
+        if (outTime && outTime !== inTime) {
+          await this.createManualPunchIfAbsent(organizationId, userId, {
+            employeeId: emp.id,
+            date,
+            time: outTime,
+            note: bulkNote,
+          });
+        }
+        applied += 1;
+      } catch (error) {
+        skipped += 1;
+        skippedReasons.push({
+          employeeId: emp.id,
+          reason:
+            error instanceof Error ? error.message : 'Could not mark present',
+        });
+      }
+    }
+
+    return {
+      date,
+      matched: employees.length,
+      applied,
+      skipped,
+      skippedReasons: skippedReasons.slice(0, 50),
+    };
+  }
+
   private async loadLateConsiderationMap(
     organizationId: string,
     from: string,
@@ -2440,6 +2939,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     const rows = await this.prisma.attendanceLateConsideration.findMany({
       where: {
         organizationId,
+        status: 'approved',
         date: { gte: from, lte: to },
         ...(employeeIds?.length ? { employeeId: { in: employeeIds } } : {}),
       },

@@ -166,14 +166,44 @@ function formatMinutes(mins: number) {
   return m ? `${h}h ${m}m` : `${h}h`;
 }
 
+/** Tick next to date / status when HR approved late consider (hover = reason). */
+function LateConsiderTick({
+  row,
+  className,
+}: {
+  row: AttendanceDailyRow;
+  className?: string;
+}) {
+  if (!row.isLate || !row.lateConsidered) return null;
+  const reason =
+    row.lateConsiderationRemark?.trim() ||
+    'Late considered — no salary cut for this day';
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center text-emerald-600 dark:text-emerald-400',
+        className,
+      )}
+      title={reason}
+      aria-label={reason}
+    >
+      <CheckCircle2 className="size-3.5 shrink-0" />
+    </span>
+  );
+}
+
 function statusBadge(row: AttendanceDailyRow) {
   if (row.status === 'present' && row.isLate && row.lateConsidered) {
+    const reason =
+      row.lateConsiderationRemark?.trim() ||
+      'Late considered — no salary cut for this day';
     return (
       <Badge
         variant="secondary"
-        className="bg-sky-500/15 text-[10px] text-sky-800 dark:text-sky-300"
-        title={row.lateConsiderationRemark ?? 'Late considered — no salary cut'}
+        className="gap-1 bg-emerald-500/15 text-[10px] text-emerald-800 dark:text-emerald-300"
+        title={reason}
       >
+        <CheckCircle2 className="size-3" />
         Late · considered
       </Badge>
     );
@@ -897,13 +927,14 @@ export function AttendanceDailyTable(
             dayLabel = '';
           }
           return (
-            <span className="whitespace-nowrap font-medium">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-medium">
               {ymd}
               {dayLabel ? (
-                <span className="ml-1.5 font-normal text-muted-foreground">
+                <span className="font-normal text-muted-foreground">
                   {dayLabel}
                 </span>
               ) : null}
+              <LateConsiderTick row={row.original} />
             </span>
           );
         },
@@ -958,25 +989,27 @@ export function AttendanceDailyTable(
             <div>
               <span
                 className={cn(
+                  'inline-flex items-center gap-1',
                   r.isLate && !r.lateConsidered && 'text-amber-600',
                 )}
               >
                 {formatClock(r.checkInAt)}
-                {r.isLate && r.lateConsidered ? (
-                  <span className="ml-1 text-[10px] font-medium text-sky-700 dark:text-sky-300">
-                    (Considered)
-                  </span>
-                ) : null}
+                <LateConsiderTick row={r} />
               </span>
               {r.isLate ? (
                 <div
                   className={cn(
                     'text-[10px]',
                     r.lateConsidered
-                      ? 'text-sky-700 dark:text-sky-300'
+                      ? 'text-emerald-700 dark:text-emerald-300'
                       : 'text-amber-600',
                   )}
-                  title={r.lateConsiderationRemark ?? undefined}
+                  title={
+                    r.lateConsidered
+                      ? r.lateConsiderationRemark?.trim() ||
+                        'Late considered — no salary cut'
+                      : undefined
+                  }
                 >
                   {formatMinutes(r.lateMinutes)} late
                   {r.lateConsidered ? ' · no salary cut' : ''}
@@ -1016,15 +1049,21 @@ export function AttendanceDailyTable(
         cell: ({ row }) =>
           row.original.isLate ? (
             <span
-              title={row.original.lateConsiderationRemark ?? undefined}
-              className={
+              title={
                 row.original.lateConsidered
-                  ? 'text-sky-700 dark:text-sky-300'
+                  ? row.original.lateConsiderationRemark?.trim() ||
+                    'Late considered — no salary cut'
                   : undefined
               }
+              className={cn(
+                'inline-flex items-center gap-1',
+                row.original.lateConsidered
+                  ? 'text-emerald-700 dark:text-emerald-300'
+                  : undefined,
+              )}
             >
               {formatMinutes(row.original.lateMinutes)}
-              {row.original.lateConsidered ? ' · considered' : ''}
+              <LateConsiderTick row={row.original} />
             </span>
           ) : (
             <DataTableEmptyValue />
@@ -1373,16 +1412,9 @@ export function AttendanceTodayBoard(
         cell: ({ row }) => {
           const r = row.original;
           return (
-            <span>
+            <span className="inline-flex items-center gap-1">
               {formatClock(r.checkInAt)}
-              {r.isLate && r.lateConsidered ? (
-                <span
-                  className="ml-1 text-[10px] font-medium text-sky-700 dark:text-sky-300"
-                  title={r.lateConsiderationRemark ?? undefined}
-                >
-                  (Considered)
-                </span>
-              ) : null}
+              <LateConsiderTick row={r} />
             </span>
           );
         },
@@ -1406,15 +1438,21 @@ export function AttendanceTodayBoard(
         cell: ({ row }) =>
           row.original.isLate ? (
             <span
-              title={row.original.lateConsiderationRemark ?? undefined}
-              className={
+              title={
                 row.original.lateConsidered
-                  ? 'text-sky-700 dark:text-sky-300'
+                  ? row.original.lateConsiderationRemark?.trim() ||
+                    'Late considered — no salary cut'
                   : undefined
               }
+              className={cn(
+                'inline-flex items-center gap-1',
+                row.original.lateConsidered
+                  ? 'text-emerald-700 dark:text-emerald-300'
+                  : undefined,
+              )}
             >
               {formatMinutes(row.original.lateMinutes)}
-              {row.original.lateConsidered ? ' · considered' : ''}
+              <LateConsiderTick row={row.original} />
             </span>
           ) : (
             <DataTableEmptyValue />
@@ -1904,8 +1942,9 @@ export function AttendanceMyTodayCard({
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+            <p className="inline-flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
               Today · {today}
+              {row ? <LateConsiderTick row={row} /> : null}
             </p>
             {employeeName ? (
               <p className="mt-1 text-base font-semibold tracking-tight">

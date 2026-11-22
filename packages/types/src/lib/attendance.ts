@@ -475,6 +475,15 @@ export type AttendanceCorrectionQueue = z.infer<
   typeof attendanceCorrectionQueueSchema
 >;
 
+export const attendanceLateConsiderationStatusSchema = z.enum([
+  'pending',
+  'approved',
+  'rejected',
+]);
+export type AttendanceLateConsiderationStatus = z.infer<
+  typeof attendanceLateConsiderationStatusSchema
+>;
+
 export const attendanceLateConsiderationSchema = z.object({
   id: z.string(),
   employeeId: z.string(),
@@ -483,30 +492,132 @@ export const attendanceLateConsiderationSchema = z.object({
   department: z.string().nullable().optional(),
   date: z.string(),
   remark: z.string(),
+  status: attendanceLateConsiderationStatusSchema,
   createdByUserId: z.string(),
+  reviewedByUserId: z.string().nullable().optional(),
+  reviewedAt: z.string().nullable().optional(),
+  reviewNote: z.string().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  /** Check-in label when joined from daily (HR queue). */
+  checkInAt: z.string().nullable().optional(),
+  lateMinutes: z.number().nullable().optional(),
 });
 export type AttendanceLateConsideration = z.infer<
   typeof attendanceLateConsiderationSchema
 >;
 
+export const attendanceLateConsiderationListResultSchema = z.object({
+  items: z.array(attendanceLateConsiderationSchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+});
+export type AttendanceLateConsiderationListResult = z.infer<
+  typeof attendanceLateConsiderationListResultSchema
+>;
+
+/** Employee self-service apply (own late day). */
+export const createMyLateConsiderationPayloadSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
+  remark: z.string().trim().min(3).max(500),
+});
+export type CreateMyLateConsiderationPayload = z.infer<
+  typeof createMyLateConsiderationPayloadSchema
+>;
+
+/** HR may still create an approved waiver directly (rare / admin). */
 export const createAttendanceLateConsiderationPayloadSchema = z.object({
   employeeId: z.string().min(1),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
   remark: z.string().trim().min(3).max(500),
+  /** Default approved for HR create; employees use my endpoint (pending). */
+  status: attendanceLateConsiderationStatusSchema.optional(),
 });
 export type CreateAttendanceLateConsiderationPayload = z.infer<
   typeof createAttendanceLateConsiderationPayloadSchema
+>;
+
+export const reviewAttendanceLateConsiderationPayloadSchema = z.object({
+  reviewNote: z.string().trim().max(500).nullable().optional(),
+});
+export type ReviewAttendanceLateConsiderationPayload = z.infer<
+  typeof reviewAttendanceLateConsiderationPayloadSchema
 >;
 
 export const listAttendanceLateConsiderationsQuerySchema = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
   employeeId: z.string().min(1).optional(),
+  status: attendanceLateConsiderationStatusSchema.optional(),
+  page: z.coerce.number().int().positive().optional(),
+  pageSize: z.coerce.number().int().positive().max(100).optional(),
 });
 export type ListAttendanceLateConsiderationsQuery = z.infer<
   typeof listAttendanceLateConsiderationsQuerySchema
+>;
+
+/** Shared HR scope: everyone, one department, one CRM team, or selected employees. */
+export const attendanceBulkScopeSchema = z
+  .object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
+    department: z.string().trim().min(1).max(120).optional(),
+    teamId: z.string().min(1).optional(),
+    employeeIds: z.array(z.string().min(1)).max(500).optional(),
+  })
+  .superRefine((v, ctx) => {
+    const scopes = [
+      Boolean(v.department),
+      Boolean(v.teamId),
+      Boolean(v.employeeIds?.length),
+    ].filter(Boolean).length;
+    if (scopes > 1) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Pick only one of: department, team, or specific employees',
+        path: ['department'],
+      });
+    }
+  });
+
+export const bulkLateConsiderPayloadSchema = attendanceBulkScopeSchema.and(
+  z.object({
+    remark: z.string().trim().min(3).max(500),
+  }),
+);
+export type BulkLateConsiderPayload = z.infer<
+  typeof bulkLateConsiderPayloadSchema
+>;
+
+export const bulkMarkPresentPayloadSchema = attendanceBulkScopeSchema.and(
+  z.object({
+    note: z.string().trim().min(3).max(300),
+    /** Defaults to policy work start / end when omitted. */
+    checkInTime: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'time must be HH:mm')
+      .optional(),
+    checkOutTime: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'time must be HH:mm')
+      .optional(),
+  }),
+);
+export type BulkMarkPresentPayload = z.infer<
+  typeof bulkMarkPresentPayloadSchema
+>;
+
+export const attendanceBulkActionResultSchema = z.object({
+  date: z.string(),
+  matched: z.number().int().nonnegative(),
+  applied: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
+  skippedReasons: z
+    .array(z.object({ employeeId: z.string(), reason: z.string() }))
+    .optional(),
+});
+export type AttendanceBulkActionResult = z.infer<
+  typeof attendanceBulkActionResultSchema
 >;
 
 export const createAttendanceCorrectionRequestPayloadSchema = z

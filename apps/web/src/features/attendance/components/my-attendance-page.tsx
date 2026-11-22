@@ -6,6 +6,7 @@ import type {
   AttendanceCorrectionRequest,
   AttendanceDailyRow,
   AttendanceEmployee,
+  AttendanceLateConsideration,
   AttendancePeriodSummary,
 } from '@laam/types';
 import { RefreshCw } from 'lucide-react';
@@ -20,6 +21,7 @@ import {
   CorrectionRequestDialog,
   MyCorrectionRequestsCard,
 } from '@/features/attendance/components/attendance-correction-ui';
+import { MyLateConsiderCard } from '@/features/attendance/components/my-late-consider-ui';
 import {
   AttendanceDailyTable,
   AttendanceMonthPicker,
@@ -51,6 +53,9 @@ export function MyAttendancePage() {
   const [corrections, setCorrections] = React.useState<
     AttendanceCorrectionRequest[]
   >([]);
+  const [lateConsiders, setLateConsiders] = React.useState<
+    AttendanceLateConsideration[]
+  >([]);
   const [loading, setLoading] = React.useState(true);
   const [requestOpen, setRequestOpen] = React.useState(false);
   const [editingCorrection, setEditingCorrection] =
@@ -58,24 +63,27 @@ export function MyAttendancePage() {
   const [correctionBusyId, setCorrectionBusyId] = React.useState<string | null>(
     null,
   );
+  const [lateBusyId, setLateBusyId] = React.useState<string | null>(null);
 
   const refresh = React.useCallback(async () => {
     setLoading(true);
     const { from, to } = monthRange(yearMonth);
     const today = todayInTimeZone(ATTENDANCE_TIMEZONE);
     try {
-      const [meRes, sum, daily, todayDaily, reqs] = await Promise.all([
+      const [meRes, sum, daily, todayDaily, reqs, lateReqs] = await Promise.all([
         attendanceApi.myProfile(),
         attendanceApi.mySummary(from, to),
         attendanceApi.myDaily(from, to),
         attendanceApi.myDaily(today, today),
         attendanceApi.myCorrectionRequests(),
+        attendanceApi.myLateConsiderations({ from, to }),
       ]);
       setProfile(meRes.employee);
       setSummary(sum);
       setRows(daily);
       setTodayRow(todayDaily[0] ?? null);
       setCorrections(reqs);
+      setLateConsiders(lateReqs);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to load');
     } finally {
@@ -179,6 +187,20 @@ export function MyAttendancePage() {
                   );
                 } finally {
                   setCorrectionBusyId(null);
+                }
+              }}
+            />
+
+            <MyLateConsiderCard
+              requests={lateConsiders}
+              lateDays={rows}
+              busyId={lateBusyId}
+              onChanged={async () => {
+                setLateBusyId('refresh');
+                try {
+                  await refresh();
+                } finally {
+                  setLateBusyId(null);
                 }
               }}
             />

@@ -41,6 +41,7 @@ import {
   deleteManualPunchSafe,
   HrManualPunchesCard,
 } from '@/features/attendance/components/hr-manual-punches-card';
+import { HrBulkAttendanceDialog } from '@/features/attendance/components/hr-bulk-attendance-dialog';
 import { ManualAttendancePunchDialog } from '@/features/attendance/components/manual-attendance-punch-dialog';
 import { useAuth } from '@/features/auth/hooks/use-auth';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
@@ -150,6 +151,7 @@ export function HrAttendancePage() {
     searchParams.get('log') === 'month' ? 'month' : 'today',
   );
   const [manualOpen, setManualOpen] = React.useState(false);
+  const [bulkPresentOpen, setBulkPresentOpen] = React.useState(false);
   const [editingPunch, setEditingPunch] = React.useState<AttendancePunch | null>(
     null,
   );
@@ -609,16 +611,26 @@ export function HrAttendancePage() {
             Refresh
           </Button>
           {canCorrect ? (
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => {
-                setEditingPunch(null);
-                setManualOpen(true);
-              }}
-            >
-              Add punch
-            </Button>
+            <>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  setEditingPunch(null);
+                  setManualOpen(true);
+                }}
+              >
+                Add punch
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setBulkPresentOpen(true)}
+              >
+                Mark present (device off)
+              </Button>
+            </>
           ) : null}
           <Can permission={['attendance.manage', 'settings.manage']}>
             <Button type="button" size="sm" variant="outline" asChild>
@@ -816,6 +828,12 @@ export function HrAttendancePage() {
         }}
         editingPunch={editingPunch}
         onSaved={refresh}
+      />
+      <HrBulkAttendanceDialog
+        open={bulkPresentOpen}
+        onOpenChange={setBulkPresentOpen}
+        mode="mark-present"
+        onDone={refresh}
       />
     </PageShell>
   );

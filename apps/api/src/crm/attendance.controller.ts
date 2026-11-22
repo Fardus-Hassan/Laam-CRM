@@ -19,8 +19,12 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   completeEmployeePromotionPayloadSchema,
   createAttendanceCorrectionRequestPayloadSchema,
+  bulkLateConsiderPayloadSchema,
+  bulkMarkPresentPayloadSchema,
   createAttendanceLateConsiderationPayloadSchema,
+  createMyLateConsiderationPayloadSchema,
   listAttendanceLateConsiderationsQuerySchema,
+  reviewAttendanceLateConsiderationPayloadSchema,
   updateAttendanceCorrectionRequestPayloadSchema,
   createAttendanceDevicePayloadSchema,
   createAttendanceEmployeePayloadSchema,
@@ -490,23 +494,78 @@ export class AttendanceController {
     );
   }
 
+  @Get('me/late-considerations')
+  @RequirePermissions('attendance.self')
+  @ApiOperation({ summary: 'List my late-consider requests' })
+  listMyLateConsiderations(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.attendance.listMyLateConsiderations(
+      user.organizationId!,
+      user.userId,
+      { from, to },
+    );
+  }
+
+  @Post('me/late-considerations')
+  @RequirePermissions('attendance.self')
+  @ApiOperation({
+    summary: 'Apply to have a late day considered (no salary cut if approved)',
+  })
+  createMyLateConsideration(
+    @CurrentUser() user: AuthUserPayload,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const payload = parseBody(createMyLateConsiderationPayloadSchema, body);
+    return this.attendance.createMyLateConsideration(
+      user.organizationId!,
+      user.userId,
+      payload,
+    );
+  }
+
+  @Post('me/late-considerations/:id/cancel')
+  @RequirePermissions('attendance.self')
+  @ApiOperation({ summary: 'Withdraw a pending late-consider request' })
+  cancelMyLateConsideration(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.attendance.cancelMyLateConsideration(
+      user.organizationId!,
+      user.userId,
+      id,
+    );
+  }
+
   @Get('late-considerations')
   @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
   @ApiOperation({
     summary:
-      'List late considerations (salary cut waived; real check-in kept)',
+      'List late-consider requests (paginated). Pending = employee applications.',
   })
   listLateConsiderations(
     @CurrentUser() user: AuthUserPayload,
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('employeeId') employeeId?: string,
+    @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
   ) {
     this.attendance.requireOrg(user.organizationId);
     const query = listAttendanceLateConsiderationsQuerySchema.parse({
       from,
       to,
       employeeId: employeeId || undefined,
+      status: status || undefined,
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
     });
     return this.attendance.listLateConsiderations(user.organizationId!, query);
   }
@@ -514,7 +573,8 @@ export class AttendanceController {
   @Post('late-considerations')
   @RequirePermissions('attendance.manage', 'settings.manage')
   @ApiOperation({
-    summary: 'Consider a late day — no salary cut, check-in time unchanged',
+    summary:
+      'HR create approved late consider (or pending). Prefer employee apply + approve.',
   })
   createLateConsideration(
     @CurrentUser() user: AuthUserPayload,
@@ -528,13 +588,93 @@ export class AttendanceController {
     return this.attendance.createLateConsideration(
       user.organizationId!,
       user.userId,
+      { ...payload, status: payload.status ?? 'approved' },
+    );
+  }
+
+  @Post('late-considerations/bulk')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  @ApiOperation({
+    summary:
+      'Bulk approve late consider for a date (all / department / team / employees) with one reason',
+  })
+  bulkLateConsider(
+    @CurrentUser() user: AuthUserPayload,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const payload = parseBody(bulkLateConsiderPayloadSchema, body);
+    return this.attendance.bulkLateConsider(
+      user.organizationId!,
+      user.userId,
+      payload,
+    );
+  }
+
+  @Post('punches/bulk-present')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  @ApiOperation({
+    summary:
+      'Bulk mark present with MANUAL punches (e.g. device offline) for all / dept / team / employees',
+  })
+  bulkMarkPresent(
+    @CurrentUser() user: AuthUserPayload,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const payload = parseBody(bulkMarkPresentPayloadSchema, body);
+    return this.attendance.bulkMarkPresent(
+      user.organizationId!,
+      user.userId,
+      payload,
+    );
+  }
+
+  @Post('late-considerations/:id/approve')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  @ApiOperation({ summary: 'Approve employee late-consider request' })
+  approveLateConsideration(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const payload = parseBody(
+      reviewAttendanceLateConsiderationPayloadSchema,
+      body ?? {},
+    );
+    return this.attendance.approveLateConsideration(
+      user.organizationId!,
+      user.userId,
+      id,
+      payload,
+    );
+  }
+
+  @Post('late-considerations/:id/reject')
+  @RequirePermissions('attendance.manage', 'settings.manage')
+  @ApiOperation({ summary: 'Reject employee late-consider request' })
+  rejectLateConsideration(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const payload = parseBody(
+      reviewAttendanceLateConsiderationPayloadSchema,
+      body ?? {},
+    );
+    return this.attendance.rejectLateConsideration(
+      user.organizationId!,
+      user.userId,
+      id,
       payload,
     );
   }
 
   @Delete('late-considerations/:id')
   @RequirePermissions('attendance.manage', 'settings.manage')
-  @ApiOperation({ summary: 'Revoke a late consideration' })
+  @ApiOperation({ summary: 'Revoke / delete a late consideration' })
   revokeLateConsideration(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
