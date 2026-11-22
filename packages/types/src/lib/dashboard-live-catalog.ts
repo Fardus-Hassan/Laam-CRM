@@ -271,7 +271,8 @@ export const LIVE_DASHBOARD_WIDGETS = [
     description: 'Present, late, absent, early leave',
     kind: 'card' as const,
     defaultW: 7,
-    templates: ['executive', 'team_leader', 'sales_head'] as const,
+    // `default` = custom roles (e.g. HR Dept.) that have no special template.
+    templates: ['executive', 'team_leader', 'sales_head', 'default'] as const,
     permissionKey: 'hr' as const,
   },
   {
@@ -281,7 +282,7 @@ export const LIVE_DASHBOARD_WIDGETS = [
       'Present, absent, late consider, leave, and pending requests by date',
     kind: 'card' as const,
     defaultW: 12,
-    templates: ['executive', 'team_leader', 'sales_head'] as const,
+    templates: ['executive', 'team_leader', 'sales_head', 'default'] as const,
     permissionKey: 'hr' as const,
   },
   {
@@ -290,7 +291,7 @@ export const LIVE_DASHBOARD_WIDGETS = [
     description: 'Daily present / leave / late ratios over the selected period',
     kind: 'chart' as const,
     defaultW: 7,
-    templates: ['executive', 'team_leader', 'sales_head'] as const,
+    templates: ['executive', 'team_leader', 'sales_head', 'default'] as const,
     permissionKey: 'hr' as const,
   },
   {
@@ -299,7 +300,7 @@ export const LIVE_DASHBOARD_WIDGETS = [
     description: 'Who applied for leave, late consider, or correction',
     kind: 'chart' as const,
     defaultW: 5,
-    templates: ['executive', 'team_leader', 'sales_head'] as const,
+    templates: ['executive', 'team_leader', 'sales_head', 'default'] as const,
     permissionKey: 'hr' as const,
   },
   {
@@ -308,7 +309,7 @@ export const LIVE_DASHBOARD_WIDGETS = [
     description: 'Pending manager and HR reviews',
     kind: 'list' as const,
     defaultW: 5,
-    templates: ['executive', 'team_leader', 'sales_head'] as const,
+    templates: ['executive', 'team_leader', 'sales_head', 'default'] as const,
     permissionKey: 'leave' as const,
   },
   {
@@ -317,7 +318,7 @@ export const LIVE_DASHBOARD_WIDGETS = [
     description: 'Pending punch fix requests',
     kind: 'list' as const,
     defaultW: 7,
-    templates: ['executive', 'team_leader', 'sales_head'] as const,
+    templates: ['executive', 'team_leader', 'sales_head', 'default'] as const,
     permissionKey: 'hr' as const,
   },
   {
@@ -326,7 +327,7 @@ export const LIVE_DASHBOARD_WIDGETS = [
     description: 'On duty vs attendance mismatches',
     kind: 'list' as const,
     defaultW: 5,
-    templates: ['executive', 'team_leader', 'sales_head'] as const,
+    templates: ['executive', 'team_leader', 'sales_head', 'default'] as const,
     permissionKey: 'hr' as const,
   },
   {
@@ -335,7 +336,7 @@ export const LIVE_DASHBOARD_WIDGETS = [
     description: 'Approved leave on the floor today',
     kind: 'list' as const,
     defaultW: 7,
-    templates: ['executive', 'team_leader', 'sales_head'] as const,
+    templates: ['executive', 'team_leader', 'sales_head', 'default'] as const,
     permissionKey: 'leave' as const,
   },
   {
@@ -344,7 +345,7 @@ export const LIVE_DASHBOARD_WIDGETS = [
     description: 'Pending self-service profile changes',
     kind: 'list' as const,
     defaultW: 5,
-    templates: ['executive', 'team_leader', 'sales_head'] as const,
+    templates: ['executive', 'team_leader', 'sales_head', 'default'] as const,
     permissionKey: 'hr' as const,
   },
   {
@@ -353,7 +354,7 @@ export const LIVE_DASHBOARD_WIDGETS = [
     description: 'Probation and promotion reviews due soon',
     kind: 'list' as const,
     defaultW: 7,
-    templates: ['executive', 'team_leader', 'sales_head'] as const,
+    templates: ['executive', 'team_leader', 'sales_head', 'default'] as const,
     permissionKey: 'hr' as const,
   },
   {
@@ -362,7 +363,7 @@ export const LIVE_DASHBOARD_WIDGETS = [
     description: 'This month generate / approve status',
     kind: 'card' as const,
     defaultW: 5,
-    templates: ['executive', 'team_leader', 'sales_head'] as const,
+    templates: ['executive', 'team_leader', 'sales_head', 'default'] as const,
     permissionKey: 'payroll' as const,
   },
   {
@@ -371,7 +372,7 @@ export const LIVE_DASHBOARD_WIDGETS = [
     description: 'Draft staff product buys waiting approve',
     kind: 'list' as const,
     defaultW: 7,
-    templates: ['executive', 'team_leader', 'sales_head'] as const,
+    templates: ['executive', 'team_leader', 'sales_head', 'default'] as const,
     permissionKey: 'payroll' as const,
   },
 ] as const;
