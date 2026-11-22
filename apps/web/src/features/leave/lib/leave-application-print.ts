@@ -1,7 +1,5 @@
 import type { LeaveBalance, LeaveRequest } from '@laam/types';
 
-import { paidLeaveDays } from './leave-charge';
-
 export type LeavePrintOrg = {
   brandName: string;
   logoUrl?: string | null;
@@ -185,9 +183,9 @@ export function buildLeaveApplicationHtml(
       </header>
 
       <div class="bar">
-        <div><span class="muted">Application date</span><strong>${escapeHtml(formatAppliedOn(request.createdAt))}</strong></div>
-        <div><span class="muted">Request ID</span><strong class="mono">${escapeHtml(request.id.slice(-10).toUpperCase())}</strong></div>
-        <div><span class="muted">Working days</span><strong>${request.days}${request.dayPart && request.dayPart !== 'full' ? ` · ${escapeHtml(dayPart)}` : ''}</strong></div>
+        <div class="bar-item"><span class="muted">Application date</span><strong>${escapeHtml(formatAppliedOn(request.createdAt))}</strong></div>
+        <div class="bar-item"><span class="muted">Request ID</span><strong class="mono">${escapeHtml(request.id.slice(-10).toUpperCase())}</strong></div>
+        <div class="bar-item"><span class="muted">Working days</span><strong>${request.days}${request.dayPart && request.dayPart !== 'full' ? ` · ${escapeHtml(dayPart)}` : ''}</strong></div>
       </div>
 
       <div class="body">
@@ -236,33 +234,23 @@ export function buildLeaveApplicationHtml(
             ${field('Recommendation', escapeHtml(recommendation))}
             ${field('Manager note', dashClamped(request.reviewNote, 180), true)}
           </div>
-          <p class="hint" style="margin:8px 0 4px;font-size:10px;color:#555">
-            Leave charge breakdown / ছুটির হিসাব (only Paid days reduce leave balance)
-          </p>
-          <table>
-            <thead>
-              <tr>
-                <th>Leave type</th>
-                <th class="num">Total days</th>
-                <th class="num">Paid (balance)</th>
-                <th class="num">Without pay (LWP)</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>${escapeHtml(request.leaveTypeName)}</td>
-                <td class="num">${escapeHtml(String(request.days ?? 0))}</td>
-                <td class="num">${escapeHtml(
-                  String(paidLeaveDays(request.days, request.withoutPayDays)),
-                )}</td>
-                <td class="num">${
-                  request.withoutPayDays != null && request.withoutPayDays > 0
-                    ? escapeHtml(String(request.withoutPayDays))
-                    : '0'
-                }</td>
-              </tr>
-            </tbody>
-          </table>
+          ${
+            request.withoutPayDays != null && request.withoutPayDays > 0
+              ? `<div class="lwp-box">
+            <div class="lwp-row">
+              <span class="lwp-label">LWP / Without pay</span>
+              <strong>${escapeHtml(String(request.withoutPayDays))} day${
+                  request.withoutPayDays === 1 ? '' : 's'
+                }</strong>
+            </div>
+            <div class="lwp-row">
+              <span class="lwp-label">Est. salary cut</span>
+              <strong>Finalized in payroll (daily rate × LWP)</strong>
+            </div>
+            <p class="lwp-hint">Paid leave balance is not reduced for LWP days.</p>
+          </div>`
+              : ''
+          }
         </section>
 
         <section class="section">
@@ -374,20 +362,61 @@ export function buildLeaveApplicationHtml(
       text-transform: uppercase; letter-spacing: 0.04em;
     }
     .bar {
-      display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+      display: flex;
+      flex-direction: row;
+      flex-wrap: nowrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px 18px;
       background: #f4f8f5; border: 1px solid #d9e7dd; border-radius: 8px;
-      padding: 9px 12px; margin-top: 10px; flex: 0 0 auto;
+      padding: 8px 12px; margin-top: 10px; flex: 0 0 auto;
+    }
+    .bar-item {
+      display: flex;
+      flex-direction: row;
+      flex-wrap: nowrap;
+      align-items: baseline;
+      gap: 6px;
+      min-width: 0;
+      flex: 1 1 0;
     }
     .bar .muted {
-      display: block;
+      display: inline;
       font-size: 9px;
       text-transform: uppercase;
       letter-spacing: 0.03em;
-      color: #111;
+      color: #555;
       font-weight: 700;
-      margin-bottom: 3px;
+      white-space: nowrap;
     }
-    .bar strong { font-size: 12px; font-weight: 700; color: #111; }
+    .bar strong {
+      font-size: 12px;
+      font-weight: 700;
+      color: #111;
+      white-space: nowrap;
+    }
+    .lwp-box {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border: 1px solid #f0d9a8;
+      background: #fffbeb;
+      border-radius: 8px;
+    }
+    .lwp-row {
+      display: flex;
+      flex-direction: row;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 11px;
+    }
+    .lwp-row + .lwp-row { margin-top: 4px; }
+    .lwp-label { color: #92400e; font-weight: 700; }
+    .lwp-hint {
+      margin: 6px 0 0;
+      font-size: 9.5px;
+      color: #78716c;
+    }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.03em; }
     .body {
       flex: 1 1 auto;
