@@ -31,6 +31,31 @@ function rate(part: number, whole: number) {
   return Math.round((part / whole) * 1000) / 10;
 }
 
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** Date on first line, short weekday under it (e.g. "22 Nov\\nSat"). */
+function axisLabel(ymd: string, fallback: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return fallback;
+  const [, month, day] = ymd.split('-');
+  const weekday =
+    WEEKDAYS[new Date(`${ymd}T12:00:00+06:00`).getDay()] ?? '';
+  return `${Number(day)} ${MONTHS[Number(month) - 1] ?? month}\n${weekday}`;
+}
+
 export function HrAttendanceTrendChart() {
   const router = useRouter();
   const preview = useIsDashboardPreview();
@@ -141,7 +166,7 @@ export function HrAttendanceTrendChart() {
           </div>
           <DualAxisComboChart
             data={chart.points.map((point) => ({
-              label: point.label,
+              label: axisLabel(point.date, point.label),
               bar: point.present,
               bar2: point.leave,
               line: point.late,
@@ -155,7 +180,9 @@ export function HrAttendanceTrendChart() {
             heightClassName="h-[200px] w-full sm:h-[220px]"
             xAxisInterval={chart.points.length > 20 ? 'preserveStartEnd' : 0}
             onPointClick={(point) => {
-              const match = chart.points.find((row) => row.label === point.label);
+              const match = chart.points.find(
+                (row) => axisLabel(row.date, row.label) === point.label,
+              );
               if (match) openDay(match.date);
             }}
           />

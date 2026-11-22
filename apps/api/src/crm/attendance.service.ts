@@ -120,9 +120,13 @@ function shortAttendanceDayLabel(ymd: string): string {
     'Nov',
     'Dec',
   ];
+  const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const day = Number(match[3]);
   const month = months[Number(match[2]) - 1] ?? match[2];
-  return `${day} ${month}`;
+  // Noon Asia/Dhaka so weekday matches the org calendar day.
+  const weekday =
+    weekdays[new Date(`${ymd}T12:00:00+06:00`).getDay()] ?? '';
+  return `${day} ${month}\n${weekday}`;
 }
 
 /** Natural order by Employee ID ("EMP-2" before "EMP-10"); rows without an ID go last. */

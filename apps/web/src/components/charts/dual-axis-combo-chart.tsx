@@ -57,6 +57,9 @@ export function DualAxisComboChart({
   const tickInterval =
     xAxisInterval ??
     (isMobile || data.length > 16 ? 'preserveStartEnd' : 0);
+  const multilineLabels = data.some((point) =>
+    String(point.label).includes('\n'),
+  );
 
   return (
     <div className={cn('w-full min-w-0', className)}>
@@ -68,7 +71,7 @@ export function DualAxisComboChart({
               top: 8,
               right: isMobile ? 4 : 12,
               left: isMobile ? -8 : 0,
-              bottom: 0,
+              bottom: multilineLabels ? (isMobile ? 18 : 22) : 0,
             }}
             className={onPointClick ? 'cursor-pointer' : undefined}
             onClick={(state) => {
@@ -83,11 +86,37 @@ export function DualAxisComboChart({
             <CartesianGrid strokeDasharray="3 3" stroke={theme.grid} vertical={false} />
             <XAxis
               dataKey="label"
-              tick={{ fontSize: tickSize, fill: theme.tick }}
+              tick={
+                multilineLabels
+                  ? (props) => {
+                      const { x, y, payload } = props;
+                      const lines = String(payload?.value ?? '').split('\n');
+                      return (
+                        <g transform={`translate(${x},${y})`}>
+                          {lines.map((line, index) => (
+                            <text
+                              key={`${line}-${index}`}
+                              x={0}
+                              y={0}
+                              dy={12 + index * (tickSize + 2)}
+                              textAnchor="middle"
+                              fill={theme.tick}
+                              fontSize={index === 0 ? tickSize : tickSize - 1}
+                              opacity={index === 0 ? 1 : 0.75}
+                            >
+                              {line}
+                            </text>
+                          ))}
+                        </g>
+                      );
+                    }
+                  : { fontSize: tickSize, fill: theme.tick }
+              }
               axisLine={false}
               tickLine={false}
               interval={tickInterval}
               minTickGap={8}
+              height={multilineLabels ? 36 : undefined}
             />
             <YAxis
               yAxisId="left"

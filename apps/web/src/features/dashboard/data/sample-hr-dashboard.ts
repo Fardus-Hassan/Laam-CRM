@@ -47,9 +47,13 @@ function eachYmd(from: string, to: string): string[] {
   return out;
 }
 
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
 function dayLabel(ymd: string): string {
   const [, month, day] = ymd.split('-');
-  return `${Number(day)} ${MONTHS[Number(month) - 1] ?? month}`;
+  const weekday =
+    WEEKDAYS[new Date(`${ymd}T12:00:00+06:00`).getDay()] ?? '';
+  return `${Number(day)} ${MONTHS[Number(month) - 1] ?? month}\n${weekday}`;
 }
 
 /** One point per calendar day in the range (matches live API). */
