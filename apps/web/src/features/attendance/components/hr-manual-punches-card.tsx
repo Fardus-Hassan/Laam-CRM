@@ -22,9 +22,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
-  currentYearMonth,
   formatAttendanceDateTime,
-  monthRange,
+  recentDateRange,
 } from '@/features/attendance/components/attendance-shared';
 import { EmployeeNameLink } from '@/features/employees/components/employee-name-link';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
@@ -175,17 +174,19 @@ export function HrManualPunchesCard({
   /** Bump after add/edit/undo so self-fetch refreshes. */
   refreshKey?: number | string;
 }) {
-  const defaults = React.useMemo(() => monthRange(currentYearMonth()), []);
+  const defaults = React.useMemo(() => recentDateRange(14), []);
   const [from, setFrom] = React.useState(defaults.from);
   const [to, setTo] = React.useState(defaults.to);
   const [fetched, setFetched] = React.useState<AttendancePunch[]>([]);
   const [loading, setLoading] = React.useState(selfFetch);
+  const [hitLimit, setHitLimit] = React.useState(false);
   const [hiddenColumns, setHiddenColumns] = usePersistedHiddenColumns(
     'hr.manualPunches.hiddenColumns',
     ['device'],
   );
 
   const dateRange = React.useMemo(() => rangeFromISO(from, to), [from, to]);
+  const MANUAL_PUNCH_LIMIT = 500;
 
   function applyRange(next: DateRange | undefined) {
     const iso = toISODateRange(next);
@@ -204,9 +205,17 @@ export function HrManualPunchesCard({
           manualOnly: true,
           from,
           to,
-          limit: 2000,
+          limit: MANUAL_PUNCH_LIMIT,
         });
-        if (!cancelled) setFetched(rows);
+        if (cancelled) return;
+        setFetched(rows);
+        const capped = rows.length >= MANUAL_PUNCH_LIMIT;
+        setHitLimit(capped);
+        if (capped) {
+          toast.message(
+            `Showing latest ${MANUAL_PUNCH_LIMIT} manual punches — narrow the date range to see older ones`,
+          );
+        }
       } catch (error) {
         if (!cancelled) {
           toast.error(
@@ -309,8 +318,11 @@ export function HrManualPunchesCard({
             />
           </FormField>
           <p className="pb-2 text-xs text-muted-foreground">
-            Undo a wrong correction here. Device punches are never removed.
-            {loading ? ' · Loading…' : ` · ${punches.length} row(s)`}
+            Defaults to last 14 days. Undo a wrong correction here — device
+            punches stay.
+            {loading
+              ? ' · Loading…'
+              : ` · ${punches.length} row(s)${hitLimit ? ` (capped at ${MANUAL_PUNCH_LIMIT})` : ''}`}
           </p>
         </div>
         <CrmDataTable

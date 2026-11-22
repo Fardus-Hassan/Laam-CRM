@@ -1627,19 +1627,20 @@ export class OrderStatusChartService {
         _sum: { amount: true },
       });
       const orders = mine._count._all;
-      const amount = Math.round(Number(mine._sum.amount ?? 0));
       return {
         teamName: null,
         teamSize: 1,
         myRank: 1,
-        teamAverageOrders: orders,
+        teamAveragePayable: orders,
         rows: [
           {
             id: userId,
             rank: 1,
             name: me?.name?.trim() || 'You',
-            orders,
-            amount,
+            actionValue: orders,
+            payableValue: orders,
+            incentiveBdt: 0,
+            matchedSlabLabel: null,
             isMe: true,
           },
         ],
@@ -1678,29 +1679,40 @@ export class OrderStatusChartService {
       ]),
     );
     const ranked = members
-      .map((member) => ({
-        id: member.id,
-        name: member.name.trim() || 'Agent',
-        orders: byUser.get(member.id)?.orders ?? 0,
-        amount: byUser.get(member.id)?.amount ?? 0,
-        isMe: member.id === userId,
-      }))
+      .map((member) => {
+        const stats = byUser.get(member.id);
+        const orders = stats?.orders ?? 0;
+        return {
+          id: member.id,
+          name: member.name.trim() || 'Agent',
+          actionValue: orders,
+          payableValue: orders,
+          incentiveBdt: 0,
+          matchedSlabLabel: null as string | null,
+          isMe: member.id === userId,
+          /** Sort helpers only — stripped below. */
+          _amount: stats?.amount ?? 0,
+        };
+      })
       .sort(
         (a, b) =>
-          b.orders - a.orders ||
-          b.amount - a.amount ||
+          b.payableValue - a.payableValue ||
+          b._amount - a._amount ||
           a.name.localeCompare(b.name),
       )
-      .map((row, index) => ({ ...row, rank: index + 1 }));
+      .map(({ _amount: _ignored, ...row }, index) => ({
+        ...row,
+        rank: index + 1,
+      }));
     const mine = ranked.find((row) => row.isMe);
-    const totalOrders = ranked.reduce((sum, row) => sum + row.orders, 0);
+    const totalPayable = ranked.reduce((sum, row) => sum + row.payableValue, 0);
     return {
       teamName: team.name,
       teamSize: ranked.length,
       myRank: mine?.rank ?? null,
-      teamAverageOrders:
+      teamAveragePayable:
         ranked.length > 0
-          ? Math.round((totalOrders / ranked.length) * 10) / 10
+          ? Math.round((totalPayable / ranked.length) * 10) / 10
           : 0,
       rows: ranked,
     };
