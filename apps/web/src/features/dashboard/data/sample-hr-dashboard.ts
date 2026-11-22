@@ -18,56 +18,107 @@ export const SAMPLE_HR_ATTENDANCE_STATUS: HrAttendanceStatus = {
   expected: 49,
 };
 
-export const SAMPLE_HR_ATTENDANCE_TREND: HrAttendanceTrend = {
-  from: '2026-11-01',
-  to: '2026-11-22',
-  sample: true,
-  totals: {
-    present: 820,
-    absent: 48,
-    late: 95,
-    leave: 62,
-    duty: 980,
-  },
-  points: [
-    {
-      date: '2026-11-01',
-      label: '1 Nov',
-      present: 40,
-      absent: 2,
-      late: 4,
-      leave: 3,
-      duty: 45,
-      presentRate: 88.9,
-      absentRate: 4.4,
-      lateRate: 8.9,
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+function eachYmd(from: string, to: string): string[] {
+  const out: string[] = [];
+  const cursor = new Date(`${from}T12:00:00+06:00`);
+  const end = new Date(`${to}T12:00:00+06:00`);
+  while (cursor <= end) {
+    const y = cursor.getFullYear();
+    const m = String(cursor.getMonth() + 1).padStart(2, '0');
+    const d = String(cursor.getDate()).padStart(2, '0');
+    out.push(`${y}-${m}-${d}`);
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return out;
+}
+
+function dayLabel(ymd: string): string {
+  const [, month, day] = ymd.split('-');
+  return `${Number(day)} ${MONTHS[Number(month) - 1] ?? month}`;
+}
+
+/** One point per calendar day in the range (matches live API). */
+export function sampleHrAttendanceTrend(
+  from = '2026-11-01',
+  to = '2026-11-22',
+): HrAttendanceTrend {
+  const dates = eachYmd(from, to);
+  const points = dates.map((date, index) => {
+    const weekday = new Date(`${date}T12:00:00+06:00`).getDay();
+    const isWeekend = weekday === 5 || weekday === 6; // Fri/Sat (BD)
+    if (isWeekend) {
+      return {
+        date,
+        label: dayLabel(date),
+        present: 0,
+        absent: 0,
+        late: 0,
+        leave: 0,
+        duty: 0,
+        presentRate: 0,
+        absentRate: 0,
+        lateRate: 0,
+      };
+    }
+    const duty = 45 + (index % 3);
+    const leave = 1 + (index % 4);
+    const late = 2 + (index % 5);
+    const absent = index % 3 === 0 ? 2 : 1;
+    const present = Math.max(0, duty - leave - absent);
+    const rate = (part: number, whole: number) =>
+      whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0;
+    return {
+      date,
+      label: dayLabel(date),
+      present,
+      absent,
+      late,
+      leave,
+      duty,
+      presentRate: rate(present, duty),
+      absentRate: rate(absent, duty),
+      lateRate: rate(late, duty),
+    };
+  });
+
+  const totals = points.reduce(
+    (acc, point) => {
+      acc.present += point.present;
+      acc.absent += point.absent;
+      acc.late += point.late;
+      acc.leave += point.leave;
+      acc.duty += point.duty;
+      return acc;
     },
-    {
-      date: '2026-11-15',
-      label: '15 Nov',
-      present: 42,
-      absent: 1,
-      late: 3,
-      leave: 2,
-      duty: 45,
-      presentRate: 93.3,
-      absentRate: 2.2,
-      lateRate: 6.7,
-    },
-    {
-      date: '2026-11-22',
-      label: '22 Nov',
-      present: 42,
-      absent: 3,
-      late: 5,
-      leave: 4,
-      duty: 49,
-      presentRate: 85.7,
-      absentRate: 6.1,
-      lateRate: 10.2,
-    },
-  ],
-};
+    { present: 0, absent: 0, late: 0, leave: 0, duty: 0 },
+  );
+
+  return {
+    from,
+    to,
+    sample: true,
+    points,
+    totals,
+  };
+}
+
+export const SAMPLE_HR_ATTENDANCE_TREND: HrAttendanceTrend =
+  sampleHrAttendanceTrend();
 
 export const SAMPLE_HR_REQUESTS_OVERVIEW: HrRequestsOverview = {
   from: '2026-11-01',

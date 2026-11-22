@@ -32,6 +32,8 @@ type DualAxisComboChartProps = {
   className?: string;
   heightClassName?: string;
   showLegend?: boolean;
+  /** X-axis tick interval. Default 0 = every point (desktop). */
+  xAxisInterval?: number | 'preserveStartEnd' | 'preserveStart' | 'preserveEnd';
   onPointClick?: (point: ComboPoint) => void;
 };
 
@@ -46,11 +48,15 @@ export function DualAxisComboChart({
   className,
   heightClassName = 'h-[220px] w-full sm:h-[240px]',
   showLegend = true,
+  xAxisInterval,
   onPointClick,
 }: DualAxisComboChartProps) {
   const theme = useChartTheme();
   const isMobile = useIsMobile();
   const tickSize = isMobile ? 10 : 11;
+  const tickInterval =
+    xAxisInterval ??
+    (isMobile || data.length > 16 ? 'preserveStartEnd' : 0);
 
   return (
     <div className={cn('w-full min-w-0', className)}>
@@ -80,7 +86,8 @@ export function DualAxisComboChart({
               tick={{ fontSize: tickSize, fill: theme.tick }}
               axisLine={false}
               tickLine={false}
-              interval={isMobile ? 'preserveStartEnd' : 0}
+              interval={tickInterval}
+              minTickGap={8}
             />
             <YAxis
               yAxisId="left"
