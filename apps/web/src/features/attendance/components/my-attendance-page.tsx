@@ -9,7 +9,7 @@ import type {
   AttendanceLateConsideration,
   AttendancePeriodSummary,
 } from '@laam/types';
-import { RefreshCw } from 'lucide-react';
+import { Clock3, PencilLine, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Can } from '@/components/auth/can';
@@ -58,12 +58,22 @@ export function MyAttendancePage() {
   >([]);
   const [loading, setLoading] = React.useState(true);
   const [requestOpen, setRequestOpen] = React.useState(false);
+  const [lateApplyOpen, setLateApplyOpen] = React.useState(false);
   const [editingCorrection, setEditingCorrection] =
     React.useState<AttendanceCorrectionRequest | null>(null);
   const [correctionBusyId, setCorrectionBusyId] = React.useState<string | null>(
     null,
   );
   const [lateBusyId, setLateBusyId] = React.useState<string | null>(null);
+
+  const canApplyLateConsider = React.useMemo(() => {
+    const pending = new Set(
+      lateConsiders.filter((r) => r.status === 'pending').map((r) => r.date),
+    );
+    return rows.some(
+      (r) => r.isLate && !r.lateConsidered && !pending.has(r.date),
+    );
+  }, [rows, lateConsiders]);
 
   const refresh = React.useCallback(async () => {
     setLoading(true);
@@ -138,6 +148,37 @@ export function MyAttendancePage() {
                 <Link href="/dashboard/hr/attendance">HR attendance</Link>
               </Button>
             </Can>
+            {profile ? (
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={loading}
+                  onClick={() => {
+                    setEditingCorrection(null);
+                    setRequestOpen(true);
+                  }}
+                >
+                  <PencilLine className="size-3.5" />
+                  Correction
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={loading || !canApplyLateConsider}
+                  title={
+                    canApplyLateConsider
+                      ? 'Request late consider'
+                      : 'No eligible late days this month'
+                  }
+                  onClick={() => setLateApplyOpen(true)}
+                >
+                  <Clock3 className="size-3.5" />
+                  Late consider
+                </Button>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
 
@@ -215,6 +256,9 @@ export function MyAttendancePage() {
                 requests={lateConsiders}
                 lateDays={rows}
                 busyId={lateBusyId}
+                applyOpen={lateApplyOpen}
+                onApplyOpenChange={setLateApplyOpen}
+                hideApplyButton
                 onChanged={async () => {
                   setLateBusyId('refresh');
                   try {
