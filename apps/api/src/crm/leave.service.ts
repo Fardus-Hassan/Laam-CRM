@@ -98,6 +98,29 @@ export class LeaveService {
   }
 
   /**
+   * Usable line manager for leave routing: assigned, active CRM user,
+   * not the same as the actor (self-manage → HR direct).
+   */
+  private async resolveLeaveManagerUserId(
+    organizationId: string,
+    managerUserId: string | null | undefined,
+    actorUserId?: string | null,
+  ): Promise<string | null> {
+    const id = managerUserId?.trim() || null;
+    if (!id) return null;
+    if (actorUserId?.trim() && id === actorUserId.trim()) return null;
+    const manager = await this.prisma.user.findFirst({
+      where: {
+        id,
+        organizationId,
+        status: 'active',
+      },
+      select: { id: true },
+    });
+    return manager?.id ?? null;
+  }
+
+  /**
    * HR (`leave.manage`) sees org-wide leave data.
    * Others only see self + direct reports (attendance employees they manage).
    * Missing actor fails closed (empty scope) — never org-wide by default.
@@ -203,6 +226,7 @@ export class LeaveService {
       department?: string | null;
       designation?: string | null;
       joiningDate?: string | null;
+      managerUserId?: string | null;
       manager?: { name: string } | null;
     };
     leaveType: { name: string; code: string; isPaid?: boolean };
@@ -254,6 +278,7 @@ export class LeaveService {
       designation: row.employee.designation ?? null,
       joiningDate: row.employee.joiningDate ?? null,
       managerName: row.employee.manager?.name?.trim() || null,
+      managerUserId: row.employee.managerUserId ?? null,
       leaveTypeId: row.leaveTypeId,
       leaveTypeName: row.leaveType.name,
       leaveTypeCode: row.leaveType.code,
@@ -1198,6 +1223,8 @@ export class LeaveService {
       address: string | null;
     } | null;
     lastLeaveTakenDate: string | null;
+    lastLeaveAppliedAt: string | null;
+    approvalRoute: 'manager_then_hr' | 'hr_direct';
   }> {
     const today = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
     const employee = await this.prisma.attendanceEmployee.findFirst({
@@ -1217,17 +1244,40 @@ export class LeaveService {
       },
     });
     if (!employee) {
-      return { linked: false, today, employee: null, lastLeaveTakenDate: null };
+      return {
+        linked: false,
+        today,
+        employee: null,
+        lastLeaveTakenDate: null,
+        lastLeaveAppliedAt: null,
+        approvalRoute: 'hr_direct',
+      };
     }
-    const lastApproved = await this.prisma.leaveRequest.findFirst({
-      where: {
-        organizationId,
-        employeeId: employee.id,
-        status: 'approved',
-      },
-      orderBy: [{ toDate: 'desc' }, { createdAt: 'desc' }],
-      select: { toDate: true },
-    });
+    const activeManagerId = await this.resolveLeaveManagerUserId(
+      organizationId,
+      employee.managerUserId,
+      userId,
+    );
+    const [lastApproved, lastApplied] = await Promise.all([
+      this.prisma.leaveRequest.findFirst({
+        where: {
+          organizationId,
+          employeeId: employee.id,
+          status: 'approved',
+        },
+        orderBy: [{ toDate: 'desc' }, { createdAt: 'desc' }],
+        select: { toDate: true },
+      }),
+      this.prisma.leaveRequest.findFirst({
+        where: {
+          organizationId,
+          employeeId: employee.id,
+          status: { not: 'cancelled' },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true },
+      }),
+    ]);
     return {
       linked: true,
       today,
@@ -1238,13 +1288,17 @@ export class LeaveService {
         department: employee.department,
         designation: employee.designation,
         joiningDate: employee.joiningDate,
-        managerUserId: employee.managerUserId,
-        managerName: employee.manager?.name?.trim() || null,
+        managerUserId: activeManagerId,
+        managerName: activeManagerId
+          ? employee.manager?.name?.trim() || null
+          : null,
         emergencyContactName: employee.emergencyContactName,
         emergencyContactPhone: employee.emergencyContactPhone,
         address: employee.address,
       },
       lastLeaveTakenDate: lastApproved?.toDate ?? null,
+      lastLeaveAppliedAt: lastApplied?.createdAt.toISOString() ?? null,
+      approvalRoute: activeManagerId ? 'manager_then_hr' : 'hr_direct',
     };
   }
 
@@ -1337,9 +1391,12 @@ export class LeaveService {
       await this.ensureBalancesForEmployee(organizationId, employeeId, year);
     }
 
-    const managerUserId = employee.managerUserId?.trim() || null;
-    const needsManager =
-      Boolean(managerUserId) && managerUserId !== actorUserId;
+    const managerUserId = await this.resolveLeaveManagerUserId(
+      organizationId,
+      employee.managerUserId,
+      actorUserId,
+    );
+    const needsManager = Boolean(managerUserId);
     const initialStatus = needsManager ? 'pending_manager' : 'pending';
     const reasonKind =
       payload.reasonKind === 'unplanned' ? 'unplanned' : 'planned';
@@ -1919,6 +1976,7 @@ export class LeaveService {
           status:
             mapped.status === 'pending_manager' ? 'pending_manager' : 'pending',
           createdAt: mapped.createdAt,
+          lastLeaveTakenDate: mapped.lastLeaveTakenDate ?? null,
         };
       }),
     };
@@ -1972,17 +2030,17 @@ export class LeaveService {
           payload,
         );
       }
-      // Manager approve → HR queue. HR (leave.manage) may final-approve in one step
-      // even when they are also the assigned line manager.
-      if (canManageLeave) {
-        return this.finalizeApprove(
+      // Line manager always forwards to HR — even if they also have leave.manage.
+      // HR who is not the line manager may final-approve as an override.
+      if (isLineManager) {
+        return this.advanceManagerToHr(
           organizationId,
           current,
           reviewerUserId,
           payload,
         );
       }
-      return this.advanceManagerToHr(
+      return this.finalizeApprove(
         organizationId,
         current,
         reviewerUserId,

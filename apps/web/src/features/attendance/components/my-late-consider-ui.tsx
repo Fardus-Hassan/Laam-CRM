@@ -7,6 +7,10 @@ import type {
 } from '@laam/types';
 import { toast } from 'sonner';
 
+import {
+  AttachmentPreviewList,
+  type AttachmentItem,
+} from '@/components/attachments/attachment-preview';
 import { DatePicker } from '@/components/date-range/date-picker';
 import { FormField } from '@/components/form/form-field';
 import { FormTextarea } from '@/components/form/form-textarea';
@@ -20,6 +24,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { formatAttendanceDateTime } from '@/features/attendance/components/attendance-shared';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
 import {
@@ -28,6 +33,17 @@ import {
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { cn } from '@/lib/utils';
+
+function lateConsiderAttachments(
+  row: AttendanceLateConsideration,
+): AttachmentItem[] {
+  const urls = row.attachmentUrls ?? [];
+  const names = row.attachmentNames ?? [];
+  return urls.map((url, index) => ({
+    url,
+    name: names[index] ?? `File ${index + 1}`,
+  }));
+}
 
 function ymdLocal(d: Date): string {
   const y = d.getFullYear();
@@ -89,6 +105,10 @@ export function MyLateConsiderCard({
   const [open, setOpen] = React.useState(false);
   const [date, setDate] = React.useState('');
   const [remark, setRemark] = React.useState('');
+  const [attachments, setAttachments] = React.useState<AttachmentItem[]>([]);
+  const [pendingPreview, setPendingPreview] =
+    React.useState<AttachmentItem | null>(null);
+  const [uploading, setUploading] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
 
   const pendingDates = React.useMemo(
@@ -134,7 +154,36 @@ export function MyLateConsiderCard({
     if (!open) return;
     setDate(eligible[0]?.date ?? '');
     setRemark('');
+    setAttachments([]);
+    setPendingPreview(null);
   }, [open, eligible]);
+
+  async function handleUpload(file: File) {
+    if (attachments.length >= 5) {
+      toast.error('Maximum 5 attachments');
+      return;
+    }
+    const localUrl = URL.createObjectURL(file);
+    setPendingPreview({ name: file.name, url: localUrl });
+    setUploading(true);
+    try {
+      const uploaded = await attendanceApi.uploadLateConsiderationAttachment(file);
+      setAttachments((prev) =>
+        prev.some((a) => a.url === uploaded.url)
+          ? prev
+          : [...prev, { name: uploaded.name, url: uploaded.url }],
+      );
+      toast.success('Attachment uploaded');
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Upload failed',
+      );
+    } finally {
+      URL.revokeObjectURL(localUrl);
+      setPendingPreview(null);
+      setUploading(false);
+    }
+  }
 
   async function handleSubmit() {
     if (!date || !eligibleDateSet.has(date)) {
@@ -150,6 +199,8 @@ export function MyLateConsiderCard({
       await attendanceApi.createMyLateConsideration({
         date,
         remark: remark.trim(),
+        attachmentNames: attachments.map((a) => a.name),
+        attachmentUrls: attachments.map((a) => a.url),
       });
       toast.success('Late-consider request sent to HR');
       setOpen(false);
@@ -225,6 +276,12 @@ export function MyLateConsiderCard({
                         <p className="text-xs text-muted-foreground">
                           HR: {row.reviewNote}
                         </p>
+                      ) : null}
+                      {lateConsiderAttachments(row).length ? (
+                        <AttachmentPreviewList
+                          className="pt-1.5"
+                          items={lateConsiderAttachments(row)}
+                        />
                       ) : null}
                     </div>
                     {row.status === 'pending' ? (
@@ -325,19 +382,47 @@ export function MyLateConsiderCard({
                 placeholder="e.g. Traffic / manager approved / clinic…"
               />
             </FormField>
+            <FormField label="Attachment (optional)">
+              <div className="space-y-2">
+                <Input
+                  type="file"
+                  accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv"
+                  disabled={uploading || attachments.length >= 5}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] ?? null;
+                    e.target.value = '';
+                    if (file) void handleUpload(file);
+                  }}
+                />
+                <AttachmentPreviewList
+                  items={attachments}
+                  pending={pendingPreview}
+                  onRemove={(item) =>
+                    setAttachments((prev) =>
+                      prev.filter((a) => a.url !== item.url),
+                    )
+                  }
+                  empty={
+                    <p className="text-xs text-muted-foreground">
+                      Optional proof — photo, PDF, or document (max 5).
+                    </p>
+                  }
+                />
+              </div>
+            </FormField>
           </div>
           <DialogFooter>
             <Button
               type="button"
               variant="outline"
-              disabled={saving}
+              disabled={saving || uploading}
               onClick={() => setOpen(false)}
             >
               Cancel
             </Button>
             <Button
               type="button"
-              disabled={saving || !eligible.length}
+              disabled={saving || uploading || !eligible.length}
               onClick={() => void handleSubmit()}
             >
               {saving ? 'Sending…' : 'Submit request'}

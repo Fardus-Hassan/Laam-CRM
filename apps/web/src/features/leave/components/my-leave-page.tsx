@@ -13,6 +13,7 @@ import type {
 import { Eye, Pencil, Printer, RefreshCw, X } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { AttachmentPreviewList } from '@/components/attachments/attachment-preview';
 import { PageShell } from '@/components/layout/page-shell';
 import { FormField } from '@/components/form/form-field';
 import { FormSelect } from '@/components/form/form-select';
@@ -41,6 +42,7 @@ import {
   LeaveLwpNotice,
   LeaveEmptyState,
   LeaveMonthCalendar,
+  LeaveRecencyMeta,
   LeaveStatusBadge,
 } from '@/features/leave/components/leave-ui';
 import { useLeavePrintOrg } from '@/features/leave/hooks/use-leave-print-org';
@@ -392,6 +394,12 @@ export function MyLeavePage() {
                                       r.withoutPayDays,
                                     )}
                                   </p>
+                                  <LeaveRecencyMeta
+                                    className="pt-0.5"
+                                    lastLeaveTakenDate={r.lastLeaveTakenDate}
+                                    appliedAt={r.createdAt}
+                                    todayYmd={todayYmd}
+                                  />
                                   {r.withoutPayDays != null &&
                                   r.withoutPayDays > 0 ? (
                                     <LeaveLwpNotice
@@ -589,6 +597,11 @@ export function MyLeavePage() {
                         ? ` · ${reasonView.dayPart.toUpperCase()}`
                         : ''}
                     </p>
+                    <LeaveRecencyMeta
+                      lastLeaveTakenDate={reasonView.lastLeaveTakenDate}
+                      appliedAt={reasonView.createdAt}
+                      todayYmd={todayYmd}
+                    />
                     <div className="rounded-lg border bg-muted/30 px-3 py-2.5">
                       <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                         Reason
@@ -597,6 +610,21 @@ export function MyLeavePage() {
                         {reasonView.reason?.trim() || 'No reason provided'}
                       </p>
                     </div>
+                    {reasonView.attachmentUrls?.length ? (
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                          Attachments
+                        </p>
+                        <AttachmentPreviewList
+                          items={reasonView.attachmentUrls.map((url, index) => ({
+                            url,
+                            name:
+                              reasonView.attachmentNames?.[index] ??
+                              `File ${index + 1}`,
+                          }))}
+                        />
+                      </div>
+                    ) : null}
                     {reasonView.handoverName ? (
                       <p className="text-xs text-muted-foreground">
                         Handover: {reasonView.handoverName}

@@ -7,7 +7,7 @@ export const CRM_MAX_PAGE_SIZE = 100_000;
 
 /** Preset chips in the Rows dropdown (custom can go higher). */
 export const CRM_PAGE_SIZE_OPTIONS = [
-  5, 10, 25, 50, 75, 100, 150, 200, 250, 500, 750, 1000,
+  5, 10, 25, 31, 50, 75, 100, 150, 200, 250, 500, 750, 1000,
 ] as const;
 
 export type CrmPageSizeOption = (typeof CRM_PAGE_SIZE_OPTIONS)[number];

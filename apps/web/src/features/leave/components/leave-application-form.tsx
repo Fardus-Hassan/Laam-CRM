@@ -10,6 +10,10 @@ import type {
 } from '@laam/types';
 import { FileText, UserRound } from 'lucide-react';
 
+import {
+  AttachmentPreviewList,
+  type AttachmentItem,
+} from '@/components/attachments/attachment-preview';
 import { FormField } from '@/components/form/form-field';
 import { FormSelect } from '@/components/form/form-select';
 import { Button } from '@/components/ui/button';
@@ -17,6 +21,10 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { InfoHint } from '@/components/ui/info-hint';
 import { Input } from '@/components/ui/input';
 import { leaveApi } from '@/features/leave/api/leave-api';
+import {
+  formatLeaveDaysAgo,
+  LeaveRecencyMeta,
+} from '@/features/leave/components/leave-ui';
 import { LEAVE_INFO } from '@/features/leave/lib/leave-info-copy';
 import {
   ORDER_CARD_CLASS,
@@ -110,9 +118,9 @@ export function LeaveApplicationForm({
   const [emergencyName, setEmergencyName] = React.useState('');
   const [emergencyRelation, setEmergencyRelation] = React.useState('');
   const [emergencyMobile, setEmergencyMobile] = React.useState('');
-  const [attachments, setAttachments] = React.useState<
-    Array<{ name: string; url: string }>
-  >([]);
+  const [attachments, setAttachments] = React.useState<AttachmentItem[]>([]);
+  const [pendingPreview, setPendingPreview] =
+    React.useState<AttachmentItem | null>(null);
 
   const activeTypes = React.useMemo(
     () => types.filter((t) => t.isActive),
@@ -221,6 +229,7 @@ export function LeaveApplicationForm({
     setEmergencyRelation('');
     setEmergencyMobile(employee?.emergencyContactPhone ?? '');
     setAttachments([]);
+    setPendingPreview(null);
   }
 
   async function handleSubmit() {
@@ -396,11 +405,56 @@ export function LeaveApplicationForm({
                 </FormField>
                 <ReadOnlyField
                   label="Date of last leave taken"
-                  value={
-                    initial?.lastLeaveTakenDate ?? context?.lastLeaveTakenDate
-                  }
+                  value={(() => {
+                    const date =
+                      initial?.lastLeaveTakenDate ??
+                      context?.lastLeaveTakenDate ??
+                      null;
+                    if (!date) return 'None yet';
+                    const ago = formatLeaveDaysAgo(
+                      date,
+                      context?.today ?? date,
+                    );
+                    return ago ? `${date} (${ago})` : date;
+                  })()}
                 />
               </div>
+              {context ? (
+                <div className="mt-3 space-y-1.5 rounded-lg border border-border/70 bg-muted/15 px-3 py-2.5">
+                  <LeaveRecencyMeta
+                    lastLeaveTakenDate={
+                      initial?.lastLeaveTakenDate ?? context.lastLeaveTakenDate
+                    }
+                    appliedAt={
+                      initial?.createdAt ?? context.lastLeaveAppliedAt
+                    }
+                    appliedLabel={initial?.createdAt ? 'Applied' : 'Last applied'}
+                    todayYmd={context.today}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    {context.approvalRoute === 'manager_then_hr' ? (
+                      <>
+                        Approval route:{' '}
+                        <span className="font-medium text-foreground/80">
+                          Line manager
+                          {context.employee?.managerName
+                            ? ` (${context.employee.managerName})`
+                            : ''}{' '}
+                          → HR
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        Approval route:{' '}
+                        <span className="font-medium text-foreground/80">
+                          Direct to HR
+                        </span>
+                        <span> — no active line manager assigned</span>
+                      </>
+                    )}
+                  </p>
+                </div>
+              ) : null}
               <div className="mt-3">
                 <FormField
                   label={
@@ -493,49 +547,44 @@ export function LeaveApplicationForm({
                 <div className="space-y-2">
                   <Input
                     type="file"
+                    accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv"
                     disabled={uploading || attachments.length >= 5}
                     onChange={(e) => {
                       const file = e.target.files?.[0] ?? null;
                       e.target.value = '';
                       if (!file) return;
+                      const localUrl = URL.createObjectURL(file);
+                      setPendingPreview({ name: file.name, url: localUrl });
                       void (async () => {
-                        const uploaded = await onUpload(file);
-                        if (!uploaded) return;
-                        setAttachments((prev) =>
-                          prev.some((a) => a.url === uploaded.url)
-                            ? prev
-                            : [...prev, uploaded],
-                        );
+                        try {
+                          const uploaded = await onUpload(file);
+                          if (!uploaded) return;
+                          setAttachments((prev) =>
+                            prev.some((a) => a.url === uploaded.url)
+                              ? prev
+                              : [...prev, uploaded],
+                          );
+                        } finally {
+                          URL.revokeObjectURL(localUrl);
+                          setPendingPreview(null);
+                        }
                       })();
                     }}
                   />
-                  {attachments.length ? (
-                    <ul className="space-y-1 text-xs text-muted-foreground">
-                      {attachments.map((a) => (
-                        <li
-                          key={a.url}
-                          className="flex items-center justify-between gap-2"
-                        >
-                          <span className="truncate">{a.name}</span>
-                          <button
-                            type="button"
-                            className="text-[11px] underline"
-                            onClick={() =>
-                              setAttachments((prev) =>
-                                prev.filter((x) => x.url !== a.url),
-                              )
-                            }
-                          >
-                            Remove
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">
-                      No attachments yet.
-                    </p>
-                  )}
+                  <AttachmentPreviewList
+                    items={attachments}
+                    pending={pendingPreview}
+                    onRemove={(item) =>
+                      setAttachments((prev) =>
+                        prev.filter((x) => x.url !== item.url),
+                      )
+                    }
+                    empty={
+                      <p className="text-xs text-muted-foreground">
+                        No attachments yet.
+                      </p>
+                    }
+                  />
                 </div>
               </FormField>
             </section>

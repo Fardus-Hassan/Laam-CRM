@@ -11,6 +11,7 @@ import { PreviewSafeLink } from '@/features/dashboard/components/preview-safe-li
 import { EMPTY_LEAVE_QUEUE } from '@/features/dashboard/data/empty-dashboard-charts';
 import { env } from '@/config/env';
 import { leaveApi } from '@/features/leave/api/leave-api';
+import { formatLeaveDaysAgo } from '@/features/leave/components/leave-ui';
 import { cn } from '@/lib/utils';
 import { previewRows } from '@/features/dashboard/lib/dashboard-preview';
 
@@ -47,6 +48,12 @@ function rangeLabel(fromDate: string, toDate: string, days: number) {
     return `${fromDate} · ${days}d`;
   }
   return `${fromDate}–${toDate} · ${days}d`;
+}
+
+function todayYmdDhaka() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(
+    new Date(),
+  );
 }
 
 export function HrLeaveQueueCard() {
@@ -112,6 +119,14 @@ export function HrLeaveQueueCard() {
                 <p className="truncate text-sm font-medium">{row.employeeName}</p>
                 <p className="truncate text-xs text-muted-foreground">
                   {row.leaveTypeName} · {rangeLabel(row.fromDate, row.toDate, row.days)}
+                </p>
+                <p className="truncate text-[11px] text-muted-foreground">
+                  {formatLeaveDaysAgo(row.createdAt, todayYmdDhaka())
+                    ? `Applied ${formatLeaveDaysAgo(row.createdAt, todayYmdDhaka())}`
+                    : null}
+                  {row.lastLeaveTakenDate
+                    ? ` · Last leave ${formatLeaveDaysAgo(row.lastLeaveTakenDate, todayYmdDhaka()) ?? row.lastLeaveTakenDate}`
+                    : null}
                 </p>
               </div>
               <span

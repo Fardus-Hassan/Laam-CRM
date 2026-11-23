@@ -487,6 +487,16 @@ export type AttendanceLateConsiderationStatus = z.infer<
   typeof attendanceLateConsiderationStatusSchema
 >;
 
+const lateConsiderAttachmentFields = {
+  attachmentNames: z.array(z.string().trim().min(1).max(200)).max(5).optional(),
+  attachmentUrls: z.array(z.string().trim().min(1).max(500)).max(5).optional(),
+};
+
+const lateConsiderAttachmentsMatch = {
+  message: 'attachmentNames and attachmentUrls must match',
+  path: ['attachmentUrls'] as (string | number)[],
+};
+
 export const attendanceLateConsiderationSchema = z.object({
   id: z.string(),
   employeeId: z.string(),
@@ -502,6 +512,8 @@ export const attendanceLateConsiderationSchema = z.object({
   reviewNote: z.string().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  attachmentNames: z.array(z.string()).default([]),
+  attachmentUrls: z.array(z.string()).default([]),
   /** Check-in label when joined from daily (HR queue). */
   checkInAt: z.string().nullable().optional(),
   lateMinutes: z.number().nullable().optional(),
@@ -521,22 +533,36 @@ export type AttendanceLateConsiderationListResult = z.infer<
 >;
 
 /** Employee self-service apply (own late day). */
-export const createMyLateConsiderationPayloadSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
-  remark: z.string().trim().min(3).max(500),
-});
+export const createMyLateConsiderationPayloadSchema = z
+  .object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
+    remark: z.string().trim().min(3).max(500),
+    ...lateConsiderAttachmentFields,
+  })
+  .refine(
+    (v) =>
+      (v.attachmentNames?.length ?? 0) === (v.attachmentUrls?.length ?? 0),
+    lateConsiderAttachmentsMatch,
+  );
 export type CreateMyLateConsiderationPayload = z.infer<
   typeof createMyLateConsiderationPayloadSchema
 >;
 
 /** HR may still create an approved waiver directly (rare / admin). */
-export const createAttendanceLateConsiderationPayloadSchema = z.object({
-  employeeId: z.string().min(1),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
-  remark: z.string().trim().min(3).max(500),
-  /** Default approved for HR create; employees use my endpoint (pending). */
-  status: attendanceLateConsiderationStatusSchema.optional(),
-});
+export const createAttendanceLateConsiderationPayloadSchema = z
+  .object({
+    employeeId: z.string().min(1),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
+    remark: z.string().trim().min(3).max(500),
+    /** Default approved for HR create; employees use my endpoint (pending). */
+    status: attendanceLateConsiderationStatusSchema.optional(),
+    ...lateConsiderAttachmentFields,
+  })
+  .refine(
+    (v) =>
+      (v.attachmentNames?.length ?? 0) === (v.attachmentUrls?.length ?? 0),
+    lateConsiderAttachmentsMatch,
+  );
 export type CreateAttendanceLateConsiderationPayload = z.infer<
   typeof createAttendanceLateConsiderationPayloadSchema
 >;

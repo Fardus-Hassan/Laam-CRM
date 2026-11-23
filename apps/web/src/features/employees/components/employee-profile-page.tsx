@@ -257,7 +257,7 @@ export function EmployeeProfilePage({ employeeId }: Props) {
   const [attRows, setAttRows] = React.useState<AttendanceDailyRow[]>([]);
   const [attTotal, setAttTotal] = React.useState(0);
   const [attPage, setAttPage] = React.useState(1);
-  const [attPageSize, setAttPageSize] = React.useState(25);
+  const [attPageSize, setAttPageSize] = React.useState(31);
   const [attStatus, setAttStatus] = React.useState<AttendanceStatusFilter>('');
   const [attSortDir, setAttSortDir] = React.useState<'asc' | 'desc'>('desc');
   const [attLoading, setAttLoading] = React.useState(false);
@@ -1278,7 +1278,7 @@ export function EmployeeProfilePage({ employeeId }: Props) {
                 onStatusChange={setAttStatus}
                 onPageChange={setAttPage}
                 onPageSizeChange={(size) => {
-                  setAttPageSize(clampCrmPageSize(size, 25));
+                  setAttPageSize(clampCrmPageSize(size, 31));
                   setAttPage(1);
                 }}
                 onSortDirChange={setAttSortDir}

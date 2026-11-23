@@ -6,6 +6,10 @@ import type { DateRange } from 'react-day-picker';
 import { toast } from 'sonner';
 
 import {
+  AttachmentPreviewList,
+  type AttachmentItem,
+} from '@/components/attachments/attachment-preview';
+import {
   buildVisibleExport,
   ReportColumnsMenu,
   type ExportColumnDef,
@@ -32,6 +36,17 @@ import {
   type ReportBrand,
   type TableExportFormat,
 } from '@/lib/export-csv';
+
+function lateConsiderAttachments(
+  row: AttendanceLateConsideration,
+): AttachmentItem[] {
+  const urls = row.attachmentUrls ?? [];
+  const names = row.attachmentNames ?? [];
+  return urls.map((url, index) => ({
+    url,
+    name: names[index] ?? `File ${index + 1}`,
+  }));
+}
 
 const PAGE_SIZE = 10;
 
@@ -342,6 +357,12 @@ export function HrLateConsiderationPanel() {
                           {row.remark}
                         </p>
                       ) : null}
+                      {lateConsiderAttachments(row).length ? (
+                        <AttachmentPreviewList
+                          className="pt-1.5"
+                          items={lateConsiderAttachments(row)}
+                        />
+                      ) : null}
                     </div>
                     <Can permission={['attendance.manage', 'settings.manage']}>
                       <div className="flex flex-wrap gap-1">
@@ -438,6 +459,12 @@ export function HrLateConsiderationPanel() {
                           <span className="text-muted-foreground">Reason: </span>
                           {row.remark}
                         </p>
+                      ) : null}
+                      {lateConsiderAttachments(row).length ? (
+                        <AttachmentPreviewList
+                          className="pt-1.5"
+                          items={lateConsiderAttachments(row)}
+                        />
                       ) : null}
                     </div>
                     <Can permission={['attendance.manage', 'settings.manage']}>
