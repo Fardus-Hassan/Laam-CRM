@@ -398,11 +398,13 @@ export const ATTENDANCE_EXPORT_COLUMNS: ExportColumnDef<AttendanceDailyRow>[] =
       label: 'Status',
       locked: true,
       value: (row) =>
-        row.isLate
-          ? 'late'
-          : row.isEarlyLeave && row.status === 'present'
-            ? 'early_leave'
-            : row.displayStatus || row.status,
+        row.isLate && row.lateConsidered
+          ? 'Late · considered'
+          : row.isLate
+            ? 'late'
+            : row.isEarlyLeave && row.status === 'present'
+              ? 'early_leave'
+              : row.displayStatus || row.status,
     },
     {
       id: 'schedule',
@@ -835,7 +837,7 @@ export function AttendanceDailyTable(
 
   const filterKey = `${status}|${search}|${sortBy}|${sortDir}|${showEmployee ? 1 : 0}`;
   const clientPaged = useClientPagedRows(isServer ? [] : visible, {
-    initialPageSize: 25,
+    initialPageSize: 31,
     resetKey: filterKey,
   });
 
@@ -1181,7 +1183,7 @@ export function AttendanceDailyTable(
           onPageChange={isServer ? props.onPageChange : clientPaged.setPage}
           onPageSizeChange={
             isServer
-              ? (size) => props.onPageSizeChange(clampCrmPageSize(size, 25))
+              ? (size) => props.onPageSizeChange(clampCrmPageSize(size, 31))
               : clientPaged.setPageSize
           }
           showPagination={showPagination}
@@ -1288,7 +1290,7 @@ export function AttendanceTodayBoard(
       );
 
   const clientPaged = useClientPagedRows(isServer ? [] : todayRows, {
-    initialPageSize: 25,
+    initialPageSize: 31,
     resetKey: `${search}|${status}|${today}|${showEmployee ? 1 : 0}`,
   });
 
@@ -1609,7 +1611,7 @@ export function AttendanceTodayBoard(
         onPageChange={isServer ? props.onPageChange : clientPaged.setPage}
         onPageSizeChange={
           isServer
-            ? (size) => props.onPageSizeChange(clampCrmPageSize(size, 25))
+            ? (size) => props.onPageSizeChange(clampCrmPageSize(size, 31))
             : clientPaged.setPageSize
         }
         showPagination={showPagination}

@@ -11,6 +11,102 @@ import { quantizeHalfDay } from '@/features/leave/lib/leave-charge';
 import { LEAVE_INFO } from '@/features/leave/lib/leave-info-copy';
 import { cn } from '@/lib/utils';
 
+/** Calendar-day gap between two YYYY-MM-DD (or ISO) values. */
+export function leaveCalendarDaysBetween(
+  from: string | null | undefined,
+  to: string | null | undefined,
+): number | null {
+  const a = (from ?? '').slice(0, 10);
+  const b = (to ?? '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(a) || !/^\d{4}-\d{2}-\d{2}$/.test(b)) {
+    return null;
+  }
+  const start = Date.UTC(
+    Number(a.slice(0, 4)),
+    Number(a.slice(5, 7)) - 1,
+    Number(a.slice(8, 10)),
+  );
+  const end = Date.UTC(
+    Number(b.slice(0, 4)),
+    Number(b.slice(5, 7)) - 1,
+    Number(b.slice(8, 10)),
+  );
+  return Math.round((end - start) / 86_400_000);
+}
+
+/** Human label: Today / Yesterday / N days ago / On date. */
+export function formatLeaveDaysAgo(
+  dateOrIso: string | null | undefined,
+  todayYmd: string,
+): string | null {
+  const days = leaveCalendarDaysBetween(dateOrIso, todayYmd);
+  if (days == null) return null;
+  if (days < 0) {
+    const ahead = Math.abs(days);
+    if (ahead === 0) return 'Today';
+    if (ahead === 1) return 'Tomorrow';
+    return `In ${ahead} days`;
+  }
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  return `${days} days ago`;
+}
+
+/** Compact meta: last leave taken + when this request was applied. */
+export function LeaveRecencyMeta({
+  lastLeaveTakenDate,
+  appliedAt,
+  todayYmd,
+  appliedLabel = 'Applied',
+  className,
+}: {
+  lastLeaveTakenDate?: string | null;
+  appliedAt?: string | null;
+  todayYmd: string;
+  /** e.g. "Applied" (this request) or "Last applied" (prior request). */
+  appliedLabel?: string;
+  className?: string;
+}) {
+  const takenAgo = formatLeaveDaysAgo(lastLeaveTakenDate, todayYmd);
+  const appliedAgo = formatLeaveDaysAgo(appliedAt, todayYmd);
+  const showTaken = lastLeaveTakenDate != null || appliedAt != null;
+  if (!showTaken && !appliedAgo) return null;
+
+  return (
+    <div
+      className={cn(
+        'flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground',
+        className,
+      )}
+    >
+      <span title={lastLeaveTakenDate ?? undefined}>
+        Last leave:{' '}
+        {lastLeaveTakenDate ? (
+          <>
+            <span className="font-medium text-foreground/80">
+              {takenAgo ?? lastLeaveTakenDate}
+            </span>
+            {takenAgo ? (
+              <span className="text-muted-foreground">
+                {' '}
+                · {lastLeaveTakenDate}
+              </span>
+            ) : null}
+          </>
+        ) : (
+          <span className="font-medium text-foreground/80">None yet</span>
+        )}
+      </span>
+      {appliedAgo ? (
+        <span title={appliedAt ?? undefined}>
+          {appliedLabel}:{' '}
+          <span className="font-medium text-foreground/80">{appliedAgo}</span>
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * Compact LWP notice — only when unpaid days exist (or draft LWP while HR types).
  * Shows days + estimated salary cut when provided.

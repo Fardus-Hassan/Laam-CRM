@@ -115,7 +115,7 @@ export const attendanceApi = {
     ),
   listDailyPaged: async (filters: ListAttendanceDailyQuery) => {
     const page = filters.page ?? 1;
-    const pageSize = filters.pageSize ?? 25;
+    const pageSize = filters.pageSize ?? 31;
     const result = await attendanceApi.listDaily({
       ...filters,
       page,
@@ -328,6 +328,18 @@ export const attendanceApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  uploadLateConsiderationAttachment: async (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return apiRequest<{ key: string; url: string; name: string }>(
+      `${base}/late-considerations/attachments`,
+      {
+        method: 'POST',
+        body: form,
+        json: false,
+      },
+    );
+  },
   cancelMyLateConsideration: (id: string) =>
     apiRequest<{ deleted: true; id: string }>(
       `${base}/me/late-considerations/${encodeURIComponent(id)}/cancel`,

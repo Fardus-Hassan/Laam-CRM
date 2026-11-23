@@ -199,57 +199,27 @@ export class ObjectStorageService implements OnModuleInit {
     organizationId: string,
     file: UploadedImage,
   ): Promise<{ key: string; url: string; name: string }> {
-    if (!file?.buffer?.length) {
-      throw new BadRequestException('Attachment file is required');
-    }
-    if (file.size > MAX_ATTACHMENT_BYTES) {
-      throw new BadRequestException('Attachment must be 10MB or smaller');
-    }
-
-    const rawExt = extname(file.originalname ?? '').toLowerCase();
-    const ext = ATTACHMENT_EXTENSIONS.includes(rawExt)
-      ? rawExt
-      : MIME_TO_EXTENSION[file.mimetype?.toLowerCase() ?? ''];
-    if (!ext) {
-      throw new BadRequestException(
-        'Allowed: images, PDF, Word, Excel, TXT, CSV',
-      );
-    }
-
-    const safeName = (file.originalname || `attachment${ext}`).replace(
-      /[^\w.\-()+ ]+/g,
-      '_',
-    );
-    const filename = `${randomUUID()}${ext}`;
-
-    if (this.client) {
-      const key = `orgs/${organizationId}/orders/attachments/${filename}`;
-      await this.client.send(
-        new PutObjectCommand({
-          Bucket: this.bucket,
-          Key: key,
-          Body: file.buffer,
-          ContentType: file.mimetype || 'application/octet-stream',
-          CacheControl: 'private, max-age=31536000',
-        }),
-      );
-      return {
-        key,
-        url: `${this.publicBaseUrl}/${key}`,
-        name: safeName,
-      };
-    }
-
-    const dir = join(process.cwd(), 'uploads', organizationId, 'orders');
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, filename), file.buffer);
-    const key = `${organizationId}/orders/${filename}`;
-    return { key, url: `/api/uploads/${key}`, name: safeName };
+    return this.uploadNamedAttachment(organizationId, file, 'orders');
   }
 
   async uploadLeaveAttachment(
     organizationId: string,
     file: UploadedImage,
+  ): Promise<{ key: string; url: string; name: string }> {
+    return this.uploadNamedAttachment(organizationId, file, 'leave');
+  }
+
+  async uploadAttendanceAttachment(
+    organizationId: string,
+    file: UploadedImage,
+  ): Promise<{ key: string; url: string; name: string }> {
+    return this.uploadNamedAttachment(organizationId, file, 'attendance');
+  }
+
+  private async uploadNamedAttachment(
+    organizationId: string,
+    file: UploadedImage,
+    folder: 'orders' | 'leave' | 'attendance',
   ): Promise<{ key: string; url: string; name: string }> {
     if (!file?.buffer?.length) {
       throw new BadRequestException('Attachment file is required');
@@ -275,7 +245,7 @@ export class ObjectStorageService implements OnModuleInit {
     const filename = `${randomUUID()}${ext}`;
 
     if (this.client) {
-      const key = `orgs/${organizationId}/leave/attachments/${filename}`;
+      const key = `orgs/${organizationId}/${folder}/attachments/${filename}`;
       await this.client.send(
         new PutObjectCommand({
           Bucket: this.bucket,
@@ -292,10 +262,10 @@ export class ObjectStorageService implements OnModuleInit {
       };
     }
 
-    const dir = join(process.cwd(), 'uploads', organizationId, 'leave');
+    const dir = join(process.cwd(), 'uploads', organizationId, folder);
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, filename), file.buffer);
-    const key = `${organizationId}/leave/${filename}`;
+    const key = `${organizationId}/${folder}/${filename}`;
     return { key, url: `/api/uploads/${key}`, name: safeName };
   }
 

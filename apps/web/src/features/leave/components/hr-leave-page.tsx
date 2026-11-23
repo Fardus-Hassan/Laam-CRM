@@ -13,6 +13,7 @@ import type {
 import { RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { AttachmentPreviewList } from '@/components/attachments/attachment-preview';
 import { Can } from '@/components/auth/can';
 import { ExportMenu } from '@/components/export-menu';
 import { PageShell } from '@/components/layout/page-shell';
@@ -43,6 +44,7 @@ import {
   LeaveKpiStrip,
   LeaveMonthCalendar,
   LeaveReasonText,
+  LeaveRecencyMeta,
   LeaveSegmentedControl,
   LeaveStatusBadge,
 } from '@/features/leave/components/leave-ui';
@@ -81,6 +83,13 @@ export function HrLeavePage() {
     can('attendance.view') ||
     can('attendance.manage') ||
     can('settings.manage');
+  const todayYmd = React.useMemo(
+    () =>
+      new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(
+        new Date(),
+      ),
+    [],
+  );
   const [actorEmployeeCode, setActorEmployeeCode] = React.useState<string | null>(
     null,
   );
@@ -897,9 +906,21 @@ export function HrLeavePage() {
                       />
                     ) : (
                       pendingRequests.map((r) => {
+                        const isRowLineManager =
+                          Boolean(user?.id) &&
+                          r.managerUserId != null &&
+                          r.managerUserId === user?.id;
                         const canActOnRow =
                           canManageLeave ||
-                          (canReviewAsManager && r.status === 'pending_manager');
+                          (canReviewAsManager &&
+                            r.status === 'pending_manager' &&
+                            isRowLineManager);
+                        const approveLabel =
+                          r.status === 'pending_manager'
+                            ? isRowLineManager
+                              ? 'Approve → HR'
+                              : 'Approve (final)'
+                            : 'Approve';
                         return (
                         <div
                           key={r.id}
@@ -938,6 +959,12 @@ export function HrLeavePage() {
                                   : ''}
                                 {leaveChargeSuffix(r.days, r.withoutPayDays)}
                               </p>
+                              <LeaveRecencyMeta
+                                className="pt-0.5"
+                                lastLeaveTakenDate={r.lastLeaveTakenDate}
+                                appliedAt={r.createdAt}
+                                todayYmd={todayYmd}
+                              />
                               {r.withoutPayDays != null &&
                               r.withoutPayDays > 0 ? (
                                 <LeaveLwpNotice
@@ -947,10 +974,15 @@ export function HrLeavePage() {
                               ) : null}
                               <LeaveReasonText text={r.reason} />
                               {r.attachmentUrls?.length ? (
-                                <p className="text-[11px] text-muted-foreground">
-                                  {r.attachmentUrls.length} attachment
-                                  {r.attachmentUrls.length > 1 ? 's' : ''}
-                                </p>
+                                <AttachmentPreviewList
+                                  className="pt-1.5"
+                                  items={r.attachmentUrls.map((url, index) => ({
+                                    url,
+                                    name:
+                                      r.attachmentNames?.[index] ??
+                                      `File ${index + 1}`,
+                                  }))}
+                                />
                               ) : null}
                               </div>
                             </div>
@@ -991,12 +1023,7 @@ export function HrLeavePage() {
                                       beginAllocationEdit(r);
                                     }}
                                   >
-                                    {r.status === 'pending_manager' &&
-                                    canManageLeave
-                                      ? 'Approve (final)'
-                                      : r.status === 'pending_manager'
-                                        ? 'Approve → HR'
-                                        : 'Approve'}
+                                    {approveLabel}
                                   </Button>
                                   <Button
                                     type="button"
@@ -1020,13 +1047,17 @@ export function HrLeavePage() {
                           </div>
                           {r.status === 'pending_manager' ? (
                             <p className="mt-1 text-[11px] text-muted-foreground">
-                              {canManageLeave
-                                ? 'Stage: awaiting manager — HR can final-approve in one step.'
-                                : 'Stage: your approval sends this to HR.'}
+                              {isRowLineManager
+                                ? 'Stage: your approval sends this to HR for final approval.'
+                                : canManageLeave
+                                  ? 'Stage: awaiting line manager — HR can final-approve as override.'
+                                  : 'Stage: awaiting line manager.'}
                             </p>
                           ) : r.status === 'pending' ? (
                             <p className="mt-1 text-[11px] text-muted-foreground">
-                              Stage: awaiting HR final approval.
+                              {r.managerName
+                                ? 'Stage: manager approved — awaiting HR final approval.'
+                                : 'Stage: awaiting HR final approval (no line manager).'}
                             </p>
                           ) : null}
                           <div className="mt-2 grid gap-1 text-[11px] text-muted-foreground sm:grid-cols-2">
@@ -1130,9 +1161,10 @@ export function HrLeavePage() {
                                 >
                                   Confirm{' '}
                                   {reviewTarget.decision === 'approve'
-                                    ? canManageLeave
-                                      ? 'approve'
-                                      : 'recommend'
+                                    ? isRowLineManager &&
+                                      r.status === 'pending_manager'
+                                      ? '→ HR'
+                                      : 'approve'
                                     : 'reject'}
                                 </Button>
                                 <Button
@@ -1229,6 +1261,12 @@ export function HrLeavePage() {
                                     .join(' + ')}`
                                 : leaveChargeSuffix(r.days, r.withoutPayDays)}
                             </p>
+                            <LeaveRecencyMeta
+                              className="mt-0.5"
+                              lastLeaveTakenDate={r.lastLeaveTakenDate}
+                              appliedAt={r.createdAt}
+                              todayYmd={todayYmd}
+                            />
                             <LeaveLwpNotice
                               className="mt-2 max-w-md"
                               withoutPayDays={r.withoutPayDays}

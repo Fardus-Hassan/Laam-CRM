@@ -178,6 +178,8 @@ export const leaveRequestSchema = z.object({
   designation: z.string().nullable().optional(),
   joiningDate: z.string().nullable().optional(),
   managerName: z.string().nullable().optional(),
+  /** CRM user id of the employee's line manager (when assigned). */
+  managerUserId: z.string().nullable().optional(),
   leaveTypeId: z.string(),
   leaveTypeName: z.string(),
   leaveTypeCode: z.string(),
@@ -245,7 +247,16 @@ export const leaveApplicationContextSchema = z.object({
       address: z.string().nullable(),
     })
     .nullable(),
+  /** End date of the most recent approved leave (YYYY-MM-DD). */
   lastLeaveTakenDate: ymd.nullable(),
+  /** When the employee last submitted any leave request (ISO), if any. */
+  lastLeaveAppliedAt: z.string().nullable(),
+  /**
+   * Apply routing hint for UI copy.
+   * manager_then_hr = active line manager → LM then HR.
+   * hr_direct = no usable line manager → HR only.
+   */
+  approvalRoute: z.enum(['manager_then_hr', 'hr_direct']),
 });
 export type LeaveApplicationContext = z.infer<
   typeof leaveApplicationContextSchema
@@ -288,6 +299,7 @@ export const leaveInboxQueueItemSchema = z.object({
   days: z.number().positive(),
   status: z.enum(['pending_manager', 'pending']),
   createdAt: z.string(),
+  lastLeaveTakenDate: ymd.nullable().optional(),
 });
 export type LeaveInboxQueueItem = z.infer<typeof leaveInboxQueueItemSchema>;
 

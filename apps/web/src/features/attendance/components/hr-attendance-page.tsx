@@ -92,7 +92,7 @@ export function HrAttendancePage() {
     Number(queryParam(searchParams, 'page', '1')) || 1,
   );
   const [monthPageSize, setMonthPageSize] = React.useState(
-    clampCrmPageSize(Number(queryParam(searchParams, 'pageSize', '25')) || 25),
+    clampCrmPageSize(Number(queryParam(searchParams, 'pageSize', '31')) || 31),
   );
   const [monthSearch, setMonthSearch] = React.useState(queryParam(searchParams, 'q'));
   const [debouncedMonthSearch, setDebouncedMonthSearch] = React.useState(
@@ -122,7 +122,7 @@ export function HrAttendancePage() {
   const [todayRows, setTodayRows] = React.useState<AttendanceDailyRow[]>([]);
   const [todayTotal, setTodayTotal] = React.useState(0);
   const [todayPage, setTodayPage] = React.useState(1);
-  const [todayPageSize, setTodayPageSize] = React.useState(25);
+  const [todayPageSize, setTodayPageSize] = React.useState(31);
   const [todayStatus, setTodayStatus] = React.useState<AttendanceStatusFilter>(
     (queryParam(searchParams, 'ds') as AttendanceStatusFilter) || '',
   );
@@ -214,7 +214,7 @@ export function HrAttendancePage() {
       { key: 'to', value: rangeTo, omit: defaults.to },
       { key: 'dept', value: department },
       { key: 'page', value: String(monthPage), omit: '1' },
-      { key: 'pageSize', value: String(monthPageSize), omit: '25' },
+      { key: 'pageSize', value: String(monthPageSize), omit: '31' },
       { key: 'q', value: debouncedMonthSearch },
       { key: 'status', value: monthStatus },
       { key: 'sortBy', value: monthSortBy, omit: 'date' },
@@ -236,7 +236,7 @@ export function HrAttendancePage() {
       setRangeTo(next.to || defaults.to);
       setDepartment(next.dept || '');
       setMonthPage(Number(next.page) || 1);
-      setMonthPageSize(clampCrmPageSize(Number(next.pageSize) || 25));
+      setMonthPageSize(clampCrmPageSize(Number(next.pageSize) || 31));
       setMonthSearch(next.q || '');
       setDebouncedMonthSearch(next.q || '');
       setMonthStatus((next.status || '') as AttendanceStatusFilter);
@@ -721,7 +721,7 @@ export function HrAttendancePage() {
                 onSearchChange={setTodaySearch}
                 onPageChange={setTodayPage}
                 onPageSizeChange={(size) => {
-                  setTodayPageSize(clampCrmPageSize(size, 25));
+                  setTodayPageSize(clampCrmPageSize(size, 31));
                   setTodayPage(1);
                 }}
                 timezone={ATTENDANCE_TIMEZONE}
@@ -755,7 +755,7 @@ export function HrAttendancePage() {
                 onStatusChange={setMonthStatus}
                 onPageChange={setMonthPage}
                 onPageSizeChange={(size) => {
-                  setMonthPageSize(clampCrmPageSize(size, 25));
+                  setMonthPageSize(clampCrmPageSize(size, 31));
                   setMonthPage(1);
                 }}
                 onSortByChange={setMonthSortBy}

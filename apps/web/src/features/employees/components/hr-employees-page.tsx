@@ -561,8 +561,6 @@ export function HrEmployeesPage() {
           ))}
         </div>
 
-        <HrProfileRequestsCard onReviewed={refresh} />
-
         <Card className={ORDER_CARD_CLASS}>
           <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
             <CardTitle className="text-sm">Filters</CardTitle>
@@ -757,6 +755,8 @@ export function HrEmployeesPage() {
             )}
           </CardContent>
         </Card>
+
+        <HrProfileRequestsCard onReviewed={refresh} />
       </div>
 
       <HrOrgOptionsDialog

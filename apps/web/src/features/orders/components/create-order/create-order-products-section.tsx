@@ -1,9 +1,12 @@
 'use client';
 
 import * as React from 'react';
-import { FileText, Trash2, X } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import {
+  AttachmentPreviewList,
+} from '@/components/attachments/attachment-preview';
 import { FormField } from '@/components/form/form-field';
 import { FormInput } from '@/components/form/form-input';
 import { FormSelect } from '@/components/form/form-select';
@@ -29,12 +32,6 @@ type CreateOrderProductsSectionProps = {
   /** Detail edit sheet: products + catalog only (no status/payment/notes). */
   variant?: 'full' | 'lines-only';
 };
-
-const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif)$/i;
-
-function isImageAttachment(name: string, url: string) {
-  return IMAGE_EXT_RE.test(name) || IMAGE_EXT_RE.test(url);
-}
 
 export function CreateOrderProductsSection({
   form,
@@ -269,23 +266,12 @@ export function CreateOrderProductsSection({
               }}
             />
             {pendingPreview || state.attachments.length > 0 ? (
-              <div className="flex flex-wrap gap-3 pt-2">
-                {pendingPreview ? (
-                  <AttachmentPreviewCard
-                    name={pendingPreview.name}
-                    url={pendingPreview.url}
-                    pending
-                  />
-                ) : null}
-                {state.attachments.map((file) => (
-                  <AttachmentPreviewCard
-                    key={`${file.name}-${file.url}`}
-                    name={file.name}
-                    url={file.url}
-                    onRemove={() => removeAttachment(file.name)}
-                  />
-                ))}
-              </div>
+              <AttachmentPreviewList
+                className="pt-2"
+                items={state.attachments}
+                pending={pendingPreview}
+                onRemove={(file) => removeAttachment(file.name)}
+              />
             ) : null}
           </FormField>
 
@@ -359,68 +345,3 @@ export function CreateOrderProductsSection({
   );
 }
 
-function AttachmentPreviewCard({
-  name,
-  url,
-  pending,
-  onRemove,
-}: {
-  name: string;
-  url: string;
-  pending?: boolean;
-  onRemove?: () => void;
-}) {
-  const isImage = isImageAttachment(name, url);
-
-  return (
-    <div
-      className={cn(
-        'group relative w-[7.5rem] overflow-hidden rounded-lg border bg-muted/40',
-        pending && 'opacity-70',
-      )}
-    >
-      {isImage ? (
-        // eslint-disable-next-line @next/next/no-img-element -- blob/upload URLs
-        <img
-          src={url}
-          alt={name}
-          className="aspect-square w-full object-cover"
-        />
-      ) : (
-        <div className="flex aspect-square w-full flex-col items-center justify-center gap-1.5 px-2 text-muted-foreground">
-          <FileText className="size-8" />
-          <span className="line-clamp-2 text-center text-[10px] leading-tight">{name}</span>
-        </div>
-      )}
-      <div className="truncate border-t bg-background/90 px-1.5 py-1 text-[10px]" title={name}>
-        {pending ? 'Uploading…' : name}
-      </div>
-      {!pending ? (
-        <a
-          href={url}
-          target="_blank"
-          rel="noreferrer"
-          className="absolute inset-0 z-0"
-          aria-label={`Open ${name}`}
-          tabIndex={-1}
-        />
-      ) : null}
-      {onRemove ? (
-        <Button
-          type="button"
-          size="icon"
-          variant="secondary"
-          className="absolute right-1 top-1 z-10 size-6 opacity-90 shadow-sm"
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            onRemove();
-          }}
-          aria-label={`Remove ${name}`}
-        >
-          <X className="size-3.5" />
-        </Button>
-      ) : null}
-    </div>
-  );
-}

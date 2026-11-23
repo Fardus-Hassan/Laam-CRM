@@ -2,9 +2,10 @@
 
 import * as React from 'react';
 import type { OrderDetail, OrderFormOptionsResponse } from '@laam/types';
-import { FileText, Paperclip, Plus, Trash2, Upload } from 'lucide-react';
+import { FileText, Paperclip, Plus, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { AttachmentPreviewList } from '@/components/attachments/attachment-preview';
 import { FormField } from '@/components/form/form-field';
 import { FormInput } from '@/components/form/form-input';
 import { FormSelect } from '@/components/form/form-select';
@@ -197,6 +198,10 @@ export function OrderExtrasCard({
   const [draft, setDraft] = React.useState(() => toDraft(order));
   const [uploading, setUploading] = React.useState(false);
   const [locationOpen, setLocationOpen] = React.useState(false);
+  const [pendingPreview, setPendingPreview] = React.useState<{
+    name: string;
+    url: string;
+  } | null>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
   const { connected, isProviderConnected } = useConnectedCouriers();
   const showPathao = isProviderConnected('pathao');
@@ -254,6 +259,8 @@ export function OrderExtrasCard({
   }
 
   async function handleUpload(file: File) {
+    const localUrl = URL.createObjectURL(file);
+    setPendingPreview({ name: file.name, url: localUrl });
     setUploading(true);
     try {
       const uploaded = await uploadOrderFile(file);
@@ -268,6 +275,8 @@ export function OrderExtrasCard({
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Upload failed');
     } finally {
+      URL.revokeObjectURL(localUrl);
+      setPendingPreview(null);
       setUploading(false);
       if (fileRef.current) fileRef.current.value = '';
     }
@@ -451,43 +460,21 @@ export function OrderExtrasCard({
             }}
           />
         </div>
-        {draft.attachments.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No attachments yet.</p>
-        ) : (
-          <ul className="space-y-1.5">
-            {draft.attachments.map((file) => (
-              <li
-                key={`${file.url}-${file.name}`}
-                className="flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-sm"
-              >
-                <a
-                  href={file.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="min-w-0 truncate text-primary hover:underline"
-                >
-                  {file.name}
-                </a>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 px-2 text-destructive"
-                  onClick={() =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      attachments: prev.attachments.filter(
-                        (a) => !(a.url === file.url && a.name === file.name),
-                      ),
-                    }))
-                  }
-                >
-                  <Trash2 className="size-3.5" />
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <AttachmentPreviewList
+          items={draft.attachments}
+          pending={pendingPreview}
+          onRemove={(file) =>
+            setDraft((prev) => ({
+              ...prev,
+              attachments: prev.attachments.filter(
+                (a) => !(a.url === file.url && a.name === file.name),
+              ),
+            }))
+          }
+          empty={
+            <p className="text-xs text-muted-foreground">No attachments yet.</p>
+          }
+        />
       </div>
     </div>
   );
@@ -578,20 +565,12 @@ export function OrderExtrasCard({
             <Paperclip className="size-3.5" />
             Attachments
           </p>
-          <ul className="space-y-1.5">
-            {attachments.map((file) => (
-              <li key={file.id}>
-                <a
-                  href={file.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex max-w-full items-center gap-2 truncate rounded-md border border-border/70 bg-background px-2.5 py-1.5 text-sm text-primary transition-colors hover:bg-muted/40"
-                >
-                  {file.name}
-                </a>
-              </li>
-            ))}
-          </ul>
+          <AttachmentPreviewList
+            items={attachments.map((file) => ({
+              name: file.name,
+              url: file.url,
+            }))}
+          />
         </div>
       ) : (
         <p className="text-xs text-muted-foreground">No attachments.</p>

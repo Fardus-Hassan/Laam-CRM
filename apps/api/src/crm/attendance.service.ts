@@ -2461,6 +2461,8 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     reviewedByUserId: string | null;
     reviewedAt: Date | null;
     reviewNote: string | null;
+    attachmentNames?: string[] | null;
+    attachmentUrls?: string[] | null;
     createdAt: Date;
     updatedAt: Date;
     employee: {
@@ -2486,9 +2488,23 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       reviewedByUserId: row.reviewedByUserId,
       reviewedAt: row.reviewedAt?.toISOString() ?? null,
       reviewNote: row.reviewNote,
+      attachmentNames: row.attachmentNames ?? [],
+      attachmentUrls: row.attachmentUrls ?? [],
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
+  }
+
+  uploadLateConsiderationAttachment(
+    organizationId: string,
+    file: {
+      buffer: Buffer;
+      mimetype: string;
+      size: number;
+      originalname: string;
+    },
+  ) {
+    return this.storage.uploadAttendanceAttachment(organizationId, file);
   }
 
   async listLateConsiderations(
@@ -2546,12 +2562,27 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       date: string;
       remark: string;
       status?: 'pending' | 'approved' | 'rejected';
+      attachmentNames?: string[];
+      attachmentUrls?: string[];
     },
   ) {
     const employeeId = payload.employeeId.trim();
     const date = payload.date.trim();
     const remark = payload.remark.trim();
     const status = payload.status ?? 'approved';
+    const attachmentNames = (payload.attachmentNames ?? [])
+      .map((n) => n.trim())
+      .filter(Boolean)
+      .slice(0, 5);
+    const attachmentUrls = (payload.attachmentUrls ?? [])
+      .map((u) => u.trim())
+      .filter(Boolean)
+      .slice(0, 5);
+    if (attachmentNames.length !== attachmentUrls.length) {
+      throw new BadRequestException(
+        'attachmentNames and attachmentUrls must match',
+      );
+    }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       throw new BadRequestException('date must be YYYY-MM-DD');
     }
@@ -2601,6 +2632,8 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
               reviewedByUserId: status === 'approved' ? userId : null,
               reviewedAt: status === 'approved' ? new Date() : null,
               reviewNote: null,
+              attachmentNames,
+              attachmentUrls,
             },
             include: {
               employee: {
@@ -2618,6 +2651,8 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
               createdByUserId: userId,
               reviewedByUserId: status === 'approved' ? userId : null,
               reviewedAt: status === 'approved' ? new Date() : null,
+              attachmentNames,
+              attachmentUrls,
             },
             include: {
               employee: {
@@ -2644,13 +2679,20 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
   async createMyLateConsideration(
     organizationId: string,
     userId: string,
-    payload: { date: string; remark: string },
+    payload: {
+      date: string;
+      remark: string;
+      attachmentNames?: string[];
+      attachmentUrls?: string[];
+    },
   ) {
     const me = await this.requireLinkedEmployee(organizationId, userId);
     return this.createLateConsideration(organizationId, userId, {
       employeeId: me.id,
       date: payload.date,
       remark: payload.remark,
+      attachmentNames: payload.attachmentNames,
+      attachmentUrls: payload.attachmentUrls,
       status: 'pending',
     });
   }
@@ -3243,7 +3285,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       Boolean(q) ||
       statusFilter !== 'all';
     const page = Math.max(1, options.page ?? 1);
-    const pageSize = Math.min(500, Math.max(1, options.pageSize ?? 25));
+    const pageSize = Math.min(500, Math.max(1, options.pageSize ?? 31));
 
     const employeeWhere = {
       organizationId,

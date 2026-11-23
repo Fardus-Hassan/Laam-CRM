@@ -578,6 +578,37 @@ export class AttendanceController {
     );
   }
 
+  @Post('late-considerations/attachments')
+  @RequirePermissions(
+    'attendance.self',
+    'attendance.view',
+    'attendance.manage',
+    'settings.manage',
+  )
+  @ApiOperation({ summary: 'Upload a late-consider proof attachment' })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: 10 * 1024 * 1024 },
+    }),
+  )
+  uploadLateConsiderationAttachment(
+    @CurrentUser() user: AuthUserPayload,
+    @UploadedFile() file?: Express.Multer.File,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    if (!file) throw new BadRequestException('file is required');
+    return this.attendance.uploadLateConsiderationAttachment(
+      user.organizationId!,
+      {
+        buffer: file.buffer,
+        mimetype: file.mimetype,
+        originalname: file.originalname,
+        size: file.size,
+      },
+    );
+  }
+
   @Post('me/late-considerations')
   @RequirePermissions('attendance.self')
   @ApiOperation({

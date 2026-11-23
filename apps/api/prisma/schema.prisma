@@ -2883,6 +2883,8 @@ model AttendanceLateConsideration {
   reviewedByUserId String?
   reviewedAt       DateTime?
   reviewNote       String?
+  attachmentNames  String[]           @default([])
+  attachmentUrls   String[]           @default([])
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
 
