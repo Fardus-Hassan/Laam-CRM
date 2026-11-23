@@ -2097,7 +2097,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       type: 'attendance_alert',
       title: `Correction request — ${row.employee.name}`,
       body: `${row.date}: ${row.reason.slice(0, 120)}`,
-      href: '/dashboard/hr/attendance',
+      href: '/dashboard/hr/corrections',
       excludeUserId: userId,
     });
 
@@ -2660,6 +2660,16 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
               },
             },
           });
+      if (status === 'pending') {
+        this.notifications.notifySafe({
+          organizationId,
+          type: 'attendance_alert',
+          title: `Late consider request — ${row.employee.name}`,
+          body: `${row.date}: ${row.remark.slice(0, 120)}`,
+          href: '/dashboard/hr/leave?tab=late',
+          excludeUserId: userId,
+        });
+      }
       return this.mapLateConsideration(row);
     } catch {
       throw new ConflictException('This late day is already considered');
@@ -2766,6 +2776,16 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         },
       },
     });
+    void this.notifications
+      .create({
+        organizationId,
+        userId: existing.createdByUserId,
+        type: 'system',
+        title: 'Late consider approved',
+        body: `Your late-consider request for ${existing.date} was approved — no salary cut for that day.`,
+        href: '/dashboard/hr/my-attendance',
+      })
+      .catch(() => undefined);
     return this.mapLateConsideration(row);
   }
 
@@ -2799,6 +2819,19 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         },
       },
     });
+    const note = payload?.reviewNote?.trim();
+    void this.notifications
+      .create({
+        organizationId,
+        userId: existing.createdByUserId,
+        type: 'system',
+        title: 'Late consider rejected',
+        body: `Your late-consider request for ${existing.date} was rejected${
+          note ? `: ${note.slice(0, 120)}` : '.'
+        }`,
+        href: '/dashboard/hr/my-attendance',
+      })
+      .catch(() => undefined);
     return this.mapLateConsideration(row);
   }
 
