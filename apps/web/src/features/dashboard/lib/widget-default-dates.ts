@@ -20,6 +20,8 @@ const WIDGET_DEFAULT_DATE_PRESET: Record<string, DateRangePresetId> = {
   'hr-attendance-status': 'today',
   'hr-attendance-trend': 'this_month',
   'hr-requests-overview': 'this_month',
+  'me-month-pulse': 'this_month',
+  'me-attendance-trend': 'this_month',
 };
 
 export function widgetDefaultDatePreset(

@@ -43,6 +43,8 @@ const WIDGET_FILTER_CAPS: Record<string, DashboardWidgetFilterCaps> = {
   'hr-attendance-status': { date: true },
   'hr-attendance-trend': { date: true },
   'hr-requests-overview': { date: true },
+  'me-month-pulse': { date: true },
+  'me-attendance-trend': { date: true },
 };
 
 export function widgetFilterCaps(
