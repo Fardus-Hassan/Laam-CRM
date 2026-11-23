@@ -288,6 +288,7 @@ describe('AttendanceService', () => {
       expect.objectContaining({
         type: 'attendance_alert',
         title: expect.stringContaining('Correction request'),
+        href: '/dashboard/hr/corrections',
         excludeUserId: 'user-1',
       }),
     );
