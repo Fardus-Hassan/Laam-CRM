@@ -95,14 +95,24 @@ export function MyLateConsiderCard({
   busyId,
   onChanged,
   className,
+  applyOpen,
+  onApplyOpenChange,
+  hideApplyButton = false,
 }: {
   requests: AttendanceLateConsideration[];
   lateDays: AttendanceDailyRow[];
   busyId: string | null;
   onChanged: () => void | Promise<void>;
   className?: string;
+  /** Controlled apply dialog (e.g. top-bar shortcut). */
+  applyOpen?: boolean;
+  onApplyOpenChange?: (open: boolean) => void;
+  /** Hide header apply button when opened from elsewhere. */
+  hideApplyButton?: boolean;
 }) {
-  const [open, setOpen] = React.useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
+  const open = applyOpen ?? uncontrolledOpen;
+  const setOpen = onApplyOpenChange ?? setUncontrolledOpen;
   const [date, setDate] = React.useState('');
   const [remark, setRemark] = React.useState('');
   const [attachments, setAttachments] = React.useState<AttachmentItem[]>([]);
@@ -247,15 +257,17 @@ export function MyLateConsiderCard({
               Ask HR to waive salary late cut — check-in stays as punched.
             </p>
           </div>
-          <Button
-            type="button"
-            size="sm"
-            className="shrink-0"
-            disabled={!eligible.length}
-            onClick={() => setOpen(true)}
-          >
-            Request late consider
-          </Button>
+          {!hideApplyButton ? (
+            <Button
+              type="button"
+              size="sm"
+              className="shrink-0"
+              disabled={!eligible.length}
+              onClick={() => setOpen(true)}
+            >
+              Request late consider
+            </Button>
+          ) : null}
         </CardHeader>
         <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
           {!requests.length ? (
