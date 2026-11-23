@@ -23,6 +23,16 @@ import { HrRequestsOverviewCard } from '@/features/dashboard/components/hr-reque
 import { HrRosterTodayCard } from '@/features/dashboard/components/hr-roster-today-card';
 import { HrStaffPurchasesCard } from '@/features/dashboard/components/hr-staff-purchases-card';
 import { HrTodayFloorCard } from '@/features/dashboard/components/hr-today-floor-card';
+import {
+  MeAttendanceTodayCard,
+  MeAttendanceTrendChart,
+  MeLeaveBalanceCard,
+  MeMonthPulseCard,
+  MePayslipCard,
+  MeProfileCard,
+  MeRequestsCard,
+  MeRosterWeekCard,
+} from '@/features/dashboard/components/me-hr-dashboard';
 import { NextCallsCard } from '@/features/dashboard/components/next-calls-card';
 import { OrgSetupGapsCard } from '@/features/dashboard/components/org-setup-gaps-card';
 import { TodayOutcomeCard } from '@/features/dashboard/components/today-outcome-card';
@@ -100,6 +110,14 @@ export function DashboardLiveStrip() {
     'hr-career-due': <HrCareerDueCard />,
     'hr-payroll-period': <HrPayrollPeriodCard />,
     'hr-staff-purchases': <HrStaffPurchasesCard />,
+    'me-attendance-today': <MeAttendanceTodayCard />,
+    'me-month-pulse': <MeMonthPulseCard />,
+    'me-attendance-trend': <MeAttendanceTrendChart />,
+    'me-leave-balance': <MeLeaveBalanceCard />,
+    'me-requests': <MeRequestsCard />,
+    'me-roster-week': <MeRosterWeekCard />,
+    'me-payslip': <MePayslipCard />,
+    'me-profile': <MeProfileCard />,
   };
 
   return (

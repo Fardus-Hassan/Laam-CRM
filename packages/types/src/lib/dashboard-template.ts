@@ -52,8 +52,14 @@ export const DASHBOARD_WIDGET_PERMISSIONS = {
   marketing: 'dashboard.widget.marketing',
   platform: 'dashboard.widget.platform',
   hr: 'attendance.view',
+  /** Own attendance / roster / corrections (employee dashboard). */
+  hr_self: 'attendance.self',
   leave: 'leave.view',
+  /** Own leave balances & applications. */
+  leave_self: 'leave.self',
   payroll: 'payroll.view',
+  /** Own payslips. */
+  payroll_self: 'payroll.self',
   setup: 'settings.manage',
   courier: 'courier.view',
 } as const satisfies Record<string, Permission>;

@@ -376,6 +376,71 @@ export const LIVE_DASHBOARD_WIDGETS = [
     templates: ['executive', 'team_leader', 'sales_head', 'default'] as const,
     permissionKey: 'payroll' as const,
   },
+  // —— Employee (self) HR —— manageable from Dashboard layout
+  {
+    id: 'me-attendance-today',
+    label: 'My today',
+    description: 'Your shift, check-in/out, late / early for today',
+    kind: 'card' as const,
+    defaultW: 6,
+    permissionKey: 'hr_self' as const,
+  },
+  {
+    id: 'me-month-pulse',
+    label: 'My month pulse',
+    description: 'Present, absent, leave, late, early this month',
+    kind: 'card' as const,
+    defaultW: 6,
+    permissionKey: 'hr_self' as const,
+  },
+  {
+    id: 'me-attendance-trend',
+    label: 'My attendance trend',
+    description: 'Your daily present / leave / late over the selected period',
+    kind: 'chart' as const,
+    defaultW: 7,
+    permissionKey: 'hr_self' as const,
+  },
+  {
+    id: 'me-leave-balance',
+    label: 'My leave balance',
+    description: 'Remaining days by leave type',
+    kind: 'card' as const,
+    defaultW: 5,
+    permissionKey: 'leave_self' as const,
+  },
+  {
+    id: 'me-requests',
+    label: 'My HR requests',
+    description: 'Leave, late consider, and correction status',
+    kind: 'list' as const,
+    defaultW: 6,
+    permissionKey: 'hr_self' as const,
+  },
+  {
+    id: 'me-roster-week',
+    label: 'My roster week',
+    description: 'Upcoming shifts for the next 7 days',
+    kind: 'list' as const,
+    defaultW: 6,
+    permissionKey: 'hr_self' as const,
+  },
+  {
+    id: 'me-payslip',
+    label: 'My payslip',
+    description: 'Latest net pay and late / absent cuts',
+    kind: 'card' as const,
+    defaultW: 5,
+    permissionKey: 'payroll_self' as const,
+  },
+  {
+    id: 'me-profile',
+    label: 'My profile & career',
+    description: 'Profile gaps and career track due date',
+    kind: 'card' as const,
+    defaultW: 7,
+    permissionKey: 'hr_self' as const,
+  },
 ] as const;
 
 export const LIVE_DASHBOARD_WIDGET_ORDER: readonly string[] =
@@ -402,6 +467,14 @@ export const DEFAULT_DASHBOARD_VISIBLE_IDS: ReadonlySet<string> = new Set([
   'hr-attendance-status',
   'hr-attendance-trend',
   'hr-requests-overview',
+  'me-attendance-today',
+  'me-month-pulse',
+  'me-attendance-trend',
+  'me-leave-balance',
+  'me-requests',
+  'me-roster-week',
+  'me-payslip',
+  'me-profile',
 ]);
 
 /**

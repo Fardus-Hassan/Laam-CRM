@@ -45,8 +45,11 @@ export const dashboardWidgetPermissionKeySchema = z.enum([
   'marketing',
   'platform',
   'hr',
+  'hr_self',
   'leave',
+  'leave_self',
   'payroll',
+  'payroll_self',
   'setup',
   'courier',
 ]);
