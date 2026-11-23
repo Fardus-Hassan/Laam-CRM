@@ -152,11 +152,17 @@ export function MyLateConsiderCard({
 
   React.useEffect(() => {
     if (!open) return;
-    setDate(eligible[0]?.date ?? '');
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Dhaka',
+    }).format(new Date());
+    const defaultDate = eligibleDateSet.has(today)
+      ? today
+      : [...eligibleDateSet].sort().at(-1) ?? '';
+    setDate(defaultDate);
     setRemark('');
     setAttachments([]);
     setPendingPreview(null);
-  }, [open, eligible]);
+  }, [open, eligibleDateSet]);
 
   async function handleUpload(file: File) {
     if (attachments.length >= 5) {
