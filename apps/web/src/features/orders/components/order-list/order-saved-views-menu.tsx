@@ -50,6 +50,8 @@ function presetToFilters(preset: OrderFilterPreset): OrderFilterValues {
     dateRange: (f.dateRange as OrderFilterValues['dateRange']) ?? 'all_time',
     dateFrom: f.dateFrom,
     dateTo: f.dateTo,
+    createdTimeFrom: f.createdTimeFrom,
+    createdTimeTo: f.createdTimeTo,
     courierDateRange: (f.courierDateRange as OrderFilterValues['courierDateRange']) ?? 'all_time',
     courierDateFrom: f.courierDateFrom,
     courierDateTo: f.courierDateTo,

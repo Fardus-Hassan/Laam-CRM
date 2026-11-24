@@ -349,6 +349,18 @@ export const orderListQuerySchema = z.object({
   /** ISO date (YYYY-MM-DD) — used with custom or to pin preset bounds */
   dateFrom: z.string().optional(),
   dateTo: z.string().optional(),
+  /**
+   * Clock window (HH:mm, 24h) applied on top of the created-at date range.
+   * Each selected day keeps only orders inside this time of day.
+   */
+  createdTimeFrom: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .optional(),
+  createdTimeTo: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .optional(),
   /** Courier booked / submitted at — same presets as dateRange */
   courierDateRange: z
     .enum([

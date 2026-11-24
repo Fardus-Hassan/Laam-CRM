@@ -21,6 +21,10 @@ import { ORDER_SOURCE_LABELS } from '@/features/orders/config/order-status';
 import { getStatusConfigBySlug } from '@/features/orders/data/mock-status-config';
 import { isFollowUpDue } from '@/features/orders/lib/order-age';
 import {
+  isMinuteInClockWindow,
+  parseClockMinutes,
+} from '@/lib/clock-time';
+import {
   calcOrderPaymentTotals,
   registerOrderPaidAmount,
   seedOrderPaidAmount,
@@ -821,6 +825,13 @@ function orderMatchesFilters(order: OrderDetail, query: OrderListQuery): boolean
       const start = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
       if (new Date(order.createdAt).getTime() < start) return false;
     }
+  }
+  if (query.createdTimeFrom || query.createdTimeTo) {
+    const fromMin = parseClockMinutes(query.createdTimeFrom) ?? 0;
+    const toMin = parseClockMinutes(query.createdTimeTo) ?? 23 * 60 + 59;
+    const created = new Date(order.createdAt);
+    const minute = created.getHours() * 60 + created.getMinutes();
+    if (!isMinuteInClockWindow(minute, fromMin, toMin)) return false;
   }
   if (query.courierDateFrom || query.courierDateTo) {
     if (!order.courierBookedAt) return false;

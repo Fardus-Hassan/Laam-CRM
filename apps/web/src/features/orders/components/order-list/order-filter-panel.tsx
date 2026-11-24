@@ -39,6 +39,7 @@ import {
   websiteStoreOptions,
 } from '@/features/settings/hooks/use-website-stores';
 import { DateRangePicker } from '@/components/date-range/date-range-picker';
+import { TimeRangePicker } from '@/components/date-range/time-range-picker';
 import {
   detectDateRangePreset,
   presetToOrderQuery,
@@ -74,6 +75,8 @@ export type OrderFilterValues = Pick<
   | 'dateRange'
   | 'dateFrom'
   | 'dateTo'
+  | 'createdTimeFrom'
+  | 'createdTimeTo'
   | 'courierDateRange'
   | 'courierDateFrom'
   | 'courierDateTo'
@@ -108,6 +111,8 @@ const EMPTY_FILTERS: OrderFilterValues = {
   dateRange: 'all_time',
   dateFrom: undefined,
   dateTo: undefined,
+  createdTimeFrom: undefined,
+  createdTimeTo: undefined,
   courierDateRange: 'all_time',
   courierDateFrom: undefined,
   courierDateTo: undefined,
@@ -370,6 +375,19 @@ export function OrderFilterPanel({
               dateTo: q.dateTo,
             });
           }}
+        />
+      </FormField>
+      <FormField
+        label="Created time"
+        hint="Applies on top of Order Created At. Today, last 7 days, or a custom date — only orders in this clock window."
+      >
+        <TimeRangePicker
+          fullWidth
+          from={values.createdTimeFrom}
+          to={values.createdTimeTo}
+          onChange={(createdTimeFrom, createdTimeTo) =>
+            patch({ createdTimeFrom, createdTimeTo })
+          }
         />
       </FormField>
       <FormField label="Courier Submitted At">
