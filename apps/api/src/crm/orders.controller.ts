@@ -651,6 +651,8 @@ function parseOrderListFilters(
     dateRange: q.dateRange as never,
     dateFrom: q.dateFrom,
     dateTo: q.dateTo,
+    createdTimeFrom: q.createdTimeFrom,
+    createdTimeTo: q.createdTimeTo,
     courierDateRange: q.courierDateRange as never,
     courierDateFrom: q.courierDateFrom,
     courierDateTo: q.courierDateTo,

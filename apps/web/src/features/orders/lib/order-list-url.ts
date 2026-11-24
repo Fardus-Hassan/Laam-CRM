@@ -37,6 +37,8 @@ export const ORDER_URL_FIELDS: UrlField[] = [
   { key: 'dateRange', kind: 'string', omit: 'all_time' },
   { key: 'dateFrom', kind: 'string' },
   { key: 'dateTo', kind: 'string' },
+  { key: 'createdTimeFrom', kind: 'string' },
+  { key: 'createdTimeTo', kind: 'string' },
   { key: 'courierDateRange', kind: 'string', omit: 'all_time' },
   { key: 'courierDateFrom', kind: 'string' },
   { key: 'courierDateTo', kind: 'string' },

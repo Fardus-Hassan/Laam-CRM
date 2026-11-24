@@ -202,6 +202,8 @@ export function OrderListShell({ queue }: OrderListShellProps) {
     dateRange: filters.dateRange,
     dateFrom: filters.dateFrom,
     dateTo: filters.dateTo,
+    createdTimeFrom: filters.createdTimeFrom,
+    createdTimeTo: filters.createdTimeTo,
     courierDateRange: filters.courierDateRange,
     courierDateFrom: filters.courierDateFrom,
     courierDateTo: filters.courierDateTo,
@@ -306,6 +308,10 @@ export function OrderListShell({ queue }: OrderListShellProps) {
       if (key === 'dateRange') {
         next.dateFrom = undefined;
         next.dateTo = undefined;
+      }
+      if (key === 'createdTimeFrom' || key === 'createdTimeTo') {
+        next.createdTimeFrom = undefined;
+        next.createdTimeTo = undefined;
       }
       if (key === 'courierDateRange') {
         next.courierDateFrom = undefined;
