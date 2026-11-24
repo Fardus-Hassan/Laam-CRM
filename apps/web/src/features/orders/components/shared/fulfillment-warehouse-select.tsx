@@ -23,6 +23,8 @@ type FulfillmentWarehouseSelectProps = {
   label?: string;
   hint?: string;
   className?: string;
+  /** Hide the field when the org has only one active warehouse. The sole warehouse is still auto-selected. */
+  hideWhenSingle?: boolean;
 };
 
 export function FulfillmentWarehouseSelect({
@@ -33,9 +35,11 @@ export function FulfillmentWarehouseSelect({
   label = 'Fulfillment warehouse',
   hint = 'Stock will be cut from this warehouse on confirm / courier book.',
   className,
+  hideWhenSingle = false,
 }: FulfillmentWarehouseSelectProps) {
   const [warehouses, setWarehouses] = React.useState<Warehouse[]>([]);
   const [loading, setLoading] = React.useState(false);
+  const [loaded, setLoaded] = React.useState(false);
   const autoDefaultSent = React.useRef(false);
 
   React.useEffect(() => {
@@ -61,13 +65,20 @@ export function FulfillmentWarehouseSelect({
         if (!cancelled) setWarehouses([]);
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setLoaded(true);
+        }
       });
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once
   }, []);
+
+  if (hideWhenSingle && (!loaded || warehouses.length === 1)) {
+    return null;
+  }
 
   return (
     <FormField label={label} required={required} className={className} hint={hint}>
