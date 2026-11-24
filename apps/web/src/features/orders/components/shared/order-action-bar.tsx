@@ -296,7 +296,7 @@ export function OrderActionBar({
           </Link>
         </Button>
 
-        <div className="flex flex-wrap items-center justify-end gap-1.5">
+        <div className="hidden flex-wrap items-center justify-end gap-1.5">
           <Can permission="orders.confirm">
             <Button
               type="button"

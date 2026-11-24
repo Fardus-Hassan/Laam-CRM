@@ -288,8 +288,9 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
             . Product edits adjust inventory on save; Pending also restocks.
           </div>
         ) : (
-          <div className="rounded-md border border-border bg-muted/40 px-3 py-3">
-            <FulfillmentWarehouseSelect
+          <FulfillmentWarehouseSelect
+              hideWhenSingle
+              className="rounded-md border border-border bg-muted/40 px-3 py-3"
               value={order.fulfillmentWarehouseId ?? ''}
               onChange={(warehouseId, meta) => {
                 void (async () => {
@@ -312,7 +313,6 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
                 })();
               }}
             />
-          </div>
         )}
 
         {/* Create-like form + wider sticky sidebar (meta + summary + activity) */}
