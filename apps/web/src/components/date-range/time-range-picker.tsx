@@ -11,15 +11,8 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover';
-import { formatClockLabel, formatClockRange } from '@/lib/clock-time';
+import { formatClockRange } from '@/lib/clock-time';
 import { cn } from '@/lib/utils';
-
-const TIME_PRESETS = [
-  { id: 'morning', label: 'Morning', from: '06:00', to: '12:00' },
-  { id: 'afternoon', label: 'Afternoon', from: '12:00', to: '17:00' },
-  { id: 'evening', label: 'Evening', from: '17:00', to: '21:00' },
-  { id: 'office', label: 'Office hours', from: '09:00', to: '18:00' },
-] as const;
 
 type TimeRangePickerProps = {
   from?: string;
@@ -94,39 +87,7 @@ export function TimeRangePicker({
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5 px-3 py-3">
-          {TIME_PRESETS.map((preset) => {
-            const selected = draftFrom === preset.from && draftTo === preset.to;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                className={cn(
-                  'rounded-md border px-2.5 py-2 text-left transition-colors',
-                  selected
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'border-border/80 hover:bg-muted',
-                )}
-                onClick={() => commit(preset.from, preset.to)}
-              >
-                <span className="block text-xs font-medium">{preset.label}</span>
-                <span
-                  className={cn(
-                    'mt-0.5 block text-[11px] tabular-nums',
-                    selected
-                      ? 'text-primary-foreground/80'
-                      : 'text-muted-foreground',
-                  )}
-                >
-                  {formatClockLabel(preset.from)} – {formatClockLabel(preset.to)}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="space-y-2 border-t px-3 py-3">
-          <p className="text-xs font-medium text-muted-foreground">Custom range</p>
+        <div className="space-y-2 px-3 py-3">
           <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
             <label className="space-y-1">
               <span className="block text-[11px] text-muted-foreground">From</span>
