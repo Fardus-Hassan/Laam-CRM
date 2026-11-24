@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import { useRouter } from 'next/navigation';
 import {
   hrAttendanceTrendSchema,
   type HrAttendanceTrend,
@@ -57,7 +56,6 @@ function axisLabel(ymd: string, fallback: string): string {
 }
 
 export function HrAttendanceTrendChart() {
-  const router = useRouter();
   const preview = useIsDashboardPreview();
   const { isoRange } = useDashboardDate();
   const [chart, setChart] = React.useState<HrAttendanceTrend>(EMPTY);
@@ -105,11 +103,6 @@ export function HrAttendanceTrendChart() {
   const showSample = Boolean(chart.sample);
   const presentRate = rate(chart.totals.present, chart.totals.duty);
   const loading = status === 'loading';
-
-  function openDay(date: string) {
-    if (preview || showSample) return;
-    router.push(`/dashboard/hr/attendance?date=${encodeURIComponent(date)}`);
-  }
 
   return (
     <DashboardCard
@@ -179,12 +172,6 @@ export function HrAttendanceTrendChart() {
             lineFormatter={(value) => formatNumber(value)}
             heightClassName="h-[200px] w-full sm:h-[220px]"
             xAxisInterval={chart.points.length > 20 ? 'preserveStartEnd' : 0}
-            onPointClick={(point) => {
-              const match = chart.points.find(
-                (row) => axisLabel(row.date, row.label) === point.label,
-              );
-              if (match) openDay(match.date);
-            }}
           />
         </div>
       )}

@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import { useRouter } from 'next/navigation';
 import {
   orderRepeatChartSchema,
   type OrderRepeatChart,
@@ -12,8 +11,6 @@ import { CHART_COLORS } from '@/components/charts/chart-theme';
 import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-chart-frame';
 import { EMPTY_REPEAT_CHART } from '@/features/dashboard/data/empty-dashboard-charts';
 import { sampleRepeatChart } from '@/features/dashboard/data/sample-order-extra-charts';
-import { ordersListHref } from '@/features/dashboard/hooks/use-dashboard-breakdown';
-import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
 import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
 import { env } from '@/config/env';
 import { apiRequest } from '@/lib/api/client';
@@ -21,8 +18,6 @@ import { crmEndpoints } from '@/lib/api/endpoints';
 import { formatNumber } from '@/lib/format';
 
 export function OrderRepeatChartWidget() {
-  const router = useRouter();
-  const preview = useIsDashboardPreview();
   const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
   const [chart, setChart] = React.useState<OrderRepeatChart>(EMPTY_REPEAT_CHART);
   const from = isoRange?.from;
@@ -69,18 +64,6 @@ export function OrderRepeatChartWidget() {
     ? Math.round((chart.newCount / total) * 1000) / 10
     : 0;
 
-  function open(repeat: boolean) {
-    if (preview || showSample || !from || !to) return;
-    router.push(
-      ordersListHref({
-        extra: { repeatCustomer: repeat ? 'true' : 'false' },
-        from,
-        to,
-        storeIds,
-      }),
-    );
-  }
-
   return (
     <DashboardChartFrame
       loading={loading}
@@ -112,7 +95,6 @@ export function OrderRepeatChartWidget() {
         height={148}
         legendPosition="responsive"
         legendVariant="value-percent"
-        onSegmentClick={(segment) => open(segment.id === 'repeat')}
       />
     </DashboardChartFrame>
   );

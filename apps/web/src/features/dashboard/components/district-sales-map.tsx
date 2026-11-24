@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import { useRouter } from 'next/navigation';
 import { MapPinned, Search } from 'lucide-react';
 
 import { Card } from '@/components/ui/card';
@@ -9,7 +8,6 @@ import { Input } from '@/components/ui/input';
 import { DashboardWidgetFilters } from '@/features/dashboard/components/dashboard-widget-filters';
 import { env } from '@/config/env';
 import mapGeometry from '@/features/dashboard/data/bd-district-paths.json';
-import { ordersListHref } from '@/features/dashboard/hooks/use-dashboard-breakdown';
 import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
 import { apiRequest } from '@/lib/api/client';
 import { crmEndpoints } from '@/lib/api/endpoints';
@@ -40,7 +38,6 @@ function saleStrength(amount: number, max: number) {
 }
 
 export function DistrictSalesMap() {
-  const router = useRouter();
   const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
   const [sales, setSales] = React.useState<DistrictSales>(EMPTY);
   const [status, setStatus] = React.useState<'idle' | 'loading' | 'error'>(
@@ -60,13 +57,6 @@ export function DistrictSalesMap() {
   const from = isoRange?.from;
   const to = isoRange?.to;
   const storeKey = storeIds.join(',');
-
-  function openDistrict(name: string) {
-    if (!from || !to) return;
-    router.push(
-      ordersListHref({ param: 'district', value: name, from, to, storeIds }),
-    );
-  }
 
   React.useEffect(() => {
     if (!env.useApi || !from || !to) {
@@ -228,10 +218,7 @@ export function DistrictSalesMap() {
                   onMouseEnter={(event) => showTip(district.name, event)}
                   onMouseMove={(event) => showTip(district.name, event)}
                   onMouseLeave={() => setTip(null)}
-                  onClick={() => {
-                    setActive(district.name);
-                    if ((row?.orders ?? 0) > 0) openDistrict(district.name);
-                  }}
+                  onClick={() => setActive(district.name)}
                 />
               );
             })}
@@ -311,15 +298,6 @@ export function DistrictSalesMap() {
               <p className="text-xs text-muted-foreground">
                 {formatNumber(activeRow.orders)} orders · {formatCurrency(activeRow.amount)}
               </p>
-              {activeRow.orders > 0 ? (
-                <button
-                  type="button"
-                  className="mt-1 text-[11px] text-[color:var(--brand-primary)] hover:underline"
-                  onClick={() => openDistrict(activeRow.name)}
-                >
-                  Open in order list
-                </button>
-              ) : null}
               <ShareBar percent={sales.totals.amount ? (activeRow.amount / sales.totals.amount) * 100 : 0} />
             </div>
           ) : null}
@@ -341,10 +319,7 @@ export function DistrictSalesMap() {
                 <li key={row.name}>
                   <button
                     type="button"
-                    onClick={() => {
-                      setActive(row.name);
-                      if (row.orders > 0) openDistrict(row.name);
-                    }}
+                    onClick={() => setActive(row.name)}
                     className={cn(
                       'relative mb-1 w-full overflow-hidden rounded-md text-left text-xs hover:bg-muted/50',
                       active === row.name &&

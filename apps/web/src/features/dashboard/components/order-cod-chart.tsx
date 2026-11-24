@@ -1,14 +1,11 @@
 'use client';
 
 import * as React from 'react';
-import { useRouter } from 'next/navigation';
 import { orderCodChartSchema, type OrderCodChart } from '@laam/types';
 import { SemiGaugeChart } from '@/components/charts/semi-gauge-chart';
 import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-chart-frame';
 import { EMPTY_COD_CHART } from '@/features/dashboard/data/empty-dashboard-charts';
 import { sampleCodChart } from '@/features/dashboard/data/sample-order-extra-charts';
-import { ordersListHref } from '@/features/dashboard/hooks/use-dashboard-breakdown';
-import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
 import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
 import { env } from '@/config/env';
 import { apiRequest } from '@/lib/api/client';
@@ -16,8 +13,6 @@ import { crmEndpoints } from '@/lib/api/endpoints';
 import { formatNumber } from '@/lib/format';
 
 export function OrderCodChartWidget() {
-  const router = useRouter();
-  const preview = useIsDashboardPreview();
   const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
   const [chart, setChart] = React.useState<OrderCodChart>(EMPTY_COD_CHART);
   const from = isoRange?.from;
@@ -57,19 +52,6 @@ export function OrderCodChartWidget() {
 
   const showSample = Boolean(chart.sample);
 
-  function open() {
-    if (preview || showSample || !from || !to) return;
-    router.push(
-      ordersListHref({
-        param: 'paymentStatus',
-        value: 'cod',
-        from,
-        to,
-        storeIds,
-      }),
-    );
-  }
-
   return (
     <DashboardChartFrame
       loading={loading}
@@ -91,7 +73,6 @@ export function OrderCodChartWidget() {
         achievedLabel="Still out"
         remainingLabel="Rest of period"
         usedLabel="Share"
-        onClick={open}
       />
     </DashboardChartFrame>
   );

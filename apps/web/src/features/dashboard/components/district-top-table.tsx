@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import { useRouter } from 'next/navigation';
 
 import { SimpleBarChart } from '@/components/charts/simple-bar-chart';
 import { CHART_COLORS } from '@/components/charts/chart-theme';
@@ -9,7 +8,6 @@ import { DashboardCard } from '@/components/dashboard/dashboard-card';
 import { Badge } from '@/components/ui/badge';
 import { WidgetFilterAction } from '@/features/dashboard/components/dashboard-widget-filters';
 import { env } from '@/config/env';
-import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
 import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
 import { apiRequest } from '@/lib/api/client';
 import { crmEndpoints } from '@/lib/api/endpoints';
@@ -43,8 +41,6 @@ const SAMPLE: DistrictSales = {
 };
 
 export function DistrictTopTable() {
-  const router = useRouter();
-  const preview = useIsDashboardPreview();
   const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
   const [sales, setSales] = React.useState<DistrictSales>(EMPTY);
   const [sample, setSample] = React.useState(false);
@@ -90,16 +86,6 @@ export function DistrictTopTable() {
     .filter((row) => row.orders > 0)
     .sort((a, b) => b.amount - a.amount || b.orders - a.orders)
     .slice(0, 5);
-  function openDistrict(name: string) {
-    if (preview || sample || !from || !to) return;
-    const params = new URLSearchParams();
-    params.set('district', name);
-    params.set('dateRange', 'custom');
-    params.set('dateFrom', from);
-    params.set('dateTo', to);
-    if (storeIds.length) params.set('websiteStoreIds', storeIds.join(','));
-    router.push(`/dashboard/orders?${params.toString()}`);
-  }
 
   return (
     <DashboardCard
@@ -133,7 +119,6 @@ export function DistrictTopTable() {
           size="md"
           color={CHART_COLORS.primary}
           valueFormatter={(value) => formatCurrency(value, { compact: true })}
-          onBarClick={(point) => openDistrict(point.label)}
         />
       )}
     </DashboardCard>

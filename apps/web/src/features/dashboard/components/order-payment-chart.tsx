@@ -36,7 +36,6 @@ export function OrderPaymentChart() {
           height={148}
           legendPosition="responsive"
           legendVariant="value-percent"
-          onSegmentClick={(segment) => data.open('paymentStatus', segment.id)}
         />
       )}
     </DashboardChartFrame>

@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import { useRouter } from 'next/navigation';
 import {
   agentCompareChartSchema,
   type AgentCompareChart,
@@ -10,8 +9,6 @@ import {
 import { DualAxisComboChart } from '@/components/charts/dual-axis-combo-chart';
 import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-chart-frame';
 import { EMPTY_AGENT_COMPARE } from '@/features/dashboard/data/empty-dashboard-charts';
-import { ordersListHref } from '@/features/dashboard/hooks/use-dashboard-breakdown';
-import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
 import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
 import { env } from '@/config/env';
 import { apiRequest } from '@/lib/api/client';
@@ -43,8 +40,6 @@ const SAMPLE: AgentCompareChart = {
 };
 
 export function AgentCompareChartWidget() {
-  const router = useRouter();
-  const preview = useIsDashboardPreview();
   const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
   const [chart, setChart] = React.useState<AgentCompareChart>(EMPTY_AGENT_COMPARE);
   const from = isoRange?.from;
@@ -127,18 +122,6 @@ export function AgentCompareChartWidget() {
             barFormatter={(value) => formatNumber(value)}
             lineFormatter={(value) => formatNumber(value)}
             heightClassName="h-[180px] w-full sm:h-[200px]"
-            onPointClick={(point) => {
-              if (preview || showSample) return;
-              const match = chart.points.find((row) => row.label === point.label);
-              if (!match) return;
-              router.push(
-                ordersListHref({
-                  from: match.from,
-                  to: match.to,
-                  storeIds,
-                }),
-              );
-            }}
           />
         </div>
       )}

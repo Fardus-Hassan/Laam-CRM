@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import { useRouter } from 'next/navigation';
 import { orderTrendChartSchema, type OrderTrendChart } from '@laam/types';
 import { PackageSearch } from 'lucide-react';
 
@@ -18,21 +17,7 @@ import { apiRequest } from '@/lib/api/client';
 import { crmEndpoints } from '@/lib/api/endpoints';
 import { formatCurrency, formatNumber } from '@/lib/format';
 
-function dayHref(
-  from: string,
-  to: string,
-  storeIds: string[],
-) {
-  const params = new URLSearchParams();
-  params.set('dateRange', 'custom');
-  params.set('dateFrom', from);
-  params.set('dateTo', to);
-  if (storeIds.length) params.set('websiteStoreIds', storeIds.join(','));
-  return `/dashboard/orders?${params.toString()}`;
-}
-
 export function OrderTrendChart() {
-  const router = useRouter();
   const preview = useIsDashboardPreview();
   const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
   const [chart, setChart] = React.useState<OrderTrendChart>(EMPTY_TREND_CHART);
@@ -83,11 +68,6 @@ export function OrderTrendChart() {
 
   const showSample = Boolean(chart.sample);
   const grainLabel = chart.grain === 'week' ? 'by week' : 'by day';
-
-  function openPoint(fromDay: string, toDay: string) {
-    if (preview || showSample) return;
-    router.push(dayHref(fromDay, toDay, storeIds));
-  }
 
   return (
     <DashboardCard
@@ -146,10 +126,6 @@ export function OrderTrendChart() {
               formatCurrency(value, { compact: true })
             }
             heightClassName="h-[200px] w-full sm:h-[220px]"
-            onPointClick={(point) => {
-              const match = chart.points.find((row) => row.label === point.label);
-              if (match) openPoint(match.from, match.to);
-            }}
           />
         </div>
       )}
