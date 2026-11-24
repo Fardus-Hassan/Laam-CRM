@@ -90,7 +90,8 @@ export function PrintPreviewDialog({
 
         {isBarcode ? (
           <div className="rounded-lg border border-border bg-white p-6 text-center text-zinc-900 shadow-sm">
-            <p className="text-sm text-zinc-500">{brand.name}</p>
+            <p className="text-lg font-extrabold tabular-nums leading-none">1</p>
+            <p className="mt-1 text-sm text-zinc-500">{brand.name}</p>
             <p className="mt-2 text-2xl font-bold tracking-tight">{order.orderNumber}</p>
             <p className="mt-1 text-sm text-zinc-600">{order.customerName}</p>
             <p className="text-sm text-zinc-500">{order.customerPhone}</p>

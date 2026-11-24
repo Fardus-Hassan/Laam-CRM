@@ -223,6 +223,12 @@ const BARCODE_PRINT_STYLES = `
   .barcode-sheet > * {
     flex-shrink: 0;
   }
+  .barcode-sheet .serial {
+    font-size: 15px;
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: 0.04em;
+  }
   .barcode-sheet .brand {
     font-size: 9px;
     font-weight: 700;
@@ -461,7 +467,11 @@ function barcodePayloadForOrder(order: OrderDetail): string {
   return order.orderNumber.trim() || order.id;
 }
 
-function buildBarcodeSheet(order: OrderDetail, opts: BrandPrintOpts): string {
+function buildBarcodeSheet(
+  order: OrderDetail,
+  opts: BrandPrintOpts,
+  serial: number,
+): string {
   const due = Math.max(0, order.amount - (order.paidAmount ?? 0));
   const code = barcodePayloadForOrder(order);
   const shownItems = order.lineItems.slice(0, 3);
@@ -477,6 +487,7 @@ function buildBarcodeSheet(order: OrderDetail, opts: BrandPrintOpts): string {
     .join('');
   return `
   <div class="barcode-sheet">
+    <div class="serial">${serial}</div>
     <div class="brand">${escapeHtml(opts.brandName)}</div>
     <div class="order-no">${escapeHtml(order.orderNumber)}</div>
     <div class="barcode-wrap">${buildBarcodeSvg(code)}</div>
@@ -573,8 +584,8 @@ export function buildBulkPrintDocumentHtml({
     // Exactly one barcode sticker per printed page (any paper size from print dialog).
     sheets = orders
       .map(
-        (order) =>
-          `<div class="barcode-page">${buildBarcodeSheet(order, brandOpts)}</div>`,
+        (order, index) =>
+          `<div class="barcode-page">${buildBarcodeSheet(order, brandOpts, index + 1)}</div>`,
       )
       .join('\n');
   } else {
