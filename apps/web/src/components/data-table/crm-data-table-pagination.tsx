@@ -71,13 +71,13 @@ export function CrmDataTablePagination({
   return (
     <div
       className={cn(
-        'flex flex-col gap-3 border-t border-border/70 bg-card/95 px-3 py-2.5 backdrop-blur',
-        'supports-[backdrop-filter]:bg-card/90',
-        'sm:flex-row sm:items-center sm:justify-between sm:gap-4',
+        // Opaque bar — a translucent footer lets the row underneath show through.
+        'relative z-30 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border/70 bg-card px-3 py-2.5',
         sticky &&
-          // Flush to dashboard scrollport bottom (shell has sm:pb-0 so no gap under bar).
-          // Mobile keeps pb-16 on the shell for the quick-action FAB strip.
-          'sticky bottom-0 z-30 border-b-0 shadow-[0_-8px_20px_-12px_rgba(0,0,0,0.45)]',
+          // Stick only from sm up. Below sm the dashboard scrollport has pb-16
+          // for the quick-action FAB, and sticky bottom:0 floats a row above
+          // that padding so order rows paint through and under the bar.
+          'sm:sticky sm:bottom-0 sm:shadow-[0_-8px_20px_-12px_rgba(0,0,0,0.45)]',
         className,
       )}
     >
@@ -113,7 +113,7 @@ export function CrmDataTablePagination({
       </div>
 
       <nav
-        className="flex flex-wrap items-center justify-end gap-0.5"
+        className="flex min-w-0 flex-wrap items-center justify-end gap-0.5"
         aria-label="Pagination"
       >
         <PagerIconButton
@@ -132,7 +132,7 @@ export function CrmDataTablePagination({
           <ChevronLeft className="size-4" />
         </PagerIconButton>
 
-        <div className="mx-0.5 flex items-center gap-0.5">
+        <div className="mx-0.5 flex max-w-full items-center gap-0.5 overflow-x-auto">
           {tokens.map((token, index) =>
             token === 'ellipsis' ? (
               <span

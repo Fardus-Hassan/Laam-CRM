@@ -187,13 +187,15 @@ export function CrmDataTableDesktop<T>({
   return (
     <div className="min-w-0">
       {/*
-        Sticky to dashboard page scroll (under app header h-14 / sm:h-16).
+        Sticky to dashboard page scroll (under app header h-12 / sm:h-14 / md:h-16).
         Meta + column headers pin together. No fixed table height.
       */}
       <div
         className={cn(
           'sticky z-30 border-b border-border/70 bg-card shadow-sm',
-          'top-14 sm:top-16',
+          // DashboardHeader is h-12 / sm:h-14 / md:h-16. A larger top inset
+          // leaves a gap where the next row peeks between the app bar and this header.
+          'top-12 sm:top-14 md:top-16',
         )}
       >
         {stickyTopSlot}
