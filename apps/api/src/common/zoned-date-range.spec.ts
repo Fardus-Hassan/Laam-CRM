@@ -1,5 +1,5 @@
 import {
-  buildTimeOfDayWindows,
+  applyClockToRange,
   parseCalendarDay,
   parseClock,
   resolveBusinessTimeZone,
@@ -51,56 +51,48 @@ describe('zoned date range', () => {
     expect(parseCalendarDay('2026-09-29T19:00:00.000Z', 'Asia/Dhaka')).toEqual({ y: 2026, m: 9, d: 30 });
   });
 
-  it('keeps 12:00–17:00 Dhaka on every day of last 7', () => {
-    const now = new Date('2026-09-29T19:00:00.000Z');
-    const span = resolveZonedDateFilter(
-      { dateRange: 'last_7', timeZone: 'Asia/Dhaka' },
-      now,
+  it('custom range runs from the start clock through the end clock', () => {
+    const range = applyClockToRange(
+      resolveZonedDateFilter({
+        dateRange: 'custom',
+        dateFrom: '2026-11-22',
+        dateTo: '2026-11-23',
+        timeZone: 'Asia/Dhaka',
+      }),
+      {
+        dateRange: 'custom',
+        timeFrom: '22:00',
+        timeTo: '17:00',
+        timeZone: 'Asia/Dhaka',
+      },
     )!;
-    const windows = buildTimeOfDayWindows({
-      start: span.gte!,
-      end: span.lte!,
-      timeZone: 'Asia/Dhaka',
-      from: { h: 12, m: 0 },
-      to: { h: 17, m: 0 },
-    });
-    expect(windows).toHaveLength(7);
-    const last = windows[6]!;
-    expect(last.gte.toISOString()).toBe('2026-09-30T06:00:00.000Z');
-    expect(last.lte.toISOString()).toBe('2026-09-30T11:00:59.999Z');
+    expect(range.gte!.toISOString()).toBe('2026-11-22T16:00:00.000Z');
+    expect(range.lte!.toISOString()).toBe('2026-11-23T11:00:59.999Z');
     const inside = (iso: string) => {
       const at = new Date(iso);
-      return at >= last.gte && at <= last.lte;
+      return at >= range.gte! && at <= range.lte!;
     };
-    expect(inside('2026-09-30T06:00:00.000Z')).toBe(true);
-    expect(inside('2026-09-30T05:59:00.000Z')).toBe(false);
-    expect(inside('2026-09-30T11:00:30.000Z')).toBe(true);
-    expect(inside('2026-09-30T11:01:00.000Z')).toBe(false);
-    expect(windows[0]!.gte.toISOString()).toBe('2026-09-24T06:00:00.000Z');
+    expect(inside('2026-11-22T15:30:00.000Z')).toBe(false);
+    expect(inside('2026-11-22T16:15:00.000Z')).toBe(true);
+    expect(inside('2026-11-22T19:00:00.000Z')).toBe(true);
+    expect(inside('2026-11-23T10:50:00.000Z')).toBe(true);
+    expect(inside('2026-11-23T11:10:00.000Z')).toBe(false);
   });
 
-  it('splits a clock range that crosses midnight', () => {
-    const day = resolveZonedDateFilter({
-      dateRange: 'custom',
-      dateFrom: '2026-09-30',
-      dateTo: '2026-09-30',
-      timeZone: 'Asia/Dhaka',
-    })!;
-    const windows = buildTimeOfDayWindows({
-      start: day.gte!,
-      end: day.lte!,
-      timeZone: 'Asia/Dhaka',
-      from: { h: 22, m: 0 },
-      to: { h: 2, m: 0 },
-    });
-    expect(windows).toHaveLength(2);
-    const at = (iso: string) => {
-      const instant = new Date(iso);
-      return windows.some((window) => instant >= window.gte && instant <= window.lte);
-    };
-    expect(at('2026-09-29T19:30:00.000Z')).toBe(true);
-    expect(at('2026-09-30T16:30:00.000Z')).toBe(true);
-    expect(at('2026-09-30T09:00:00.000Z')).toBe(false);
+  it('does not apply a clock to named presets', () => {
+    const now = new Date('2026-09-29T19:00:00.000Z');
+    const today = resolveZonedDateFilter(
+      { dateRange: 'today', timeZone: 'Asia/Dhaka' },
+      now,
+    )!;
+    expect(
+      applyClockToRange(today, {
+        dateRange: 'today',
+        timeFrom: '22:00',
+        timeTo: '17:00',
+        timeZone: 'Asia/Dhaka',
+      }),
+    ).toEqual(today);
   });
 
   it('parses 24-hour clocks only', () => {

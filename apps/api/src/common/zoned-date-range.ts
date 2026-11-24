@@ -109,53 +109,6 @@ export function zonedAtClock(
   return new Date(t + ms);
 }
 
-function ymdNumber(day: Ymd): number {
-  return day.y * 10000 + day.m * 100 + day.d;
-}
-
-/**
- * One createdAt window per calendar day (two when the clock range crosses
- * midnight). A single gte/lte cannot express "12:00–17:00 on each day".
- * The end minute is included through :59.999.
- */
-export function buildTimeOfDayWindows(opts: {
-  start: Date;
-  end: Date;
-  timeZone: string;
-  from: ClockTime;
-  to: ClockTime;
-}): Array<{ gte: Date; lte: Date }> {
-  const tz = resolveBusinessTimeZone(opts.timeZone);
-  const last = zonedYmd(opts.end, tz);
-  let day = zonedYmd(opts.start, tz);
-  if (ymdNumber(day) > ymdNumber(last)) return [];
-
-  const fromMin = opts.from.h * 60 + opts.from.m;
-  const toMin = opts.to.h * 60 + opts.to.m;
-  const windows: Array<{ gte: Date; lte: Date }> = [];
-
-  for (let guard = 0; guard < 8000; guard++) {
-    if (fromMin <= toMin) {
-      windows.push({
-        gte: zonedAtClock(day, tz, opts.from.h, opts.from.m, 0, 0),
-        lte: zonedAtClock(day, tz, opts.to.h, opts.to.m, 59, 999),
-      });
-    } else {
-      windows.push({
-        gte: zonedAtClock(day, tz, opts.from.h, opts.from.m, 0, 0),
-        lte: zonedEndOfDay(day, tz),
-      });
-      windows.push({
-        gte: zonedStartOfDay(day, tz),
-        lte: zonedAtClock(day, tz, opts.to.h, opts.to.m, 59, 999),
-      });
-    }
-    if (day.y === last.y && day.m === last.m && day.d === last.d) break;
-    day = addDays(day, 1);
-  }
-  return windows;
-}
-
 export function addDays(day: Ymd, days: number): Ymd {
   const t = new Date(Date.UTC(day.y, day.m - 1, day.d + days));
   return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() };
@@ -230,4 +183,36 @@ export function resolveZonedDateFilter(
     default:
       return undefined;
   }
+}
+
+/**
+ * Custom range only: one continuous span from the start day's clock
+ * through the end day's clock. 22 Nov 22:00 → 23 Nov 17:00 is a single window.
+ * The end minute is included through :59.999. Presets stay full calendar days.
+ */
+export function applyClockToRange(
+  range: InstantRange | undefined,
+  opts: { dateRange?: string; timeFrom?: string; timeTo?: string; timeZone?: string },
+): InstantRange | undefined {
+  if (!range || opts.dateRange !== 'custom') return range;
+  const from = parseClock(opts.timeFrom);
+  const to = parseClock(opts.timeTo);
+  if (!from && !to) return range;
+  const tz = resolveBusinessTimeZone(opts.timeZone);
+  const startDay = range.gte ? zonedYmd(range.gte, tz) : undefined;
+  const endDay = range.lte ? zonedYmd(range.lte, tz) : undefined;
+  return {
+    ...(startDay
+      ? {
+          gte: from
+            ? zonedAtClock(startDay, tz, from.h, from.m, 0, 0)
+            : range.gte,
+        }
+      : {}),
+    ...(endDay
+      ? {
+          lte: to ? zonedAtClock(endDay, tz, to.h, to.m, 59, 999) : range.lte,
+        }
+      : {}),
+  };
 }

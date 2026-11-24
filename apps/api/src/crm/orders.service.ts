@@ -57,9 +57,7 @@ import type { ActorLabel } from '../common/actor.util';
 import { assignedToUserWhere } from '../common/order-access-acl';
 import { clampPageSize } from '../common/pagination';
 import {
-  buildTimeOfDayWindows,
-  parseClock,
-  resolveBusinessTimeZone,
+  applyClockToRange,
   resolveZonedDateFilter,
 } from '../common/zoned-date-range';
 import { Prisma } from '@prisma/client';
@@ -2582,120 +2580,6 @@ export class OrdersService {
     return this.listPage(organizationId, query, where);
   }
 
-  /**
-   * Date range stays a calendar span. A clock window (12:00–17:00) is applied
-   * on every day of that span, in the business time zone.
-   */
-  private async applyCreatedTimeOfDay(
-    organizationId: string,
-    query: OrderListFilterQuery,
-    where: Record<string, unknown>,
-    andFilters: Record<string, unknown>[],
-    createdAtFilter: { gte?: Date; lte?: Date } | undefined,
-  ): Promise<void> {
-    const from = parseClock(query.createdTimeFrom);
-    const to = parseClock(query.createdTimeTo);
-    if (!from && !to) {
-      if (createdAtFilter) where.createdAt = createdAtFilter;
-      return;
-    }
-
-    const tz = resolveBusinessTimeZone(query.tz);
-    let gte = createdAtFilter?.gte;
-    let lte = createdAtFilter?.lte;
-    if (!gte) {
-      const oldest = await this.prisma.order.findFirst({
-        where: {
-          organizationId,
-          deletedAt: null,
-          ...(lte ? { createdAt: { lte } } : {}),
-        },
-        orderBy: { createdAt: 'asc' },
-        select: { createdAt: true },
-      });
-      if (!oldest) {
-        andFilters.push({ id: '__none__' });
-        return;
-      }
-      gte = oldest.createdAt;
-    }
-    if (!lte) lte = new Date();
-
-    const startClock = from ?? { h: 0, m: 0 };
-    const endClock = to ?? { h: 23, m: 59 };
-    const windows = buildTimeOfDayWindows({
-      start: gte,
-      end: lte,
-      timeZone: tz,
-      from: startClock,
-      to: endClock,
-    });
-    if (windows.length === 0) {
-      andFilters.push({ id: '__none__' });
-      return;
-    }
-
-    where.createdAt = { gte, lte };
-    // A few hundred day-windows stay on the createdAt index. Longer spans
-    // (all time across years) use a clock extract so the query stays bounded.
-    if (windows.length <= 800) {
-      andFilters.push({
-        OR: windows.map((window) => ({ createdAt: window })),
-      });
-      return;
-    }
-
-    const ids = await this.orderIdsMatchingTimeOfDay({
-      organizationId,
-      gte,
-      lte,
-      timeZone: tz,
-      fromMin: startClock.h * 60 + startClock.m,
-      toMin: endClock.h * 60 + endClock.m,
-    });
-    if (ids === 'too-many') {
-      andFilters.push({
-        OR: windows.map((window) => ({ createdAt: window })),
-      });
-      return;
-    }
-    andFilters.push({
-      id: { in: ids.length > 0 ? ids : ['__none__'] },
-    });
-  }
-
-  /** Orders whose local clock falls in the window. Capped so the id bind stays safe. */
-  private async orderIdsMatchingTimeOfDay(args: {
-    organizationId: string;
-    gte: Date;
-    lte: Date;
-    timeZone: string;
-    fromMin: number;
-    toMin: number;
-  }): Promise<string[] | 'too-many'> {
-    const { organizationId, gte, lte, timeZone, fromMin, toMin } = args;
-    const minute = Prisma.sql`(
-      EXTRACT(HOUR FROM ("createdAt" AT TIME ZONE ${timeZone}))::int * 60
-      + EXTRACT(MINUTE FROM ("createdAt" AT TIME ZONE ${timeZone}))::int
-    )`;
-    const clock =
-      fromMin <= toMin
-        ? Prisma.sql`${minute} BETWEEN ${fromMin} AND ${toMin}`
-        : Prisma.sql`(${minute} >= ${fromMin} OR ${minute} <= ${toMin})`;
-    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
-      SELECT id
-      FROM "Order"
-      WHERE "organizationId" = ${organizationId}
-        AND "deletedAt" IS NULL
-        AND "createdAt" >= ${gte}
-        AND "createdAt" <= ${lte}
-        AND ${clock}
-      LIMIT 20001
-    `;
-    if (rows.length > 20000) return 'too-many';
-    return rows.map((row) => row.id);
-  }
-
   /** Shared by the list and its summaries so the numbers always match the rows. */
   private async buildListWhere(
     organizationId: string,
@@ -2858,14 +2742,10 @@ export class OrdersService {
       query.dateFrom,
       query.dateTo,
       query.tz,
+      query.createdTimeFrom,
+      query.createdTimeTo,
     );
-    await this.applyCreatedTimeOfDay(
-      organizationId,
-      query,
-      where,
-      andFilters,
-      createdAtFilter,
-    );
+    if (createdAtFilter) where.createdAt = createdAtFilter;
 
     const courierBookedFilter = resolveCreatedAtFilter(
       query.courierDateRange,
@@ -7921,8 +7801,13 @@ function resolveCreatedAtFilter(
   dateFrom?: string,
   dateTo?: string,
   timeZone?: string,
+  timeFrom?: string,
+  timeTo?: string,
 ): { gte?: Date; lte?: Date } | undefined {
-  return resolveZonedDateFilter({ dateRange, dateFrom, dateTo, timeZone });
+  return applyClockToRange(
+    resolveZonedDateFilter({ dateRange, dateFrom, dateTo, timeZone }),
+    { dateRange, timeFrom, timeTo, timeZone },
+  );
 }
 
 const AGENT_SUMMARY_DELIVERED = new Set([
