@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { format, isSameDay } from 'date-fns';
 import { CalendarIcon } from 'lucide-react';
 import type { DateRange } from 'react-day-picker';
 
@@ -14,6 +15,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover';
+import { formatClockLabel, formatClockRange } from '@/lib/clock-time';
 import {
   DATE_RANGE_PRESETS,
   detectDateRangePreset,
@@ -23,9 +25,35 @@ import {
   type DateRangePresetId,
 } from '@/lib/date-range';
 
+export type DateRangeApply = {
+  preset: DateRangePresetId;
+  /** Set only for a custom range that is not the full day. */
+  timeFrom?: string;
+  timeTo?: string;
+};
+
+const HOURS = Array.from({ length: 24 }, (_, hour) => String(hour));
+const MINUTES = Array.from({ length: 60 }, (_, minute) =>
+  String(minute).padStart(2, '0'),
+);
+
+function splitClock(
+  value: string | undefined,
+  fallbackHour: string,
+  fallbackMinute: string,
+) {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value ?? '');
+  if (!match) return { hour: fallbackHour, minute: fallbackMinute };
+  return { hour: String(Number(match[1])), minute: match[2] };
+}
+
+function toClock(hour: string, minute: string): string {
+  return `${hour.padStart(2, '0')}:${minute.padStart(2, '0')}`;
+}
+
 type DateRangePickerProps = {
   value: DateRange | undefined;
-  onChange: (range: DateRange | undefined) => void;
+  onChange: (range: DateRange | undefined, apply?: DateRangeApply) => void;
   className?: string;
   align?: 'start' | 'center' | 'end';
   numberOfMonths?: number;
@@ -43,6 +71,10 @@ type DateRangePickerProps = {
   fullWidth?: boolean;
   /** Extra classes for the popover panel (for example a higher z-index inside a dialog). */
   contentClassName?: string;
+  /** Custom Range gets a start time and an end time under the calendar. */
+  enableCustomTime?: boolean;
+  timeFrom?: string;
+  timeTo?: string;
 };
 
 export function DateRangePicker({
@@ -60,12 +92,21 @@ export function DateRangePicker({
   onPresetChange,
   fullWidth = false,
   contentClassName,
+  enableCustomTime = false,
+  timeFrom,
+  timeTo,
 }: DateRangePickerProps) {
   const [open, setOpen] = React.useState(false);
   const [draft, setDraft] = React.useState<DateRange | undefined>(value);
   const [activePreset, setActivePreset] = React.useState<DateRangePresetId>(
     () => presetProp ?? detectDateRangePreset(value),
   );
+  const initialFrom = splitClock(timeFrom, '0', '00');
+  const initialTo = splitClock(timeTo, '23', '59');
+  const [fromHour, setFromHour] = React.useState(initialFrom.hour);
+  const [fromMinute, setFromMinute] = React.useState(initialFrom.minute);
+  const [toHour, setToHour] = React.useState(initialTo.hour);
+  const [toMinute, setToMinute] = React.useState(initialTo.minute);
   const isMobile = useIsMobile();
   const months = isMobile ? 1 : numberOfMonths;
 
@@ -78,30 +119,70 @@ export function DateRangePicker({
     if (!open) return;
     setDraft(value);
     setActivePreset(presetProp ?? detectDateRangePreset(value));
-  }, [open, value, presetProp]);
+    const start = splitClock(timeFrom, '0', '00');
+    const end = splitClock(timeTo, '23', '59');
+    setFromHour(start.hour);
+    setFromMinute(start.minute);
+    setToHour(end.hour);
+    setToMinute(end.minute);
+  }, [open, value, presetProp, timeFrom, timeTo]);
 
   const appliedPreset = presetProp ?? detectDateRangePreset(value);
   const presetLabel =
     DATE_RANGE_PRESETS.find((preset) => preset.id === appliedPreset)?.label ??
     placeholder;
+  const draftFromClock = toClock(fromHour, fromMinute);
+  const draftToClock = toClock(toHour, toMinute);
+  const appliedTime =
+    enableCustomTime &&
+    appliedPreset === 'custom' &&
+    timeFrom &&
+    timeTo &&
+    !(timeFrom === '00:00' && timeTo === '23:59')
+      ? formatClockRange(timeFrom, timeTo)
+      : undefined;
   const label =
     appliedPreset === 'custom'
       ? value?.from
-        ? formatDateRangeLabel(value)
+        ? appliedTime
+          ? `${formatDateRangeLabel(value)} · ${appliedTime}`
+          : formatDateRangeLabel(value)
         : placeholder
       : presetLabel;
-  const footerLabel = formatDateRangeLabelLong(
-    draft?.from && draft?.to
-      ? draft
-      : activePreset === 'all_time'
-        ? undefined
-        : draft,
+  const showCustomTime = enableCustomTime && activePreset === 'custom';
+  const sameDayInverted = Boolean(
+    showCustomTime &&
+      draft?.from &&
+      draft?.to &&
+      isSameDay(draft.from, draft.to) &&
+      draftFromClock > draftToClock,
   );
+  const footerLabel =
+    showCustomTime && draft?.from && draft?.to
+      ? `${format(draft.from, 'dd/MM/yyyy')} ${formatClockLabel(draftFromClock)} – ${format(draft.to, 'dd/MM/yyyy')} ${formatClockLabel(draftToClock)}`
+      : formatDateRangeLabelLong(
+          draft?.from && draft?.to
+            ? draft
+            : activePreset === 'all_time'
+              ? undefined
+              : draft,
+        );
 
   function commit(next: DateRange | undefined, preset: DateRangePresetId) {
     setActivePreset(preset);
     onPresetChange?.(preset);
-    onChange(next);
+    if (enableCustomTime && preset === 'custom') {
+      const from = toClock(fromHour, fromMinute);
+      const to = toClock(toHour, toMinute);
+      const fullDay = from === '00:00' && to === '23:59';
+      onChange(next, {
+        preset,
+        timeFrom: fullDay ? undefined : from,
+        timeTo: fullDay ? undefined : to,
+      });
+    } else {
+      onChange(next, { preset });
+    }
     setOpen(false);
   }
 
@@ -185,8 +266,37 @@ export function DateRangePicker({
               numberOfMonths={months}
               disabled={disableFuture ? { after: new Date() } : undefined}
             />
+            {showCustomTime ? (
+              <div className="flex items-center justify-between gap-4 border-t px-3 py-2.5">
+                <ClockPair
+                  hour={fromHour}
+                  minute={fromMinute}
+                  hourLabel="Start hour"
+                  minuteLabel="Start minute"
+                  onHour={setFromHour}
+                  onMinute={setFromMinute}
+                />
+                <ClockPair
+                  hour={toHour}
+                  minute={toMinute}
+                  hourLabel="End hour"
+                  minuteLabel="End minute"
+                  onHour={setToHour}
+                  onMinute={setToMinute}
+                />
+              </div>
+            ) : null}
             <div className="flex flex-col gap-2 border-t px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs text-muted-foreground">{footerLabel}</p>
+              <p
+                className={cn(
+                  'text-xs text-muted-foreground',
+                  sameDayInverted && 'text-destructive',
+                )}
+              >
+                {sameDayInverted
+                  ? 'End time is before the start on this day.'
+                  : footerLabel}
+              </p>
               <div className="flex justify-end gap-2">
                 <Button
                   type="button"
@@ -212,5 +322,66 @@ export function DateRangePicker({
         </div>
       </PopoverContent>
     </Popover>
+  );
+}
+
+function ClockPair({
+  hour,
+  minute,
+  hourLabel,
+  minuteLabel,
+  onHour,
+  onMinute,
+}: {
+  hour: string;
+  minute: string;
+  hourLabel: string;
+  minuteLabel: string;
+  onHour: (value: string) => void;
+  onMinute: (value: string) => void;
+}) {
+  return (
+    <div className="flex items-center gap-1.5">
+      <ClockSelect
+        value={hour}
+        options={HOURS}
+        ariaLabel={hourLabel}
+        onChange={onHour}
+      />
+      <span className="text-sm text-muted-foreground">:</span>
+      <ClockSelect
+        value={minute}
+        options={MINUTES}
+        ariaLabel={minuteLabel}
+        onChange={onMinute}
+      />
+    </div>
+  );
+}
+
+function ClockSelect({
+  value,
+  options,
+  ariaLabel,
+  onChange,
+}: {
+  value: string;
+  options: string[];
+  ariaLabel: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <select
+      aria-label={ariaLabel}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      className="h-8 min-w-[3.25rem] cursor-pointer rounded-md border border-border bg-muted/60 px-1.5 text-sm tabular-nums text-foreground outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40"
+    >
+      {options.map((option) => (
+        <option key={option} value={option}>
+          {option}
+        </option>
+      ))}
+    </select>
   );
 }

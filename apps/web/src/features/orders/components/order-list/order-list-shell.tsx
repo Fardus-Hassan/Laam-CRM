@@ -308,8 +308,6 @@ export function OrderListShell({ queue }: OrderListShellProps) {
       if (key === 'dateRange') {
         next.dateFrom = undefined;
         next.dateTo = undefined;
-      }
-      if (key === 'createdTimeFrom' || key === 'createdTimeTo') {
         next.createdTimeFrom = undefined;
         next.createdTimeTo = undefined;
       }

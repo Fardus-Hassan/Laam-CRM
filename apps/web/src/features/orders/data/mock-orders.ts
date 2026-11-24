@@ -20,10 +20,7 @@ import { MOCK_PRODUCTS } from '@/features/orders/data/mock-products';
 import { ORDER_SOURCE_LABELS } from '@/features/orders/config/order-status';
 import { getStatusConfigBySlug } from '@/features/orders/data/mock-status-config';
 import { isFollowUpDue } from '@/features/orders/lib/order-age';
-import {
-  isMinuteInClockWindow,
-  parseClockMinutes,
-} from '@/lib/clock-time';
+import { parseClockMinutes } from '@/lib/clock-time';
 import {
   calcOrderPaymentTotals,
   registerOrderPaidAmount,
@@ -804,14 +801,29 @@ function orderMatchesFilters(order: OrderDetail, query: OrderListQuery): boolean
   }
   if (query.dateFrom || query.dateTo) {
     const t = new Date(order.createdAt).getTime();
+    const customClock = query.dateRange === 'custom';
+    const fromClock = customClock
+      ? parseClockMinutes(query.createdTimeFrom)
+      : undefined;
+    const toClock = customClock
+      ? parseClockMinutes(query.createdTimeTo)
+      : undefined;
     if (query.dateFrom) {
       const from = new Date(query.dateFrom);
-      from.setHours(0, 0, 0, 0);
+      if (fromClock != null) {
+        from.setHours(Math.floor(fromClock / 60), fromClock % 60, 0, 0);
+      } else {
+        from.setHours(0, 0, 0, 0);
+      }
       if (t < from.getTime()) return false;
     }
     if (query.dateTo) {
       const to = new Date(query.dateTo);
-      to.setHours(23, 59, 59, 999);
+      if (toClock != null) {
+        to.setHours(Math.floor(toClock / 60), toClock % 60, 59, 999);
+      } else {
+        to.setHours(23, 59, 59, 999);
+      }
       if (t > to.getTime()) return false;
     }
   } else if (query.dateRange && query.dateRange !== 'all_time' && query.dateRange !== 'custom') {
@@ -825,13 +837,6 @@ function orderMatchesFilters(order: OrderDetail, query: OrderListQuery): boolean
       const start = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
       if (new Date(order.createdAt).getTime() < start) return false;
     }
-  }
-  if (query.createdTimeFrom || query.createdTimeTo) {
-    const fromMin = parseClockMinutes(query.createdTimeFrom) ?? 0;
-    const toMin = parseClockMinutes(query.createdTimeTo) ?? 23 * 60 + 59;
-    const created = new Date(order.createdAt);
-    const minute = created.getHours() * 60 + created.getMinutes();
-    if (!isMinuteInClockWindow(minute, fromMin, toMin)) return false;
   }
   if (query.courierDateFrom || query.courierDateTo) {
     if (!order.courierBookedAt) return false;

@@ -15,7 +15,7 @@ import { OrderSavedViewsMenu } from '@/features/orders/components/order-list/ord
 import { ORDER_SOURCE_LABELS } from '@/features/orders/config/order-status';
 import { getStatusConfigBySlug } from '@/features/orders/data/mock-status-config';
 import { useWebsiteStores } from '@/features/settings/hooks/use-website-stores';
-import { formatClockRange } from '@/lib/clock-time';
+import { formatClockLabel } from '@/lib/clock-time';
 import { cn } from '@/lib/utils';
 
 type OrderListToolbarProps = {
@@ -136,15 +136,13 @@ function buildActiveFilterChips(
   if (filters.dateRange && filters.dateRange !== 'all_time') {
     const label =
       filters.dateFrom && filters.dateTo
-        ? `Created ${filters.dateFrom} → ${filters.dateTo}`
+        ? filters.dateRange === 'custom' &&
+          filters.createdTimeFrom &&
+          filters.createdTimeTo
+          ? `Created ${filters.dateFrom} ${formatClockLabel(filters.createdTimeFrom)} → ${filters.dateTo} ${formatClockLabel(filters.createdTimeTo)}`
+          : `Created ${filters.dateFrom} → ${filters.dateTo}`
         : `Created: ${filters.dateRange.replace(/_/g, ' ')}`;
     chips.push({ key: 'dateRange', label });
-  }
-  if (filters.createdTimeFrom || filters.createdTimeTo) {
-    chips.push({
-      key: 'createdTimeFrom',
-      label: `Time: ${formatClockRange(filters.createdTimeFrom, filters.createdTimeTo)}`,
-    });
   }
   if (filters.courierDateRange && filters.courierDateRange !== 'all_time') {
     const label =
