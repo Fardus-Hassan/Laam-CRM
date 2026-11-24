@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import { useRouter } from 'next/navigation';
 import { orderHoldChartSchema, type OrderHoldChart } from '@laam/types';
 
 import { DonutChart } from '@/components/charts/donut-chart';
@@ -9,8 +8,6 @@ import { dashboardStatusColor } from '@/components/charts/chart-theme';
 import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-chart-frame';
 import { EMPTY_HOLD_CHART } from '@/features/dashboard/data/empty-dashboard-charts';
 import { sampleOrderHoldChart } from '@/features/dashboard/data/sample-order-extra-charts';
-import { ordersListHref } from '@/features/dashboard/hooks/use-dashboard-breakdown';
-import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
 import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
 import { env } from '@/config/env';
 import { apiRequest } from '@/lib/api/client';
@@ -18,8 +15,6 @@ import { crmEndpoints } from '@/lib/api/endpoints';
 import { formatCurrency, formatNumber } from '@/lib/format';
 
 export function OrderHoldChartWidget() {
-  const router = useRouter();
-  const preview = useIsDashboardPreview();
   const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
   const [chart, setChart] = React.useState<OrderHoldChart>(EMPTY_HOLD_CHART);
   const from = isoRange?.from;
@@ -59,13 +54,6 @@ export function OrderHoldChartWidget() {
 
   const showSample = Boolean(chart.sample);
 
-  function openStatus(slug: string) {
-    if (preview || showSample || !from || !to) return;
-    router.push(
-      ordersListHref({ param: 'orderStatus', value: slug, from, to, storeIds }),
-    );
-  }
-
   const segments = chart.rows.map((row, index) => ({
     id: row.slug,
     label: row.label,
@@ -95,7 +83,6 @@ export function OrderHoldChartWidget() {
           height={148}
           legendPosition="responsive"
           legendVariant="value-percent"
-          onSegmentClick={(segment) => openStatus(segment.id)}
         />
       )}
     </DashboardChartFrame>

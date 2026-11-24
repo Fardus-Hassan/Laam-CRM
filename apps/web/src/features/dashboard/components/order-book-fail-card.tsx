@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import { useRouter } from 'next/navigation';
 import {
   orderBookFailChartSchema,
   type OrderBookFailChart,
@@ -11,8 +10,6 @@ import { CHART_COLORS } from '@/components/charts/chart-theme';
 import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-chart-frame';
 import { EMPTY_BOOK_FAIL_CHART } from '@/features/dashboard/data/empty-dashboard-charts';
 import { sampleBookFailChart } from '@/features/dashboard/data/sample-order-extra-charts';
-import { ordersListHref } from '@/features/dashboard/hooks/use-dashboard-breakdown';
-import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
 import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
 import { env } from '@/config/env';
 import { apiRequest } from '@/lib/api/client';
@@ -20,8 +17,6 @@ import { crmEndpoints } from '@/lib/api/endpoints';
 import { formatCurrency, formatNumber } from '@/lib/format';
 
 export function OrderBookFailCard() {
-  const router = useRouter();
-  const preview = useIsDashboardPreview();
   const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
   const [chart, setChart] = React.useState<OrderBookFailChart>(
     EMPTY_BOOK_FAIL_CHART,
@@ -63,21 +58,6 @@ export function OrderBookFailCard() {
 
   const showSample = Boolean(chart.sample);
 
-  function open(courier?: string) {
-    if (preview || showSample || !from || !to) return;
-    router.push(
-      ordersListHref({
-        extra: {
-          courierSubmitFailed: 'true',
-          ...(courier ? { courier } : {}),
-        },
-        from,
-        to,
-        storeIds,
-      }),
-    );
-  }
-
   return (
     <DashboardChartFrame
       loading={loading}
@@ -101,10 +81,6 @@ export function OrderBookFailCard() {
             size="sm"
             color={CHART_COLORS.red}
             valueFormatter={(value) => formatNumber(value)}
-            onBarClick={(point) => {
-              const row = chart.rows.find((item) => item.label === point.label);
-              open(row?.slug);
-            }}
           />
         ) : (
           <p className="py-6 text-center text-sm text-muted-foreground">

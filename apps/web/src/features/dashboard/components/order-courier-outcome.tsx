@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import { useRouter } from 'next/navigation';
 import {
   orderCourierOutcomeSchema,
   type OrderCourierOutcome,
@@ -10,8 +9,6 @@ import {
 import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-chart-frame';
 import { EMPTY_COURIER_OUTCOME } from '@/features/dashboard/data/empty-dashboard-charts';
 import { sampleCourierOutcome } from '@/features/dashboard/data/sample-order-extra-charts';
-import { ordersListHref } from '@/features/dashboard/hooks/use-dashboard-breakdown';
-import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
 import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
 import { env } from '@/config/env';
 import { apiRequest } from '@/lib/api/client';
@@ -31,8 +28,6 @@ import { CHART_COLORS } from '@/components/charts/chart-theme';
 import { useChartTheme } from '@/components/charts/use-chart-theme';
 
 export function OrderCourierOutcomeCard() {
-  const router = useRouter();
-  const preview = useIsDashboardPreview();
   const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
   const [chart, setChart] = React.useState<OrderCourierOutcome>(
     EMPTY_COURIER_OUTCOME,
@@ -73,20 +68,6 @@ export function OrderCourierOutcomeCard() {
   }, [from, to, storeKey]);
 
   const showSample = Boolean(chart.sample);
-
-  function open(courier: string, outcome: 'success' | 'returned' | 'cancelled') {
-    if (preview || showSample || !from || !to) return;
-    router.push(
-      ordersListHref({
-        param: 'courier',
-        value: courier,
-        extra: { outcome },
-        from,
-        to,
-        storeIds,
-      }),
-    );
-  }
 
   const theme = useChartTheme();
   const bars = chart.rows.map((row) => ({
@@ -143,33 +124,18 @@ export function OrderCourierOutcomeCard() {
                   fill={CHART_COLORS.primary}
                   radius={[4, 4, 0, 0]}
                   maxBarSize={28}
-                  className="cursor-pointer"
-                  onClick={(entry) => {
-                    const slug = (entry as { payload?: { slug?: string } }).payload?.slug;
-                    if (slug) open(slug, 'success');
-                  }}
                 />
                 <Bar
                   dataKey="Return"
                   fill={CHART_COLORS.accent}
                   radius={[4, 4, 0, 0]}
                   maxBarSize={28}
-                  className="cursor-pointer"
-                  onClick={(entry) => {
-                    const slug = (entry as { payload?: { slug?: string } }).payload?.slug;
-                    if (slug) open(slug, 'returned');
-                  }}
                 />
                 <Bar
                   dataKey="Cancel"
                   fill={CHART_COLORS.red}
                   radius={[4, 4, 0, 0]}
                   maxBarSize={28}
-                  className="cursor-pointer"
-                  onClick={(entry) => {
-                    const slug = (entry as { payload?: { slug?: string } }).payload?.slug;
-                    if (slug) open(slug, 'cancelled');
-                  }}
                 />
               </BarChart>
             </ResponsiveContainer>

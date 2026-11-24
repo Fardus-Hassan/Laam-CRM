@@ -36,7 +36,6 @@ export function OrderCourierChart() {
           height={148}
           legendPosition="responsive"
           legendVariant="value-percent"
-          onSegmentClick={(segment) => data.open('courier', segment.id)}
         />
       )}
     </DashboardChartFrame>

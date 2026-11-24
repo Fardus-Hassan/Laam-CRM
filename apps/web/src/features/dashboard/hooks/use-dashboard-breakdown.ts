@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import { useRouter } from 'next/navigation';
 import {
   orderStatusChartSchema,
   type DonutSegment,
@@ -69,7 +68,6 @@ export function useDashboardBreakdown({
   sampleFor: (storeIds: string[]) => OrderStatusChart;
   colorFor: (slug: string, index: number) => string;
 }) {
-  const router = useRouter();
   const preview = useIsDashboardPreview();
   const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
   const [chart, setChart] = React.useState<OrderStatusChart>(EMPTY_STATUS_CHART);
@@ -126,13 +124,6 @@ export function useDashboardBreakdown({
 
   const showSample = Boolean(chart.sample);
 
-  function open(param: string, value: string) {
-    if (preview || showSample || !from || !to) return;
-    router.push(
-      ordersListHref({ param, value, from, to, storeIds }),
-    );
-  }
-
   return {
     rows,
     chart,
@@ -142,6 +133,5 @@ export function useDashboardBreakdown({
     to,
     status,
     preview,
-    open,
   };
 }

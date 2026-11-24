@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import { useRouter } from 'next/navigation';
 import {
   orderAgingChartSchema,
   type OrderAgingChart,
@@ -10,8 +9,6 @@ import {
 import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-chart-frame';
 import { EMPTY_AGING_CHART } from '@/features/dashboard/data/empty-dashboard-charts';
 import { sampleOrderAgingChart } from '@/features/dashboard/data/sample-order-extra-charts';
-import { ordersListHref } from '@/features/dashboard/hooks/use-dashboard-breakdown';
-import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
 import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
 import { env } from '@/config/env';
 import { apiRequest } from '@/lib/api/client';
@@ -20,15 +17,7 @@ import { SimpleBarChart } from '@/components/charts/simple-bar-chart';
 import { CHART_COLORS } from '@/components/charts/chart-theme';
 import { formatNumber } from '@/lib/format';
 
-const BUCKET_HOURS: Record<string, string> = {
-  d1: '24',
-  d2: '48',
-  d3: '72',
-};
-
 export function OrderAgingChart() {
-  const router = useRouter();
-  const preview = useIsDashboardPreview();
   const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
   const [chart, setChart] = React.useState<OrderAgingChart>(EMPTY_AGING_CHART);
   const from = isoRange?.from;
@@ -68,20 +57,6 @@ export function OrderAgingChart() {
 
   const showSample = Boolean(chart.sample);
 
-  function open(extra: Record<string, string>, status?: string) {
-    if (preview || showSample || !from || !to) return;
-    router.push(
-      ordersListHref({
-        param: status ? 'orderStatus' : undefined,
-        value: status,
-        extra,
-        from,
-        to,
-        storeIds,
-      }),
-    );
-  }
-
   return (
     <DashboardChartFrame
       loading={loading}
@@ -104,11 +79,6 @@ export function OrderAgingChart() {
           size="sm"
           color={CHART_COLORS.primary}
           valueFormatter={(value) => formatNumber(value)}
-          onBarClick={(point) => {
-            const bucket = chart.buckets.find((row) => row.label === point.label);
-            const hours = bucket ? BUCKET_HOURS[bucket.slug] : undefined;
-            if (hours) open({ staleHours: hours });
-          }}
         />
       </div>
     </DashboardChartFrame>

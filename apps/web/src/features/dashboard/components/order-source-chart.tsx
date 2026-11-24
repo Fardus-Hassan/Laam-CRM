@@ -40,7 +40,6 @@ export function OrderSourceChart() {
           height={148}
           legendPosition="responsive"
           legendVariant="value-percent"
-          onSegmentClick={(segment) => data.open('source', segment.id)}
         />
       )}
     </DashboardChartFrame>

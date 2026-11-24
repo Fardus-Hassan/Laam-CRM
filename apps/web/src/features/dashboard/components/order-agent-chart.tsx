@@ -38,11 +38,7 @@ export function OrderAgentChart() {
       {!rows.length ? (
         <p className="py-8 text-center text-sm text-muted-foreground">No agents</p>
       ) : (
-        <AgentRankList
-          rows={rows}
-          className="space-y-2"
-          onRowClick={(row) => data.open('employee', row.id)}
-        />
+        <AgentRankList rows={rows} className="space-y-2" />
       )}
     </DashboardChartFrame>
   );
