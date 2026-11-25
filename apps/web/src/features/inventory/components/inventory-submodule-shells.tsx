@@ -1024,6 +1024,9 @@ export function AdjustmentListShell() {
   const [pageSize, setPageSize] = React.useState(INV_LIST_DEFAULT_PAGE_SIZE);
   const [loading, setLoading] = React.useState(true);
   const [productId, setProductId] = React.useState('');
+  const [variantId, setVariantId] = React.useState('');
+  const [variantOptions, setVariantOptions] = React.useState<{ value: string; label: string }[]>([]);
+  const [variantsLoading, setVariantsLoading] = React.useState(false);
   const [delta, setDelta] = React.useState('1');
   const [reason, setReason] = React.useState<keyof typeof ADJUSTMENT_REASON_LABELS>('count_correction');
   const [note, setNote] = React.useState('');
@@ -1067,12 +1070,57 @@ export function AdjustmentListShell() {
       .catch(() => setProductOptions([]));
   }, []);
 
+  React.useEffect(() => {
+    if (!productId) {
+      setVariantOptions([]);
+      setVariantId('');
+      return;
+    }
+    let cancelled = false;
+    setVariantsLoading(true);
+    void inventoryApi
+      .getProduct(productId)
+      .then((detail) => {
+        if (cancelled) return;
+        const options = (detail?.variants ?? []).map((variant) => ({
+          value: variant.id,
+          label: `${variant.label} · ${variant.warehouseStock ?? variant.stock} on hand`,
+        }));
+        setVariantOptions(options);
+        setVariantId(options.length === 1 ? options[0].value : '');
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setVariantOptions([]);
+        setVariantId('');
+      })
+      .finally(() => {
+        if (!cancelled) setVariantsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [productId]);
+
   async function handleAdjust() {
     const d = Number(delta);
-    if (!productId || !Number.isFinite(d) || d === 0) return;
-    await createAdjustment({ productId, delta: d, reason, note: note || undefined });
-    setNote('');
-    loadHistory();
+    if (!productId || !variantId || !Number.isFinite(d) || d === 0) {
+      toast.error(!variantId ? 'Select a variant' : 'Enter a quantity other than 0');
+      return;
+    }
+    try {
+      await createAdjustment({
+        productId,
+        variantId,
+        delta: d,
+        reason,
+        note: note.trim() || undefined,
+      });
+      setNote('');
+      loadHistory();
+    } catch {
+      // Toast is shown by the mutation hook.
+    }
   }
 
   const reasonOptions = (Object.keys(ADJUSTMENT_REASON_LABELS) as (keyof typeof ADJUSTMENT_REASON_LABELS)[]).map(
@@ -1082,15 +1130,25 @@ export function AdjustmentListShell() {
   return (
     <InventoryPageLayout
       title="Stock adjustment"
-      description="Manual stock +/- with reason and audit trail."
+      description="Add or remove stock for a specific variant, with a reason."
     >
       <Card className={cn(ORDER_CARD_CLASS, 'min-w-0')}>
         <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
           <CardTitle className="text-sm">Quick adjust</CardTitle>
         </CardHeader>
-        <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'grid gap-4 sm:grid-cols-2 lg:grid-cols-4')}>
+        <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3')}>
           <FormField label="Product">
             <FormSearchSelect value={productId} onChange={setProductId} options={productOptions} placeholder="Select product…" />
+          </FormField>
+          <FormField label="Variant">
+            <FormSearchSelect
+              value={variantId}
+              onChange={setVariantId}
+              options={variantOptions}
+              placeholder={variantsLoading ? 'Loading variants…' : 'Select variant…'}
+              disabled={!productId || variantsLoading || variantOptions.length === 0}
+              searchable={variantOptions.length > 6}
+            />
           </FormField>
           <FormField label="Change (+/−)">
             <FormInput type="number" value={delta} onChange={(e) => setDelta(e.target.value)} />
@@ -1101,8 +1159,13 @@ export function AdjustmentListShell() {
           <FormField label="Note">
             <FormInput value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional note" />
           </FormField>
-          <div className="sm:col-span-2 lg:col-span-4">
-            <Button type="button" disabled={isLoading || !productId} onClick={() => void handleAdjust()}>
+          <div className="flex items-end">
+            <Button
+              type="button"
+              className="w-full sm:w-auto"
+              disabled={isLoading || !productId || !variantId}
+              onClick={() => void handleAdjust()}
+            >
               Apply adjustment
             </Button>
           </div>
@@ -1127,7 +1190,10 @@ export function AdjustmentListShell() {
           cells: [
             <div key="p" className="min-w-0">
               <p className="truncate font-medium">{a.productName}</p>
-              <p className="font-mono text-xs text-muted-foreground">{a.sku}</p>
+              <p className="font-mono text-xs text-muted-foreground">
+                {a.variantLabel ? `${a.variantLabel} · ` : ''}
+                {a.sku}
+              </p>
             </div>,
             a.previousStock,
             <span key="d" className={cn('font-semibold tabular-nums', a.delta > 0 ? 'text-emerald-600' : 'text-red-600')}>
@@ -1143,7 +1209,10 @@ export function AdjustmentListShell() {
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate font-medium">{a.productName}</p>
-                  <p className="font-mono text-xs text-muted-foreground">{a.sku}</p>
+                  <p className="font-mono text-xs text-muted-foreground">
+                    {a.variantLabel ? `${a.variantLabel} · ` : ''}
+                    {a.sku}
+                  </p>
                 </div>
                 <span className={cn('shrink-0 font-semibold tabular-nums', a.delta > 0 ? 'text-emerald-600' : 'text-red-600')}>
                   {a.delta > 0 ? `+${a.delta}` : a.delta}
@@ -1427,7 +1496,7 @@ export function MixerListShell() {
   return (
     <InventoryPageLayout
       title="Mixer & production"
-      description="Multi-material recipes → finished packs (500g, 1kg…). Stock moves from the selected warehouse."
+      description="Turn raw materials into finished packs. Pick which variant’s stock to use, and see on-hand before you save."
       actions={
         <Can permission="inventory.mixer">
           <Button type="button" size="sm" onClick={openCreate}>

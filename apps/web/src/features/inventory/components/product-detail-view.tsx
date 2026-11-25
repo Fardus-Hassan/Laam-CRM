@@ -4,7 +4,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Minus, Package, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Package, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type {
   InventoryProductDetail,
@@ -76,7 +76,6 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
     deleteProduct,
     restoreProduct,
     hardDeleteProduct,
-    adjustStock: mutateStock,
     uploadProductImage,
     isLoading,
   } = useProductMutations();
@@ -102,7 +101,8 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   const [purgeOpen, setPurgeOpen] = React.useState(false);
   const [pendingFile, setPendingFile] = React.useState<File | null>(null);
-  const [selectedVariantId, setSelectedVariantId] = React.useState('');
+  const [addQty, setAddQty] = React.useState<Record<string, string>>({});
+  const [addingStock, setAddingStock] = React.useState(false);
   const [draft, setDraft] = React.useState({
     name: '',
     sku: '',
@@ -175,9 +175,6 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
       const data = await inventoryApi.getProduct(productId, { includeDeleted: true });
       setProduct(data);
       if (data) {
-        setSelectedVariantId((current) =>
-          data.variants.some((v) => v.id === current) ? current : (data.variants[0]?.id ?? ''),
-        );
         setDraft({
           name: data.name,
           sku: data.sku,
@@ -229,17 +226,46 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
     }));
   }
 
-  async function adjustStock(delta: number) {
-    if (!product || !selectedVariantId) {
-      toast.error('Select a variant to adjust stock');
+  async function addVariantStock() {
+    if (!product) return;
+    const lines = product.variants
+      .map((variant) => ({
+        variant,
+        qty: Math.trunc(Number(addQty[variant.id])),
+      }))
+      .filter((line) => Number.isFinite(line.qty) && line.qty > 0);
+    if (!lines.length) {
+      toast.error('Enter a quantity for at least one variant');
       return;
     }
-    await mutateStock(product.id, {
-      delta,
-      reason: 'Quick adjust from detail',
-      variantId: selectedVariantId,
-    });
-    await load();
+    setAddingStock(true);
+    const applied = new Set<string>();
+    try {
+      for (const line of lines) {
+        await inventoryApi.adjustStock(product.id, {
+          variantId: line.variant.id,
+          delta: line.qty,
+          reason: 'Stock added',
+        });
+        applied.add(line.variant.id);
+      }
+      setAddQty({});
+      toast.success(lines.map((line) => `${line.variant.label} +${line.qty}`).join(', '));
+    } catch (error) {
+      setAddQty((current) => {
+        const next = { ...current };
+        for (const id of applied) delete next[id];
+        return next;
+      });
+      toast.error(error instanceof Error ? error.message : 'Could not add stock');
+    } finally {
+      if (applied.size > 0) {
+        const data = await inventoryApi.getProduct(productId, { includeDeleted: true }).catch(() => null);
+        if (data) setProduct(data);
+        await loadMovements(1, 10);
+      }
+      setAddingStock(false);
+    }
   }
 
   async function changeCategory(categorySlug: string) {
@@ -352,8 +378,6 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
   }
 
   const isArchived = Boolean(product.deletedAt);
-  const selectedVariant =
-    product.variants.find((v) => v.id === selectedVariantId) ?? product.variants[0];
 
   return (
     <PageShell
@@ -591,65 +615,73 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
 
           <Card className={ORDER_CARD_CLASS}>
             <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-              <CardTitle className="text-sm">Stock</CardTitle>
-            </CardHeader>
-            <CardContent className={ORDER_SECTION_BODY_CLASS}>
-              {product.variants.length > 1 ? (
-                <FormField label="Variant" className="mb-3">
-                  <FormSearchSelect
-                    value={selectedVariantId}
-                    onChange={setSelectedVariantId}
-                    options={product.variants.map((v) => ({
-                      value: v.id,
-                      label: `${v.label} (${v.warehouseStock ?? v.stock})`,
-                    }))}
-                    searchable={false}
-                  />
-                </FormField>
-              ) : null}
-              <div className="flex items-center justify-center gap-3">
-                <Can permission="inventory.adjust">
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="outline"
-                    disabled={!selectedVariant || isLoading}
-                    onClick={() => void adjustStock(-1)}
-                  >
-                    <Minus className="size-4" />
-                  </Button>
-                </Can>
-                <span className="text-3xl font-bold tabular-nums">
-                  {selectedVariant?.warehouseStock ?? selectedVariant?.stock ?? product.stock}
-                </span>
-                <Can permission="inventory.adjust">
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="outline"
-                    disabled={!selectedVariant || isLoading}
-                    onClick={() => void adjustStock(1)}
-                  >
-                    <Plus className="size-4" />
-                  </Button>
-                </Can>
-              </div>
-              <p className="mt-2 text-center text-xs text-muted-foreground">
-                {selectedVariant
-                  ? `${selectedVariant.label} · on hand (warehouse) · reorder at ${selectedVariant.reorderLevel}`
-                  : `On hand (warehouse) · reorder at ${product.reorderLevel}`}
+              <CardTitle className="text-sm">Add stock</CardTitle>
+              <p className="text-xs text-muted-foreground">
+                Adds on top of what is already on hand. Leave a variant blank to skip it.
               </p>
-              {selectedVariant?.stockByWarehouse && selectedVariant.stockByWarehouse.length > 0 ? (
-                <ul className="mt-3 space-y-1 border-t border-border/60 pt-3 text-xs text-muted-foreground">
-                  {selectedVariant.stockByWarehouse.map((row) => (
-                    <li key={row.warehouseId} className="flex justify-between gap-2">
-                      <span className="truncate">{row.warehouseName}</span>
-                      <span className="tabular-nums text-foreground">{row.quantity}</span>
-                    </li>
-                  ))}
-                </ul>
+            </CardHeader>
+            <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2')}>
+              {product.variants.length === 0 ? (
+                <p className="text-sm text-muted-foreground">This product has no variants yet.</p>
               ) : null}
-              <p className="mt-3 text-center text-sm">
+              {product.variants.map((variant) => {
+                const onHand = variant.warehouseStock ?? variant.stock;
+                const adding = Math.max(0, Math.trunc(Number(addQty[variant.id])) || 0);
+                return (
+                  <div
+                    key={variant.id}
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-lg border border-border/70 bg-muted/20 px-3 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto_5.5rem]"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">{variant.label}</p>
+                      <p className="truncate font-mono text-[11px] text-muted-foreground">{variant.sku}</p>
+                      {variant.stockByWarehouse && variant.stockByWarehouse.length > 1 ? (
+                        <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                          {variant.stockByWarehouse
+                            .map((row) => `${row.warehouseName} ${row.quantity}`)
+                            .join(' · ')}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="text-right">
+                      <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                        {variant.stockByWarehouse && variant.stockByWarehouse.length > 1
+                          ? 'Default warehouse'
+                          : 'On hand'}
+                      </p>
+                      <p className="text-sm font-semibold tabular-nums">
+                        {onHand}
+                        {adding > 0 ? (
+                          <span className="text-emerald-600"> → {onHand + adding}</span>
+                        ) : null}
+                      </p>
+                    </div>
+                    <FormInput
+                      type="number"
+                      min={0}
+                      inputMode="numeric"
+                      placeholder="Add"
+                      className="col-span-2 h-8 sm:col-span-1"
+                      value={addQty[variant.id] ?? ''}
+                      disabled={isArchived || addingStock}
+                      onChange={(e) =>
+                        setAddQty((current) => ({ ...current, [variant.id]: e.target.value }))
+                      }
+                    />
+                  </div>
+                );
+              })}
+              <Can permission="inventory.adjust">
+                <Button
+                  type="button"
+                  className="mt-1 w-full"
+                  disabled={isArchived || addingStock || isLoading}
+                  onClick={() => void addVariantStock()}
+                >
+                  {addingStock ? 'Adding…' : 'Add stock'}
+                </Button>
+              </Can>
+              <p className="pt-1 text-center text-xs text-muted-foreground">
                 Total on hand {product.stock} · value ~{' '}
                 {formatCurrency(product.stock * (product.costPrice ?? product.salePriceMin * 0.6))}
               </p>
