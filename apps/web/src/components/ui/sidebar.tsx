@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { usePathname, useSearchParams } from "next/navigation"
 import { cva, type VariantProps } from "class-variance-authority"
 import { PanelLeftIcon } from "lucide-react"
 import { Slot } from "radix-ui"
@@ -105,6 +106,18 @@ function SidebarProvider({
 }) {
   const isMobile = useIsMobile()
   const [openMobile, setOpenMobile] = React.useState(false)
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+  const routeKey = `${pathname}?${searchParams.toString()}`
+  const routeKeyRef = React.useRef(routeKey)
+
+  // Close the phone drawer only after a real navigation. Nested menu
+  // toggles do not change the URL, so they leave the drawer open.
+  React.useEffect(() => {
+    if (routeKeyRef.current === routeKey) return
+    routeKeyRef.current = routeKey
+    setOpenMobile(false)
+  }, [routeKey])
   const [widthPx, setWidthPxState] = React.useState(SIDEBAR_WIDTH_DEFAULT_PX)
   const [isResizing, setIsResizing] = React.useState(false)
 
