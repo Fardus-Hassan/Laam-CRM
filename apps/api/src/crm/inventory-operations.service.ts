@@ -791,6 +791,7 @@ export class InventoryOperationsService {
         where,
         include: {
           product: { select: { name: true, sku: true } },
+          variant: { select: { label: true } },
         },
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * pageSize,
@@ -804,6 +805,7 @@ export class InventoryOperationsService {
         productId: row.productId,
         productName: row.product.name,
         sku: row.product.sku,
+        variantLabel: row.variant?.label,
         previousStock: row.previousStock,
         delta: row.delta,
         newStock: row.newStock,

@@ -752,15 +752,22 @@ export const MOCK_ADJUSTMENTS: StockAdjustmentListItem[] = Array.from({ length: 
 export function createMockAdjustment(payload: CreateAdjustmentPayload): StockAdjustmentListItem {
   const product = getMockProductById(payload.productId);
   if (!product) throw new Error('Product not found');
-  const prev = product.stock;
+  const variant =
+    product.variants.find((item) => item.id === payload.variantId) ?? product.variants[0];
+  const prev = variant?.stock ?? product.stock;
   updateMockProduct(payload.productId, {
-    stockAdjustment: { delta: payload.delta, reason: payload.note ?? payload.reason },
+    stockAdjustment: {
+      delta: payload.delta,
+      reason: payload.note ?? payload.reason,
+      variantId: variant?.id,
+    },
   });
   const adj: StockAdjustmentListItem = {
     id: `adj-${MOCK_ADJUSTMENTS.length + 1}`,
     productId: product.id,
     productName: product.name,
     sku: product.sku,
+    variantLabel: variant?.label,
     previousStock: prev,
     delta: payload.delta,
     newStock: Math.max(0, prev + payload.delta),
@@ -859,6 +866,7 @@ export function previewProductionBatch(payload: RunProductionBatchPayload): Prev
       : undefined;
     return {
       productId: r.productId,
+      variantId: r.variantId,
       name: r.name.trim(),
       sku: product?.sku,
       quantity: r.quantity,
@@ -951,6 +959,7 @@ export function runProductionBatch(payload: RunProductionBatchPayload): Producti
       stockAdjustment: {
         delta: -input.usedUnits,
         reason: `Production — ${input.quantity}${input.unit} ${input.name}`,
+        variantId: input.variantId,
       },
     });
   }

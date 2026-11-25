@@ -509,6 +509,7 @@ export const stockAdjustmentListItemSchema = z.object({
   productId: z.string(),
   productName: z.string(),
   sku: z.string(),
+  variantLabel: z.string().optional(),
   previousStock: z.number().int(),
   delta: z.number().int(),
   newStock: z.number().int(),

@@ -30,6 +30,8 @@ import { formatCurrency } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { gramsFromVariant } from '@/features/inventory/lib/production-pack-size';
 
+type MaterialVariant = { id: string; label: string; stock: number };
+
 type RawRow = {
   key: string;
   productId: string;
@@ -38,6 +40,8 @@ type RawRow = {
   unit: string;
   totalCost: string;
   costPerKg: string;
+  variantId: string;
+  variants: MaterialVariant[];
   locked?: boolean;
 };
 
@@ -74,6 +78,19 @@ function plansFromVariants(variants: ProductVariant[]): VariantPlan[] {
   }));
 }
 
+function variantsFromDetail(detail: InventoryProductDetail | null | undefined): MaterialVariant[] {
+  return (detail?.variants ?? []).map((variant) => ({
+    id: variant.id,
+    label: variant.label,
+    stock: variant.warehouseStock ?? variant.stock,
+  }));
+}
+
+function preferredVariantId(variants: MaterialVariant[]): string {
+  if (!variants.length) return '';
+  return [...variants].sort((a, b) => b.stock - a.stock)[0]?.id ?? '';
+}
+
 function emptyRawRow(defaultUnit = 'kg'): RawRow {
   return {
     key: `raw-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -83,6 +100,8 @@ function emptyRawRow(defaultUnit = 'kg'): RawRow {
     unit: defaultUnit,
     totalCost: '',
     costPerKg: '',
+    variantId: '',
+    variants: [],
   };
 }
 
@@ -147,6 +166,8 @@ export function ProductionBatchPanel({
             unit,
             totalCost,
             costPerKg,
+            variantId: '',
+            variants: [],
             locked: true,
           } satisfies RawRow;
         });
@@ -166,6 +187,22 @@ export function ProductionBatchPanel({
       setRawRows(inputs.length ? inputs : [emptyRawRow(defaultCode('kg'))]);
       setNote(recipe.name);
       setPreview(null);
+      if (!inputs.length) return;
+      void Promise.all(
+        inputs.map(async (row) => {
+          const detail = await inventoryApi.getProduct(row.productId).catch(() => null);
+          const variants = variantsFromDetail(detail);
+          return { productId: row.productId, variants, variantId: preferredVariantId(variants) };
+        }),
+      ).then((loaded) => {
+        setRawRows((rows) =>
+          rows.map((row) => {
+            const match = loaded.find((item) => item.productId === row.productId);
+            if (!match) return row;
+            return { ...row, variants: match.variants, variantId: row.variantId || match.variantId };
+          }),
+        );
+      });
     },
     [products, defaultCode],
   );
@@ -217,14 +254,17 @@ export function ProductionBatchPanel({
           input.costPerKg && qty > 0
             ? String(Math.round(Number(input.costPerKg) * qty))
             : '';
+        const existing = rows.find((row) => row.productId === input.productId);
         return {
-          key: `raw-${input.productId}-scaled`,
+          key: existing?.key ?? `raw-${input.productId}-scaled`,
           productId: input.productId,
           name: input.name,
           quantity: String(qty),
           unit: input.unit,
           totalCost,
           costPerKg: input.costPerKg,
+          variantId: existing?.variantId ?? '',
+          variants: existing?.variants ?? [],
           locked: true,
         };
       });
@@ -306,22 +346,42 @@ export function ProductionBatchPanel({
         name: product?.name ?? '',
         unit,
         costPerKg: product?.costPrice != null ? String(product.costPrice) : '',
+        variantId: '',
+        variants: [],
       },
       'fromRate',
     );
+    if (!productId) return;
+    void inventoryApi.getProduct(productId).then((detail) => {
+      const variants = variantsFromDetail(detail);
+      const nextVariantId = preferredVariantId(variants);
+      setRawRows((rows) =>
+        rows.map((row) =>
+          row.key === key && row.productId === productId
+            ? { ...row, variants, variantId: nextVariantId }
+            : row,
+        ),
+      );
+    });
   }
 
   const payload = React.useMemo(() => {
     if (!outputProductId) return null;
     const rawMaterials = rawRows
-      .map((r) => ({
-        productId: r.productId,
-        name: r.name.trim() || products.find((p) => p.id === r.productId)?.name || '',
-        quantity: Number(r.quantity),
-        unit: r.unit,
-        totalCost: Number(r.totalCost) || 0,
-        costPerKg: Number(r.costPerKg) || 0,
-      }))
+      .map((r) => {
+        const chosen = r.variants.find((variant) => variant.id === r.variantId);
+        const baseName = r.name.trim() || products.find((p) => p.id === r.productId)?.name || '';
+        return {
+          productId: r.productId,
+          variantId: r.variantId || undefined,
+          name:
+            chosen && r.variants.length > 1 ? `${baseName} (${chosen.label})` : baseName,
+          quantity: Number(r.quantity),
+          unit: r.unit,
+          totalCost: Number(r.totalCost) || 0,
+          costPerKg: Number(r.costPerKg) || 0,
+        };
+      })
       .filter((r) => r.productId && r.name && r.quantity > 0);
     const outputs = variantPlans
       .map((v) => ({
@@ -476,6 +536,24 @@ export function ProductionBatchPanel({
                         placeholder="Material…"
                         disabled={row.locked}
                       />
+                      {row.variants.length > 1 ? (
+                        <div className="mt-1.5">
+                          <FormSearchSelect
+                            value={row.variantId}
+                            onChange={(v) => patchRaw(row.key, { variantId: v })}
+                            options={row.variants.map((variant) => ({
+                              value: variant.id,
+                              label: `${variant.label} · ${variant.stock} on hand`,
+                            }))}
+                            placeholder="Which stock"
+                            searchable={row.variants.length > 6}
+                          />
+                        </div>
+                      ) : row.variants[0] ? (
+                        <p className="mt-1 text-[10px] text-muted-foreground">
+                          {row.variants[0].label} · {row.variants[0].stock} on hand
+                        </p>
+                      ) : null}
                     </td>
                     <td className="px-2 py-1.5">
                       <FormInput
@@ -545,35 +623,53 @@ export function ProductionBatchPanel({
 
         {outputDetail?.variants?.length ? (
           <div className="space-y-1.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Packs produced
-            </p>
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Packs produced
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                Finished stock is added to each variant you enter a pack count for.
+              </p>
+            </div>
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {variantPlans.map((plan) => (
-                <div
-                  key={plan.variantId}
-                  className="flex items-center gap-2 rounded-lg border border-border/70 px-2.5 py-2"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{plan.variantLabel}</p>
-                    <p className="text-[10px] text-muted-foreground">{plan.gramsPerUnit}g / unit</p>
+              {variantPlans.map((plan) => {
+                const variant = outputDetail.variants.find((item) => item.id === plan.variantId);
+                const onHand = variant?.warehouseStock ?? variant?.stock ?? 0;
+                const adding = Math.max(0, Math.trunc(Number(plan.units) || 0));
+                return (
+                  <div
+                    key={plan.variantId}
+                    className="rounded-lg border border-border/70 bg-muted/15 px-2.5 py-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">{plan.variantLabel}</p>
+                        <p className="text-[10px] text-muted-foreground">{plan.gramsPerUnit}g / pack</p>
+                      </div>
+                      <FormInput
+                        type="number"
+                        min={0}
+                        className="h-8 w-20"
+                        placeholder="Packs"
+                        value={plan.units}
+                        onChange={(e) =>
+                          setVariantPlans((plans) =>
+                            plans.map((p) =>
+                              p.variantId === plan.variantId ? { ...p, units: e.target.value } : p,
+                            ),
+                          )
+                        }
+                      />
+                    </div>
+                    <p className="mt-1.5 text-xs text-muted-foreground">
+                      On hand <span className="font-semibold tabular-nums text-foreground">{onHand}</span>
+                      {adding > 0 ? (
+                        <span className="font-medium text-emerald-600"> → {onHand + adding}</span>
+                      ) : null}
+                    </p>
                   </div>
-                  <FormInput
-                    type="number"
-                    min={0}
-                    className="h-8 w-20"
-                    placeholder="0"
-                    value={plan.units}
-                    onChange={(e) =>
-                      setVariantPlans((plans) =>
-                        plans.map((p) =>
-                          p.variantId === plan.variantId ? { ...p, units: e.target.value } : p,
-                        ),
-                      )
-                    }
-                  />
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         ) : outputProductId ? (
