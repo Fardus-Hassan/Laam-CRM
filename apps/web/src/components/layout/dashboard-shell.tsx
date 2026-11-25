@@ -8,14 +8,15 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   return (
     <SidebarProvider>
       <AppSidebar />
-      <SidebarInset className="max-h-svh min-w-0 overflow-hidden">
+      <SidebarInset className="min-w-0 max-md:overflow-visible md:max-h-svh md:overflow-hidden">
         {/*
-          Sole vertical scrollport (scrollbar flush to screen edge).
+          Desktop: sole vertical scrollport (scrollbar flush to screen edge).
+          Phone: the document scrolls, so the browser pull-to-refresh can run.
           [&>*]:min-w-0 keeps wide tables from expanding the page width.
         */}
         <div
           data-dashboard-scrollport
-          className="custom-scrollbar flex min-h-0 min-w-0 flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-y-contain pb-16 sm:pb-0 [&>*]:min-w-0"
+          className="custom-scrollbar flex min-h-0 min-w-0 flex-1 flex-col pb-16 max-md:overflow-visible sm:pb-0 md:overflow-x-clip md:overflow-y-auto md:overscroll-y-contain [&>*]:min-w-0"
         >
           {children}
         </div>

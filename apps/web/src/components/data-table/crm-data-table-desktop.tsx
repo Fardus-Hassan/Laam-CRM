@@ -42,15 +42,29 @@ function getColumnSizeStyle(column: {
   };
 }
 
-/** Dashboard shell marks the sole vertical scrollport. */
+/** Desktop uses the inner scrollport. Phone scrolls the document so pull-to-refresh works. */
 function getDashboardScrollport(): HTMLElement | null {
   if (typeof document === 'undefined') return null;
-  return document.querySelector<HTMLElement>('[data-dashboard-scrollport]');
+  const port = document.querySelector<HTMLElement>('[data-dashboard-scrollport]');
+  const overflowY = port ? getComputedStyle(port).overflowY : '';
+  if (port && (overflowY === 'auto' || overflowY === 'scroll')) return port;
+  return (document.scrollingElement as HTMLElement | null) ?? null;
+}
+
+function isDocumentScroller(scrollParent: HTMLElement): boolean {
+  return (
+    scrollParent === document.scrollingElement ||
+    scrollParent === document.documentElement ||
+    scrollParent === document.body
+  );
 }
 
 /** Offset of `el` from the top of `scrollParent`'s scrollable content. */
 function offsetInScrollParent(el: HTMLElement | null, scrollParent: HTMLElement | null): number {
   if (!el || !scrollParent) return 0;
+  if (isDocumentScroller(scrollParent)) {
+    return el.getBoundingClientRect().top + window.scrollY;
+  }
   const elRect = el.getBoundingClientRect();
   const parentRect = scrollParent.getBoundingClientRect();
   return elRect.top - parentRect.top + scrollParent.scrollTop;
