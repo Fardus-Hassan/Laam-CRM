@@ -25,7 +25,12 @@ export function SidebarBrandHeader() {
           const scrollport = document.querySelector<HTMLElement>(
             '[data-dashboard-scrollport]',
           );
-          (scrollport ?? window).scrollTo({ top: 0, behavior: 'smooth' });
+          const overflowY = scrollport ? getComputedStyle(scrollport).overflowY : '';
+          const innerScrolls = overflowY === 'auto' || overflowY === 'scroll';
+          (innerScrolls && scrollport ? scrollport : window).scrollTo({
+            top: 0,
+            behavior: 'smooth',
+          });
         }}
       >
         <BrandLogo

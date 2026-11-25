@@ -16,7 +16,9 @@ export function TopBarActions() {
     <div className="flex shrink-0 items-center gap-1 sm:gap-1.5 md:gap-2">
       <OrderRealtimeBridge />
       <CourierTrackingDialogHost />
-      <CreateOrderButton />
+      <div className="hidden md:contents">
+        <CreateOrderButton />
+      </div>
       {/* Desktop: individual utility buttons */}
       <div className="hidden items-center gap-1.5 md:flex md:gap-2">
         <PageRefreshButton />
