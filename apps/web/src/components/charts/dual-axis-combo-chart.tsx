@@ -67,6 +67,8 @@ export function DualAxisComboChart({
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart
             data={data}
+            barGap={isMobile ? 0 : 4}
+            barCategoryGap={isMobile ? '8%' : '10%'}
             margin={{
               top: 8,
               right: isMobile ? 4 : 12,
@@ -153,8 +155,8 @@ export function DualAxisComboChart({
               dataKey="bar"
               name={barLabel}
               fill={CHART_COLORS.primary}
-              radius={[4, 4, 0, 0]}
-              maxBarSize={isMobile ? 18 : 28}
+              radius={isMobile ? [2, 2, 0, 0] : [4, 4, 0, 0]}
+              maxBarSize={isMobile ? 14 : 28}
             />
             {bar2Label ? (
               <Bar
@@ -162,8 +164,8 @@ export function DualAxisComboChart({
                 dataKey="bar2"
                 name={bar2Label}
                 fill={CHART_COLORS.blue}
-                radius={[4, 4, 0, 0]}
-                maxBarSize={isMobile ? 18 : 28}
+                radius={isMobile ? [2, 2, 0, 0] : [4, 4, 0, 0]}
+                maxBarSize={isMobile ? 14 : 28}
               />
             ) : null}
             <Line
@@ -172,8 +174,8 @@ export function DualAxisComboChart({
               dataKey="line"
               name={lineLabel}
               stroke={CHART_COLORS.secondary}
-              strokeWidth={isMobile ? 1.5 : 2}
-              dot={{ r: isMobile ? 2 : 3 }}
+              strokeWidth={isMobile ? 2.5 : 2}
+              dot={{ r: isMobile ? 2.5 : 3, strokeWidth: 0 }}
             />
           </ComposedChart>
         </ResponsiveContainer>
