@@ -218,9 +218,9 @@ const TopBarUserTrigger = React.forwardRef<
       />
       <div className="hidden min-w-0 text-left sm:grid">
         <span className="truncate text-sm font-semibold">{name}</span>
-        <span className="truncate text-xs text-muted-foreground">{roleLabel}</span>
+        <span className="truncate text-xs text-sidebar-foreground/70">{roleLabel}</span>
       </div>
-      <ChevronsUpDown className="hidden size-4 shrink-0 text-muted-foreground sm:block" />
+      <ChevronsUpDown className="hidden size-4 shrink-0 text-sidebar-foreground/70 sm:block" />
     </Button>
   );
 });
