@@ -35,6 +35,7 @@ const LEAD_RECHECK_MAX = 300;
  * so they are requested by name. Unknown slugs (plugin removed) are skipped.
  */
 const SYNC_EXTRA_STATUSES = [
+  'page-visit',
   'checkout-progress',
   'abandoned-cart',
   'blocked',

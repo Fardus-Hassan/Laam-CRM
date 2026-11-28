@@ -408,6 +408,7 @@ export type OrderListFilters = Omit<
 export const INCOMPLETE_ORDER_STATUS = 'incomplete';
 
 export const incompleteReasonSchema = z.enum([
+  'page_visit',
   'checkout_in_progress',
   'abandoned',
   'repeat_order',
@@ -421,6 +422,7 @@ export const incompleteReasonSchema = z.enum([
 export type IncompleteReason = z.infer<typeof incompleteReasonSchema>;
 
 export const INCOMPLETE_REASON_LABELS: Record<IncompleteReason, string> = {
+  page_visit: 'Page visit',
   checkout_in_progress: 'Checkout in progress',
   abandoned: 'Abandoned checkout',
   repeat_order: 'Blocked (repeat order)',
