@@ -25,6 +25,8 @@ model Organization {
   customRoles        CustomRole[]
   permissionPresets  PermissionPreset[]
   notifications      Notification[]
+  globalAlerts       GlobalAlert[]
+  globalAlertTemplates GlobalAlertTemplate[]
   productBrands      ProductBrand[]
   orgCategories      OrgCategory[]
   orgCustomerStatuses OrgCustomerStatus[]
@@ -364,6 +366,9 @@ model User {
   otpChallenges       OtpChallenge[]
   trustedDevices      TrustedDevice[]
   notifications       Notification[]
+  globalAlerts        GlobalAlert[]       @relation("GlobalAlertAuthor")
+  globalAlertTemplates GlobalAlertTemplate[] @relation("GlobalAlertTemplateAuthor")
+  globalAlertDismissals GlobalAlertDismissal[]
   loginAudits         LoginAudit[]
   attendanceEmployees AttendanceEmployee[]
   managedAttendanceEmployees AttendanceEmployee[] @relation("AttendanceEmployeeManager")
@@ -475,6 +480,73 @@ model Notification {
   @@index([userId, isRead])
   @@index([organizationId, createdAt])
   @@index([createdAt])
+}
+
+/// Alert or notice modal. audienceAll shows it to the whole company.
+/// Otherwise a user sees it when their team, custom role, built-in role, or user id matches.
+model GlobalAlert {
+  id             String   @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// alert | notice
+  kind           String
+  title          String
+  bodyHtml       String   @db.Text
+  /// self = each person can close their own. locked = nobody can close.
+  /// publisher = only ending it removes it for everyone.
+  dismissMode    String
+  audienceAll    Boolean  @default(true)
+  teamIds        String[] @default([])
+  roleIds        String[] @default([])
+  systemRoles    String[] @default([])
+  userIds        String[] @default([])
+  endsAt         DateTime?
+  endedAt        DateTime?
+  createdById    String
+  createdBy      User     @relation("GlobalAlertAuthor", fields: [createdById], references: [id], onDelete: Cascade)
+  attachments    Json     @default("[]")
+  createdAt      DateTime @default(now())
+  dismissals     GlobalAlertDismissal[]
+
+  @@index([organizationId, endedAt])
+  @@index([organizationId, createdAt])
+}
+
+/// Saved alert or notice. The timer is chosen each time it is run.
+model GlobalAlertTemplate {
+  id             String   @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  kind           String
+  title          String
+  bodyHtml       String   @db.Text
+  dismissMode    String
+  audienceAll    Boolean  @default(true)
+  teamIds        String[] @default([])
+  roleIds        String[] @default([])
+  systemRoles    String[] @default([])
+  userIds        String[] @default([])
+  attachments    Json     @default("[]")
+  createdById    String
+  createdBy      User     @relation("GlobalAlertTemplateAuthor", fields: [createdById], references: [id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([organizationId, name])
+  @@index([organizationId, createdAt])
+}
+
+model GlobalAlertDismissal {
+  id        String      @id @default(uuid())
+  alertId   String
+  alert     GlobalAlert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime    @default(now())
+
+  @@unique([alertId, userId])
+  @@index([userId])
 }
 
 model Lead {

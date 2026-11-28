@@ -653,6 +653,7 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
             'inventory.edit',
             'brand.view',
             'brand.manage',
+            'alerts.manage',
           ],
           children: [
             {
@@ -660,6 +661,12 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
               title: 'General',
               url: '/dashboard/settings',
               permissions: pv('settings.view'),
+            },
+            {
+              id: 'settings-alerts',
+              title: 'Alerts',
+              url: '/dashboard/settings/alerts',
+              permissions: pv('alerts.manage'),
             },
             {
               id: 'settings-org',

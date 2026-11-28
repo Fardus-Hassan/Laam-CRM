@@ -209,6 +209,13 @@ export class ObjectStorageService implements OnModuleInit {
     return this.uploadNamedAttachment(organizationId, file, 'leave');
   }
 
+  async uploadAlertAttachment(
+    organizationId: string,
+    file: UploadedImage,
+  ): Promise<{ key: string; url: string; name: string }> {
+    return this.uploadNamedAttachment(organizationId, file, 'alerts');
+  }
+
   async uploadAttendanceAttachment(
     organizationId: string,
     file: UploadedImage,
@@ -219,7 +226,7 @@ export class ObjectStorageService implements OnModuleInit {
   private async uploadNamedAttachment(
     organizationId: string,
     file: UploadedImage,
-    folder: 'orders' | 'leave' | 'attendance',
+    folder: 'orders' | 'leave' | 'attendance' | 'alerts',
   ): Promise<{ key: string; url: string; name: string }> {
     if (!file?.buffer?.length) {
       throw new BadRequestException('Attachment file is required');
