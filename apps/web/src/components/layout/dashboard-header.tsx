@@ -58,13 +58,13 @@ export function DashboardHeader({
   return (
     <header
       ref={headerRef}
-      className="sticky top-0 z-40 grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-b bg-background/95 px-2.5 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:h-14 sm:gap-3 sm:px-3 md:h-16 md:px-4 xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_var(--header-offset,0px)] xl:gap-x-0"
+      className="sticky top-0 z-40 grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-b border-sidebar-border bg-sidebar px-2.5 text-sidebar-foreground sm:h-14 sm:gap-3 sm:px-3 md:h-16 md:px-4 xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_var(--header-offset,0px)] xl:gap-x-0 [&_[data-slot=breadcrumb-link]]:text-sidebar-foreground/75 [&_[data-slot=breadcrumb-link]:hover]:text-sidebar-foreground [&_[data-slot=breadcrumb-list]]:text-sidebar-foreground/70 [&_[data-slot=breadcrumb-page]]:text-sidebar-foreground [&_[data-slot=button][data-variant=ghost]]:text-sidebar-foreground [&_[data-slot=button][data-variant=ghost]:hover]:bg-sidebar-accent [&_[data-slot=button][data-variant=ghost]:hover]:text-sidebar-accent-foreground"
     >
       <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
         <SidebarTrigger className="-ml-0.5 size-8 shrink-0 sm:-ml-1" />
         <Separator
           orientation="vertical"
-          className="mr-1 hidden h-4 sm:block"
+          className="mr-1 hidden h-4 bg-sidebar-border sm:block"
         />
         {breadcrumbs.length > 0 ? (
           <Breadcrumb className="min-w-0">
@@ -108,7 +108,7 @@ export function DashboardHeader({
               {title}
             </h1>
             {description ? (
-              <p className="hidden truncate text-xs text-muted-foreground sm:block">
+              <p className="hidden truncate text-xs text-sidebar-foreground/70 sm:block">
                 {description}
               </p>
             ) : null}
