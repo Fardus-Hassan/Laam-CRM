@@ -6,38 +6,94 @@ import { FileText, Megaphone, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { alertsApi } from '@/features/alerts/api/alerts-api';
+import { AlertCountdown } from '@/features/alerts/components/alert-clock';
+import { openGlobalAlertStream } from '@/features/alerts/lib/alert-stream';
 import { cn } from '@/lib/utils';
 
-function remainingLabel(endsAt: string, now: number): string | null {
-  const left = new Date(endsAt).getTime() - now;
-  if (left <= 0) return '0:00';
-  const total = Math.ceil(left / 1000);
-  const minutes = Math.floor(total / 60);
-  const seconds = total % 60;
-  return `${minutes}:${String(seconds).padStart(2, '0')}`;
-}
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])';
 
 export function GlobalAlertHost() {
   const [alert, setAlert] = React.useState<GlobalAlert | null>(null);
   const [now, setNow] = React.useState(() => Date.now());
+  const dialogRef = React.useRef<HTMLDivElement>(null);
+  const expiredId = React.useRef<string | null>(null);
 
   const load = React.useCallback(() => {
     void alertsApi.active().then(setAlert).catch(() => setAlert(null));
   }, []);
 
   React.useEffect(() => {
+    const ac = new AbortController();
+    let retryTimer = 0;
+    let attempt = 0;
+
+    async function connect() {
+      try {
+        attempt = 0;
+        await openGlobalAlertStream({
+          signal: ac.signal,
+          onAlert: (next) => setAlert(next),
+        });
+      } catch {
+        // reconnect below
+      }
+      if (ac.signal.aborted) return;
+      attempt += 1;
+      const delay = Math.min(30_000, 1000 * 2 ** Math.min(attempt, 4));
+      retryTimer = window.setTimeout(() => void connect(), delay);
+    }
+
+    void connect();
     load();
-    const poll = window.setInterval(load, 8000);
     const clock = window.setInterval(() => setNow(Date.now()), 1000);
     return () => {
-      window.clearInterval(poll);
+      ac.abort();
+      window.clearTimeout(retryTimer);
       window.clearInterval(clock);
     };
   }, [load]);
 
-  const expired =
-    alert?.endsAt != null && new Date(alert.endsAt).getTime() <= now;
+  const expired = alert?.endsAt != null && new Date(alert.endsAt).getTime() <= now;
   const visible = alert && !expired ? alert : null;
+
+  React.useEffect(() => {
+    if (!alert?.endsAt || new Date(alert.endsAt).getTime() > now) return;
+    if (expiredId.current === alert.id) return;
+    expiredId.current = alert.id;
+    load();
+  }, [alert, now, load]);
+
+  React.useEffect(() => {
+    if (!visible) return;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialog.focus();
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Tab') return;
+      const root = dialogRef.current;
+      if (!root) return;
+      event.preventDefault();
+      const items = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      if (!items.length) {
+        root.focus();
+        return;
+      }
+      const index = items.indexOf(document.activeElement as HTMLElement);
+      const next = event.shiftKey
+        ? items[(index <= 0 ? items.length : index) - 1]
+        : items[index === -1 || index >= items.length - 1 ? 0 : index + 1];
+      next?.focus();
+    }
+
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      previous?.focus();
+    };
+  }, [visible]);
   const images = visible?.attachments.filter((item) => item.kind === 'image') ?? [];
   const files = visible?.attachments.filter((item) => item.kind === 'file') ?? [];
   const notice = visible?.kind === 'notice';
@@ -63,15 +119,18 @@ export function GlobalAlertHost() {
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/55 p-4">
       <div
+        ref={dialogRef}
         role="dialog"
-        aria-modal
+        aria-modal="true"
+        tabIndex={-1}
         aria-labelledby="global-alert-title"
         className={cn(
+          'outline-none',
           'max-h-[min(90vh,40rem)] w-full max-w-lg overflow-y-auto rounded-xl border bg-card p-5 shadow-xl',
           notice ? 'border-sky-500/40' : 'border-amber-500/50',
         )}
       >
-        <div className="flex items-start gap-3">
+        <div className="flex flex-wrap items-start gap-3">
           <span
             className={cn(
               'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full',
@@ -83,12 +142,12 @@ export function GlobalAlertHost() {
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
               {notice ? 'Notice' : 'Alert'}
-              {visible.endsAt ? ` · ${remainingLabel(visible.endsAt, now)}` : ''}
             </p>
             <h2 id="global-alert-title" className="text-base font-semibold">
               {visible.title}
             </h2>
           </div>
+          {visible.endsAt ? <AlertCountdown endsAt={visible.endsAt} now={now} size={84} /> : null}
           {canSelfClose ? (
             <Button type="button" size="icon" variant="ghost" className="size-8" aria-label="Close" onClick={() => void closeSelf()}>
               <X className="size-4" />

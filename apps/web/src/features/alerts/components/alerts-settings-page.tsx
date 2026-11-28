@@ -10,6 +10,7 @@ import type {
   GlobalAlertTemplate,
   UserRole,
 } from '@laam/types';
+import { Bell, Megaphone } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { FormField } from '@/components/form/form-field';
@@ -19,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { alertsApi } from '@/features/alerts/api/alerts-api';
 import { AlertAudiencePicker } from '@/features/alerts/components/alert-audience-picker';
+import { AlertCountdown, AlertTimerPicker } from '@/features/alerts/components/alert-clock';
 import { AlertMessageEditor } from '@/features/alerts/components/alert-message-editor';
 import { SavedAlertList } from '@/features/alerts/components/saved-alert-list';
 import { cn } from '@/lib/utils';
@@ -47,8 +49,8 @@ export function AlertsSettingsPage() {
   const [bodyHtml, setBodyHtml] = React.useState('');
   const [textLength, setTextLength] = React.useState(0);
   const [dismissMode, setDismissMode] = React.useState<GlobalAlertDismissMode>('self');
-  const [minutes, setMinutes] = React.useState('15');
-  const [useTimer, setUseTimer] = React.useState(false);
+  const [minutes, setMinutes] = React.useState(15);
+  const [now, setNow] = React.useState(() => Date.now());
   const [attachments, setAttachments] = React.useState<GlobalAlertAttachment[]>([]);
   const [saving, setSaving] = React.useState(false);
   const [openAlerts, setOpenAlerts] = React.useState<GlobalAlertLive[]>([]);
@@ -77,6 +79,13 @@ export function AlertsSettingsPage() {
     refreshTemplates();
     void alertsApi.audience().then(setOptions).catch(() => setOptions(null));
   }, [refreshOpen, refreshTemplates]);
+
+  const ticking = openAlerts.some((alert) => alert.endsAt);
+  React.useEffect(() => {
+    if (!ticking) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [ticking]);
 
   function audiencePayload() {
     return {
@@ -137,9 +146,9 @@ export function AlertsSettingsPage() {
       toast.error('Message must be 5,000 characters or less');
       return;
     }
-    const duration = useTimer ? Math.trunc(Number(minutes)) : 0;
-    if (useTimer && (!Number.isFinite(duration) || duration < 1)) {
-      toast.error('Set how many minutes it should stay');
+    const duration = Math.trunc(minutes);
+    if (!Number.isFinite(duration) || duration < 0 || duration > 1440) {
+      toast.error('Set the timer up to 24 hours');
       return;
     }
     if (!everyone && !teamIds.length && !roleIds.length && !systemRoleIds.length && !userIds.length) {
@@ -211,32 +220,44 @@ export function AlertsSettingsPage() {
     >
       {openAlerts.length ? (
         <Card>
-          <CardContent className="space-y-3 py-4">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm">On screen now</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-3 md:grid-cols-2">
             {openAlerts.map((alert) => (
-              <div key={alert.id} className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium">{alert.title}</p>
+              <div key={alert.id} className="flex items-center gap-3 rounded-xl border border-border/70 p-3">
+                {alert.endsAt ? (
+                  <AlertCountdown endsAt={alert.endsAt} now={now} size={88} />
+                ) : (
+                  <div className="flex size-[88px] shrink-0 items-center justify-center rounded-full border border-dashed text-[11px] text-muted-foreground">
+                    No timer
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{alert.title}</p>
                   <p className="text-xs text-muted-foreground">
                     {alert.kind === 'notice' ? 'Notice' : 'Alert'} · {alert.audienceLabel}
                   </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-3"
+                    onClick={() => {
+                      void alertsApi
+                        .end(alert.id)
+                        .then(() => {
+                          refreshOpen();
+                          toast.success('Closed for everyone who could see it');
+                        })
+                        .catch((error: unknown) => {
+                          toast.error(error instanceof Error ? error.message : 'Could not close it');
+                        });
+                    }}
+                  >
+                    End
+                  </Button>
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    void alertsApi
-                      .end(alert.id)
-                      .then(() => {
-                        refreshOpen();
-                        toast.success('Closed for everyone who could see it');
-                      })
-                      .catch((error: unknown) => {
-                        toast.error(error instanceof Error ? error.message : 'Could not close it');
-                      });
-                  }}
-                >
-                  End
-                </Button>
               </div>
             ))}
           </CardContent>
@@ -252,23 +273,28 @@ export function AlertsSettingsPage() {
         onLoad={loadTemplate}
       />
 
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
       <Card>
         <CardHeader>
           <CardTitle className="text-sm">New message</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex flex-wrap gap-2">
-            {(['alert', 'notice'] as const).map((value) => (
+          <div className="grid grid-cols-2 gap-2">
+            {([
+              ['alert', 'Alert', Megaphone],
+              ['notice', 'Notice', Bell],
+            ] as const).map(([value, label, Icon]) => (
               <button
                 key={value}
                 type="button"
                 className={cn(
-                  'rounded-md border px-3 py-1.5 text-sm',
-                  kind === value ? 'border-primary bg-primary/10 font-medium' : 'border-border',
+                  'flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm',
+                  kind === value ? 'border-primary bg-primary/10 font-medium' : 'border-border hover:bg-muted/50',
                 )}
                 onClick={() => setKind(value)}
               >
-                {value === 'alert' ? 'Alert' : 'Notice'}
+                <Icon className="size-4" />
+                {label}
               </button>
             ))}
           </div>
@@ -344,39 +370,38 @@ export function AlertsSettingsPage() {
 
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">Who can close it</legend>
-            {DISMISS_OPTIONS.map((option) => (
-              <label key={option.value} className="flex cursor-pointer gap-2 rounded-md border border-border/70 px-3 py-2">
-                <input
-                  type="radio"
-                  name="dismiss"
-                  className="mt-1"
-                  checked={dismissMode === option.value}
-                  onChange={() => setDismissMode(option.value)}
-                />
-                <span>
-                  <span className="block text-sm font-medium">{option.label}</span>
-                  <span className="block text-xs text-muted-foreground">{option.hint}</span>
-                </span>
-              </label>
-            ))}
+            <div className="grid gap-2 md:grid-cols-3">
+              {DISMISS_OPTIONS.map((option) => (
+                <label
+                  key={option.value}
+                  className={cn(
+                    'flex cursor-pointer flex-col gap-1 rounded-lg border px-3 py-2',
+                    dismissMode === option.value ? 'border-primary bg-primary/5' : 'border-border/70',
+                  )}
+                >
+                  <span className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="dismiss"
+                      checked={dismissMode === option.value}
+                      onChange={() => setDismissMode(option.value)}
+                    />
+                    <span className="text-sm font-medium">{option.label}</span>
+                  </span>
+                  <span className="text-xs text-muted-foreground">{option.hint}</span>
+                </label>
+              ))}
+            </div>
           </fieldset>
+        </CardContent>
+      </Card>
 
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={useTimer} onChange={(event) => setUseTimer(event.target.checked)} />
-            Close automatically after a timer
-          </label>
-          {useTimer ? (
-            <FormField label="Minutes">
-              <FormInput
-                type="number"
-                min={1}
-                max={1440}
-                value={minutes}
-                onChange={(event) => setMinutes(event.target.value)}
-              />
-            </FormField>
-          ) : null}
-
+      <Card className="xl:sticky xl:top-4">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm">Timer</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <AlertTimerPicker minutes={minutes} onChange={setMinutes} />
           <FormField label="Save as">
             <FormInput
               value={saveName}
@@ -384,17 +409,20 @@ export function AlertsSettingsPage() {
               onChange={(event) => setSaveName(event.target.value)}
             />
           </FormField>
-
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button type="button" variant="outline" disabled={savingTemplate} onClick={() => void saveForLater()}>
-              {savingTemplate ? 'Saving…' : 'Save for later'}
-            </Button>
+          <div className="grid gap-2">
             <Button type="button" disabled={saving} onClick={() => void publish()}>
               {saving ? 'Publishing…' : 'Show now'}
             </Button>
+            <Button type="button" variant="outline" disabled={savingTemplate} onClick={() => void saveForLater()}>
+              {savingTemplate ? 'Saving…' : 'Save for later'}
+            </Button>
           </div>
+          <p className="text-center text-[11px] text-muted-foreground">
+            {minutes > 0 ? 'The clock starts when you show it.' : 'It stays up until you end it.'}
+          </p>
         </CardContent>
       </Card>
+      </div>
     </PageShell>
   );
 }

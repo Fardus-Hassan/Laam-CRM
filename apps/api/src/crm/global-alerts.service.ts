@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, MessageEvent, NotFoundException } from '@nestjs/common';
+import { Observable, Subject, filter, interval, map, merge } from 'rxjs';
 import type {
   CreateGlobalAlertPayload,
   GlobalAlert,
@@ -113,7 +114,47 @@ function plainText(html: string): string {
 
 @Injectable()
 export class GlobalAlertsService {
+  private readonly alertBus = new Subject<{ organizationId: string; userId?: string }>();
+
   constructor(private readonly prisma: PrismaService) {}
+
+  /** Live modal updates for everyone signed in. Same style as the notification bell. */
+  watchActive(organizationId: string, userId: string): Observable<MessageEvent> {
+    return new Observable<MessageEvent>((subscriber) => {
+      let active = true;
+      const send = (payload: { type: string; alert?: GlobalAlert | null }) => {
+        if (!active) return;
+        subscriber.next({ data: payload } as MessageEvent);
+      };
+      const push = () => {
+        void this.activeForUser(organizationId, userId)
+          .then((alert) => send({ type: 'alert', alert }))
+          .catch(() => undefined);
+      };
+      push();
+      const sub = merge(
+        this.alertBus.pipe(
+          filter(
+            (event) =>
+              event.organizationId === organizationId &&
+              (!event.userId || event.userId === userId),
+          ),
+          map(() => 'refresh' as const),
+        ),
+        interval(25_000).pipe(map(() => 'ping' as const)),
+      ).subscribe((kind) => {
+        if (kind === 'ping') {
+          send({ type: 'ping' });
+          return;
+        }
+        push();
+      });
+      return () => {
+        active = false;
+        sub.unsubscribe();
+      };
+    });
+  }
 
   async activeForUser(organizationId: string, userId: string): Promise<GlobalAlert | null> {
     const viewer = await this.prisma.user.findFirst({
@@ -382,7 +423,9 @@ export class GlobalAlertsService {
       },
       include: { createdBy: { select: { id: true, name: true } } },
     });
-    return this.toDto(row, userId);
+    const dto = this.toDto(row, userId);
+    this.publishAlert(organizationId);
+    return dto;
   }
 
   async dismiss(organizationId: string, userId: string, alertId: string): Promise<void> {
@@ -395,6 +438,7 @@ export class GlobalAlertsService {
       create: { alertId, userId },
       update: {},
     });
+    this.publishAlert(organizationId, userId);
   }
 
   async endForEveryone(organizationId: string, alertId: string): Promise<void> {
@@ -403,6 +447,11 @@ export class GlobalAlertsService {
       where: { id: alertId },
       data: { endedAt: new Date() },
     });
+    this.publishAlert(organizationId);
+  }
+
+  private publishAlert(organizationId: string, userId?: string) {
+    this.alertBus.next({ organizationId, userId });
   }
 
   private async labelAudiences(
