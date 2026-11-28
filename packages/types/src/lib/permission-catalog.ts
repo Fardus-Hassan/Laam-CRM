@@ -106,6 +106,7 @@ export const PERMISSION_CATALOG = [
   'notifications.ticket',
   'notifications.payment_due',
   'notifications.attendance',
+  'alerts.manage',
   'platform.view',
   'platform.manage',
   'permissions.manage',
@@ -295,6 +296,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       'notifications.ticket',
       'notifications.payment_due',
       'notifications.attendance',
+      'alerts.manage',
     ],
   },
   {
@@ -430,6 +432,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   'notifications.ticket': 'Receive support ticket alerts',
   'notifications.payment_due': 'Receive payment-due alerts',
   'notifications.attendance': 'Receive late / absent / early-leave attendance alerts',
+  'alerts.manage': 'Publish global alerts and notices',
   'platform.view': 'View platform',
   'platform.manage': 'Manage platform',
   'permissions.manage': 'Manage permissions',

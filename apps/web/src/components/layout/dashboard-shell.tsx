@@ -2,6 +2,7 @@
 
 import { AppSidebar } from '@/components/layout/app-sidebar';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
+import { GlobalAlertHost } from '@/features/alerts/components/global-alert-host';
 import { QuickActionBar } from '@/features/quick-bar/components/quick-action-bar';
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
@@ -21,6 +22,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           {children}
         </div>
         <QuickActionBar />
+        <GlobalAlertHost />
       </SidebarInset>
     </SidebarProvider>
   );
