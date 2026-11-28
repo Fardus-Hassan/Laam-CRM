@@ -109,6 +109,7 @@ const PERMISSION_CATALOG = [
   'notifications.ticket',
   'notifications.payment_due',
   'notifications.attendance',
+  'alerts.manage',
   'platform.view',
   'platform.manage',
   'permissions.manage',
