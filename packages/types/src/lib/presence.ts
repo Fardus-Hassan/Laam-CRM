@@ -8,6 +8,8 @@ export const staffPresenceSchema = z.object({
   name: z.string(),
   email: z.string(),
   roleLabel: z.string(),
+  /** HR employee record. Missing when this login is not linked to a profile. */
+  employeeId: z.string().nullable(),
   employeeCode: z.string().nullable(),
   avatarUrl: z.string().nullable(),
   /** online = working in front. away = tab open but idle or in another tab. */

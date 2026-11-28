@@ -25,7 +25,9 @@ export function TopBarActions() {
       {/* Desktop: individual utility buttons */}
       <div className="hidden items-center gap-1.5 md:flex md:gap-2">
         <PageRefreshButton />
-        <PresenceMenu />
+        <Can permission={['attendance.view', 'attendance.manage', 'settings.manage']}>
+          <PresenceMenu />
+        </Can>
         <Can permission="notifications.view">
           <NotificationBell />
         </Can>
@@ -34,7 +36,9 @@ export function TopBarActions() {
       </div>
       {/* Mobile: bell + overflow (refresh, theme, fullscreen) */}
       <div className="flex items-center gap-1 md:hidden">
-        <PresenceMenu className="size-8 rounded-lg" />
+        <Can permission={['attendance.view', 'attendance.manage', 'settings.manage']}>
+          <PresenceMenu className="size-8 rounded-lg" />
+        </Can>
         <Can permission="notifications.view">
           <NotificationBell className="size-8 rounded-lg" />
         </Can>
