@@ -45,19 +45,18 @@ export function AuthBrandShell({
   const panelFg = relativeLuma(panelBase) > 0.55 ? '#14201a' : '#f7faf8';
   const panelMuted = relativeLuma(panelBase) > 0.55 ? 'rgba(20,32,26,0.72)' : 'rgba(247,250,248,0.78)';
 
+  const panelBackground = [
+    `radial-gradient(900px 520px at 0% 0%, ${brand.colors.accent}33, transparent 55%)`,
+    `radial-gradient(700px 480px at 100% 100%, ${brand.colors.primary}55, transparent 50%)`,
+    `linear-gradient(155deg, ${panelBase} 0%, ${brand.colors.primary} 72%, ${brand.colors.primaryDark} 100%)`,
+  ].join(', ');
+
   return (
-    <div className={cn('relative flex min-h-screen w-full bg-background', className)}>
+    <div className={cn('relative flex min-h-dvh w-full bg-background', className)}>
       {/* Brand panel — desktop */}
       <aside
         className="relative hidden w-[46%] max-w-xl shrink-0 flex-col justify-between overflow-hidden p-10 text-left lg:flex xl:w-[42%] xl:p-12"
-        style={{
-          background: [
-            `radial-gradient(900px 520px at 0% 0%, ${brand.colors.accent}33, transparent 55%)`,
-            `radial-gradient(700px 480px at 100% 100%, ${brand.colors.primary}55, transparent 50%)`,
-            `linear-gradient(155deg, ${panelBase} 0%, ${brand.colors.primary} 72%, ${brand.colors.primaryDark} 100%)`,
-          ].join(', '),
-          color: panelFg,
-        }}
+        style={{ background: panelBackground, color: panelFg }}
       >
         <AuthWaveDots />
 
@@ -85,32 +84,29 @@ export function AuthBrandShell({
       </aside>
 
       {/* Form column */}
-      <main className="relative flex min-h-screen flex-1 flex-col">
-        <div className="absolute right-4 top-4 z-20 sm:right-6 sm:top-6">
+      <main className="relative flex min-h-dvh flex-1 flex-col">
+        <div className="absolute right-4 top-[max(0.75rem,env(safe-area-inset-top))] z-20 sm:right-6 sm:top-6">
           <ThemeToggle />
         </div>
 
-        {/* Mobile brand strip */}
+        {/* Mobile brand panel — same chrome as the desktop side, logo only */}
         <div
-          className="flex items-center gap-3 border-b border-border/60 px-5 py-4 lg:hidden"
-          style={{
-            background: `linear-gradient(90deg, color-mix(in oklab, ${brand.colors.primary} 14%, transparent), transparent)`,
-          }}
+          className="relative flex min-h-[13.5rem] items-center justify-center overflow-hidden px-8 pb-12 pt-[max(2.75rem,env(safe-area-inset-top))] lg:hidden"
+          style={{ background: panelBackground, color: panelFg }}
         >
+          <AuthWaveDots />
           <BrandLogo
             priority
-            width={140}
-            height={40}
-            className="max-h-9 w-auto object-contain object-left"
-            iconClassName="size-7 text-primary"
+            variant="dark"
+            width={240}
+            height={80}
+            className="relative z-10 max-h-16 w-auto max-w-[min(16.5rem,72vw)] object-contain"
+            iconClassName="relative z-10 size-12 text-current"
           />
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold tracking-tight">{brand.name}</p>
-          </div>
         </div>
 
-        <div className="flex flex-1 flex-col justify-center px-5 py-10 sm:px-8 lg:px-12 xl:px-16">
-          <div className="mx-auto w-full max-w-[24rem] animate-in fade-in slide-in-from-right-2 duration-500">
+        <div className="flex flex-1 flex-col justify-center px-5 pb-10 pt-2 sm:px-8 sm:py-10 lg:px-12 lg:py-10 xl:px-16">
+          <div className="relative z-10 mx-auto -mt-8 w-full max-w-[24rem] animate-in fade-in slide-in-from-bottom-2 duration-500 max-lg:rounded-2xl max-lg:border max-lg:border-border/70 max-lg:bg-card max-lg:p-5 max-lg:shadow-[0_18px_40px_-28px_rgba(0,0,0,0.45)] sm:max-lg:p-6 lg:mt-0">
             <header className="mb-8 space-y-2">
               <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]">
                 {title}
