@@ -152,16 +152,6 @@ export function OrderDetailSidebarMeta({
                 </>
               ) : null}
             </p>
-            {clientIp ? (
-              <p className="flex flex-wrap items-center gap-1.5 pl-5 font-mono text-[11px]">
-                <Globe className="size-3 shrink-0" />
-                <span className="text-foreground">{clientIp}</span>
-              </p>
-            ) : (
-              <p className="pl-5 text-[11px] text-muted-foreground">
-                IP not captured (manual / older order)
-              </p>
-            )}
             {utmBits.length ? (
               <p
                 className="truncate pl-5 text-[11px]"
@@ -205,6 +195,19 @@ export function OrderDetailSidebarMeta({
             <Copy className="size-3" />
             <span className="truncate">{order.customerPhone}</span>
           </Button>
+          <Can permission="security.manage">
+            <Button
+              type="button"
+              size="icon"
+              variant="outline"
+              className="size-7 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              aria-label="Block mobile number"
+              title="Block this mobile number"
+              onClick={() => void blockTarget('mobile', order.customerPhone)}
+            >
+              <Ban className="size-3.5" />
+            </Button>
+          </Can>
           <Button
             type="button"
             size="sm"
@@ -241,53 +244,30 @@ export function OrderDetailSidebarMeta({
           </Button>
         </div>
 
-        <Can permission="security.manage">
-          <div className="space-y-1.5 border-t border-border/60 pt-2">
-            <p className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
-              <Globe className="size-3 shrink-0" />
-              <span className="text-[10px] uppercase tracking-wide">
-                Customer IP
-              </span>
-              {clientIp ? (
-                <span className="text-foreground">{clientIp}</span>
-              ) : (
-                <span>Not captured</span>
-              )}
-            </p>
-            <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2 font-mono text-[11px] text-muted-foreground">
+          <Globe className="size-3 shrink-0" />
+          <span className="text-[10px] uppercase tracking-wide">Customer IP</span>
+          {clientIp ? (
+            <span className="text-foreground">{clientIp}</span>
+          ) : (
+            <span>Not captured</span>
+          )}
+          {clientIp ? (
+            <Can permission="security.manage">
               <Button
                 type="button"
-                size="sm"
+                size="icon"
                 variant="outline"
-                className="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                onClick={() => void blockTarget('mobile', order.customerPhone)}
+                className="size-7 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                aria-label="Block IP address"
+                title={`Block ${clientIp}`}
+                onClick={() => void blockTarget('ip', clientIp)}
               >
-                <Ban className="size-3" />
-                Block mobile
+                <Ban className="size-3.5" />
               </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                disabled={!clientIp}
-                title={clientIp ? `Block ${clientIp}` : 'No IP on this order'}
-                onClick={() => {
-                  if (!clientIp) return;
-                  void blockTarget('ip', clientIp);
-                }}
-              >
-                <Ban className="size-3" />
-                Block IP
-                {clientIp ? (
-                  <span className="max-w-[9rem] truncate font-mono font-normal opacity-90">
-                    {clientIp}
-                  </span>
-                ) : null}
-              </Button>
-            </div>
-          </div>
-        </Can>
+            </Can>
+          ) : null}
+        </div>
       </CardContent>
       {confirmDialog}
     </Card>

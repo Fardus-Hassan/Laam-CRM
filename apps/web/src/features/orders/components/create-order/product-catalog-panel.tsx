@@ -14,7 +14,6 @@ import type {
   OrderCatalogProduct,
 } from '@/features/orders/hooks/use-create-order-form';
 import { useOrgCategoryOptions } from '@/features/settings/hooks/use-org-categories';
-import { formatCurrency } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import {
   ORDER_SECTION_BODY_CLASS,
@@ -33,8 +32,6 @@ function ProductRow({
   product: OrderCatalogProduct;
   onAdd: (id: string) => void;
 }) {
-  const minPrice = Math.min(...product.variations.map((v) => v.unitPrice));
-
   return (
     <div className="flex items-center gap-2.5 rounded-md border border-transparent px-2 py-2 transition-colors hover:bg-muted/60">
       <button
@@ -54,10 +51,6 @@ function ProductRow({
         )}
         <span className="min-w-0">
           <p className="truncate text-sm font-medium">{product.name}</p>
-          <p className="text-xs text-muted-foreground">
-            {product.sku} · {product.variations.map((v) => v.label).join(' / ')} · from{' '}
-            {formatCurrency(minPrice)}
-          </p>
         </span>
       </button>
       <Button
