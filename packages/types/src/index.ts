@@ -38,6 +38,7 @@ export * from './lib/coupons.js';
 export * from './lib/recycle-bin.js';
 export * from './lib/notifications.js';
 export * from './lib/alerts.js';
+export * from './lib/presence.js';
 export * from './lib/campaigns.js';
 export * from './lib/automations.js';
 export * from './lib/data-import.js';

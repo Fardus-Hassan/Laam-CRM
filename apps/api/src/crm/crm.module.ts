@@ -29,6 +29,8 @@ import { LeadsService } from './leads.service';
 import { NotificationsController } from './notifications.controller';
 import { GlobalAlertsController } from './global-alerts.controller';
 import { GlobalAlertsService } from './global-alerts.service';
+import { StaffPresenceController } from './staff-presence.controller';
+import { StaffPresenceService } from './staff-presence.service';
 import { ObjectStorageService } from './object-storage.service';
 import { OrgCategoriesController } from './org-categories.controller';
 import { OrgCustomerStatusesController } from './org-customer-statuses.controller';
@@ -169,6 +171,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     OrgSettingsController,
     NotificationsController,
     GlobalAlertsController,
+    StaffPresenceController,
     ProductBrandsController,
     OrgCategoriesController,
     OrgCustomerStatusesController,
@@ -274,6 +277,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     InventoryUomService,
     ObjectStorageService,
     GlobalAlertsService,
+    StaffPresenceService,
   ],
   exports: [
     RbacService,
