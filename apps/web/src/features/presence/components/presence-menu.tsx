@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import type { StaffPresence } from '@laam/types';
 import { Users } from 'lucide-react';
 
@@ -31,6 +32,7 @@ function initials(name: string) {
 }
 
 export function PresenceMenu({ className }: { className?: string }) {
+  const [open, setOpen] = React.useState(false);
   const [people, setPeople] = React.useState<StaffPresence[]>([]);
   const [query, setQuery] = React.useState('');
   const [now, setNow] = React.useState(() => Date.now());
@@ -81,7 +83,7 @@ export function PresenceMenu({ className }: { className?: string }) {
   const awayCount = people.filter((person) => person.status === 'away').length;
 
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
         <Button
           type="button"
@@ -123,8 +125,16 @@ export function PresenceMenu({ className }: { className?: string }) {
           {visible.length === 0 ? (
             <p className="px-2 py-8 text-center text-sm text-muted-foreground">No one matches</p>
           ) : (
-            visible.map((person) => (
-              <div key={person.id} className="flex items-start gap-2.5 rounded-lg px-2 py-2">
+            visible.map((person) => {
+              const href = person.employeeId
+                ? `/dashboard/hr/employees/${encodeURIComponent(person.employeeId)}`
+                : null;
+              const className = cn(
+                'flex items-start gap-2.5 rounded-lg px-2 py-2',
+                href && 'hover:bg-muted/70',
+              );
+              const body = (
+                <>
                 <span className="relative mt-0.5 shrink-0">
                   <Avatar className="size-9">
                     {person.avatarUrl ? <AvatarImage src={person.avatarUrl} alt="" /> : null}
@@ -159,8 +169,26 @@ export function PresenceMenu({ className }: { className?: string }) {
                     {person.employeeCode ? ` · ${person.employeeCode}` : ''}
                   </span>
                 </span>
-              </div>
-            ))
+                </>
+              );
+              if (!href) {
+                return (
+                  <div key={person.id} className={className}>
+                    {body}
+                  </div>
+                );
+              }
+              return (
+                <Link
+                  key={person.id}
+                  href={href}
+                  className={className}
+                  onClick={() => setOpen(false)}
+                >
+                  {body}
+                </Link>
+              );
+            })
           )}
         </div>
       </DropdownMenuContent>
