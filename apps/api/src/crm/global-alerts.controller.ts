@@ -4,12 +4,15 @@ import {
   Delete,
   Get,
   MaxFileSizeValidator,
+  MessageEvent,
   Param,
   ParseFilePipe,
   Post,
+  Sse,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
+import type { Observable } from 'rxjs';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import type {
@@ -32,6 +35,11 @@ export class GlobalAlertsController {
   @Get('active')
   active(@CurrentUser() user: AuthUserPayload) {
     return this.alerts.activeForUser(user.organizationId!, user.userId);
+  }
+
+  @Sse('stream')
+  stream(@CurrentUser() user: AuthUserPayload): Observable<MessageEvent> {
+    return this.alerts.watchActive(user.organizationId!, user.userId);
   }
 
   @Get('audience')
