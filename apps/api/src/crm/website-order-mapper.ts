@@ -236,6 +236,7 @@ export function classifyWooStatus(wooStatus?: string | null): WooStatusIntake {
   }
   if (slug.includes('repeat') || slug.includes('duplicate')) return incomplete('repeat_order');
   if (slug.includes('abandon')) return incomplete('abandoned');
+  if (slug === 'page-visit' || slug.includes('page-visit')) return incomplete('page_visit');
   if (
     slug === 'cip' ||
     slug.includes('progress') ||

@@ -121,6 +121,8 @@ describe('mapWooCommercePayload', () => {
       ['cip', 'incomplete', 'checkout_in_progress'],
       ['checkout-draft', 'incomplete', 'checkout_in_progress'],
       ['abandoned-checkout', 'incomplete', 'abandoned'],
+      ['page-visit', 'incomplete', 'page_visit'],
+      ['wc-page-visit', 'incomplete', 'page_visit'],
       ['blocked-repeat-order', 'incomplete', 'repeat_order'],
       ['blocked', 'incomplete', 'repeat_order'],
       ['blocked-ip', 'incomplete', 'blocked_ip'],
