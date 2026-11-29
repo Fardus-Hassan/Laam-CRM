@@ -24,9 +24,9 @@ export function PageRefreshButton({ className }: PageRefreshButtonProps) {
   return (
     <Button
       type="button"
-      variant="outline"
+      variant="ghost"
       size="icon"
-      className={cn('size-9 shrink-0 rounded-lg border-border bg-card', className)}
+      className={cn('size-9 shrink-0 rounded-lg', className)}
       onClick={handleClick}
       disabled={busy}
       aria-label="Refresh current page"

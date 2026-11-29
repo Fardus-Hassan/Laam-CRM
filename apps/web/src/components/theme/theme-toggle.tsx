@@ -8,9 +8,10 @@ import { cn } from '@/lib/utils';
 
 type ThemeToggleProps = {
   className?: string;
+  variant?: 'outline' | 'ghost';
 };
 
-export function ThemeToggle({ className }: ThemeToggleProps) {
+export function ThemeToggle({ className, variant = 'outline' }: ThemeToggleProps) {
   const { isDark, toggleTheme } = useTheme();
   const [mounted, setMounted] = React.useState(false);
 
@@ -21,9 +22,13 @@ export function ThemeToggle({ className }: ThemeToggleProps) {
   return (
     <Button
       type="button"
-      variant="outline"
+      variant={variant}
       size="icon"
-      className={cn('size-9 shrink-0 rounded-lg border-border bg-card', className)}
+      className={cn(
+        'size-9 shrink-0 rounded-lg',
+        variant === 'outline' && 'border-border bg-card',
+        className,
+      )}
       onClick={toggleTheme}
       disabled={!mounted}
       aria-label={mounted ? (isDark ? 'Switch to light mode' : 'Switch to dark mode') : 'Theme toggle'}
