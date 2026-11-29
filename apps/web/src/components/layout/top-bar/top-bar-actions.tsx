@@ -32,7 +32,7 @@ export function TopBarActions() {
           <NotificationBell />
         </Can>
         <FullscreenToggle />
-        <ThemeToggle />
+        <ThemeToggle variant="ghost" />
       </div>
       {/* Mobile: bell + overflow (refresh, theme, fullscreen) */}
       <div className="flex items-center gap-1 md:hidden">

@@ -38,9 +38,9 @@ export function FullscreenToggle({ className }: FullscreenToggleProps) {
   return (
     <Button
       type="button"
-      variant="outline"
+      variant="ghost"
       size="icon"
-      className={cn('size-9 shrink-0 rounded-lg border-border bg-card', className)}
+      className={cn('size-9 shrink-0 rounded-lg', className)}
       onClick={() => void toggleFullscreen()}
       aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
       aria-pressed={isFullscreen}
