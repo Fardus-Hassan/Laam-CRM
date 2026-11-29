@@ -14,8 +14,7 @@ import { useTheme } from '@/features/theme/hooks/use-theme';
 import { requestPageDataRefresh } from '@/lib/page-data-refresh';
 import { cn } from '@/lib/utils';
 
-const iconBtnClass =
-  'size-8 shrink-0 rounded-lg border-border/70 bg-card/80 sm:size-9';
+const iconBtnClass = 'size-8 shrink-0 rounded-lg sm:size-9';
 
 export function TopBarMobileMore({ className }: { className?: string }) {
   const { isDark, toggleTheme } = useTheme();
@@ -57,7 +56,7 @@ export function TopBarMobileMore({ className }: { className?: string }) {
       <DropdownMenuTrigger asChild>
         <Button
           type="button"
-          variant="outline"
+          variant="ghost"
           size="icon"
           className={cn(iconBtnClass, className)}
           aria-label="More actions"
