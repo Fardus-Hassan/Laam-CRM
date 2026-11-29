@@ -15,8 +15,11 @@ import { NotificationsService } from './notifications.service';
 import { OrderRealtimeService } from './order-realtime.service';
 
 const TICK_MS = 60_000;
-const BATCH_SIZE = 40;
-const CONCURRENCY = 4;
+const BATCH_SIZE = 20;
+/** Pause between Pathao info calls so a full batch stays under their rate limit. */
+const REQUEST_GAP_MS = 400;
+/** After HTTP 429, skip further Pathao calls until this window passes. */
+const RATE_LIMIT_BACKOFF_MS = 5 * 60_000;
 const TERMINAL_CRM = new Set([
   'delivered',
   'completed',
@@ -33,6 +36,7 @@ export class PathaoSyncService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PathaoSyncService.name);
   private timer: ReturnType<typeof setInterval> | null = null;
   private running = false;
+  private rateLimitedUntil = 0;
   private readonly lastOrgRun = new Map<string, number>();
 
   constructor(
@@ -63,6 +67,7 @@ export class PathaoSyncService implements OnModuleInit, OnModuleDestroy {
 
   private async tick() {
     if (this.running) return;
+    if (Date.now() < this.rateLimitedUntil) return;
     this.running = true;
     try {
       const orgs = await this.integrations.listEnabledPathaoOrgs();
@@ -169,12 +174,22 @@ export class PathaoSyncService implements OnModuleInit, OnModuleDestroy {
       });
       if (!rows.length) break;
 
-      for (let i = 0; i < rows.length; i += CONCURRENCY) {
-        const chunk = rows.slice(i, i + CONCURRENCY);
-        const results = await Promise.all(
-          chunk.map((row) => this.syncOne(organizationId, row)),
-        );
-        synced += results.filter((r) => r.updated).length;
+      for (let i = 0; i < rows.length; i += 1) {
+        const row = rows[i];
+        try {
+          const result = await this.syncOne(organizationId, row);
+          if (result.updated) synced += 1;
+        } catch (err) {
+          if (!this.isRateLimit(err)) throw err;
+          this.rateLimitedUntil = Date.now() + RATE_LIMIT_BACKOFF_MS;
+          this.logger.warn(
+            'Pathao rate limit hit — pausing status sync for 5 minutes',
+          );
+          return { synced };
+        }
+        if (i < rows.length - 1) {
+          await this.pause(REQUEST_GAP_MS);
+        }
       }
       if (rows.length < BATCH_SIZE) break;
     }
@@ -204,6 +219,7 @@ export class PathaoSyncService implements OnModuleInit, OnModuleDestroy {
         order.courierConsignmentId,
       );
     } catch (err) {
+      if (this.isRateLimit(err)) throw err;
       const message = err instanceof Error ? err.message : String(err);
       this.logger.warn(
         `Pathao sync skipped for ${order.orderNumber}: ${message}`,
@@ -306,5 +322,14 @@ export class PathaoSyncService implements OnModuleInit, OnModuleDestroy {
     }
 
     return { updated: statusChanged || settles };
+  }
+
+  private isRateLimit(err: unknown): boolean {
+    const message = err instanceof Error ? err.message : String(err);
+    return /too many requests|\b429\b/i.test(message);
+  }
+
+  private pause(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 }

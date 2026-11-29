@@ -3971,9 +3971,10 @@ export class OrdersService {
           activities: { orderBy: { createdAt: 'asc' } },
         },
       });
-      await this.customers.refreshStats(organizationId, customer.id, tx);
       return order;
     });
+
+    await this.customers.refreshStats(organizationId, created.customerId);
 
     if (couponCode) {
       await this.coupons.consumeUsage(organizationId, couponCode);
@@ -5655,6 +5656,7 @@ export class OrdersService {
       }
     }
 
+    let statsCustomerId: string | null = null;
     const updated = await this.prisma.$transaction(async (tx) => {
       let nextStockDeductedAt: Date | null | undefined = undefined;
       const warehouseForStock =
@@ -5985,6 +5987,7 @@ export class OrdersService {
           },
           tx,
         );
+        statsCustomerId = customer.id;
         if (updated.customerId !== customer.id) {
           await tx.order.update({
             where: { id: updated.id },
@@ -5995,6 +5998,10 @@ export class OrdersService {
 
       return updated;
     });
+
+    if (statsCustomerId) {
+      await this.customers.refreshStats(organizationId, statsCustomerId);
+    }
 
     if (input.status && input.status !== existing.status) {
       this.assertHoldRequiresFollowUpDate(input.status, input.followUpDate);

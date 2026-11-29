@@ -107,6 +107,42 @@ describe('PathaoSyncService settlement', () => {
     );
   });
 
+  it('stops the batch on Pathao rate limit and does not mark that order synced', async () => {
+    const second = { ...delivered, id: 'o2', orderNumber: 'ORD-2', courierConsignmentId: 'DL2' };
+    let served = false;
+    const prisma = {
+      order: {
+        findMany: jest.fn(async () => {
+          if (served) return [];
+          served = true;
+          return [delivered, second];
+        }),
+        update: jest.fn(async () => ({})),
+      },
+    };
+    const pathao = {
+      getOrderInfo: jest
+        .fn()
+        .mockRejectedValueOnce(new Error('Too Many Requests'))
+        .mockResolvedValue({
+          consignmentId: 'DL2',
+          orderStatus: 'delivered',
+          orderStatusSlug: 'delivered',
+        }),
+    };
+    const service = new PathaoSyncService(
+      prisma as never,
+      { resolveStatusMapping: jest.fn() } as never,
+      pathao as never,
+      { updateStatus: jest.fn(), update: jest.fn() } as never,
+      { notifySafe: jest.fn() } as never,
+      new OrderRealtimeService(),
+    );
+    await service.syncOrganization('org1');
+    expect(pathao.getOrderInfo).toHaveBeenCalledTimes(1);
+    expect(prisma.order.update).not.toHaveBeenCalled();
+  });
+
   it('does not complete a paid return just because an invoice id exists', async () => {
     const { service, orders } = setup(
       delivered,
