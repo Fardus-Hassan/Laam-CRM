@@ -22,8 +22,7 @@ type CommandPaletteTriggerProps = {
 const fieldShellClass =
   'inline-flex shrink-0 items-center gap-2 rounded-lg border border-sidebar-border bg-sidebar-accent px-3 text-sidebar-foreground transition-[border-color,box-shadow] focus-within:border-sidebar-ring focus-within:ring-2 focus-within:ring-sidebar-ring/40';
 
-const mobileIconBtnClass =
-  'size-8 shrink-0 rounded-lg border-sidebar-border bg-sidebar-accent text-sidebar-foreground xl:hidden';
+const mobileIconBtnClass = 'size-8 shrink-0 rounded-lg xl:hidden';
 
 const searchInputClass =
   'h-8 min-h-0 flex-1 border-0 bg-transparent p-0 text-sidebar-foreground shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent placeholder:text-sidebar-foreground/55';
@@ -108,7 +107,7 @@ export function CommandPaletteTrigger({
         <div ref={anchorRef} className="inline-flex shrink-0">
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="icon"
             className={cn(mobileIconBtnClass, className)}
             onClick={openPalette}
