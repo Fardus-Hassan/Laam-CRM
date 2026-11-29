@@ -13,8 +13,6 @@ import {
   addDaysToYmd,
   dhakaYmd,
   HOLD_SCAN_MS,
-  HOLD_WORKFLOW_LOCK_CLASS,
-  HOLD_WORKFLOW_LOCK_ID,
   shouldRunEodRevert,
   utcDateOnlyFromYmd,
 } from './order-hold-workflow.util';
@@ -51,8 +49,10 @@ export class OrderHoldWorkflowService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Same path as the background scanner.
-   * Multi-instance safe: Postgres transaction advisory lock so only one API
-   * replica promotes/reverts per tick.
+   * One process at a time (`running`). Status changes are idempotent, so a
+   * second API replica repeating a tick is safe. A long interactive transaction
+   * used to sit open while each order was updated and then Prisma reported
+   * "Transaction not found".
    */
   async runScheduledTransitions(): Promise<{
     promoted: number;
@@ -63,24 +63,15 @@ export class OrderHoldWorkflowService implements OnModuleInit, OnModuleDestroy {
     }
     this.running = true;
     try {
-      return await this.prisma.$transaction(
-        async (tx) => {
-          const locked = await this.tryAcquireJobLock(tx);
-          if (!locked) {
-            return { promoted: 0, reverted: 0 };
-          }
-          const promoted = await this.promoteDueHoldOrders();
-          let reverted = 0;
-          const now = new Date();
-          if (shouldRunEodRevert(now, this.lastEodYmd)) {
-            const ymd = dhakaYmd(now);
-            reverted = await this.revertUnresolvedHoldFollowup(ymd);
-            this.lastEodYmd = ymd;
-          }
-          return { promoted, reverted };
-        },
-        { timeout: 120_000, maxWait: 5_000 },
-      );
+      const promoted = await this.promoteDueHoldOrders();
+      let reverted = 0;
+      const now = new Date();
+      if (shouldRunEodRevert(now, this.lastEodYmd)) {
+        const ymd = dhakaYmd(now);
+        reverted = await this.revertUnresolvedHoldFollowup(ymd);
+        this.lastEodYmd = ymd;
+      }
+      return { promoted, reverted };
     } catch (err) {
       this.logger.error(
         `Hold workflow tick failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -88,27 +79,6 @@ export class OrderHoldWorkflowService implements OnModuleInit, OnModuleDestroy {
       return { promoted: 0, reverted: 0 };
     } finally {
       this.running = false;
-    }
-  }
-
-  private async tryAcquireJobLock(tx: {
-    $queryRaw: PrismaService['$queryRaw'];
-  }): Promise<boolean> {
-    try {
-      const rows = await tx.$queryRaw<Array<{ locked: boolean }>>`
-        SELECT pg_try_advisory_xact_lock(
-          ${HOLD_WORKFLOW_LOCK_CLASS}::int4,
-          ${HOLD_WORKFLOW_LOCK_ID}::int4
-        ) AS locked
-      `;
-      return Boolean(rows[0]?.locked);
-    } catch (err) {
-      this.logger.warn(
-        `Hold workflow lock unavailable, running without cluster lock: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
-      return true;
     }
   }
 

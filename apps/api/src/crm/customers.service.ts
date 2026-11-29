@@ -167,6 +167,9 @@ export class CustomersService {
     tx?: Prisma.TransactionClient,
   ): Promise<Customer> {
     const db = tx ?? this.prisma;
+    // Order history scan is slow. Keep it out of the caller's interactive
+    // transaction so a repeat buyer does not hit Prisma's 5s timeout.
+    const refreshNow = !tx;
     const phoneNormalized = normalizeBdPhone(input.phone);
     if (!phoneNormalized || phoneNormalized.length < 10) {
       throw new BadRequestException('A valid customer phone is required');
@@ -201,6 +204,7 @@ export class CustomersService {
           status: 'none',
         },
       });
+      if (!refreshNow) return created;
       return this.refreshStats(organizationId, created.id, db);
     }
 
@@ -230,6 +234,7 @@ export class CustomersService {
           : {}),
       },
     });
+    if (!refreshNow) return existing;
     return this.refreshStats(organizationId, existing.id, db);
   }
 
