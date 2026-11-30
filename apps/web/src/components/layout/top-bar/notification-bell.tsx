@@ -32,7 +32,7 @@ export function NotificationBell({ className }: { className?: string }) {
   const [previewLoading, setPreviewLoading] = React.useState(false);
   const [unread, setUnread] = React.useState(0);
   const menuOpenRef = React.useRef(false);
-  const hasPreviewRef = React.useRef(false);
+  const previewFlight = React.useRef<Promise<void> | null>(null);
   const lastUnreadRef = React.useRef<number | null>(null);
   const streamAliveRef = React.useRef(false);
   const lastRestUnreadAtRef = React.useRef(0);
@@ -55,17 +55,22 @@ export function NotificationBell({ className }: { className?: string }) {
   }, []);
 
   const refreshPreview = React.useCallback(async () => {
-    setPreviewLoading(true);
-    try {
-      // List only — unread badge stays on SSE / last known count (avoid duplicate unread-count).
-      const page = await notificationsApi.list({ limit: 8 });
-      setItems(page.items);
-      hasPreviewRef.current = page.items.length > 0;
-    } catch {
-      setItems([]);
-    } finally {
-      setPreviewLoading(false);
-    }
+    if (previewFlight.current) return previewFlight.current;
+    const run = (async () => {
+      setPreviewLoading(true);
+      try {
+        // List only — unread badge stays on SSE / last known count (avoid duplicate unread-count).
+        const page = await notificationsApi.list({ limit: 8 });
+        setItems(page.items);
+      } catch {
+        setItems([]);
+      } finally {
+        setPreviewLoading(false);
+        previewFlight.current = null;
+      }
+    })();
+    previewFlight.current = run;
+    return run;
   }, []);
 
   React.useEffect(() => {
@@ -84,9 +89,6 @@ export function NotificationBell({ className }: { className?: string }) {
             const prev = lastUnreadRef.current;
             lastUnreadRef.current = count;
             setUnread(count);
-            if (count > 0 && !hasPreviewRef.current) {
-              void refreshPreview();
-            }
             // Dropdown open + new unread → refresh list so OTP purpose shows live.
             if (menuOpenRef.current && prev !== null && count > prev) {
               void refreshPreview();

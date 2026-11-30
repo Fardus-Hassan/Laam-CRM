@@ -12,7 +12,6 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { presenceApi } from '@/features/presence/api/presence-api';
 import { openPresenceStream } from '@/features/presence/lib/presence-stream';
 import { formatNotificationTime } from '@/lib/format-relative-time';
 import { cn } from '@/lib/utils';
@@ -58,11 +57,11 @@ export function PresenceMenu({ className }: { className?: string }) {
       retryTimer = window.setTimeout(() => void connect(), delay);
     }
 
-    void connect();
-    void presenceApi.list().then(setPeople).catch(() => undefined);
+    const startId = window.setTimeout(() => void connect(), 2000);
     const clock = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => {
       ac.abort();
+      window.clearTimeout(startId);
       window.clearTimeout(retryTimer);
       window.clearInterval(clock);
     };

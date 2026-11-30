@@ -44,11 +44,14 @@ export function GlobalAlertHost() {
       retryTimer = window.setTimeout(() => void connect(), delay);
     }
 
-    void connect();
-    load();
+    const startId = window.setTimeout(() => {
+      void connect();
+      load();
+    }, 2000);
     const clock = window.setInterval(() => setNow(Date.now()), 1000);
     return () => {
       ac.abort();
+      window.clearTimeout(startId);
       window.clearTimeout(retryTimer);
       window.clearInterval(clock);
     };

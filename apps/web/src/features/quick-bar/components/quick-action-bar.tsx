@@ -71,27 +71,30 @@ export function QuickActionBar() {
 
   React.useEffect(() => {
     let cancelled = false;
-    void (async () => {
-      try {
-        const [taskRes, fuRes, invRes] = await Promise.all([
-          tasksApi.listTasks({ filter: 'today', page: 1, pageSize: 1 }),
-          followupsApi.listFollowups({ queue: 1, filter: 'today', page: 1, pageSize: 1 }),
-          inventoryApi.listProducts({ page: 1, pageSize: 1, filter: 'low_stock' }).catch(() => null),
-        ]);
-        if (cancelled) return;
-        setTasks(taskRes.summary?.todayCount ?? taskRes.total ?? 0);
-        setFollowups(fuRes.summary?.todayCount ?? fuRes.total ?? 0);
-        setLowStock(invRes?.summary?.lowStockCount ?? 0);
-      } catch {
-        if (!cancelled) {
-          setTasks(0);
-          setFollowups(0);
-          setLowStock(0);
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const [taskRes, fuRes, invRes] = await Promise.all([
+            tasksApi.listTasks({ filter: 'today', page: 1, pageSize: 1 }),
+            followupsApi.listFollowups({ queue: 1, filter: 'today', page: 1, pageSize: 1 }),
+            inventoryApi.listProducts({ page: 1, pageSize: 1, filter: 'low_stock' }).catch(() => null),
+          ]);
+          if (cancelled) return;
+          setTasks(taskRes.summary?.todayCount ?? taskRes.total ?? 0);
+          setFollowups(fuRes.summary?.todayCount ?? fuRes.total ?? 0);
+          setLowStock(invRes?.summary?.lowStockCount ?? 0);
+        } catch {
+          if (!cancelled) {
+            setTasks(0);
+            setFollowups(0);
+            setLowStock(0);
+          }
         }
-      }
-    })();
+      })();
+    }, 4000);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, []);
 

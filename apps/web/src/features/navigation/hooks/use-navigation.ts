@@ -47,25 +47,13 @@ import { isPlatformHost } from '@/lib/tenant';
 const META_POLL_WHEN_SSE_DOWN_MS = 60_000;
 const META_POLL_WHEN_SSE_UP_MS = 300_000;
 
+/** Wait at least delayMs. Idle callbacks fire on the next quiet frame, which is still during the list request. */
 function scheduleIdle(run: () => void, delayMs: number): number {
-  const w = window as Window & {
-    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-  };
-  if (typeof w.requestIdleCallback === 'function') {
-    return w.requestIdleCallback(() => run(), { timeout: delayMs + 500 });
-  }
-  return globalThis.setTimeout(run, delayMs) as unknown as number;
+  return window.setTimeout(run, delayMs);
 }
 
 function cancelIdle(id: number) {
-  const w = window as Window & {
-    cancelIdleCallback?: (handle: number) => void;
-  };
-  if (typeof w.cancelIdleCallback === 'function') {
-    w.cancelIdleCallback(id);
-    return;
-  }
-  globalThis.clearTimeout(id);
+  window.clearTimeout(id);
 }
 
 export function useNavigation() {
@@ -124,7 +112,7 @@ export function useNavigation() {
         ({ ensurePurchaseSegmentsHydrated }) =>
           ensurePurchaseSegmentsHydrated(user?.organizationId),
       );
-    }, 800);
+    }, 4500);
 
     return () => cancelIdle(idleId);
   }, [permissions, user?.organizationId]);
@@ -151,7 +139,9 @@ export function useNavigation() {
       }, pollMs());
     }
 
-    void refreshOrderStatusCounts({ force: true });
+    const firstCountsId = window.setTimeout(() => {
+      void refreshOrderStatusCounts({ force: true });
+    }, 2000);
     restartInterval();
 
     function onRefreshRequest() {
@@ -175,6 +165,7 @@ export function useNavigation() {
     window.addEventListener(ORDERS_REALTIME_CONNECTION, onRealtimeConnection);
 
     return () => {
+      window.clearTimeout(firstCountsId);
       window.clearInterval(intervalId);
       window.removeEventListener(ORDER_NAV_COUNTS_REFRESH, onRefreshRequest);
       window.removeEventListener('focus', onVisibleOrFocus);
@@ -216,7 +207,7 @@ export function useNavigation() {
       if (cancelled) return;
       void refreshNavBadges({ force: true });
       restartInterval();
-    }, 400);
+    }, 3500);
 
     function onVisibleOrFocus() {
       if (document.visibilityState === 'hidden') return;
