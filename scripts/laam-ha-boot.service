@@ -1,0 +1,15 @@
+[Unit]
+Description=Decide whether the main database must copy before it starts
+After=network-online.target
+Wants=network-online.target
+Before=postgresql-18.service
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/local/bin/laam-ha-run.sh --boot
+TimeoutStartSec=1800
+RemainAfterExit=yes
+
+[Install]
+WantedBy=postgresql-18.service

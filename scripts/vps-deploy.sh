@@ -74,6 +74,13 @@ if [ -f "$APP/scripts/laam-ha.js" ]; then
   install -m 755 "$APP/scripts/laam-ha-remote.sh" /usr/local/bin/laam-ha-remote.sh
   install -m 755 "$APP/scripts/laam-ha-run.sh" /usr/local/bin/laam-ha-run.sh
 fi
+if [ "$MODE" = "writer" ] && [ -f "$APP/scripts/laam-ha-boot.service" ]; then
+  install -m 644 "$APP/scripts/laam-ha-boot.service" /etc/systemd/system/laam-ha-boot.service
+  mkdir -p /etc/systemd/system/postgresql-18.service.d
+  install -m 644 "$APP/scripts/postgresql-ha.conf" /etc/systemd/system/postgresql-18.service.d/laam-ha.conf
+  systemctl daemon-reload
+  systemctl enable laam-ha-boot.service
+fi
 
 set -a
 # shellcheck disable=SC1091
