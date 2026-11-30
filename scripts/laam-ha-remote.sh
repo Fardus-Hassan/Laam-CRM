@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Allowlisted commands for the other Laam server. Never touches Rose databases.
+set -euo pipefail
+export PATH="/usr/local/bin:/usr/bin:/bin:${PATH:-}"
+
+CMD="${1:-${SSH_ORIGINAL_COMMAND:-}}"
+ENV_FILE=/etc/laam-ha.env
+# shellcheck disable=SC1090
+set -a
+source "$ENV_FILE"
+set +a
+
+if [ "$LAAM_DATA" = "/var/lib/postgresql/18/main" ]; then
+  echo "refusing rose data directory" >&2
+  exit 1
+fi
+
+psql_bin() {
+  if [ -x /usr/pgsql-18/bin/psql ]; then
+    echo /usr/pgsql-18/bin/psql
+  else
+    command -v psql
+  fi
+}
+
+ctrl_bin() {
+  if [ -x /usr/pgsql-18/bin/pg_controldata ]; then
+    echo /usr/pgsql-18/bin/pg_controldata
+  else
+    echo /usr/lib/postgresql/18/bin/pg_controldata
+  fi
+}
+
+running() {
+  sudo -u postgres "$(psql_bin)" -p "$LAAM_PORT" -d postgres -tAc "SELECT 1" >/dev/null 2>&1
+}
+
+case "$CMD" in
+  status|timeline)
+    if running; then
+      sudo -u postgres "$(psql_bin)" -p "$LAAM_PORT" -d postgres -tAc \
+        "SELECT CASE WHEN pg_is_in_recovery() THEN 'recovering' ELSE 'writable' END || ' ' || timeline_id FROM pg_control_checkpoint();"
+    else
+      timeline="$(sudo -u postgres "$(ctrl_bin)" -D "$LAAM_DATA" | awk -F: '/TimeLineID/{gsub(/[^0-9]/,"",$2); print $2; exit}')"
+      echo "down ${timeline:-0}"
+    fi
+    ;;
+  quiesce)
+    pm2 stop laam-api >/dev/null 2>&1 || true
+    pm2 stop laam-web >/dev/null 2>&1 || true
+    pm2 save >/dev/null
+    echo quiesced
+    ;;
+  start-app)
+    if ! running; then
+      echo "database down" >&2
+      exit 1
+    fi
+    recovering="$(sudo -u postgres "$(psql_bin)" -p "$LAAM_PORT" -d postgres -tAc "SELECT pg_is_in_recovery();" | tr -d '[:space:]')"
+    if [ "$recovering" != "f" ]; then
+      echo "refusing to start app on a replica" >&2
+      exit 1
+    fi
+    if pm2 describe laam-api >/dev/null 2>&1 && pm2 describe laam-web >/dev/null 2>&1; then
+      pm2 start laam-api laam-web --update-env >/dev/null
+    else
+      pm2 start /opt/laam-crm/ecosystem.config.cjs >/dev/null
+    fi
+    pm2 save >/dev/null
+    echo started
+    ;;
+  fence)
+    pm2 stop laam-api >/dev/null 2>&1 || true
+    pm2 stop laam-web >/dev/null 2>&1 || true
+    pm2 save >/dev/null
+    systemctl stop "$LAAM_SERVICE"
+    echo fenced
+    ;;
+  *)
+    echo "denied" >&2
+    exit 1
+    ;;
+esac
