@@ -241,42 +241,40 @@ function assertSafeDataDir(env) {
   }
 }
 
-function rebuildFromPeer(env) {
+function baseBackup(env, createSlot) {
+  const args = [
+    "sudo", "-u", "postgres", env.PGBIN + "/pg_basebackup",
+    "-h", env.PEER_IP, "-p", env.PEER_PORT, "-U", "replicator",
+    "-D", env.LAAM_DATA, "-Fp", "-Xs", "-R",
+  ];
+  if (createSlot) args.push("-C", "-S", env.SLOT);
+  else args.push("-S", env.SLOT);
+  run(args, 30 * 60 * 1000);
+}
+
+function rebuildFromPeer(env, startService) {
   assertSafeDataDir(env);
-  log("rebuilding " + env.LAAM_DATA + " from " + env.PEER_IP);
+  log("rebuilding " + env.LAAM_DATA + " from " + env.PEER_IP + ":" + env.PEER_PORT);
+  tryRun(["/usr/local/bin/laam-ha-remote.sh", "quiesce"]);
   run(["systemctl", "stop", env.LAAM_SERVICE], 120000);
   const stamp = String(Date.now());
   const aside = env.LAAM_DATA + ".aside-" + stamp;
-  run(["bash", "-lc", "mv " + env.LAAM_DATA + " " + aside + " && install -d -o postgres -g postgres -m 700 " + env.LAAM_DATA]);
-  const base = env.PGBIN + "/pg_basebackup";
+  run(["bash", "-lc", "if [ -d " + env.LAAM_DATA + " ]; then mv " + env.LAAM_DATA + " " + aside + "; fi; install -d -o postgres -g postgres -m 700 " + env.LAAM_DATA]);
   try {
-    run([
-      "sudo",
-      "-u",
-      "postgres",
-      base,
-      "-h",
-      env.PEER_IP,
-      "-p",
-      env.PEER_PORT,
-      "-U",
-      "replicator",
-      "-D",
-      env.LAAM_DATA,
-      "-Fp",
-      "-Xs",
-      "-R",
-      "-C",
-      "-S",
-      env.SLOT,
-    ], 30 * 60 * 1000);
+    try {
+      baseBackup(env, true);
+    } catch (error) {
+      log("slot exists, copying into the current slot");
+      run(["bash", "-lc", "rm -rf " + env.LAAM_DATA + " && install -d -o postgres -g postgres -m 700 " + env.LAAM_DATA]);
+      baseBackup(env, false);
+    }
   } catch (error) {
-    run(["bash", "-lc", "rm -rf " + env.LAAM_DATA + " && mv " + aside + " " + env.LAAM_DATA]);
+    run(["bash", "-lc", "rm -rf " + env.LAAM_DATA + "; if [ -d " + aside + " ]; then mv " + aside + " " + env.LAAM_DATA + "; fi"]);
     throw error;
   }
   run(["bash", "-lc", "rm -rf " + aside]);
   fixStandbyConfig(env);
-  run(["systemctl", "start", env.LAAM_SERVICE], 120000);
+  if (startService !== false) run(["systemctl", "start", env.LAAM_SERVICE], 120000);
   log("rebuild finished");
 }
 
@@ -312,9 +310,17 @@ async function becomeWriter(env, state) {
   note(state, "this server is now the writer");
 }
 
+function mustCopyFromPeer(env, local, peer) {
+  if (env.ROLE !== "preferred" || peer.mode !== "writable") return false;
+  if (peer.timeline <= local.timeline) return false;
+  if (local.mode === "writable" && appHealth()) return false;
+  return local.mode === "down" || local.mode === "writable";
+}
+
 async function main() {
   const env = loadEnv(ENV_PATH);
   const statusOnly = process.argv.includes("--status");
+  const boot = process.argv.includes("--boot");
   const state = loadState();
   const local = localState(env);
   const peer = peerState(env);
@@ -325,6 +331,22 @@ async function main() {
     console.log(env.ROLE + " " + summary + " failures=" + state.failures + " caughtUp=" + state.caughtUp);
     return;
   }
+
+  if (mustCopyFromPeer(env, local, peer)) {
+    if (!boot) state.returnTicks = (state.returnTicks || 0) + 1;
+    if (boot || state.returnTicks >= 2) {
+      note(state, "main came back behind the copy; copying new orders");
+      rebuildFromPeer(env, !boot);
+      state.returnTicks = 0;
+      state.caughtUp = 0;
+    } else {
+      note(state, "main is behind; waiting " + state.returnTicks);
+    }
+    saveState(state);
+    return;
+  }
+  state.returnTicks = 0;
+  if (boot) return;
 
   if (local.mode === "writable" && peer.mode === "writable" && peer.timeline > local.timeline) {
     note(state, "this copy is older; stopping laam app");
