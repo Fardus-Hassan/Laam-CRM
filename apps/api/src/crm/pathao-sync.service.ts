@@ -7,6 +7,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 
+import { databaseIsWritable } from '../prisma/database-role';
 import { PrismaService } from '../prisma/prisma.service';
 import { CourierIntegrationsService } from './courier-integrations.service';
 import type { OrdersService } from './orders.service';
@@ -67,6 +68,7 @@ export class PathaoSyncService implements OnModuleInit, OnModuleDestroy {
 
   private async tick() {
     if (this.running) return;
+    if (!(await databaseIsWritable(this.prisma))) return;
     if (Date.now() < this.rateLimitedUntil) return;
     this.running = true;
     try {

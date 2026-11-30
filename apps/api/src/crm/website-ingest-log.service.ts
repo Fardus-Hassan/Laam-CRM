@@ -20,6 +20,7 @@ import {
 } from '@laam/types';
 import { Prisma } from '@prisma/client';
 
+import { databaseIsWritable } from '../prisma/database-role';
 import { PrismaService } from '../prisma/prisma.service';
 
 export const WEBSITE_INGEST_LOG_RETENTION_DAYS = 90;
@@ -284,6 +285,7 @@ export class WebsiteIngestLogService implements OnModuleInit, OnModuleDestroy {
   }
 
   async purgeExpired(): Promise<number> {
+    if (!(await databaseIsWritable(this.prisma))) return 0;
     try {
       const cutoff = new Date(Date.now() - WEBSITE_INGEST_LOG_RETENTION_DAYS * 86_400_000);
       const { count } = await this.prisma.websiteIngestLog.deleteMany({

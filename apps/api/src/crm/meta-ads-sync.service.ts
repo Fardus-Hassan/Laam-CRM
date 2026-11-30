@@ -1,5 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 
+import { databaseIsWritable } from '../prisma/database-role';
+import { PrismaService } from '../prisma/prisma.service';
 import { MetaAdsService } from './meta-ads.service';
 import { MetaCapiService } from './meta-capi.service';
 
@@ -16,6 +18,7 @@ export class MetaAdsSyncService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly meta: MetaAdsService,
     private readonly capi: MetaCapiService,
+    private readonly prisma: PrismaService,
   ) {}
 
   onModuleInit() {
@@ -34,6 +37,7 @@ export class MetaAdsSyncService implements OnModuleInit, OnModuleDestroy {
 
   private async tick() {
     if (this.running) return;
+    if (!(await databaseIsWritable(this.prisma))) return;
     this.running = true;
     try {
       if (this.adsSync) await this.meta.syncEnabledOrganizations();

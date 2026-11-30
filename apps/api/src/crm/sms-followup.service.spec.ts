@@ -15,6 +15,7 @@ const RULE = {
 function harness() {
   const sendFollowupToOrder = jest.fn(async () => undefined);
   const prisma = {
+    isWritable: jest.fn(async () => true),
     smsFollowupConfig: {
       findMany: jest.fn(async () => [
         {
@@ -46,6 +47,14 @@ function harness() {
 describe('SmsFollowupService tick', () => {
   const entered = new Date('2026-10-09T04:00:00.000Z');
   const dueNow = new Date('2026-10-24T04:30:00.000Z');
+
+  it('does not text anyone while this database is a replica', async () => {
+    const { service, prisma, sendFollowupToOrder } = harness();
+    prisma.isWritable.mockResolvedValue(false);
+    await service.tick(dueNow);
+    expect(prisma.smsFollowupConfig.findMany).not.toHaveBeenCalled();
+    expect(sendFollowupToOrder).not.toHaveBeenCalled();
+  });
 
   it('sends once when the order is due and records the send', async () => {
     const { service, prisma, sendFollowupToOrder } = harness();
