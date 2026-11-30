@@ -1,18 +1,51 @@
 #!/usr/bin/env bash
-# Production deploy on the VPS. Called by GitHub Actions (or manually).
+# Production deploy.
+# Writer: pull, migrate, build, restart the live app.
+# Standby (--standby): pull and build the same code, leave the app stopped.
 set -euo pipefail
 
-APP=/opt/laam-crm
-cd "$APP"
+export PATH="/usr/local/bin:/usr/bin:/bin:${PATH:-}"
 
+APP=/opt/laam-crm
+MODE=writer
+if [ "${1:-}" = "--standby" ]; then
+  MODE=standby
+fi
+
+psql_bin() {
+  if [ -x /usr/pgsql-18/bin/psql ]; then
+    echo /usr/pgsql-18/bin/psql
+  else
+    command -v psql
+  fi
+}
+
+database_recovering() {
+  sudo -u postgres "$(psql_bin)" -d postgres -tAc "SELECT pg_is_in_recovery();" | tr -d '[:space:]'
+}
+
+RECOVERING="$(database_recovering)"
+if [ "${1:-}" = "--role-check" ]; then
+  echo "recovering=$RECOVERING"
+  exit 0
+fi
+if [ "$MODE" = "writer" ] && [ "$RECOVERING" != "f" ]; then
+  echo "Refusing writer deploy: this database is not the writer."
+  exit 1
+fi
+if [ "$MODE" = "standby" ] && [ "$RECOVERING" != "t" ]; then
+  echo "Refusing standby deploy: this database is writable."
+  exit 1
+fi
+
+cd "$APP"
 test -f "$APP/.env"
 cp "$APP/.env" "/root/laam-crm.env.bak.$(date +%Y%m%d%H%M%S)"
 
-echo '=== before ==='
+echo "=== before ($MODE) ==="
 git rev-parse --abbrev-ref HEAD
 git log -1 --oneline
 
-# Ensure we pull from Laam org repo (private; uses deploy key)
 git remote set-url origin git@github.com:Laam-Git/Laam-CRM.git
 git config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
 GIT_SSH_COMMAND='ssh -i /root/.ssh/laam_github_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new' \
@@ -26,9 +59,11 @@ git rev-parse HEAD
 git log -1 --oneline
 test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
 
-# Keep system deploy entrypoint in sync with repo
 if [ -f "$APP/scripts/vps-deploy.sh" ]; then
   install -m 755 "$APP/scripts/vps-deploy.sh" /usr/local/bin/laam-deploy.sh
+fi
+if [ -f "$APP/scripts/vps-deploy-standby.sh" ]; then
+  install -m 755 "$APP/scripts/vps-deploy-standby.sh" /usr/local/bin/laam-deploy-standby.sh
 fi
 
 set -a
@@ -43,15 +78,32 @@ export NX_DAEMON=false
 
 pnpm install --frozen-lockfile
 pnpm db:generate
-pnpm db:migrate:deploy
 
-# types must build before api (shared exports)
+if [ "$MODE" = "writer" ]; then
+  pnpm db:migrate:deploy
+fi
+
 pnpm --filter @laam/types build
 pnpm exec nx run api:build --output-style=stream
 pnpm exec nx run web:build --output-style=stream
 
 test -f "$APP/apps/api/dist/main.js"
 test -f "$APP/apps/web/.next/BUILD_ID"
+
+if [ "$MODE" = "standby" ]; then
+  pm2 stop laam-api >/dev/null 2>&1 || true
+  pm2 stop laam-web >/dev/null 2>&1 || true
+  pm2 save
+  online="$(pm2 jlist | node -e "let s='';process.stdin.on('data',d=>s+=d);process.stdin.on('end',()=>{const j=JSON.parse(s||'[]'); for (const p of j) if (p.name==='laam-api'||p.name==='laam-web') if (p.pm2_env.status==='online') process.stdout.write(p.name+' ');});")"
+  if [ -n "$online" ]; then
+    echo "Standby app still running: $online"
+    exit 1
+  fi
+  echo "STANDBY_APP_STOPPED"
+  echo "LIVE_COMMIT=$(git rev-parse --short HEAD)"
+  echo DEPLOY_OK
+  exit 0
+fi
 
 if [ ! -f "$APP/ecosystem.config.cjs" ]; then
 cat > "$APP/ecosystem.config.cjs" <<'EOF'
@@ -87,7 +139,20 @@ pm2 describe laam-api >/dev/null 2>&1 && pm2 describe laam-web >/dev/null 2>&1 \
   || pm2 start "$APP/ecosystem.config.cjs"
 pm2 save
 
-sleep 5
+healthy=0
+for _ in $(seq 1 30); do
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:3333/api/health || true)"
+  if [ "$code" = "200" ]; then
+    healthy=1
+    break
+  fi
+  sleep 2
+done
+if [ "$healthy" != "1" ]; then
+  echo "Writer health check failed."
+  exit 1
+fi
+
 pm2 status
 curl -sI -o /dev/null -w 'login_apex:%{http_code}\n' https://laamcrm.io/login || true
 curl -sI -o /dev/null -w 'api_health:%{http_code}\n' https://laamcrm.io/api/health || true
