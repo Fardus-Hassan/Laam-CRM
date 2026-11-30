@@ -1176,6 +1176,10 @@ export class OrdersController {
       ...filters,
       page: Number(query.page ?? 1) || 1,
       pageSize: Number(query.pageSize ?? 20) || 20,
+      part:
+        query.part === 'rows' || query.part === 'summary'
+          ? query.part
+          : undefined,
     });
   }
 

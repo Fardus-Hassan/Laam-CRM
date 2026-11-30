@@ -9,6 +9,7 @@ import { ActiveFilterChips } from '@/components/filters/active-filter-chips';
 import { PageShell } from '@/components/layout/page-shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
@@ -76,7 +77,7 @@ export function FollowupListShell() {
     }
   }, [debouncedSearch, filter, page, pageSize, pathname, queue, router, searchParamsKey]);
 
-  const { data, isLoading, error } = useFollowupsList(
+  const { data, isLoading, summaryLoading, error } = useFollowupsList(
     {
       queue,
       filter: filter === 'all' ? undefined : (filter as 'today' | 'no_status'),
@@ -97,6 +98,7 @@ export function FollowupListShell() {
   );
 
   const queueCounts = React.useMemo(() => {
+    if (summaryLoading) return {} as Partial<Record<FollowupQueue, number>>;
     const fromApi = data?.summary.queueCounts;
     if (fromApi) {
       return {
@@ -106,7 +108,7 @@ export function FollowupListShell() {
       } as Partial<Record<FollowupQueue, number>>;
     }
     return {} as Partial<Record<FollowupQueue, number>>;
-  }, [data?.summary.queueCounts]);
+  }, [data?.summary.queueCounts, summaryLoading]);
 
   const summaryItems = [
     { id: 'count', label: 'In this view', value: data ? String(data.summary.count) : '—' },
@@ -164,9 +166,19 @@ export function FollowupListShell() {
       <div className={cn(ORDER_PAGE_GAP, 'min-w-0')}>
         <FollowupQueueTabs activeQueue={queue} counts={queueCounts} filter={filter} />
 
-        <CrmSummaryStrip items={summaryItems} className="sm:grid-cols-2 xl:grid-cols-4" />
+        <CrmSummaryStrip
+          items={summaryItems}
+          loading={isLoading || summaryLoading}
+          className="sm:grid-cols-2 xl:grid-cols-4"
+        />
 
-        {data?.filters ? (
+        {summaryLoading ? (
+          <div className="flex gap-2">
+            <Skeleton className="h-8 w-16" />
+            <Skeleton className="h-8 w-36" />
+            <Skeleton className="h-8 w-24" />
+          </div>
+        ) : data?.filters ? (
           <FollowupFilterChips
             filters={data.filters}
             activeFilterId={filter}

@@ -11,12 +11,16 @@ import {
 import { CrmPageSizeControl } from '@/components/data-table/crm-page-size-control';
 import { CRM_PAGE_SIZE_OPTIONS } from '@/components/data-table/page-size-options';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 
 type CrmDataTablePaginationProps = {
   page: number;
   pageSize: number;
   total: number;
+  totalsPending?: boolean;
+  /** While totals are pending, next is allowed only when this page is full. */
+  hasNext?: boolean;
   pageSizeOptions?: number[];
   onPageChange?: (page: number) => void;
   onPageSizeChange?: (size: number) => void;
@@ -50,6 +54,8 @@ export function CrmDataTablePagination({
   page,
   pageSize,
   total,
+  totalsPending = false,
+  hasNext = false,
   pageSizeOptions = [...CRM_PAGE_SIZE_OPTIONS],
   onPageChange,
   onPageSizeChange,
@@ -57,10 +63,16 @@ export function CrmDataTablePagination({
   sticky = false,
   className,
 }: CrmDataTablePaginationProps) {
-  const totalPages = Math.max(1, Math.ceil(total / Math.max(1, pageSize)));
-  const safePage = Math.min(Math.max(1, page), totalPages);
-  const from = total === 0 ? 0 : (safePage - 1) * pageSize + 1;
-  const to = Math.min(safePage * pageSize, total);
+  const totalPages = totalsPending
+    ? Math.max(page + 1, 1)
+    : Math.max(1, Math.ceil(total / Math.max(1, pageSize)));
+  const safePage = totalsPending ? page : Math.min(Math.max(1, page), totalPages);
+  const from = totalsPending
+    ? (page - 1) * pageSize + 1
+    : total === 0
+      ? 0
+      : (safePage - 1) * pageSize + 1;
+  const to = totalsPending ? (page - 1) * pageSize + pageSize : Math.min(safePage * pageSize, total);
   const tokens = buildPageTokens(safePage, totalPages);
 
   function goTo(next: number) {
@@ -89,7 +101,7 @@ export function CrmDataTablePagination({
             <span className="font-medium tabular-nums text-foreground">{to.toLocaleString()}</span>
             <span className="mx-1 text-border">|</span>
             <span className="font-medium tabular-nums text-foreground">
-              {total.toLocaleString()}
+              {totalsPending ? <Skeleton className="inline-block h-3 w-10 align-middle" /> : total.toLocaleString()}
             </span>
             <span className="ml-1">total</span>
           </p>
@@ -98,7 +110,9 @@ export function CrmDataTablePagination({
             Page{' '}
             <span className="font-medium tabular-nums text-foreground">{safePage}</span>
             {' / '}
-            <span className="font-medium tabular-nums text-foreground">{totalPages}</span>
+            <span className="font-medium tabular-nums text-foreground">
+              {totalsPending ? <Skeleton className="inline-block h-3 w-6 align-middle" /> : totalPages}
+            </span>
           </p>
         )}
 
@@ -164,14 +178,14 @@ export function CrmDataTablePagination({
 
         <PagerIconButton
           label="Next page"
-          disabled={safePage >= totalPages}
+          disabled={totalsPending ? !hasNext : safePage >= totalPages}
           onClick={() => goTo(safePage + 1)}
         >
           <ChevronRight className="size-4" />
         </PagerIconButton>
         <PagerIconButton
           label="Last page"
-          disabled={safePage >= totalPages}
+          disabled={totalsPending || safePage >= totalPages}
           onClick={() => goTo(totalPages)}
           className="hidden sm:inline-flex"
         >

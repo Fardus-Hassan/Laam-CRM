@@ -6,6 +6,7 @@ import type { AppNotification } from '@laam/types';
 import { Bell, Trash2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,8 +29,10 @@ const fetchUnreadOnce = createInFlight(async () => notificationsApi.unreadCount(
 
 export function NotificationBell({ className }: { className?: string }) {
   const [items, setItems] = React.useState<AppNotification[]>([]);
+  const [previewLoading, setPreviewLoading] = React.useState(false);
   const [unread, setUnread] = React.useState(0);
   const menuOpenRef = React.useRef(false);
+  const hasPreviewRef = React.useRef(false);
   const lastUnreadRef = React.useRef<number | null>(null);
   const streamAliveRef = React.useRef(false);
   const lastRestUnreadAtRef = React.useRef(0);
@@ -52,12 +55,16 @@ export function NotificationBell({ className }: { className?: string }) {
   }, []);
 
   const refreshPreview = React.useCallback(async () => {
+    setPreviewLoading(true);
     try {
       // List only — unread badge stays on SSE / last known count (avoid duplicate unread-count).
       const page = await notificationsApi.list({ limit: 8 });
       setItems(page.items);
+      hasPreviewRef.current = page.items.length > 0;
     } catch {
       setItems([]);
+    } finally {
+      setPreviewLoading(false);
     }
   }, []);
 
@@ -77,6 +84,9 @@ export function NotificationBell({ className }: { className?: string }) {
             const prev = lastUnreadRef.current;
             lastUnreadRef.current = count;
             setUnread(count);
+            if (count > 0 && !hasPreviewRef.current) {
+              void refreshPreview();
+            }
             // Dropdown open + new unread → refresh list so OTP purpose shows live.
             if (menuOpenRef.current && prev !== null && count > prev) {
               void refreshPreview();
@@ -185,7 +195,13 @@ export function NotificationBell({ className }: { className?: string }) {
           ) : null}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        {items.length === 0 ? (
+        {previewLoading && items.length === 0 ? (
+          <div className="space-y-2 px-2 py-3">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        ) : items.length === 0 ? (
           <p className="px-2 py-6 text-center text-sm text-muted-foreground">No notifications</p>
         ) : (
           items.map((item) => (

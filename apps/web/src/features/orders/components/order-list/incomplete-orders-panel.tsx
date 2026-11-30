@@ -24,6 +24,7 @@ import {
   resolvePresetToRange,
   toISODateRange,
 } from '@/lib/date-range';
+import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 
 const useHttpApi = process.env.NEXT_PUBLIC_USE_API === 'true';
@@ -316,14 +317,18 @@ export function IncompleteOrdersPanel({
                 <p className="text-[11px] text-muted-foreground">
                   {tile.label}
                 </p>
-                <p
-                  className={cn(
-                    'text-lg font-semibold tabular-nums',
-                    tile.tone,
-                  )}
-                >
-                  {report ? tile.value : '—'}
-                </p>
+                {report ? (
+                  <p
+                    className={cn(
+                      'text-lg font-semibold tabular-nums',
+                      tile.tone,
+                    )}
+                  >
+                    {tile.value}
+                  </p>
+                ) : (
+                  <Skeleton className="mt-1 h-7 w-16" />
+                )}
               </div>
             ))}
           </div>

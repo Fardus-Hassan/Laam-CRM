@@ -86,6 +86,7 @@ function buildCustomerQueryParams(query: CustomerListQuery): URLSearchParams {
   set('followupFrom', query.followupFrom);
   set('followupTo', query.followupTo);
   set('followupStatus', query.followupStatus);
+  set('part', (query as CustomerListQuery & { part?: string }).part);
   set('deliveredFrom', query.deliveredFrom);
   set('deliveredTo', query.deliveredTo);
   set('orderCount', query.orderCount);

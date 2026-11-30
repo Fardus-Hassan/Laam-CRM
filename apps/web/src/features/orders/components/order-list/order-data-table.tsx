@@ -17,6 +17,8 @@ type OrderDataTableProps = {
   onSelectionChange: (ids: Set<string>) => void;
   emptyMessage?: string;
   isLoading?: boolean;
+  /** Total count is still being calculated. Keep the rows, skeleton the total. */
+  totalsPending?: boolean;
   page?: number;
   pageSize?: number;
   total?: number;
@@ -38,6 +40,7 @@ export function OrderDataTable({
   onSelectionChange,
   emptyMessage = 'No orders found for this view.',
   isLoading,
+  totalsPending,
   page,
   pageSize,
   total,
@@ -99,6 +102,7 @@ export function OrderDataTable({
       page={page}
       pageSize={pageSize}
       total={total}
+      totalsPending={totalsPending}
       pageSizeOptions={pageSizeOptions}
       onPageChange={onPageChange}
       onPageSizeChange={onPageSizeChange}

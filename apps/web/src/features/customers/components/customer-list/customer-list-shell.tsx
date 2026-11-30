@@ -11,6 +11,7 @@ import { EmptyState } from '@/components/layout/empty-state';
 import { PageShell } from '@/components/layout/page-shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
@@ -103,7 +104,7 @@ export function CustomerListShell() {
     segment,
   ]);
 
-  const { data, isLoading, error } = useCustomersList(
+  const { data, isLoading, summaryLoading, error } = useCustomersList(
     {
       segment: segment === 'all' ? undefined : segment,
       status: statusFilter || undefined,
@@ -207,9 +208,19 @@ export function CustomerListShell() {
       <div className={cn(ORDER_PAGE_GAP, 'min-w-0')}>
         <CrmPageActions moduleId="companies" />
 
-        <CrmSummaryStrip items={summaryItems} className="sm:grid-cols-2 xl:grid-cols-4" />
+        <CrmSummaryStrip
+          items={summaryItems}
+          loading={isLoading || summaryLoading}
+          className="sm:grid-cols-2 xl:grid-cols-4"
+        />
 
-        {data?.segments ? (
+        {summaryLoading ? (
+          <div className="flex gap-2">
+            <Skeleton className="h-8 w-24" />
+            <Skeleton className="h-8 w-24" />
+            <Skeleton className="h-8 w-28" />
+          </div>
+        ) : data?.segments ? (
           <div className="space-y-2">
             <p className="text-xs font-medium text-muted-foreground">System segments</p>
             <CustomerSegmentChips segments={data.segments} activeId={segment} mode="segment" />

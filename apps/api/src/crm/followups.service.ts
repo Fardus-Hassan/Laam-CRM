@@ -372,7 +372,7 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
 
   async list(
     organizationId: string,
-    query: FollowupListQuery,
+    query: FollowupListQuery & { part?: 'rows' | 'summary' },
     scope?: Prisma.FollowupWhereInput,
   ): Promise<FollowupListResponse> {
     const page = Math.max(1, query.page ?? 1);
@@ -413,30 +413,43 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
       queue,
       skipped: false,
     };
+    const part = query.part;
 
     const [total, rows, todayCount, noStatusCount, q1, q2, q3] = await Promise.all([
       this.prisma.followup.count({ where: scoped(where) }),
-      this.prisma.followup.findMany({
-        where: scoped(where),
-        orderBy: [{ scheduleDate: 'asc' }, { createdAt: 'desc' }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
-      }),
-      this.prisma.followup.count({
-        where: scoped({ ...baseQueueWhere, scheduleDate: today }),
-      }),
-      this.prisma.followup.count({
-        where: scoped({ ...baseQueueWhere, followupStatus: 'no_status' }),
-      }),
-      this.prisma.followup.count({
-        where: scoped({ organizationId, queue: 1, skipped: false }),
-      }),
-      this.prisma.followup.count({
-        where: scoped({ organizationId, queue: 2, skipped: false }),
-      }),
-      this.prisma.followup.count({
-        where: scoped({ organizationId, queue: 3, skipped: false }),
-      }),
+      part === 'summary'
+        ? Promise.resolve([])
+        : this.prisma.followup.findMany({
+            where: scoped(where),
+            orderBy: [{ scheduleDate: 'asc' }, { createdAt: 'desc' }],
+            skip: (page - 1) * pageSize,
+            take: pageSize,
+          }),
+      part === 'rows'
+        ? Promise.resolve(0)
+        : this.prisma.followup.count({
+            where: scoped({ ...baseQueueWhere, scheduleDate: today }),
+          }),
+      part === 'rows'
+        ? Promise.resolve(0)
+        : this.prisma.followup.count({
+            where: scoped({ ...baseQueueWhere, followupStatus: 'no_status' }),
+          }),
+      part === 'rows'
+        ? Promise.resolve(0)
+        : this.prisma.followup.count({
+            where: scoped({ organizationId, queue: 1, skipped: false }),
+          }),
+      part === 'rows'
+        ? Promise.resolve(0)
+        : this.prisma.followup.count({
+            where: scoped({ organizationId, queue: 2, skipped: false }),
+          }),
+      part === 'rows'
+        ? Promise.resolve(0)
+        : this.prisma.followup.count({
+            where: scoped({ organizationId, queue: 3, skipped: false }),
+          }),
     ]);
 
     return {

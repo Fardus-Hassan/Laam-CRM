@@ -91,3 +91,122 @@ export function useTtlList<TQuery, TData>(options: {
 
   return { data, isLoading, error, refresh };
 }
+
+/**
+ * Show the page of rows as soon as they arrive. Totals and badges load
+ * in a second request and must not keep the table blank.
+ */
+export function useSplitList<TQuery, TData>(options: {
+  query: TQuery;
+  version?: number;
+  cache: TtlCache<TData>;
+  fetchRows: (query: TQuery) => Promise<TData>;
+  fetchSummary: (query: TQuery) => Promise<TData>;
+  merge: (rows: TData, summary: TData) => TData;
+  errorMessage: string;
+}) {
+  const {
+    query,
+    version = 0,
+    cache,
+    fetchRows,
+    fetchSummary,
+    merge,
+    errorMessage,
+  } = options;
+  const [data, setData] = React.useState<TData | null>(null);
+  const [isLoading, setIsLoading] = React.useState(true);
+  const [summaryLoading, setSummaryLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const queryKey = JSON.stringify(query);
+  const queryRef = React.useRef(query);
+  queryRef.current = query;
+  const fetchRowsRef = React.useRef(fetchRows);
+  const fetchSummaryRef = React.useRef(fetchSummary);
+  const mergeRef = React.useRef(merge);
+  fetchRowsRef.current = fetchRows;
+  fetchSummaryRef.current = fetchSummary;
+  mergeRef.current = merge;
+
+  const requestRef = React.useRef(0);
+
+  const load = React.useCallback(
+    async (key: string, force: boolean) => {
+      if (!force) {
+        const cached = cache.get(key);
+        if (cached) {
+          setData(cached);
+          setIsLoading(false);
+          setSummaryLoading(false);
+          setError(null);
+          return;
+        }
+      }
+
+      const request = ++requestRef.current;
+      setIsLoading(true);
+      setSummaryLoading(true);
+      setError(null);
+      const current = queryRef.current;
+      const summaryPromise = fetchSummaryRef.current(current);
+      let rows: TData;
+      try {
+        rows = await fetchRowsRef.current(current);
+        if (requestRef.current !== request) return;
+        setData(rows);
+      } catch {
+        if (requestRef.current !== request) return;
+        setError(errorMessage);
+        setIsLoading(false);
+        setSummaryLoading(false);
+        return;
+      }
+      setIsLoading(false);
+      try {
+        const summary = await summaryPromise;
+        if (requestRef.current !== request) return;
+        const merged = mergeRef.current(rows, summary);
+        cache.set(key, merged);
+        setData(merged);
+      } catch {
+        if (requestRef.current !== request) return;
+      } finally {
+        if (requestRef.current === request) setSummaryLoading(false);
+      }
+    },
+    [cache, errorMessage],
+  );
+
+  React.useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const cached = cache.get(queryKey);
+      if (cached) {
+        if (!cancelled) {
+          setData(cached);
+          setIsLoading(false);
+          setSummaryLoading(false);
+          setError(null);
+        }
+        return;
+      }
+      if (!cancelled) await load(queryKey, true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [queryKey, cache, load]);
+
+  React.useEffect(() => {
+    if (version === 0) return;
+    void load(queryKey, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version, load]);
+
+  const refresh = React.useCallback(async () => {
+    await load(queryKey, true);
+  }, [load, queryKey]);
+
+  return { data, isLoading, summaryLoading, error, refresh };
+}

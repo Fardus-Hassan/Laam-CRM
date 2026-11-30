@@ -1,0 +1,337 @@
+# Laam CRM — production high availability
+
+Last verified: 30 November 2026, after a live failover and automatic return test.
+
+This file is the source of truth for how the live site stays up on two servers. Read it before changing DNS, Postgres, deploys, or background jobs.
+
+Do not put passwords, the Cloudflare API token, the replication password, or courier keys in git or in this file. Those live only on the servers.
+
+## What the owner asked for
+
+- One public site: `https://laamcrm.io`. Users stay logged in (JWT). A short refresh during a switch is acceptable.
+- The new server is the normal writer. The old server is a live copy.
+- If the main server goes down, traffic moves to the old server by itself. Orders keep being accepted there.
+- When the main server comes back, it copies the new orders by itself and becomes the writer again.
+- If the old server is down while the main server is up, the main server keeps taking orders. When the old server returns, it catches up by itself.
+- Only one server writes at a time. SMS, Pathao, Carrybee, and Woo must not run twice.
+- Companies are not a fixed list. `laamcrm.io` is the superadmin site. Each invited company is `{slug}.laamcrm.io` and sees only its own data. Any future slug must work.
+- Do not change Hostinger nameservers. Do not move the domain off Hostinger. Do not create a Cloudflare Worker. Do not lock the origin firewall to Cloudflare IP ranges only.
+
+## The two servers
+
+| Role | IP | OS | What runs there |
+| --- | --- | --- | --- |
+| Preferred writer | `103.138.150.10` | AlmaLinux 10. Hostname `server.laamcrm.io` | Laam app + Laam Postgres. This is the server users normally hit. |
+| Standby copy, plus Rose | `200.234.44.244` | Ubuntu 26. Hostname `srv1952536` | Laam Postgres copy on its own port. Laam app is stopped unless this server has taken over. Rose apps stay here and must keep running. |
+
+App checkout on both: `/opt/laam-crm`.
+
+Processes, PM2 fork mode:
+
+- `laam-api` — NestJS, port 3333. Background jobs live inside this process. There is no separate worker to start.
+- `laam-web` — Next.js, port 3000.
+- On the old server only: `rose-glow` and `rose-glow-ecom`. Never restart these as part of a Laam deploy or a Laam failover.
+
+`apps/worker` is a heartbeat only. Failover does not start it. Courier and SMS do not depend on it.
+
+## DNS
+
+The domain stays registered at Hostinger. DNS is hosted on Cloudflare.
+
+The HA agent may change only these two records, both proxied, TTL auto (`ttl: 1`):
+
+- `A` `laamcrm.io`
+- `A` `*.laamcrm.io`
+
+Normal target: `103.138.150.10`. During failover: `200.234.44.244`.
+
+Never change:
+
+- `files.laamcrm.io` — Cloudflare R2, the photo store.
+- `www` — CNAME to the apex.
+- MX, TXT, NS, or any other record.
+
+A small helper on the old server, `/usr/local/bin/laam-ha-dns.js`, prints those two A records. With an IP argument it updates only those two. The agent’s own updater is `pointDns()` in `scripts/laam-ha.js`.
+
+Tenant routing is not a hardcoded company list. `PLATFORM_DOMAIN` / `NEXT_PUBLIC_PLATFORM_DOMAIN` is `laamcrm.io`. The apex and `www` are the platform. The first label of any other host is the organization slug. Public check: `GET /api/public/tenants/:slug/branding`. Known orgs used in the drill: `laam` (Laam Ltd) and `demo` (Demo Company).
+
+## Postgres — two different things on the old server
+
+This is the mistake that already hurt Rose. Do not repeat it.
+
+The old server’s normal Postgres is **not** the Laam copy.
+
+| Instance | Server | Port | Data directory | systemd | Who uses it |
+| --- | --- | --- | --- | --- | --- |
+| Laam writer | `103.138.150.10` | 5432 | `/var/lib/pgsql/18/data` | `postgresql-18` | Laam app on the new server |
+| Rose primary | `200.234.44.244` | 5432 | `/var/lib/postgresql/18/main` | `postgresql` | `rose-glow`, `rose-glow-ecom`. Also contains a `laam` database that must stay read-only. |
+| Laam standby | `200.234.44.244` | 5433 | `/var/lib/postgresql/18/laam-standby` | `laam-standby` | Laam only. This is the copy that can be promoted. |
+
+Rules:
+
+- Never stop `postgresql.service` on the old server. That is Rose.
+- Never rebuild, `pg_basebackup` into, or delete `/var/lib/postgresql/18/main`.
+- Never point Laam’s `DATABASE_URL` at port 5432 on the old server. Laam on that machine uses `127.0.0.1:5433`.
+- `ALTER DATABASE laam SET default_transaction_read_only = on` is set on the Rose instance so the old diverged `laam` database cannot be written.
+- Fence, promote, and rebuild only `laam-standby` (port 5433) and the PM2 apps `laam-api` / `laam-web`.
+- The code refuses `LAAM_DATA=/var/lib/postgresql/18/main` and any path containing `/18/main`.
+
+Rose data that was lost, and must not be “fixed” by restoring the Laam copy over Rose: writes on the afternoon of 30 November 2026, from the Laam cutover until Rose was promoted back to a writable primary. Later Laam drills did not stop Rose Postgres.
+
+Postgres is 18 on both sides (PGDG on the new server, Ubuntu packages on the old). `psql` on the new server is `/usr/pgsql-18/bin/psql`. On the old server it is `/usr/bin/psql`. Data checksums are on, so `pg_rewind` is possible, but failback uses `pg_basebackup` because the replicator role is not a superuser.
+
+## Replication
+
+Asynchronous. The standby being down must never block writes on the writer. When the standby comes back it copies again by itself.
+
+- Replication user: `replicator` (SCRAM). Password is only in the postgres `.pgpass` files, mode 600.
+- `.pgpass` database field must be `*`. A field of `replication` does not match, and `psql` prompts forever.
+  - New server: `/var/lib/pgsql/.pgpass`
+  - Old server: `/var/lib/postgresql/.pgpass`
+  - Lines are `HOST:PORT:*:replicator:PASSWORD` for both directions.
+- New server listens on `localhost,103.138.150.10`. `pg_hba` allows `replicator` from `200.234.44.244/32`. firewalld allows 5432 only from that IP.
+- Old Laam copy listens on `localhost,200.234.44.244`, port 5433. `pg_hba` allows `replicator` from `103.138.150.10/32`. ufw allows that IP to 5432 and to 5433.
+- Slots: `laam_standby` is the slot on the new primary, used by port 5433. `laam_preferred` is the slot created on the standby when the main server has to copy itself back. `max_slot_wal_keep_size` is 10GB. `wal_level` is `replica`.
+- `pg_basebackup -C` fails if the slot already exists. `rebuildFromPeer()` retries once without `-C`. It must not drop a slot that is currently active.
+- A base backup copies `postgresql.auto.conf`, including a `primary_conninfo` that can point at the wrong host. `fixStandbyConfig()` drops `listen_addresses`, `port`, and any `primary_conninfo` whose host is this machine, then sets port, listen address, and hot standby. It must keep the conninfo that points at the peer.
+- The new server’s `auto.conf` must not keep a stale `primary_conninfo` pointing at the old server, or a restart would follow the standby.
+- The Rose data dir must not keep `listen_addresses` copied from the new server. Rose binds localhost only.
+
+`standby.signal` plus `pg_is_in_recovery() = t` means replica. Promote uses `pg_promote` (or `pg_ctl promote`). Promotion creates a new timeline. The agent compares timeline numbers. A higher timeline on the peer means this copy is behind.
+
+## How a switch decides
+
+Both servers run the same program.
+
+- Code: `scripts/laam-ha.js` installed as `/usr/local/bin/laam-ha.js`
+- Lock + runner: `scripts/laam-ha-run.sh` → `/usr/local/bin/laam-ha-run.sh`
+- Remote allowlist: `scripts/laam-ha-remote.sh` → `/usr/local/bin/laam-ha-remote.sh`
+- Timer: `laam-ha.timer` on both, `OnBootSec=45`, `OnUnitActiveSec=10` (about every 10 seconds)
+- Env: `/etc/laam-ha.env`, mode 600. Not in git. Holds `CF_API_TOKEN`.
+- State: `/var/lib/laam-ha/state.json`
+- Log: `/var/log/laam-ha.log`
+- SSH between the servers uses a forced command. The peer key in `authorized_keys` is `command="/usr/local/bin/laam-ha-remote.sh",restrict`. Do not remove the other keys (GitHub Actions, Rose deploy keys, the personal admin key).
+
+`laam-ha-run.sh` uses a non-blocking lock for a normal tick (a second tick exits immediately). `--boot` waits for the lock, so a boot copy is not skipped.
+
+Remote commands, and nothing else:
+
+| Command | Effect |
+| --- | --- |
+| `status` | `writable N`, `recovering N`, or `down N`. N is the timeline. |
+| `quiesce` | `pm2 stop laam-api` and `laam-web`, then `pm2 save`. |
+| `start-app` | Starts those two apps only if this Laam database is up and is not a replica. |
+| `fence` | Quiesce, then `systemctl stop` the Laam service only. On the old server that is `laam-standby`, not `postgresql`. |
+
+Status check:
+
+```bash
+/usr/local/bin/laam-ha-run.sh --status
+```
+
+Healthy result looks like:
+
+```text
+preferred local=writable/6 peer=recovering/6 token=yes failures=0 caughtUp=0
+standby local=recovering/6 peer=writable/6 token=yes failures=0 caughtUp=16
+```
+
+`token=yes` only means the Cloudflare token is long enough. It does not print the token.
+
+### Env keys
+
+Preferred (`103.138.150.10`):
+
+```text
+ROLE=preferred
+MY_IP=103.138.150.10
+PEER_IP=200.234.44.244
+LAAM_PORT=5432
+PEER_PORT=5433
+LAAM_DATA=/var/lib/pgsql/18/data
+LAAM_SERVICE=postgresql-18
+SLOT=laam_preferred
+PSQL=/usr/pgsql-18/bin/psql
+PGBIN=/usr/pgsql-18/bin
+```
+
+Standby (`200.234.44.244`):
+
+```text
+ROLE=standby
+MY_IP=200.234.44.244
+PEER_IP=103.138.150.10
+LAAM_PORT=5433
+PEER_PORT=5432
+LAAM_DATA=/var/lib/postgresql/18/laam-standby
+LAAM_SERVICE=laam-standby
+SLOT=laam_standby
+PSQL=/usr/bin/psql
+PGBIN=/usr/lib/postgresql/18/bin
+```
+
+`SLOT` is the slot this node creates on the **peer** when it copies.
+
+### Preferred server (the normal writer)
+
+1. If this database is down, or it is writable but not actually serving, and the peer is writable on a **higher** timeline: this server is behind. Stop the Laam apps and copy from the peer. A normal tick waits 2 rounds (~20 seconds) so a short restart does not trigger a full copy. `--boot` copies immediately.
+2. After the copy, Postgres is a replica. Each tick that is streaming with no lag increments `caughtUp`. At 6 (~1 minute), if the Cloudflare token is present and local app health is not 200: tell the peer to stop Laam apps, check lag again, fence the peer (stop its Laam database), promote this server, start the app, wait until `http://127.0.0.1:3333/api/health` is 200, then point both A records at this server.
+3. If this server is already a healthy writable primary, the tick does nothing else.
+4. `--boot` only does step 1. It does not promote and it does not move DNS. The following ticks do that after Postgres is in recovery.
+
+Boot unit, **new server only**:
+
+- `scripts/laam-ha-boot.service` → `/etc/systemd/system/laam-ha-boot.service`
+- Drop-in `scripts/postgresql-ha.conf` → `/etc/systemd/system/postgresql-18.service.d/laam-ha.conf`
+- `postgresql-18` `Requires=` and `After=` that boot service.
+- `TimeoutStartSec=1800` because a copy can take 15–20 minutes. The site stays on the old server while this runs.
+- Do not add this dependency to the old server’s `postgresql.service`. That would delay Rose.
+- Installing the unit must `daemon-reload` and `enable` only. Do not restart `postgresql-18` while it is the live writer.
+- If the peer is down or still a replica, `--boot` exits 0 and Postgres starts as the writer. A normal reboot of a healthy main server must not rebuild.
+
+### Standby server
+
+1. If its own Laam database is down and the peer is writable: after 3 ticks, copy from the peer (`rebuildFromPeer`). This is how the old server becomes a replica again after it was fenced.
+2. If it is a replica and the preferred server is unreachable or its database is down: count a failure only when **both** the public `https://laamcrm.io/api/health` and a direct request to the preferred IP fail. At 3 failures, promote, start the Laam app, and move DNS here. If the public site is still 200, reset the counter. Do not promote while the world can still reach a writer.
+3. Promoting does not try to SSH to the dead peer. The old primary is fenced later, when it comes back and sees that its timeline is behind.
+
+### Direct health vs public health
+
+`appHealth()` is `curl` to `http://127.0.0.1:3333/api/health`. A replica answers **503** with body `{"message":"database is read-only",...}` because a failed or false `pg_is_in_recovery` check is treated as not writable. `curl -fsS` treats 503 as failure, so a replica app does not block the return switch.
+
+Public `https://laamcrm.io/api/health` goes through Cloudflare. After DNS changes, the edge can still hit the old origin for a short time. A 502/503 of under a minute during a switch has been observed and then cleared. Login pages are served by Next and can be 200 even while the API is 503.
+
+## Deploys
+
+`.github/workflows/deploy.yml` runs on every push to `main`.
+
+1. SSH to `103.138.150.10` and run `/usr/local/bin/laam-deploy.sh` (`scripts/vps-deploy.sh`). This is the writer path: pull `origin/main`, install, `prisma generate`, **migrate**, build, restart `laam-api` and `laam-web`. Local health on port 3333 must return 200 or the job fails.
+2. Only if step 1 succeeds, SSH to `200.234.44.244` and run `/usr/local/bin/laam-deploy-standby.sh`, which is `laam-deploy.sh --standby`. Same pull and build. **No migrate. The Laam app is stopped and must still be stopped at the end.** Rose is not touched.
+
+The writer refuses to deploy if `pg_is_in_recovery()` is not `f`. The standby refuses if it is not `t`. That check uses `LAAM_PORT` from `/etc/laam-ha.env` (5433 on the old server). Port 5432 there is Rose and is writable; it must not be treated as the Laam writer.
+
+`git clean` keeps `.env`, `uploads`, `node_modules`, `.next`, `dist`, and `ecosystem.config.cjs`.
+
+The deploy script reinstalls itself and, when those files exist in the checkout, reinstalls `laam-ha.js`, `laam-ha-remote.sh`, and `laam-ha-run.sh` to `/usr/local/bin`. On the writer it also installs the boot unit and the Postgres drop-in, then `daemon-reload` and `enable`. It does not restart Postgres.
+
+GitHub secrets used: `VPS_USER`, `VPS_SSH_PRIVATE_KEY`. `VPS_HOST` is not used. The same key is authorized on both servers. Do not print it.
+
+A push to `main` while a failover test is running will restart the writer and race the HA timer. Do not push during a drill.
+
+`fardus` and `main` can show different commit hashes for the same file tree, because the HA work was cherry-picked onto `main` and then merged back (`c6eaf56`). Compare trees, not only the GitHub compare page. `git diff origin/main origin/fardus` was empty after that merge.
+
+## Background jobs
+
+They run inside `laam-api` on whichever server is the writer. They all call `databaseIsWritable()` (`apps/api/src/prisma/database-role.ts`), which is `SELECT pg_is_in_recovery()` cached for 3 seconds. A replica, or a failed check, skips the tick. The app is also stopped on the replica, so the timer is not running there at all.
+
+When failover starts `laam-api` on the promoted server, these start with it:
+
+- Pathao status sync — `pathao-sync.service.ts` (first pass ~15s after boot, then each org’s `syncIntervalSec`, at least 60s)
+- Carrybee status sync — `carrybee-sync.service.ts` (first pass ~20s)
+- Woo auto-sync — `woo-auto-sync.service.ts`
+- SMS follow-up — `sms-followup.service.ts`
+- Late SMS — `late-sms.service.ts`
+- Order hold transitions — `order-hold-workflow.service.ts`
+- Follow-up reminders — `followups.service.ts`
+- Meta, Google, and TikTok ads sync
+- Attendance late / exit alerts — `attendance.service.ts`
+- Notification purge, staff-presence sweep, website ingest-log purge
+
+Booking a courier or sending an SMS from a user action also hits the API of whichever server DNS points at. There is no second queue on the idle server.
+
+Limit, and it is accepted: one SMS or one courier call that was mid-request at the second of the switch might not be retried. Pathao and Carrybee status, and Woo, catch up on the next tick (minutes, not hours). A sudden disk death of the writer can lose the last few seconds of commits that were not shipped yet. Replication is asynchronous on purpose, so a dead standby cannot stall orders.
+
+`start-app` refuses to start the app when `pg_is_in_recovery()` is not `f`.
+
+## Woo auto-sync
+
+The screen label under **Sync from Woo** comes from `wooAutoSyncConfig()` in `apps/api/src/crm/woo-auto-sync.util.ts`.
+
+- Unset, or any value other than `0` / `false`: on. Default interval 5 minutes. `LAAM_WOO_AUTO_SYNC_MINUTES` may be 2–60.
+- `NODE_ENV=test` forces it off. Production is `NODE_ENV=production`.
+- The manual **Sync from Woo** button is a different path. It still works when auto-sync is off.
+- Webhooks remain the main way website orders arrive. Auto-sync is the safety net: every 5 minutes it pulls the last 2 hours, and about once an hour it reconciles the last 3 days.
+- Each store is claimed with `autoSyncLeaseUntil` so two API processes cannot pull the same store. The claim expires after 15 minutes.
+
+On 30 November 2026 the live API was logging `Woo auto-sync disabled` even though `/opt/laam-crm/.env` had no `LAAM_WOO_AUTO_SYNC` line. The running PM2 environment was stale. Both servers now have this line in `/opt/laam-crm/.env`:
+
+```text
+LAAM_WOO_AUTO_SYNC=true
+```
+
+The main server’s `laam-api` was restarted with `--update-env`. Its log line after that restart:
+
+```text
+Woo auto-sync every 5 min (last 2 hours), reconcile last 3 days hourly
+```
+
+The standby `.env` has the same line. Its Laam app was left **stopped**. While that database is a replica, the tick would return immediately even if the app were started.
+
+`scripts/laam-ha-remote.sh` `start-app` was changed to `source /opt/laam-crm/.env` before `pm2 start --update-env`, so a failover does not keep a stale PM2 environment. That edit is installed on both servers. As of this writing it is **not committed**. The next `main` deploy will overwrite `/usr/local/bin/laam-ha-remote.sh` with the git copy. Commit and ship that file, or the next failover can start the app with old env. The writer deploy already sources `.env` before its own `pm2 restart --update-env`, so the main server stays on across a normal deploy.
+
+## Uploads
+
+New product, employee, order, leave, alert, and attendance files go to Cloudflare R2 bucket `laam-uploads`, public base `https://files.laamcrm.io`. Branding logos still go to `/opt/laam-crm/uploads` and are served at `/api/uploads`. Old `/api/uploads` URLs still work from local disk.
+
+Do not enable `laam-uploads-sync.timer`. It was an rsync that could `--delete` the writer’s uploads. `files.laamcrm.io` must not be pointed at either app server.
+
+## What was proved on 30 November 2026
+
+Times below are UTC.
+
+Automatic failover, main stopped on purpose (`systemctl stop postgresql-18` and the Laam apps stopped; Rose not touched):
+
+- 10:53 public health 502, DNS still on `103.138.150.10`.
+- 10:54 DNS moved itself to `200.234.44.244`. Peer database became writable, then timeline 5.
+- 10:55 public health 200 on the old server. `laam` and `demo` login pages 200.
+
+Automatic return, no manual base backup:
+
+- 10:56 the main server logged that it was copying.
+- 11:01 it was a replica, caught up, fenced the standby, promoted, and moved DNS back to `103.138.150.10`.
+- 11:02 public health 200. Apex, `laam`, and `demo` login pages 200. Rose still online. Laam apps on the old server stopped.
+- One public 502 while DNS moved back. It cleared on the next check.
+
+Standby rebuilt itself after that fence:
+
+- 11:18 `pg_stat_wal_receiver` was `streaming`.
+- 11:21 `standby local=recovering/6` and `preferred local=writable/6`. Rose still online. Laam apps still stopped on the old server.
+
+The boot unit was installed and enabled. A full power-off reboot of the main machine was **not** part of this drill. The return path that was tested is the timer path (database stopped, machine left on) plus the same `rebuildFromPeer()` the boot path calls.
+
+## What is in git vs only on the servers
+
+On `main` (through merge `c6eaf56`, which contains `4e037cf`):
+
+- `scripts/laam-ha.js` — failover and automatic return
+- `scripts/laam-ha-run.sh` — lock; `--boot` waits
+- `scripts/laam-ha-boot.service` and `scripts/postgresql-ha.conf`
+- `scripts/vps-deploy.sh` and `scripts/vps-deploy-standby.sh`
+- `.github/workflows/deploy.yml` — writer `103.138.150.10`, then standby `200.234.44.244`
+- Replica guard in the API (`databaseIsWritable` on the jobs listed above) and health 503 when the database is read-only
+
+Only on the servers, not in git:
+
+- `/etc/laam-ha.env` (Cloudflare token and the role block)
+- `/opt/laam-crm/.env` (`LAAM_WOO_AUTO_SYNC=true`, database URL, courier keys, R2 keys)
+- postgres `.pgpass`, replication role, slots, firewall, SSH forced command
+- the running copy of `laam-ha-remote.sh` if it is newer than git (the `.env` source lines)
+
+## Do not
+
+- Do not stop or rebuild Rose Postgres (`postgresql.service`, port 5432, `/var/lib/postgresql/18/main`).
+- Do not start `laam-api` / `laam-web` on the old server unless that database has been promoted.
+- Do not run migrations on a replica.
+- Do not point DNS at the standby except during a real failover. The agent does that itself.
+- Do not change `files.laamcrm.io`, `www`, or Hostinger nameservers.
+- Do not create a Cloudflare Worker for this, and do not restrict origin firewalls to Cloudflare ranges only. The servers also talk to each other for replication, and a direct health check uses the origin IP.
+- Do not print `/etc/laam-ha.env`, `.env`, or `.pgpass`.
+- Do not `rsync --delete` uploads onto the writer.
+
+## If the site is down
+
+1. `curl -sS -o /dev/null -w '%{http_code}\n' https://laamcrm.io/api/health`
+2. On each server: `/usr/local/bin/laam-ha-run.sh --status` and `tail -n 50 /var/log/laam-ha.log`.
+3. The server whose Laam database is `writable` is the one that should run the app and own the two A records.
+4. If the agent is mid-copy, wait. A copy of this database has taken from about 5 minutes (main copying back) to about 18 minutes (standby copying again). Public traffic should already be on the other server.
+5. Emergency, only if the public site stays down: start `laam-api` and `laam-web` on the server whose Laam database is writable, and point the two A records at that IP with `/usr/local/bin/laam-ha-dns.js`. Do not start them on a replica. Do not touch Rose.

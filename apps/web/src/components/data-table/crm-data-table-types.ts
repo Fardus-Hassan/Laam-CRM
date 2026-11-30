@@ -49,6 +49,7 @@ export type CrmDataTableProps<T> = {
   page?: number;
   pageSize?: number;
   total?: number;
+  totalsPending?: boolean;
   pageSizeOptions?: number[];
   onPageChange?: (page: number) => void;
   onPageSizeChange?: (size: number) => void;
