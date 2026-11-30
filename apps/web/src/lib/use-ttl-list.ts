@@ -149,7 +149,6 @@ export function useSplitList<TQuery, TData>(options: {
       setSummaryLoading(true);
       setError(null);
       const current = queryRef.current;
-      const summaryPromise = fetchSummaryRef.current(current);
       let rows: TData;
       try {
         rows = await fetchRowsRef.current(current);
@@ -164,7 +163,9 @@ export function useSplitList<TQuery, TData>(options: {
       }
       setIsLoading(false);
       try {
-        const summary = await summaryPromise;
+        // Totals scan the whole list. Start them only after the page of rows
+        // is on screen, so they cannot hold the table blank.
+        const summary = await fetchSummaryRef.current(current);
         if (requestRef.current !== request) return;
         const merged = mergeRef.current(rows, summary);
         cache.set(key, merged);
