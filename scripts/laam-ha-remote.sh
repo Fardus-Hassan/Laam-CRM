@@ -51,6 +51,14 @@ case "$CMD" in
     pm2 save >/dev/null
     echo quiesced
     ;;
+  lsn)
+    if ! running; then
+      echo "database down" >&2
+      exit 1
+    fi
+    sudo -u postgres "$(psql_bin)" -p "$LAAM_PORT" -d postgres -tAc \
+      "SELECT CASE WHEN pg_is_in_recovery() THEN pg_last_wal_replay_lsn()::text ELSE pg_current_wal_lsn()::text END;"
+    ;;
   start-app)
     if ! running; then
       echo "database down" >&2

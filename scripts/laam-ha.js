@@ -235,6 +235,10 @@ function waitHealth() {
   return false;
 }
 
+function replicaOnDisk(env) {
+  return fs.existsSync(env.LAAM_DATA + "/standby.signal");
+}
+
 function assertSafeDataDir(env) {
   if (!env.LAAM_DATA || env.LAAM_DATA === ROSE_DATA || env.LAAM_DATA.includes("/18/main")) {
     throw new Error("refusing to rebuild rose data");
@@ -312,6 +316,7 @@ async function becomeWriter(env, state) {
 
 function mustCopyFromPeer(env, local, peer) {
   if (env.ROLE !== "preferred" || peer.mode !== "writable") return false;
+  if (local.mode === "down" && local.timeline === 0 && replicaOnDisk(env)) return false;
   if (peer.timeline <= local.timeline) return false;
   if (local.mode === "writable" && appHealth()) return false;
   return local.mode === "down" || local.mode === "writable";
@@ -373,11 +378,26 @@ async function main() {
       note(state, "preferred copy is caught up; switching back");
       remote(env, "quiesce");
       if (!caughtUp(env)) throw new Error("copy fell behind before switch");
+      const peerLsn = remote(env, "lsn").trim();
+      const localLsn = run([
+        "sudo", "-u", "postgres", env.PSQL, "-p", env.LAAM_PORT, "-d", "postgres", "-tAc",
+        "SELECT pg_last_wal_replay_lsn()::text;",
+      ]).trim();
+      if (!peerLsn || peerLsn !== localLsn) {
+        throw new Error("refusing to switch until the copy matches");
+      }
       remote(env, "fence");
       await becomeWriter(env, state);
     } else {
       note(state, "replica following peer; " + summary);
     }
+    saveState(state);
+    return;
+  }
+
+  if (env.ROLE === "preferred" && local.mode === "down" && peer.mode === "writable" && replicaOnDisk(env)) {
+    note(state, "main database is down after the copy; starting it, not switching yet");
+    run(["systemctl", "start", env.LAAM_SERVICE], 120000);
     saveState(state);
     return;
   }
