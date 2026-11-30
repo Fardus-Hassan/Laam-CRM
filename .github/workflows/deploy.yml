@@ -13,17 +13,33 @@ jobs:
   deploy:
     name: Deploy to VPS
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
-      - name: Deploy over SSH
+      - name: Deploy the live server
         uses: appleboy/ssh-action@v1.2.2
         with:
-          host: ${{ secrets.VPS_HOST }}
+          host: 103.138.150.10
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
           port: 22
           timeout: 120s
           command_timeout: 40m
+          script_stop: true
           script: |
             set -euo pipefail
             bash /usr/local/bin/laam-deploy.sh
+
+      - name: Update the standby server
+        if: success()
+        uses: appleboy/ssh-action@v1.2.2
+        with:
+          host: 200.234.44.244
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+          port: 22
+          timeout: 120s
+          command_timeout: 40m
+          script_stop: true
+          script: |
+            set -euo pipefail
+            bash /usr/local/bin/laam-deploy-standby.sh
