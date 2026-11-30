@@ -21,6 +21,17 @@ type UploadedImage = {
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+const LOGO_EXTENSIONS = [...ALLOWED_EXTENSIONS, '.svg'];
+const FAVICON_EXTENSIONS = [...LOGO_EXTENSIONS, '.ico'];
+const LOGO_MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+};
 const ATTACHMENT_EXTENSIONS = [
   ...ALLOWED_EXTENSIONS,
   '.pdf',
@@ -45,7 +56,8 @@ const MIME_TO_EXTENSION: Record<string, string> = {
 /**
  * Stores product images in an S3-compatible bucket (MinIO locally, any S3
  * provider in production). When S3_ENDPOINT is not configured, falls back to
- * the local `uploads/` directory served by the API (same as branding logos).
+ * the local `uploads/` directory served by the API. Branding logos use the
+ * same bucket when S3 is configured, so both servers can serve them.
  */
 @Injectable()
 export class ObjectStorageService implements OnModuleInit {
@@ -146,6 +158,48 @@ export class ObjectStorageService implements OnModuleInit {
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, filename), file.buffer);
     const key = `${organizationId}/products/${filename}`;
+    return { key, url: `/api/uploads/${key}` };
+  }
+
+  async uploadBrandingLogo(
+    organizationId: string,
+    variant: 'light' | 'dark' | 'favicon',
+    file: UploadedImage,
+  ): Promise<{ key: string; url: string }> {
+    if (!file?.buffer?.length) {
+      throw new BadRequestException('Logo file is required');
+    }
+    if (!file.mimetype?.startsWith('image/')) {
+      throw new BadRequestException('Only image uploads are allowed');
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      throw new BadRequestException('Logo must be 2MB or smaller');
+    }
+
+    const allowed = variant === 'favicon' ? FAVICON_EXTENSIONS : LOGO_EXTENSIONS;
+    const rawExt = extname(file.originalname ?? '').toLowerCase();
+    const ext = allowed.includes(rawExt) ? rawExt : '.png';
+    const filename = `${variant}-${randomUUID()}${ext}`;
+    const contentType = LOGO_MIME[ext] ?? file.mimetype;
+
+    if (this.client) {
+      const key = `orgs/${organizationId}/branding/${filename}`;
+      await this.client.send(
+        new PutObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+          Body: file.buffer,
+          ContentType: contentType,
+          CacheControl: 'public, max-age=31536000, immutable',
+        }),
+      );
+      return { key, url: `${this.publicBaseUrl}/${key}` };
+    }
+
+    const dir = join(process.cwd(), 'uploads', organizationId);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, filename), file.buffer);
+    const key = `${organizationId}/${filename}`;
     return { key, url: `/api/uploads/${key}` };
   }
 
