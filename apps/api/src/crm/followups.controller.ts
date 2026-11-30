@@ -66,6 +66,7 @@ export class FollowupsController {
     @Query('search') search?: string,
     @Query('page') page = '1',
     @Query('pageSize') pageSize = '20',
+    @Query('part') part?: string,
   ) {
     this.followups.requireOrg(user.organizationId);
     const q = Number(queue) as FollowupQueue;
@@ -77,6 +78,7 @@ export class FollowupsController {
         search,
         page: Number(page) || 1,
         pageSize: Number(pageSize) || 20,
+        ...(part === 'rows' || part === 'summary' ? { part } : {}),
       },
       await this.scope(user),
     );

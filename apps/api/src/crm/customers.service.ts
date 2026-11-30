@@ -372,7 +372,7 @@ export class CustomersService {
 
   async list(
     organizationId: string,
-    query: CustomerListQuery,
+    query: CustomerListQuery & { part?: 'rows' | 'summary' },
   ): Promise<CustomerListResponse> {
     const page = Math.max(1, query.page ?? 1);
     const pageSize = Math.min(1000, Math.max(1, query.pageSize ?? 20));
@@ -390,6 +390,7 @@ export class CustomersService {
     await this.ensureDefaultStatuses(organizationId);
     await this.ensureDefaultPurchaseSegments(organizationId);
     const where = await this.buildListWhere(organizationId, query);
+    const part = query.part;
     const statusRows = await this.prisma.orgCustomerStatus.findMany({
       where: { organizationId, deletedAt: null, isActive: true },
       orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
@@ -402,23 +403,27 @@ export class CustomersService {
 
     const [total, rows, allForSummary] = await Promise.all([
       this.prisma.customer.count({ where }),
-      this.prisma.customer.findMany({
-        where,
-        orderBy: [{ lastOrderAt: 'desc' }, { createdAt: 'desc' }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
-      }),
-      this.prisma.customer.findMany({
-        where: { organizationId },
-        select: {
-          totalSpent: true,
-          deliveredCount: true,
-          failedCount: true,
-          hasFollowUp: true,
-          status: true,
-          orderCount: true,
-        },
-      }),
+      part === 'summary'
+        ? Promise.resolve([])
+        : this.prisma.customer.findMany({
+            where,
+            orderBy: [{ lastOrderAt: 'desc' }, { createdAt: 'desc' }],
+            skip: (page - 1) * pageSize,
+            take: pageSize,
+          }),
+      part === 'rows'
+        ? Promise.resolve([])
+        : this.prisma.customer.findMany({
+            where: { organizationId },
+            select: {
+              totalSpent: true,
+              deliveredCount: true,
+              failedCount: true,
+              hasFollowUp: true,
+              status: true,
+              orderCount: true,
+            },
+          }),
     ]);
 
     const phones = rows.map((r) => r.phone);

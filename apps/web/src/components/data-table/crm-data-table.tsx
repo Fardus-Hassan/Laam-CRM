@@ -22,6 +22,7 @@ export function CrmDataTable<T>({
   page = 1,
   pageSize = 10,
   total,
+  totalsPending = false,
   pageSizeOptions,
   onPageChange,
   onPageSizeChange,
@@ -128,6 +129,8 @@ export function CrmDataTable<T>({
             page={page}
             pageSize={pageSize}
             total={resolvedTotal}
+            totalsPending={totalsPending}
+          hasNext={data.length >= pageSize}
             pageSizeOptions={pageSizeOptions}
             onPageChange={onPageChange}
             onPageSizeChange={onPageSizeChange}
@@ -156,11 +159,13 @@ export function CrmDataTable<T>({
         getRowTitle={getRowTitle}
       />
 
-      {showPagination && resolvedTotal > 0 ? (
+      {showPagination && (resolvedTotal > 0 || totalsPending) ? (
         <CrmDataTablePagination
           page={page}
           pageSize={pageSize}
           total={resolvedTotal}
+          totalsPending={totalsPending}
+          hasNext={data.length >= pageSize}
           pageSizeOptions={pageSizeOptions}
           onPageChange={onPageChange}
           onPageSizeChange={onPageSizeChange}

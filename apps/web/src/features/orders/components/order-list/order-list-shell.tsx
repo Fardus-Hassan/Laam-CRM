@@ -215,7 +215,7 @@ export function OrderListShell({ queue }: OrderListShellProps) {
     incompleteReason: isIncompleteQueue ? incompleteReason : undefined,
   };
 
-  const { data, isLoading, error } = useOrderRowsList(
+  const { data, isLoading, summaryLoading, error } = useOrderRowsList(
     {
       ...listFilters,
       page,
@@ -362,7 +362,7 @@ export function OrderListShell({ queue }: OrderListShellProps) {
       breadcrumbs={createOrdersListBreadcrumbs(queue.title)}
     >
       <div className={cn(ORDER_PAGE_GAP, 'min-w-0')}>
-        <CrmSummaryStrip items={summaryItems} />
+        <CrmSummaryStrip items={summaryItems} loading={isLoading || summaryLoading} />
 
         {isIncompleteQueue ? (
           <IncompleteOrdersPanel
@@ -483,6 +483,7 @@ export function OrderListShell({ queue }: OrderListShellProps) {
                 selectedIds={selectedIds}
                 onSelectionChange={setSelectedIds}
                 isLoading={isLoading}
+                totalsPending={summaryLoading}
                 page={page}
                 pageSize={pageSize}
                 total={data?.total}

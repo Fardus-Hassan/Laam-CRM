@@ -498,6 +498,15 @@ export function incompleteSubmitOrderTime(
   return new Date(submit);
 }
 
+type NavStatusCounts = {
+  byStatus: Record<string, number>;
+  byCourier: Record<string, number>;
+  followupsDue: number;
+};
+
+const navStatusCountCache = new Map<string, { at: number; value: NavStatusCounts }>();
+const NAV_STATUS_COUNT_TTL_MS = 15_000;
+
 @Injectable()
 export class OrdersService {
   private readonly logger = new Logger(OrdersService.name);
@@ -1829,11 +1838,16 @@ export class OrdersService {
   async getNavStatusCounts(
     organizationId: string,
     opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
-  ): Promise<{
-    byStatus: Record<string, number>;
-    byCourier: Record<string, number>;
-    followupsDue: number;
-  }> {
+  ): Promise<NavStatusCounts> {
+    const cacheKey = JSON.stringify([
+      organizationId,
+      opts.visibleToUserId ?? '',
+      opts.allowedStatuses ?? [],
+    ]);
+    const cached = navStatusCountCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < NAV_STATUS_COUNT_TTL_MS) {
+      return cached.value;
+    }
     const scope = opts.visibleToUserId
       ? assignedToUserWhere(opts.visibleToUserId)
       : {};
@@ -1880,7 +1894,9 @@ export class OrdersService {
       byCourier[`${row.courierProvider}:${row.courierStatusSlug}`] = row._count._all;
     }
 
-    return { byStatus, byCourier, followupsDue };
+    const value = { byStatus, byCourier, followupsDue };
+    navStatusCountCache.set(cacheKey, { at: Date.now(), value });
+    return value;
   }
 
   /** Minimal row for per-order ACL checks (status + assignees). */
@@ -2574,7 +2590,11 @@ export class OrdersService {
 
   async list(
     organizationId: string,
-    query: OrderListFilterQuery & { page?: number; pageSize?: number },
+    query: OrderListFilterQuery & {
+      page?: number;
+      pageSize?: number;
+      part?: 'rows' | 'summary';
+    },
   ): Promise<OrderListResponse> {
     const where = await this.buildListWhere(organizationId, query);
     return this.listPage(organizationId, query, where);
@@ -2861,15 +2881,55 @@ export class OrdersService {
 
   private async listPage(
     organizationId: string,
-    query: OrderListFilterQuery & { page?: number; pageSize?: number },
+    query: OrderListFilterQuery & {
+      page?: number;
+      pageSize?: number;
+      part?: 'rows' | 'summary';
+    },
     where: Record<string, unknown>,
   ): Promise<OrderListResponse> {
     const page = query.page ?? 1;
     const pageSize = clampPageSize(query.pageSize, 20);
     const orderBy = resolveOrderListSort(query.sortBy, query.sortDir);
+    const part = query.part;
 
+    if (part === 'summary') {
+      const [total, moneyAgg] = await Promise.all([
+        this.prisma.order.count({ where }),
+        this.prisma.order.aggregate({
+          where,
+          _sum: {
+            amount: true,
+            subtotal: true,
+            deliveryCharge: true,
+            discount: true,
+            paidAmount: true,
+            courierChargedToMe: true,
+          },
+        }),
+      ]);
+      return {
+        items: [],
+        page,
+        pageSize,
+        total,
+        summary: {
+          count: total,
+          totalAmount: moneyAgg._sum.amount ?? 0,
+          productTotal: moneyAgg._sum.subtotal ?? 0,
+          shippingCollected: moneyAgg._sum.deliveryCharge ?? 0,
+          discountTotal: moneyAgg._sum.discount ?? 0,
+          paidTotal: moneyAgg._sum.paidAmount ?? 0,
+          courierChargeTotal: moneyAgg._sum.courierChargedToMe ?? 0,
+        },
+      };
+    }
+
+    const rowsOnly = part === 'rows';
     const [total, rows, moneyAgg] = await Promise.all([
-      this.prisma.order.count({ where }),
+      rowsOnly
+        ? Promise.resolve(0)
+        : this.prisma.order.count({ where }),
       this.prisma.order.findMany({
         where,
         orderBy,
@@ -2880,17 +2940,28 @@ export class OrdersService {
           fulfillmentWarehouse: { select: { id: true, name: true } },
         },
       }),
-      this.prisma.order.aggregate({
-        where,
-        _sum: {
-          amount: true,
-          subtotal: true,
-          deliveryCharge: true,
-          discount: true,
-          paidAmount: true,
-          courierChargedToMe: true,
-        },
-      }),
+      rowsOnly
+        ? Promise.resolve({
+            _sum: {
+              amount: 0,
+              subtotal: 0,
+              deliveryCharge: 0,
+              discount: 0,
+              paidAmount: 0,
+              courierChargedToMe: 0,
+            },
+          })
+        : this.prisma.order.aggregate({
+            where,
+            _sum: {
+              amount: true,
+              subtotal: true,
+              deliveryCharge: true,
+              discount: true,
+              paidAmount: true,
+              courierChargedToMe: true,
+            },
+          }),
     ]);
 
     const productIds = [

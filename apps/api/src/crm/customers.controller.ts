@@ -216,10 +216,11 @@ export class CustomersController {
   @ApiOperation({ summary: 'List customers' })
   list(@CurrentUser() user: AuthUserPayload, @Query() query: CustomerListQueryRaw) {
     this.customers.requireOrg(user.organizationId);
-    return this.customers.list(
-      user.organizationId!,
-      parseCustomerListQuery(query),
-    );
+    const part = (query as { part?: string }).part;
+    return this.customers.list(user.organizationId!, {
+      ...parseCustomerListQuery(query),
+      ...(part === 'rows' || part === 'summary' ? { part } : {}),
+    });
   }
 
   @Get('export')

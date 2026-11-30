@@ -94,6 +94,8 @@ export function createHttpFollowupsApi(): FollowupsApi {
       if (query.search) params.set('search', query.search);
       params.set('page', String(query.page));
       params.set('pageSize', String(query.pageSize));
+      const part = (query as FollowupListQuery & { part?: string }).part;
+      if (part) params.set('part', part);
       return apiRequest<FollowupListResponse>(`/crm/followups?${params.toString()}`);
     },
     async getFollowup(id) {
