@@ -22,7 +22,7 @@ import {
   type TodayOutcomeChart,
   type TrendDirection,
 } from '@laam/types';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 
 import {
   assignedToUserWhere,
@@ -81,6 +81,58 @@ export class OrderStatusChartService {
     private readonly prisma: PrismaService,
     private readonly orgStatuses: OrgOrderStatusesService,
   ) {}
+
+  /**
+   * Saved daily totals. Org-wide charts read these. An assignee-only view still
+   * reads orders, because that filter is not a single stored column.
+   */
+  private async statGroups(
+    column: 'status' | 'source' | 'courierProvider' | 'assignedAgentName' | 'day',
+    organizationId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+    opts: { allowedStatuses?: string[] } = {},
+  ): Promise<Array<{ key: string; count: number; amount: number; submitted: number }>> {
+    const storeIds = websiteStoreIds
+      .map((id) => id.trim())
+      .filter(Boolean)
+      .slice(0, 50);
+    const keySql =
+      column === 'day'
+        ? Prisma.sql`to_char("day", 'YYYY-MM-DD')`
+        : Prisma.raw(`"${column}"`);
+    const filters: Prisma.Sql[] = [
+      Prisma.sql`"organizationId" = ${organizationId}`,
+      Prisma.sql`"day" >= ${from}::date`,
+      Prisma.sql`"day" <= ${to}::date`,
+      Prisma.sql`"status" <> ${INCOMPLETE_ORDER_STATUS}`,
+    ];
+    if (storeIds.length) {
+      filters.push(Prisma.sql`"websiteStoreId" IN (${Prisma.join(storeIds)})`);
+    }
+    if (opts.allowedStatuses) {
+      const slugs = opts.allowedStatuses.length ? opts.allowedStatuses : ['__none__'];
+      filters.push(Prisma.sql`"status" IN (${Prisma.join(slugs)})`);
+    }
+    const rows = await this.prisma.$queryRaw<
+      Array<{ key: string | null; count: number; amount: number; submitted: number }>
+    >`
+      SELECT ${keySql} AS key,
+        SUM("orderCount")::int AS count,
+        SUM("amountSum") AS amount,
+        SUM("submittedCount")::int AS submitted
+      FROM "OrderDailyStat"
+      WHERE ${Prisma.join(filters, ' AND ')}
+      GROUP BY 1
+    `;
+    return rows.map((row) => ({
+      key: row.key ?? '',
+      count: Number(row.count ?? 0),
+      amount: Number(row.amount ?? 0),
+      submitted: Number(row.submitted ?? 0),
+    }));
+  }
 
   private liveOrderWhere(
     organizationId: string,
@@ -149,12 +201,20 @@ export class OrderStatusChartService {
       opts,
     );
 
-    const grouped = await this.prisma.order.groupBy({
-      by: ['status'],
-      where,
-      _count: { _all: true },
-      _sum: { amount: true },
-    });
+    const grouped = opts.visibleToUserId
+      ? await this.prisma.order.groupBy({
+          by: ['status'],
+          where,
+          _count: { _all: true },
+          _sum: { amount: true },
+        })
+      : (await this.statGroups('status', organizationId, from, to, websiteStoreIds, opts)).map(
+          (row) => ({
+            status: row.key,
+            _count: { _all: row.count },
+            _sum: { amount: row.amount },
+          }),
+        );
 
     const counts = new Map(
       grouped.map((row) => [
@@ -231,12 +291,20 @@ export class OrderStatusChartService {
       websiteStoreIds,
       opts,
     );
-    const grouped = await this.prisma.order.groupBy({
-      by: ['source'],
-      where,
-      _count: { _all: true },
-      _sum: { amount: true },
-    });
+    const grouped = opts.visibleToUserId
+      ? await this.prisma.order.groupBy({
+          by: ['source'],
+          where,
+          _count: { _all: true },
+          _sum: { amount: true },
+        })
+      : (await this.statGroups('source', organizationId, from, to, websiteStoreIds, opts)).map(
+          (row) => ({
+            source: row.key,
+            _count: { _all: row.count },
+            _sum: { amount: row.amount },
+          }),
+        );
 
     const counts = new Map(
       grouped.map((row) => [
@@ -298,23 +366,41 @@ export class OrderStatusChartService {
       throw new BadRequestException('Choose a date range of at most 366 days');
     }
     const grain: OrderTrendChart['grain'] = days.length > 31 ? 'week' : 'day';
-    const orders = await this.prisma.order.findMany({
-      where,
-      select: { createdAt: true, amount: true, courierConsignmentId: true },
-    });
-
     const buckets = new Map<
       string,
       { orders: number; amount: number; submitted: number }
     >();
-    for (const order of orders) {
-      const day = dhakaIsoDate(order.createdAt);
-      const key = grain === 'week' ? mondayOf(day) : day;
-      const hit = buckets.get(key) ?? { orders: 0, amount: 0, submitted: 0 };
-      hit.orders += 1;
-      hit.amount += Number(order.amount ?? 0);
-      if (order.courierConsignmentId?.trim()) hit.submitted += 1;
-      buckets.set(key, hit);
+    if (opts.visibleToUserId) {
+      const orders = await this.prisma.order.findMany({
+        where,
+        select: { createdAt: true, amount: true, courierConsignmentId: true },
+      });
+      for (const order of orders) {
+        const day = dhakaIsoDate(order.createdAt);
+        const key = grain === 'week' ? mondayOf(day) : day;
+        const hit = buckets.get(key) ?? { orders: 0, amount: 0, submitted: 0 };
+        hit.orders += 1;
+        hit.amount += Number(order.amount ?? 0);
+        if (order.courierConsignmentId?.trim()) hit.submitted += 1;
+        buckets.set(key, hit);
+      }
+    } else {
+      const rows = await this.statGroups(
+        'day',
+        organizationId,
+        from,
+        to,
+        websiteStoreIds,
+        opts,
+      );
+      for (const row of rows) {
+        const key = grain === 'week' ? mondayOf(row.key) : row.key;
+        const hit = buckets.get(key) ?? { orders: 0, amount: 0, submitted: 0 };
+        hit.orders += row.count;
+        hit.amount += row.amount;
+        hit.submitted += row.submitted;
+        buckets.set(key, hit);
+      }
     }
 
     const keys =
@@ -358,12 +444,25 @@ export class OrderStatusChartService {
       websiteStoreIds,
       opts,
     );
-    const grouped = await this.prisma.order.groupBy({
-      by: ['courierProvider'],
-      where,
-      _count: { _all: true },
-      _sum: { amount: true },
-    });
+    const grouped = opts.visibleToUserId
+      ? await this.prisma.order.groupBy({
+          by: ['courierProvider'],
+          where,
+          _count: { _all: true },
+          _sum: { amount: true },
+        })
+      : (await this.statGroups(
+          'courierProvider',
+          organizationId,
+          from,
+          to,
+          websiteStoreIds,
+          opts,
+        )).map((row) => ({
+          courierProvider: row.key || null,
+          _count: { _all: row.count },
+          _sum: { amount: row.amount },
+        }));
     const counts = new Map(
       grouped.map((row) => [
         (row.courierProvider || 'unbooked').toLowerCase(),
@@ -481,12 +580,25 @@ export class OrderStatusChartService {
       websiteStoreIds,
       opts,
     );
-    const grouped = await this.prisma.order.groupBy({
-      by: ['assignedAgentName'],
-      where,
-      _count: { _all: true },
-      _sum: { amount: true },
-    });
+    const grouped = opts.visibleToUserId
+      ? await this.prisma.order.groupBy({
+          by: ['assignedAgentName'],
+          where,
+          _count: { _all: true },
+          _sum: { amount: true },
+        })
+      : (await this.statGroups(
+          'assignedAgentName',
+          organizationId,
+          from,
+          to,
+          websiteStoreIds,
+          opts,
+        )).map((row) => ({
+          assignedAgentName: row.key || null,
+          _count: { _all: row.count },
+          _sum: { amount: row.amount },
+        }));
     const rows = grouped
       .map((row) => {
         const name = row.assignedAgentName?.trim() ?? '';
@@ -518,12 +630,20 @@ export class OrderStatusChartService {
       websiteStoreIds,
       opts,
     );
-    const grouped = await this.prisma.order.groupBy({
-      by: ['status'],
-      where,
-      _count: { _all: true },
-      _sum: { amount: true },
-    });
+    const grouped = opts.visibleToUserId
+      ? await this.prisma.order.groupBy({
+          by: ['status'],
+          where,
+          _count: { _all: true },
+          _sum: { amount: true },
+        })
+      : (await this.statGroups('status', organizationId, from, to, websiteStoreIds, opts)).map(
+          (row) => ({
+            status: row.key,
+            _count: { _all: row.count },
+            _sum: { amount: row.amount },
+          }),
+        );
     const buckets = {
       cancelled: { count: 0, amount: 0 },
       returned: { count: 0, amount: 0 },

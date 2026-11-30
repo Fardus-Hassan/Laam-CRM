@@ -75,16 +75,17 @@ export function createHttpAuthApi(): AuthApi {
   return {
     async getSession() {
       try {
-        const data = await apiRequest<unknown>(authEndpoints.session);
+        const data = await apiRequest<unknown>(authEndpoints.session, {
+          timeoutMs: 8_000,
+        });
         return authSessionSchema.parse(data);
       } catch (error) {
-        // Expired/missing session is normal after storage clear — never throw.
+        // A rejected login is logged out. A slow or unreachable server is not.
         if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
           setStoredAccessToken(null);
           return null;
         }
-        setStoredAccessToken(null);
-        return null;
+        throw error;
       }
     },
     async login(email, password) {
