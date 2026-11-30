@@ -102,10 +102,11 @@ export function OrderRealtimeBridge() {
       retryTimer = window.setTimeout(() => void connect(), delay);
     }
 
-    void connect();
+    const startId = window.setTimeout(() => void connect(), 1500);
 
     return () => {
       ac.abort();
+      window.clearTimeout(startId);
       window.clearTimeout(retryTimer);
       window.clearTimeout(flushTimer);
       setOrderRealtimeConnected(false);
