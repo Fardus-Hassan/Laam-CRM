@@ -61,6 +61,13 @@ case "$CMD" in
       echo "refusing to start app on a replica" >&2
       exit 1
     fi
+    if [ -f /opt/laam-crm/.env ]; then
+      set -a
+      # shellcheck disable=SC1091
+      source /opt/laam-crm/.env
+      set +a
+      export NODE_ENV=production
+    fi
     if pm2 describe laam-api >/dev/null 2>&1 && pm2 describe laam-web >/dev/null 2>&1; then
       pm2 start laam-api laam-web --update-env >/dev/null
     else
