@@ -21,7 +21,11 @@ psql_bin() {
 }
 
 database_recovering() {
-  sudo -u postgres "$(psql_bin)" -d postgres -tAc "SELECT pg_is_in_recovery();" | tr -d '[:space:]'
+  local port=5432
+  if [ -f /etc/laam-ha.env ]; then
+    port="$(awk -F= '/^LAAM_PORT=/{print $2}' /etc/laam-ha.env)"
+  fi
+  sudo -u postgres "$(psql_bin)" -p "$port" -d postgres -tAc "SELECT pg_is_in_recovery();" | tr -d '[:space:]'
 }
 
 RECOVERING="$(database_recovering)"
@@ -64,6 +68,11 @@ if [ -f "$APP/scripts/vps-deploy.sh" ]; then
 fi
 if [ -f "$APP/scripts/vps-deploy-standby.sh" ]; then
   install -m 755 "$APP/scripts/vps-deploy-standby.sh" /usr/local/bin/laam-deploy-standby.sh
+fi
+if [ -f "$APP/scripts/laam-ha.js" ]; then
+  install -m 755 "$APP/scripts/laam-ha.js" /usr/local/bin/laam-ha.js
+  install -m 755 "$APP/scripts/laam-ha-remote.sh" /usr/local/bin/laam-ha-remote.sh
+  install -m 755 "$APP/scripts/laam-ha-run.sh" /usr/local/bin/laam-ha-run.sh
 fi
 
 set -a
