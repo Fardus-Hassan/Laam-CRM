@@ -70,7 +70,7 @@ function resolveSessionPermissions(user: AuthSession['user']): Permission[] {
   });
 }
 
-type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
+type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated' | 'error';
 
 type AuthContextValue = {
   status: AuthStatus;
@@ -140,9 +140,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setStoredAccessToken(null);
         }
       } catch {
-        setStoredAccessToken(null);
-        setSession(null);
-        setStatus('unauthenticated');
+        // Keep the saved login. A dropped connection is not a sign-out.
+        if (!getStoredAccessToken()) {
+          setSession(null);
+          setStatus('unauthenticated');
+        } else {
+          setStatus('error');
+        }
         bootstrapped.current = true;
       }
     },

@@ -843,6 +843,30 @@ model Order {
   @@index([organizationId, logisticAssignedUserId])
   @@index([organizationId, orderCreditUserId])
   @@index([organizationId, incompleteAt])
+  @@index([organizationId, deletedAt, createdAt])
+}
+
+/// Daily order totals kept by a database trigger. Dashboard and sidebar
+/// counts read this instead of scanning every order on each page load.
+model OrderDailyStat {
+  organizationId    String
+  day               DateTime @db.Date
+  websiteStoreId    String   @default("")
+  status            String
+  source            String   @default("")
+  courierProvider   String   @default("")
+  courierStatusSlug String   @default("")
+  paymentStatus     String   @default("")
+  district          String   @default("")
+  assignedUserId    String   @default("")
+  assignedAgentName String   @default("")
+  orderCount        Int
+  amountSum         Float
+  submittedCount    Int
+
+  @@id([organizationId, day, websiteStoreId, status, source, courierProvider, courierStatusSlug, paymentStatus, district, assignedUserId, assignedAgentName])
+  @@index([organizationId, day])
+  @@index([organizationId, status])
 }
 
 /// Org-level routing defaults for order and courier assignment.

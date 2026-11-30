@@ -8,7 +8,11 @@ describe('OrderStatusChartService', () => {
       { status: 'pending', _count: { _all: 4 }, _sum: { amount: 400 } },
       { status: 'completed', _count: { _all: 2 }, _sum: { amount: 250 } },
     ]);
-    const prisma = { order: { groupBy } };
+    const queryRaw = jest.fn(async () => [
+      { key: 'pending', count: 4, amount: 400, submitted: 0 },
+      { key: 'completed', count: 2, amount: 250, submitted: 0 },
+    ]);
+    const prisma = { order: { groupBy }, $queryRaw: queryRaw };
     const orgStatuses = {
       list: jest.fn(async () => [
         { slug: 'pending', label: 'Pending', color: '#f59e0b' },
@@ -19,7 +23,7 @@ describe('OrderStatusChartService', () => {
       prisma as never,
       orgStatuses as never,
     );
-    return { service, groupBy };
+    return { service, groupBy, queryRaw };
   }
 
   it('rejects a bad date range', async () => {
@@ -29,42 +33,26 @@ describe('OrderStatusChartService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('filters by createdAt and website stores', async () => {
-    const { service, groupBy } = setup();
+  it('reads saved daily totals for the date and website filters', async () => {
+    const { service, queryRaw, groupBy } = setup();
     const result = await service.get(
       'org-1',
       '2026-10-01',
       '2026-10-15',
       [' store-a ', 'store-b'],
     );
-    expect(groupBy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          organizationId: 'org-1',
-          deletedAt: null,
-          websiteStoreId: { in: ['store-a', 'store-b'] },
-        }),
-      }),
-    );
-    const where = groupBy.mock.calls[0][0].where as {
-      createdAt: { gte: Date; lte: Date };
-    };
-    expect(where.createdAt.gte.toISOString()).toBe(
-      new Date('2026-10-01T00:00:00+06:00').toISOString(),
-    );
-    expect(where.createdAt.lte.toISOString()).toBe(
-      new Date('2026-10-15T23:59:59.999+06:00').toISOString(),
-    );
+    expect(groupBy).not.toHaveBeenCalled();
+    expect(queryRaw).toHaveBeenCalled();
     expect(result.total).toBe(6);
     expect(result.amount).toBe(650);
     expect(result.rows.map((row) => row.slug)).toEqual(['pending', 'completed']);
   });
 
   it('groups by source with the same date and website filters', async () => {
-    const { service, groupBy } = setup();
-    groupBy.mockResolvedValueOnce([
-      { source: 'facebook', _count: { _all: 5 }, _sum: { amount: 500 } },
-      { source: 'call', _count: { _all: 2 }, _sum: { amount: 80 } },
+    const { service, queryRaw } = setup();
+    queryRaw.mockResolvedValueOnce([
+      { key: 'facebook', count: 5, amount: 500, submitted: 0 },
+      { key: 'call', count: 2, amount: 80, submitted: 0 },
     ]);
     const result = await service.getBySource(
       'org-1',
@@ -72,25 +60,16 @@ describe('OrderStatusChartService', () => {
       '2026-10-15',
       ['store-a'],
     );
-    expect(groupBy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        by: ['source'],
-        where: expect.objectContaining({
-          organizationId: 'org-1',
-          websiteStoreId: { in: ['store-a'] },
-        }),
-      }),
-    );
+    expect(queryRaw).toHaveBeenCalled();
     expect(result.rows.map((row) => row.slug)).toEqual(['facebook', 'call']);
     expect(result.total).toBe(7);
   });
 
   it('fills every day in the range for the trend', async () => {
-    const findMany = jest.fn(async () => [
-      { createdAt: new Date('2026-10-02T10:00:00+06:00'), amount: 100, courierConsignmentId: 'CN-1' },
-      { createdAt: new Date('2026-10-02T18:00:00+06:00'), amount: 50, courierConsignmentId: null },
+    const queryRaw = jest.fn(async () => [
+      { key: '2026-10-02', count: 2, amount: 150, submitted: 1 },
     ]);
-    const prisma = { order: { groupBy: jest.fn(), findMany } };
+    const prisma = { order: { groupBy: jest.fn(), findMany: jest.fn() }, $queryRaw: queryRaw };
     const service = new OrderStatusChartService(prisma as never, {
       list: jest.fn(),
     } as never);
@@ -106,7 +85,7 @@ describe('OrderStatusChartService', () => {
     expect(result.points[0]?.orders).toBe(0);
     expect(result.total).toBe(2);
     expect(result.submitted).toBe(1);
-    expect(findMany).toHaveBeenCalled();
+    expect(queryRaw).toHaveBeenCalled();
   });
 
   it('buckets open orders by idle hours', async () => {

@@ -139,6 +139,10 @@ export function BrandProvider({ children, brand: brandProp }: BrandProviderProps
     if (authStatus === 'loading') {
       return;
     }
+    if (authStatus === 'error') {
+      setBootStatus('ready');
+      return;
+    }
     if (
       authStatus === 'authenticated' &&
       organization?.branding &&
@@ -203,6 +207,10 @@ export function BrandProvider({ children, brand: brandProp }: BrandProviderProps
     }
     // Wait for session probe — otherwise auth settle remounts the app (hooks crash).
     if (authStatus === 'loading') {
+      return;
+    }
+    if (authStatus === 'error') {
+      setBootStatus('ready');
       return;
     }
     if (authStatus === 'authenticated') {

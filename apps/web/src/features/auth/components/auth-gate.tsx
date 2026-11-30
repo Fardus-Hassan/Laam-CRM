@@ -8,7 +8,7 @@ import { SessionBootScreen } from '@/features/auth/components/session-boot-scree
 import { useAuthContext } from '@/features/auth/providers/auth-provider';
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
-  const { status } = useAuthContext();
+  const { status, refreshSession } = useAuthContext();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -28,6 +28,15 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   if (env.useApi && status === 'loading') {
     return <SessionBootScreen />;
+  }
+
+  if (env.useApi && status === 'error') {
+    return (
+      <SessionBootScreen
+        message="Couldn’t reach the server. Your login is still saved."
+        onRetry={() => void refreshSession()}
+      />
+    );
   }
 
   if (env.useApi && status === 'unauthenticated') {
