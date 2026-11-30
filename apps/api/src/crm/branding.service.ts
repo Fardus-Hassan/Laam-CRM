@@ -1,5 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { extname } from 'node:path';
 
 import {
   BadRequestException,
@@ -17,6 +16,7 @@ import { normalizeBrandColorInput } from '@laam/types';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from './notifications.service';
+import { ObjectStorageService } from './object-storage.service';
 
 export const DEFAULT_BRAND_COLORS: BrandColors = {
   primary: '#127A3B',
@@ -99,6 +99,7 @@ export class BrandingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly storage: ObjectStorageService,
   ) {}
 
   resolvePublicBrand(input: {
@@ -307,15 +308,16 @@ export class BrandingService {
       variant === 'favicon'
         ? ['.png', '.jpg', '.jpeg', '.webp', '.svg', '.gif', '.ico']
         : ['.png', '.jpg', '.jpeg', '.webp', '.svg', '.gif'];
-    const safeExt = allowed.includes(ext) ? ext : variant === 'favicon' ? '.png' : '.png';
-    const dir = join(process.cwd(), 'uploads', organizationId);
-    await mkdir(dir, { recursive: true });
-    const filename = `${variant}${safeExt}`;
-    await writeFile(join(dir, filename), file.buffer);
+    if (!allowed.includes(ext)) {
+      throw new BadRequestException('Only png, jpg, webp, gif, svg or ico images are allowed');
+    }
 
-    const url = `/api/uploads/${organizationId}/${filename}?v=${Date.now()}`;
+    const stored = await this.storage.uploadBrandingLogo(organizationId, variant, {
+      ...file,
+      originalname: `${variant}${ext}`,
+    });
     return this.updateBranding(organizationId, {
-      logos: { [variant]: url },
+      logos: { [variant]: stored.url },
     });
   }
 
