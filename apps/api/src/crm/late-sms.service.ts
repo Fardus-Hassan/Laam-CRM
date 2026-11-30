@@ -6,6 +6,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 
+import { databaseIsWritable } from '../prisma/database-role';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ATTENDANCE_TIMEZONE,
@@ -87,6 +88,7 @@ export class LateSmsService implements OnModuleInit, OnModuleDestroy {
 
   async tick(now = new Date()): Promise<void> {
     if (this.running) return;
+    if (!(await databaseIsWritable(this.prisma))) return;
     this.running = true;
     try {
       const configs = await this.prisma.payrollOrgSettings.findMany({

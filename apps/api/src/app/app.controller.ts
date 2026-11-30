@@ -13,7 +13,7 @@ export class AppController {
   @Get('health')
   @ApiOperation({ summary: 'API health check' })
   @ApiOkResponse({ type: HealthResponseDto })
-  getHealth(): HealthResponseDto {
+  getHealth(): Promise<HealthResponseDto> {
     return this.appService.getHealth();
   }
 }

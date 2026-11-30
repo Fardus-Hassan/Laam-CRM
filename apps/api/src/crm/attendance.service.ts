@@ -47,6 +47,7 @@ import type {
 } from '@laam/types';
 import { salaryPaymentMethodSchema } from '@laam/types';
 
+import { databaseIsWritable } from '../prisma/database-role';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ATTENDANCE_TIMEZONE,
@@ -1369,6 +1370,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
 
   /** Periodic: anyone whose last working day has passed loses CRM access. */
   async sweepExpiredEmploymentAccess(now = new Date()): Promise<number> {
+    if (!(await databaseIsWritable(this.prisma))) return 0;
     const today = formatDateInTimeZone(now, ATTENDANCE_TIMEZONE);
     const rows = await this.prisma.attendanceEmployee.findMany({
       where: {
@@ -4142,6 +4144,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
 
   /** Notify HR when confirmed attendance issues exist today (deduped 12h). */
   async scanAndNotifyLateAbsent(): Promise<void> {
+    if (!(await databaseIsWritable(this.prisma))) return;
     try {
       const orgs = await this.prisma.attendanceEmployee.groupBy({
         by: ['organizationId'],

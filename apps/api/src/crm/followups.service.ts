@@ -21,6 +21,7 @@ import type { Followup, Prisma } from '@prisma/client';
 
 import type { ActorLabel } from '../common/actor.util';
 import { assignedToUserWhere } from '../common/order-access-acl';
+import { databaseIsWritable } from '../prisma/database-role';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from './notifications.service';
 
@@ -68,6 +69,7 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
 
   /** Notify org roles with overdue_followup permission (deduped per 12h). */
   async scanAndNotifyOverdue(): Promise<void> {
+    if (!(await databaseIsWritable(this.prisma))) return;
     try {
       const start = new Date();
       start.setHours(0, 0, 0, 0);

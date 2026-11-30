@@ -1,5 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 
+import { databaseIsWritable } from '../prisma/database-role';
+import { PrismaService } from '../prisma/prisma.service';
 import { GoogleAdsService } from './google-ads.service';
 
 const TICK_MS = 15 * 60 * 1000;
@@ -11,7 +13,10 @@ export class GoogleAdsSyncService implements OnModuleInit, OnModuleDestroy {
   private timer: ReturnType<typeof setInterval> | null = null;
   private running = false;
 
-  constructor(private readonly google: GoogleAdsService) {}
+  constructor(
+    private readonly google: GoogleAdsService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   onModuleInit() {
     if (process.env['NODE_ENV'] === 'test') return;
@@ -32,6 +37,7 @@ export class GoogleAdsSyncService implements OnModuleInit, OnModuleDestroy {
 
   private async tick() {
     if (this.running) return;
+    if (!(await databaseIsWritable(this.prisma))) return;
     this.running = true;
     try {
       await this.google.syncEnabledOrganizations();

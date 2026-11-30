@@ -3,6 +3,7 @@ import type { StaffPresence, UserRole } from '@laam/types';
 import { ROLE_LABELS } from '@laam/types';
 import { Observable, Subject, filter, interval, map, merge } from 'rxjs';
 
+import { databaseIsWritable } from '../prisma/database-role';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** A hidden tab can only ping about once a minute. Stay away until this lapses. */
@@ -177,7 +178,12 @@ export class StaffPresenceService {
     const previous = this.persistedAt.get(userId) ?? 0;
     if (!force && now - previous < PERSIST_MS) return;
     this.persistedAt.set(userId, now);
-    void this.prisma.user
+    void this.persistLastSeen(userId);
+  }
+
+  private async persistLastSeen(userId: string) {
+    if (!(await databaseIsWritable(this.prisma))) return;
+    await this.prisma.user
       .update({ where: { id: userId }, data: { lastSeenAt: new Date() } })
       .catch(() => undefined);
   }

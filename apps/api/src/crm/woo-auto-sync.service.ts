@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 
+import { databaseIsWritable } from '../prisma/database-role';
 import { PrismaService } from '../prisma/prisma.service';
 import { IncompleteOrdersService } from './incomplete-orders.service';
 import { WebsiteIntegrationsService, type WooSyncTarget } from './website-integrations.service';
@@ -58,6 +59,7 @@ export class WooAutoSyncService implements OnModuleInit, OnModuleDestroy {
 
   private async tick() {
     if (this.running) return;
+    if (!(await databaseIsWritable(this.prisma))) return;
     this.running = true;
     try {
       const intervalMs = wooAutoSyncConfig().intervalMinutes * 60_000;

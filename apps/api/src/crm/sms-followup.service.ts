@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import type { SmsFollowupSettings, UpsertSmsFollowupPayload } from '@laam/types';
 
+import { databaseIsWritable } from '../prisma/database-role';
 import { PrismaService } from '../prisma/prisma.service';
 import { SmsService } from './sms.service';
 import {
@@ -135,6 +136,7 @@ export class SmsFollowupService implements OnModuleInit, OnModuleDestroy {
 
   async tick(now = new Date()): Promise<void> {
     if (this.running) return;
+    if (!(await databaseIsWritable(this.prisma))) return;
     this.running = true;
     try {
       const configs = await this.prisma.smsFollowupConfig.findMany({

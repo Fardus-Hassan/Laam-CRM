@@ -12,6 +12,7 @@ import { notificationTypesForPermissions } from '@laam/types';
 import { Observable, Subject, filter, map, merge, interval } from 'rxjs';
 
 import { PermissionResolverService } from '../common/permission-resolver.service';
+import { databaseIsWritable } from '../prisma/database-role';
 import { PrismaService } from '../prisma/prisma.service';
 
 const TYPE_PERMISSION: Record<NotificationType, Permission> = {
@@ -104,6 +105,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async purgeOlderThanRetention() {
+    if (!(await databaseIsWritable(this.prisma))) return;
     const cutoff = new Date(Date.now() - RETENTION_DAYS * 24 * 60 * 60 * 1000);
     const result = await this.prisma.notification.deleteMany({
       where: { createdAt: { lt: cutoff } },

@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 
 import type { ActorLabel } from '../common/actor.util';
+import { databaseIsWritable } from '../prisma/database-role';
 import { PrismaService } from '../prisma/prisma.service';
 import { OrgOrderStatusesService } from './org-order-statuses.service';
 import { OrdersService } from './orders.service';
@@ -59,6 +60,9 @@ export class OrderHoldWorkflowService implements OnModuleInit, OnModuleDestroy {
     reverted: number;
   }> {
     if (this.running) {
+      return { promoted: 0, reverted: 0 };
+    }
+    if (!(await databaseIsWritable(this.prisma))) {
       return { promoted: 0, reverted: 0 };
     }
     this.running = true;

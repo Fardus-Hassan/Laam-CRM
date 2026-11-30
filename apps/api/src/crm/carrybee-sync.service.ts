@@ -7,6 +7,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 
+import { databaseIsWritable } from '../prisma/database-role';
 import { PrismaService } from '../prisma/prisma.service';
 import { CarrybeeCourierService } from './carrybee-courier.service';
 import { CourierIntegrationsService } from './courier-integrations.service';
@@ -63,6 +64,7 @@ export class CarrybeeSyncService implements OnModuleInit, OnModuleDestroy {
 
   private async tick() {
     if (this.running) return;
+    if (!(await databaseIsWritable(this.prisma))) return;
     this.running = true;
     try {
       const orgs = await this.integrations.listEnabledCarrybeeOrgs();
