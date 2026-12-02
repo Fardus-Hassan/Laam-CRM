@@ -312,7 +312,7 @@ export const listAttendanceEmployeesQuerySchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
     .optional(),
   page: z.coerce.number().int().min(1).optional(),
-  pageSize: z.coerce.number().int().min(1).max(100_000).optional(),
+  pageSize: z.coerce.number().int().min(1).max(2_000).optional(),
   sortBy: z
     .enum([
       'employeeId',
