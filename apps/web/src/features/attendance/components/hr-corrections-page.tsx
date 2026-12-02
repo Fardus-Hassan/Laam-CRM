@@ -14,6 +14,7 @@ import {
 import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import { ExportMenu } from '@/components/export-menu';
 import { FormField } from '@/components/form/form-field';
+import { FormSelect } from '@/components/form/form-select';
 import { PageShell } from '@/components/layout/page-shell';
 import { Button } from '@/components/ui/button';
 import {
@@ -74,6 +75,9 @@ export function HrCorrectionsPage() {
   const defaults = React.useMemo(() => recentDateRange(14), []);
   const [from, setFrom] = React.useState(defaults.from);
   const [to, setTo] = React.useState(defaults.to);
+  const [status, setStatus] = React.useState<
+    '' | 'pending' | 'approved' | 'rejected' | 'cancelled'
+  >('');
   const [requests, setRequests] = React.useState<AttendanceCorrectionRequest[]>(
     [],
   );
@@ -106,6 +110,7 @@ export function HrCorrectionsPage() {
         const result = await attendanceApi.listCorrectionRequestsPaged({
           from,
           to,
+          ...(status ? { status } : {}),
           page: nextPage,
           pageSize: CORRECTIONS_PAGE_SIZE,
         });
@@ -129,7 +134,7 @@ export function HrCorrectionsPage() {
         setLoadingMore(false);
       }
     },
-    [from, to],
+    [from, to, status],
   );
 
   React.useEffect(() => {
@@ -176,6 +181,7 @@ export function HrCorrectionsPage() {
       const result = await attendanceApi.listAllCorrectionRequests({
         from,
         to,
+        ...(status ? { status } : {}),
       });
       if (!result.items.length) {
         toast.error('Nothing to export for this range', { id: toastId });
@@ -230,6 +236,25 @@ export function HrCorrectionsPage() {
     >
       <div className={ORDER_PAGE_GAP}>
         <div className="flex flex-wrap items-end gap-2">
+          <FormField label="Status" className="w-[180px]">
+            <FormSelect
+              value={status}
+              onChange={(value) =>
+                setStatus(
+                  value as '' | 'pending' | 'approved' | 'rejected' | 'cancelled',
+                )
+              }
+              placeholder="All"
+              options={[
+                { value: '', label: 'All' },
+                { value: 'pending', label: 'Pending' },
+                { value: 'approved', label: 'Approved' },
+                { value: 'rejected', label: 'Rejected' },
+                { value: 'cancelled', label: 'Cancelled' },
+              ]}
+              portal
+            />
+          </FormField>
           <FormField label="Date range" className="w-auto min-w-[220px]">
             <DateRangePicker
               value={dateRange}
