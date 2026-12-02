@@ -12,6 +12,7 @@ import { CrmDataTable } from '@/components/data-table';
 import { FormField } from '@/components/form/form-field';
 import { FormInput } from '@/components/form/form-input';
 import { FormSelect } from '@/components/form/form-select';
+import { BulkStopError, useBulkProgress } from '@/components/bulk-progress/bulk-progress-provider';
 import { PageShell } from '@/components/layout/page-shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -33,6 +34,7 @@ import {
 } from '@/features/orders/components/shared/order-print';
 import { OrderStatusDialog } from '@/features/orders/components/shared/order-status-dialog';
 import { useOrderMutations } from '@/features/orders/hooks/use-order-mutations';
+import { takeBulkPrintIds } from '@/features/orders/lib/bulk-print-selection';
 import { cn } from '@/lib/utils';
 
 type PreviewRow = {
@@ -66,6 +68,21 @@ const BULK_PRINT_STEPS = [
   { id: 'print', label: 'Print' },
 ];
 
+function printProgressTitle(type: OrderPrintType) {
+  switch (type) {
+    case 'barcode':
+      return 'Preparing barcode stickers';
+    case 'invoice':
+      return 'Preparing invoices';
+    case 'packing':
+      return 'Preparing packing slips';
+    case 'label':
+      return 'Preparing shipping labels';
+    default:
+      return 'Preparing print';
+  }
+}
+
 const TEMPLATE_OPTIONS: { value: OrderPrintType; label: string }[] = [
   { value: 'invoice', label: 'Invoice' },
   { value: 'packing', label: 'Packing slip' },
@@ -77,12 +94,12 @@ export function BulkPrintPage() {
   const searchParams = useSearchParams();
   const brand = useBrand();
   const { bulkAction, isLoading: statusUpdating } = useOrderMutations();
+  const { run } = useBulkProgress();
   const initialType = parseOrderPrintType(searchParams.get('type'));
-  const initialIds = searchParams.get('ids') ?? '';
   const shouldAutoPrint = searchParams.get('autoprint') === '1';
 
-  const [step, setStep] = React.useState(initialIds ? 2 : 1);
-  const [orderIdsInput, setOrderIdsInput] = React.useState(initialIds);
+  const [step, setStep] = React.useState(1);
+  const [orderIdsInput, setOrderIdsInput] = React.useState('');
   const [template, setTemplate] = React.useState<OrderPrintType>(initialType);
   const [orders, setOrders] = React.useState<OrderDetail[]>([]);
   const [missing, setMissing] = React.useState<string[]>([]);
@@ -155,15 +172,37 @@ export function BulkPrintPage() {
         toast.error('Enter at least one order ID or number');
         return [];
       }
+      const printType = opts?.printType ?? template;
       setLoading(true);
+      const found: OrderDetail[] = [];
+      const notFound: string[] = [];
       try {
-        const found: OrderDetail[] = [];
-        const notFound: string[] = [];
-        for (const id of ids) {
-          const order = await ordersApi.getOrder(id);
-          if (order) found.push(order);
-          else notFound.push(id);
+        async function loadOne(id: string) {
+          let order: OrderDetail | null;
+          try {
+            order = await ordersApi.getOrder(id);
+          } catch (error) {
+            throw new BulkStopError(error instanceof Error ? error.message : 'Stopped');
+          }
+          if (!order) {
+            notFound.push(id);
+            throw new Error(`${id} was not found`);
+          }
+          found.push(order);
         }
+
+        let stopped = false;
+        if (ids.length > 1) {
+          const progress = await run({
+            title: printProgressTitle(printType),
+            items: ids,
+            work: loadOne,
+          });
+          stopped = progress.successCount + progress.failedCount < ids.length;
+        } else {
+          await loadOne(ids[0]!);
+        }
+
         setOrders(found);
         setMissing(notFound);
         if (found.length === 0) {
@@ -171,12 +210,9 @@ export function BulkPrintPage() {
           setStep(1);
           return [];
         }
-        if (notFound.length > 0) {
-          toast.warning(`${notFound.length} ID(s) not found — continuing with ${found.length}`);
-        }
         setStep(2);
-        if (opts?.autoPrint) {
-          openPrint(found, opts.printType ?? template);
+        if (opts?.autoPrint && notFound.length === 0 && !stopped) {
+          openPrint(found, printType);
         }
         return found;
       } catch (error) {
@@ -186,17 +222,23 @@ export function BulkPrintPage() {
         setLoading(false);
       }
     },
-    [openPrint, template],
+    [openPrint, run, template],
   );
 
   React.useEffect(() => {
-    if (!initialIds || autoStartedRef.current) return;
+    if (autoStartedRef.current) return;
+    const stored = takeBulkPrintIds();
+    const fromUrl = searchParams.get('ids') ?? '';
+    const idsRaw = stored.length > 0 ? stored.join(',') : fromUrl;
+    if (!idsRaw) return;
     autoStartedRef.current = true;
-    void loadOrders(initialIds, {
+    setOrderIdsInput(idsRaw);
+    setStep(2);
+    void loadOrders(idsRaw, {
       autoPrint: shouldAutoPrint,
       printType: initialType,
     });
-  }, [initialIds, initialType, loadOrders, shouldAutoPrint]);
+  }, [initialType, loadOrders, searchParams, shouldAutoPrint]);
 
   async function loadPreview() {
     await loadOrders(orderIdsInput);

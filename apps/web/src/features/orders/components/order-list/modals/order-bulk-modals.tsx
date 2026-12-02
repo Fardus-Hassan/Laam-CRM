@@ -4,6 +4,7 @@ import * as React from 'react';
 import type { BulkActionId, OrgTeam, OrderListRow, TenantUser } from '@laam/types';
 import { toast } from 'sonner';
 
+import { assertBulkItem, useBulkProgress } from '@/components/bulk-progress/bulk-progress-provider';
 import { FormField } from '@/components/form/form-field';
 import { FormInput } from '@/components/form/form-input';
 import { FormSearchSelect } from '@/components/form/form-search-select';
@@ -44,6 +45,7 @@ type OrderBulkModalsProps = {
 
 export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }: OrderBulkModalsProps) {
   const { bulkAction, bulkSetFollowUp, isLoading } = useOrderMutations();
+  const { run } = useBulkProgress();
   const reportBrand = useReportBrand('Order export');
   const [smsTemplates, setSmsTemplates] = React.useState<
     Array<{ id: string; label: string; message: string }>
@@ -217,16 +219,24 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
     }
     setSmsSending(true);
     try {
-      const result = await orderSmsApi.bulk({
-        orderIds: state.orderIds,
-        message: smsMessage.trim(),
-      });
-      if (result.failedCount > 0) {
-        toast.warning(
-          `SMS: ${result.successCount} sent, ${result.failedCount} failed. Check Settings → SMS if all failed.`,
-        );
+      const message = smsMessage.trim();
+      const ids = state.orderIds;
+      if (ids.length > 1) {
+        onClose();
+        await run({
+          title: 'Sending SMS',
+          items: ids,
+          work: (id) => assertBulkItem(orderSmsApi.bulk({ orderIds: [id], message })),
+        });
       } else {
-        toast.success(result.message || `SMS sent to ${result.successCount} order(s)`);
+        const result = await orderSmsApi.bulk({ orderIds: ids, message });
+        if (result.failedCount > 0) {
+          toast.warning(
+            `SMS: ${result.successCount} sent, ${result.failedCount} failed. Check Settings → SMS if all failed.`,
+          );
+        } else {
+          toast.success(result.message || `SMS sent to ${result.successCount} order(s)`);
+        }
       }
       onSuccess?.();
       onClose();
@@ -246,6 +256,7 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
       toast.error('Select a status');
       return;
     }
+    if (state.orderIds.length > 1) onClose();
     await bulkAction({
       action: 'status_change',
       orderIds: state.orderIds,
@@ -271,6 +282,7 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
       return;
     }
     try {
+      if (state.orderIds.length > 1) onClose();
       await bulkAction({
         action: 'courier_submit',
         orderIds: state.orderIds,
@@ -299,6 +311,7 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
         toast.error('Selected team(s) have no active members');
         return;
       }
+      if (state.orderIds.length > 1) onClose();
       await bulkAction({
         action: 'transfer_employee',
         orderIds: state.orderIds,
@@ -319,6 +332,7 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
       toast.error('Select at least one member');
       return;
     }
+    if (state.orderIds.length > 1) onClose();
     await bulkAction({
       action: 'transfer_employee',
       orderIds: state.orderIds,
@@ -337,9 +351,10 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
       toast.error('Select a follow-up date');
       return;
     }
+    if (state.orderIds.length > 1) onClose();
     await bulkSetFollowUp(state.orderIds, followUpDate);
     onSuccess?.();
-    onClose();
+    if (state.orderIds.length <= 1) onClose();
   }
 
   function handleExport(format: TableExportFormat) {

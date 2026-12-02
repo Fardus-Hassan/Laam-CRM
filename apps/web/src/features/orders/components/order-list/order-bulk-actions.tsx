@@ -23,6 +23,7 @@ import {
   OrderBulkModals,
 } from '@/features/orders/components/order-list/modals/order-bulk-modals';
 import { useOrderMutations } from '@/features/orders/hooks/use-order-mutations';
+import { stashBulkPrintIds } from '@/features/orders/lib/bulk-print-selection';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { rbacApi } from '@/features/rbac/api/rbac-api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -108,9 +109,8 @@ export function OrderBulkActions({
 
     const printType = PRINT_TYPE_BY_ACTION[actionId];
     if (printType) {
-      const ids = selectedOrderIds.join(',');
+      stashBulkPrintIds(selectedOrderIds);
       const params = new URLSearchParams({
-        ids,
         type: printType,
         autoprint: '1',
       });
