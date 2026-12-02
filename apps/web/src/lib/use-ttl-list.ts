@@ -92,6 +92,18 @@ export function useTtlList<TQuery, TData>(options: {
   return { data, isLoading, error, refresh };
 }
 
+/** Keep the numbers already on screen until the fresh totals arrive. */
+function holdSummary<TData>(rows: TData, previous: TData | null): TData {
+  if (!previous || typeof previous !== 'object' || typeof rows !== 'object' || !rows) {
+    return rows;
+  }
+  const prev = previous as { total?: unknown; summary?: unknown };
+  const next = { ...(rows as object) } as { total?: unknown; summary?: unknown };
+  if ('total' in prev) next.total = prev.total;
+  if ('summary' in prev) next.summary = prev.summary;
+  return next as TData;
+}
+
 /**
  * Show the page of rows as soon as they arrive. Totals and badges load
  * in a second request and must not keep the table blank.
@@ -99,6 +111,8 @@ export function useTtlList<TQuery, TData>(options: {
 export function useSplitList<TQuery, TData>(options: {
   query: TQuery;
   version?: number;
+  /** Background refresh. Keeps the current rows on screen; no loading flash. */
+  liveVersion?: number;
   cache: TtlCache<TData>;
   fetchRows: (query: TQuery) => Promise<TData>;
   fetchSummary: (query: TQuery) => Promise<TData>;
@@ -108,6 +122,7 @@ export function useSplitList<TQuery, TData>(options: {
   const {
     query,
     version = 0,
+    liveVersion = 0,
     cache,
     fetchRows,
     fetchSummary,
@@ -118,6 +133,7 @@ export function useSplitList<TQuery, TData>(options: {
   const [isLoading, setIsLoading] = React.useState(true);
   const [summaryLoading, setSummaryLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
+  const dataRef = React.useRef<TData | null>(null);
 
   const queryKey = JSON.stringify(query);
   const queryRef = React.useRef(query);
@@ -131,11 +147,17 @@ export function useSplitList<TQuery, TData>(options: {
 
   const requestRef = React.useRef(0);
 
+  function publish(next: TData) {
+    dataRef.current = next;
+    setData(next);
+  }
+
   const load = React.useCallback(
-    async (key: string, force: boolean) => {
+    async (key: string, force: boolean, quiet = false) => {
       if (!force) {
         const cached = cache.get(key);
         if (cached) {
+          dataRef.current = cached;
           setData(cached);
           setIsLoading(false);
           setSummaryLoading(false);
@@ -145,18 +167,21 @@ export function useSplitList<TQuery, TData>(options: {
       }
 
       const request = ++requestRef.current;
-      setIsLoading(true);
-      setSummaryLoading(true);
-      setError(null);
+      const keepVisible = quiet && dataRef.current != null;
+      if (!keepVisible) {
+        setIsLoading(true);
+        setSummaryLoading(true);
+        setError(null);
+      }
       const current = queryRef.current;
       let rows: TData;
       try {
         rows = await fetchRowsRef.current(current);
         if (requestRef.current !== request) return;
-        setData(rows);
+        publish(keepVisible ? holdSummary(rows, dataRef.current) : rows);
       } catch {
         if (requestRef.current !== request) return;
-        setError(errorMessage);
+        if (!keepVisible) setError(errorMessage);
         setIsLoading(false);
         setSummaryLoading(false);
         return;
@@ -169,7 +194,7 @@ export function useSplitList<TQuery, TData>(options: {
         if (requestRef.current !== request) return;
         const merged = mergeRef.current(rows, summary);
         cache.set(key, merged);
-        setData(merged);
+        publish(merged);
       } catch {
         if (requestRef.current !== request) return;
       } finally {
@@ -185,6 +210,7 @@ export function useSplitList<TQuery, TData>(options: {
       const cached = cache.get(queryKey);
       if (cached) {
         if (!cancelled) {
+          dataRef.current = cached;
           setData(cached);
           setIsLoading(false);
           setSummaryLoading(false);
@@ -204,6 +230,13 @@ export function useSplitList<TQuery, TData>(options: {
     void load(queryKey, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version, load]);
+
+  React.useEffect(() => {
+    if (liveVersion === 0) return;
+    void load(queryKey, true, true);
+    // Live events refresh in place. queryKey is read from this render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveVersion, load]);
 
   const refresh = React.useCallback(async () => {
     await load(queryKey, true);
