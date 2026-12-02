@@ -1,0 +1,12 @@
+[Unit]
+Description=Renew Laam origin TLS certificate for nginx
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/laam-cert-renew.sh
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=Twice-daily Laam origin certificate renew
+
+[Timer]
+OnCalendar=*-*-* 03:17:00
+OnCalendar=*-*-* 15:17:00
+Persistent=true
+RandomizedDelaySec=600
+
+[Install]
+WantedBy=timers.target
