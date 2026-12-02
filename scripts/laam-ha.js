@@ -262,7 +262,7 @@ function prepareEmptyDir(dir) {
 
 function hasRoomForSecondCopy(env) {
   const parent = env.LAAM_DATA.replace(/\/[^/]+$/, "") || "/";
-  const freeLine = run(["df", "-PB1", "--output=avail", parent]).split("\n").pop();
+  const freeLine = run(["df", "-B1", "--output=avail", parent]).split("\n").pop();
   const free = Number(freeLine);
   let used = 0;
   if (fs.existsSync(env.LAAM_DATA)) {
