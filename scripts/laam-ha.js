@@ -5,7 +5,7 @@
  * Standby Laam database: old server port 5433 (Rose stays on port 5432)
  */
 const fs = require("fs");
-const { execFileSync } = require("child_process");
+const { execFileSync, spawn } = require("child_process");
 
 process.env.PATH = "/usr/local/bin:/usr/bin:/bin:" + (process.env.PATH || "");
 
@@ -245,41 +245,154 @@ function assertSafeDataDir(env) {
   }
 }
 
-function baseBackup(env, createSlot) {
+function postgresIds() {
+  return {
+    uid: Number(run(["id", "-u", "postgres"])),
+    gid: Number(run(["id", "-g", "postgres"])),
+  };
+}
+
+function prepareEmptyDir(dir) {
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  const ids = postgresIds();
+  fs.chownSync(dir, ids.uid, ids.gid);
+  fs.chmodSync(dir, 0o700);
+}
+
+function hasRoomForSecondCopy(env) {
+  const parent = env.LAAM_DATA.replace(/\/[^/]+$/, "") || "/";
+  const freeLine = run(["df", "-PB1", "--output=avail", parent]).split("\n").pop();
+  const free = Number(freeLine);
+  let used = 0;
+  if (fs.existsSync(env.LAAM_DATA)) {
+    used = Number(run(["du", "-sb", env.LAAM_DATA]).split(/\s+/)[0]);
+  }
+  return Number.isFinite(free) && Number.isFinite(used) && free > used + 2 * 1024 * 1024 * 1024;
+}
+
+function copyDatabase(env, dir, createSlot) {
   const args = [
     "sudo", "-u", "postgres", env.PGBIN + "/pg_basebackup",
     "-h", env.PEER_IP, "-p", env.PEER_PORT, "-U", "replicator",
-    "-D", env.LAAM_DATA, "-Fp", "-Xs", "-R",
+    "-D", dir, "-Fp", "-Xs", "-R",
   ];
   if (createSlot) args.push("-C", "-S", env.SLOT);
   else args.push("-S", env.SLOT);
-  run(args, 30 * 60 * 1000);
+  const child = spawn(args[0], args.slice(1), {
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stderr = "";
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk.toString();
+  });
+  let finished = false;
+  let code = 1;
+  child.on("exit", (exitCode) => {
+    finished = true;
+    code = exitCode === null ? 1 : exitCode;
+  });
+  const started = Date.now();
+  let peerDown = 0;
+  while (!finished) {
+    tryRun(["sleep", "5"]);
+    if (finished) break;
+    if (Date.now() - started > 30 * 60 * 1000) {
+      tryRunKill(child.pid);
+      throw new Error("copy timed out");
+    }
+    const peer = peerState(env);
+    if (peer.mode === "writable") peerDown = 0;
+    else peerDown += 1;
+    if (peerDown >= 3) {
+      log("main went down during the copy; keeping the old copy");
+      tryRunKill(child.pid);
+      throw new Error("aborted copy because the main is down");
+    }
+  }
+  if (code !== 0) throw new Error(stderr.trim().slice(-400) || "basebackup failed");
+}
+
+function tryRunKill(pid) {
+  try {
+    process.kill(-pid, "SIGTERM");
+  } catch {
+    tryRun(["kill", "-TERM", String(pid)]);
+  }
+}
+
+function ensureOldCopyRunning(env) {
+  const active = tryRun(["systemctl", "is-active", env.LAAM_SERVICE]);
+  if (active.ok && active.out.trim() === "active") return;
+  log("starting the old copy so the site can move");
+  tryRun(["systemctl", "start", env.LAAM_SERVICE], 120000);
+}
+
+function swapIncoming(env, incoming) {
+  const previous = env.LAAM_DATA + ".previous";
+  run(["systemctl", "stop", env.LAAM_SERVICE], 120000);
+  fs.rmSync(previous, { recursive: true, force: true });
+  try {
+    if (fs.existsSync(env.LAAM_DATA)) fs.renameSync(env.LAAM_DATA, previous);
+    fs.renameSync(incoming, env.LAAM_DATA);
+  } catch (error) {
+    if (!fs.existsSync(env.LAAM_DATA) && fs.existsSync(previous)) {
+      fs.renameSync(previous, env.LAAM_DATA);
+    }
+    throw error;
+  }
+  return previous;
+}
+
+function restorePrevious(env, previous) {
+  if (fs.existsSync(env.LAAM_DATA)) {
+    const failed = env.LAAM_DATA + ".failed-" + Date.now();
+    fs.renameSync(env.LAAM_DATA, failed);
+  }
+  if (fs.existsSync(previous)) fs.renameSync(previous, env.LAAM_DATA);
+}
+
+function dropPreviousCopy(env) {
+  const previous = env.LAAM_DATA + ".previous";
+  if (!fs.existsSync(previous)) return;
+  fs.rmSync(previous, { recursive: true, force: true });
+  log("removed the previous copy");
 }
 
 function rebuildFromPeer(env, startService) {
   assertSafeDataDir(env);
-  log("rebuilding " + env.LAAM_DATA + " from " + env.PEER_IP + ":" + env.PEER_PORT);
+  if (!hasRoomForSecondCopy(env)) {
+    throw new Error("not enough disk to keep the old copy while taking a new one");
+  }
+  const incoming = env.LAAM_DATA + ".incoming";
+  log("copying into " + incoming + " from " + env.PEER_IP + ":" + env.PEER_PORT + "; the old copy stays");
   tryRun(["/usr/local/bin/laam-ha-remote.sh", "quiesce"]);
-  run(["systemctl", "stop", env.LAAM_SERVICE], 120000);
-  const stamp = String(Date.now());
-  const aside = env.LAAM_DATA + ".aside-" + stamp;
-  run(["bash", "-lc", "if [ -d " + env.LAAM_DATA + " ]; then mv " + env.LAAM_DATA + " " + aside + "; fi; install -d -o postgres -g postgres -m 700 " + env.LAAM_DATA]);
+  prepareEmptyDir(incoming);
   try {
     try {
-      baseBackup(env, true);
+      copyDatabase(env, incoming, true);
     } catch (error) {
+      if (String(error.message).includes("aborted copy")) throw error;
       log("slot exists, copying into the current slot");
-      run(["bash", "-lc", "rm -rf " + env.LAAM_DATA + " && install -d -o postgres -g postgres -m 700 " + env.LAAM_DATA]);
-      baseBackup(env, false);
+      prepareEmptyDir(incoming);
+      copyDatabase(env, incoming, false);
     }
   } catch (error) {
-    run(["bash", "-lc", "rm -rf " + env.LAAM_DATA + "; if [ -d " + aside + " ]; then mv " + aside + " " + env.LAAM_DATA + "; fi"]);
+    fs.rmSync(incoming, { recursive: true, force: true });
+    if (String(error.message).includes("aborted copy")) ensureOldCopyRunning(env);
     throw error;
   }
-  run(["bash", "-lc", "rm -rf " + aside]);
-  fixStandbyConfig(env);
-  if (startService !== false) run(["systemctl", "start", env.LAAM_SERVICE], 120000);
-  log("rebuild finished");
+  const previous = swapIncoming(env, incoming);
+  try {
+    fixStandbyConfig(env);
+    if (startService !== false) run(["systemctl", "start", env.LAAM_SERVICE], 120000);
+  } catch (error) {
+    restorePrevious(env, previous);
+    if (startService !== false) tryRun(["systemctl", "start", env.LAAM_SERVICE], 120000);
+    throw error;
+  }
+  log("rebuild finished; previous copy kept until the new one catches up");
 }
 
 function fixStandbyConfig(env) {
@@ -365,6 +478,7 @@ async function main() {
 
   if (env.ROLE === "preferred" && local.mode === "writable") {
     state.failures = 0;
+    if (appHealth()) dropPreviousCopy(env);
     note(state, "preferred writer healthy; " + summary);
     saveState(state);
     return;
@@ -372,8 +486,10 @@ async function main() {
 
   if (local.mode === "recovering" && peer.mode === "writable") {
     state.failures = 0;
-    if (caughtUp(env)) state.caughtUp += 1;
-    else state.caughtUp = 0;
+    if (caughtUp(env)) {
+      state.caughtUp += 1;
+      if (state.caughtUp >= 2) dropPreviousCopy(env);
+    } else state.caughtUp = 0;
     if (env.ROLE === "preferred" && state.caughtUp >= 6 && tokenReady && !appHealth()) {
       note(state, "preferred copy is caught up; switching back");
       remote(env, "quiesce");
@@ -436,6 +552,7 @@ async function main() {
     if (!appHealth()) {
       tryRun(["/usr/local/bin/laam-ha-remote.sh", "start-app"]);
     }
+    if (appHealth()) dropPreviousCopy(env);
     note(state, "writer holding; " + summary);
   } else {
     note(state, "watching; " + summary);
