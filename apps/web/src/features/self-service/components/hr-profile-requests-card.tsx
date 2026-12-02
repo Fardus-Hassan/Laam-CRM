@@ -6,6 +6,7 @@ import { PROFILE_REQUEST_BULK_MAX } from '@laam/types';
 import { AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { BulkStopError, useBulkProgress } from '@/components/bulk-progress/bulk-progress-provider';
 import { FormField } from '@/components/form/form-field';
 import { FormTextarea } from '@/components/form/form-textarea';
 import {
@@ -66,6 +67,7 @@ export function HrProfileRequestsCard({
   className?: string;
 }) {
   const { can } = usePermissions();
+  const { run } = useBulkProgress();
   const canReview = can('attendance.manage') || can('settings.manage');
   const cardRef = React.useRef<HTMLDivElement>(null);
   const [view, setView] = React.useState<View>('all');
@@ -200,14 +202,32 @@ export function HrProfileRequestsCard({
     if (!ids.length) return;
     setBulkBusy(true);
     try {
-      const res = await selfServiceApi.bulkApprove(ids);
-      if (res.approved.length) {
-        toast.success(`Approved ${res.approved.length} request(s)`);
-      }
-      if (res.skipped.length) {
-        toast.warning(
-          `${res.skipped.length} skipped — review individually. ${res.skipped[0].reason}`,
-        );
+      if (ids.length > 1) {
+        await run({
+          title: 'Approving profile requests',
+          items: ids,
+          work: async (id) => {
+            let res: Awaited<ReturnType<typeof selfServiceApi.bulkApprove>>;
+            try {
+              res = await selfServiceApi.bulkApprove([id]);
+            } catch (error) {
+              throw new BulkStopError(error instanceof Error ? error.message : 'Stopped');
+            }
+            if (res.approved.length < 1) {
+              throw new Error(res.skipped[0]?.reason || 'Skipped');
+            }
+          },
+        });
+      } else {
+        const res = await selfServiceApi.bulkApprove(ids);
+        if (res.approved.length) {
+          toast.success(`Approved ${res.approved.length} request(s)`);
+        }
+        if (res.skipped.length) {
+          toast.warning(
+            `${res.skipped.length} skipped — review individually. ${res.skipped[0].reason}`,
+          );
+        }
       }
       setSelected(new Set());
       await afterReview();

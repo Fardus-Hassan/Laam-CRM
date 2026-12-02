@@ -3,11 +3,13 @@
 import * as React from 'react';
 import { toast } from 'sonner';
 
+import { assertBulkItem, useBulkProgress } from '@/components/bulk-progress/bulk-progress-provider';
 import { inventoryApi } from '@/features/inventory/api/inventory-api';
 import { invalidateProductQueryCaches } from '@/features/inventory/data/product-query-cache';
 
 export function useProductMutations() {
   const [isLoading, setIsLoading] = React.useState(false);
+  const { run } = useBulkProgress();
 
   async function createProduct(payload: Parameters<typeof inventoryApi.createProduct>[0]) {
     setIsLoading(true);
@@ -115,9 +117,24 @@ export function useProductMutations() {
   }
 
   async function bulkAction(payload: Parameters<typeof inventoryApi.bulkProductAction>[0]) {
+    const ids = [...new Set(payload.productIds.filter(Boolean))];
     setIsLoading(true);
     try {
-      const result = await inventoryApi.bulkProductAction(payload);
+      if (ids.length > 1) {
+        const progress = await run({
+          title: 'Updating products',
+          items: ids,
+          work: (id) =>
+            assertBulkItem(inventoryApi.bulkProductAction({ ...payload, productIds: [id] })),
+        });
+        invalidateProductQueryCaches();
+        return {
+          successCount: progress.successCount,
+          failedCount: progress.failedCount,
+          message: progress.summary,
+        };
+      }
+      const result = await inventoryApi.bulkProductAction({ ...payload, productIds: ids });
       toast.success(result.message ?? 'Bulk action completed');
       invalidateProductQueryCaches();
       return result;

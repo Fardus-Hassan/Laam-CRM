@@ -1,5 +1,6 @@
 'use client';
 
+import { BulkProgressProvider } from '@/components/bulk-progress/bulk-progress-provider';
 import { AppSidebar } from '@/components/layout/app-sidebar';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { GlobalAlertHost } from '@/features/alerts/components/global-alert-host';
@@ -7,6 +8,7 @@ import { QuickActionBar } from '@/features/quick-bar/components/quick-action-bar
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   return (
+    <BulkProgressProvider>
     <SidebarProvider>
       <AppSidebar />
       <SidebarInset className="min-w-0 max-md:overflow-visible md:max-h-svh md:overflow-hidden">
@@ -25,5 +27,6 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         <GlobalAlertHost />
       </SidebarInset>
     </SidebarProvider>
+    </BulkProgressProvider>
   );
 }

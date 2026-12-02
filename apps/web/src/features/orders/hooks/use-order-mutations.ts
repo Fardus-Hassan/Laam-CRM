@@ -11,9 +11,32 @@ import type {
 } from '@laam/types';
 import { toast } from 'sonner';
 
+import {
+  assertBulkItem,
+  useBulkProgress,
+} from '@/components/bulk-progress/bulk-progress-provider';
 import { ordersApi } from '@/features/orders/api/orders-api';
 import { invalidateOrderQueryCaches } from '@/features/orders/data/order-query-cache';
 import { requestOrderNavCountsRefresh } from '@/features/orders/data/order-status-counts-store';
+
+function orderBulkTitle(action: string) {
+  switch (action) {
+    case 'status_change':
+      return 'Changing status';
+    case 'transfer_employee':
+      return 'Transferring orders';
+    case 'courier_submit':
+      return 'Booking courier';
+    case 'courier_cancel':
+      return 'Cancelling courier';
+    case 'courier_unlink':
+      return 'Unlinking courier';
+    case 'update_courier_status':
+      return 'Updating courier status';
+    default:
+      return 'Updating orders';
+  }
+}
 
 function afterOrderMutation() {
   invalidateOrderQueryCaches();
@@ -22,6 +45,7 @@ function afterOrderMutation() {
 
 export function useOrderMutations() {
   const [isLoading, setIsLoading] = React.useState(false);
+  const { run } = useBulkProgress();
 
   const createOrder = React.useCallback(async (payload: CreateOrderPayload) => {
     setIsLoading(true);
@@ -61,9 +85,23 @@ export function useOrderMutations() {
   );
 
   const bulkAction = React.useCallback(async (payload: OrderBulkActionPayload) => {
+    const ids = [...new Set(payload.orderIds.map((id) => id.trim()).filter(Boolean))];
     setIsLoading(true);
     try {
-      const result: BulkActionResult = await ordersApi.bulkAction(payload);
+      if (ids.length > 1) {
+        const progress = await run({
+          title: orderBulkTitle(payload.action),
+          items: ids,
+          work: (id) => assertBulkItem(ordersApi.bulkAction({ ...payload, orderIds: [id] })),
+        });
+        afterOrderMutation();
+        return {
+          successCount: progress.successCount,
+          failedCount: progress.failedCount,
+          message: progress.summary,
+        } satisfies BulkActionResult;
+      }
+      const result: BulkActionResult = await ordersApi.bulkAction({ ...payload, orderIds: ids });
       const msg = result.message ?? `Updated ${result.successCount} order(s)`;
       if (result.failedCount > 0) {
         toast.warning(msg);
@@ -78,12 +116,26 @@ export function useOrderMutations() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [run]);
 
   const bulkSetFollowUp = React.useCallback(async (orderIds: string[], followUpDate: string) => {
+    const ids = [...new Set(orderIds.map((id) => id.trim()).filter(Boolean))];
     setIsLoading(true);
     try {
-      const result: BulkActionResult = await ordersApi.bulkSetFollowUp(orderIds, followUpDate);
+      if (ids.length > 1) {
+        const progress = await run({
+          title: 'Setting follow-up',
+          items: ids,
+          work: (id) => assertBulkItem(ordersApi.bulkSetFollowUp([id], followUpDate)),
+        });
+        afterOrderMutation();
+        return {
+          successCount: progress.successCount,
+          failedCount: progress.failedCount,
+          message: progress.summary,
+        } satisfies BulkActionResult;
+      }
+      const result: BulkActionResult = await ordersApi.bulkSetFollowUp(ids, followUpDate);
       toast.success(result.message ?? `Follow-up set for ${result.successCount} order(s)`);
       afterOrderMutation();
       return result;
@@ -93,7 +145,7 @@ export function useOrderMutations() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [run]);
 
   const updateNote = React.useCallback(async (orderId: string, note: string) => {
     await ordersApi.updateOrderNote(orderId, note);

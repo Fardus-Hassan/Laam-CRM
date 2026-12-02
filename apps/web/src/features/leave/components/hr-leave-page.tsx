@@ -13,6 +13,7 @@ import type {
 import { RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { BulkStopError, useBulkProgress } from '@/components/bulk-progress/bulk-progress-provider';
 import { AttachmentPreviewList } from '@/components/attachments/attachment-preview';
 import { Can } from '@/components/auth/can';
 import { ExportMenu } from '@/components/export-menu';
@@ -75,6 +76,7 @@ export function HrLeavePage() {
   const searchParams = useSearchParams();
   const { user } = useAuthContext();
   const { can } = usePermissions();
+  const { run } = useBulkProgress();
   const leaveBrand = useReportBrand('Leave requests');
   const printOrg = useLeavePrintOrg();
   const canManageLeave = can('leave.manage');
@@ -534,8 +536,7 @@ export function HrLeavePage() {
     try {
       const unpaidRaw =
         withoutPayDays.trim() === '' ? undefined : Number(withoutPayDays);
-      const result = await leaveApi.bulkReview({
-        ids,
+      const reviewPayload = {
         decision,
         reviewNote: reviewNote.trim() || undefined,
         ...(decision === 'approved' &&
@@ -544,11 +545,30 @@ export function HrLeavePage() {
         unpaidRaw >= 0
           ? { withoutPayDays: unpaidRaw }
           : {}),
-      });
-      toast.success(
-        `${decision === 'approved' ? 'Approved' : 'Rejected'} ${result.ok}` +
-          (result.failed.length ? `, ${result.failed.length} failed` : ''),
-      );
+      };
+      if (ids.length > 1) {
+        await run({
+          title: decision === 'approved' ? 'Approving leave' : 'Rejecting leave',
+          items: ids,
+          work: async (id) => {
+            let result: Awaited<ReturnType<typeof leaveApi.bulkReview>>;
+            try {
+              result = await leaveApi.bulkReview({ ...reviewPayload, ids: [id] });
+            } catch (error) {
+              throw new BulkStopError(error instanceof Error ? error.message : 'Stopped');
+            }
+            if (result.failed.length > 0) {
+              throw new Error(result.failed[0]?.error || 'Failed');
+            }
+          },
+        });
+      } else {
+        const result = await leaveApi.bulkReview({ ...reviewPayload, ids });
+        toast.success(
+          `${decision === 'approved' ? 'Approved' : 'Rejected'} ${result.ok}` +
+            (result.failed.length ? `, ${result.failed.length} failed` : ''),
+        );
+      }
       setSelectedIds(new Set());
       setReviewNote('');
       setWithoutPayDays('');

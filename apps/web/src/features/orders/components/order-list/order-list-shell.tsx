@@ -7,6 +7,7 @@ import { INCOMPLETE_ORDER_STATUS } from '@laam/types';
 import { Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { BulkStopError, useBulkProgress } from '@/components/bulk-progress/bulk-progress-provider';
 import { CrmSummaryStrip } from '@/features/crm/components/crm-summary-strip';
 import { EmptyState } from '@/components/layout/empty-state';
 import { PageShell } from '@/components/layout/page-shell';
@@ -77,6 +78,7 @@ const INCOMPLETE_HIDDEN_BULK_ACTIONS = new Set<BulkActionId>([
 
 export function OrderListShell({ queue }: OrderListShellProps) {
   const router = useRouter();
+  const { run } = useBulkProgress();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -325,16 +327,35 @@ export function OrderListShell({ queue }: OrderListShellProps) {
   async function handleDeleteSelected() {
     setDeleting(true);
     try {
-      const result = await incompleteOrdersApi.bulkDelete([...selectedIds]);
-      if (result.deleted > 0) {
-        toast.success(
-          `${result.deleted} incomplete order${result.deleted === 1 ? '' : 's'} moved to the recycle bin`,
-        );
-      }
-      if (result.skipped.length > 0) {
-        toast.error(
-          `${result.skipped.length} not deleted: ${[...new Set(result.skipped.map((s) => s.reason))].join(', ')}`,
-        );
+      const ids = [...selectedIds];
+      if (ids.length > 1) {
+        await run({
+          title: 'Moving to recycle bin',
+          items: ids,
+          work: async (id) => {
+            let result: Awaited<ReturnType<typeof incompleteOrdersApi.bulkDelete>>;
+            try {
+              result = await incompleteOrdersApi.bulkDelete([id]);
+            } catch (error) {
+              throw new BulkStopError(error instanceof Error ? error.message : 'Stopped');
+            }
+            if (result.deleted < 1) {
+              throw new Error(result.skipped[0]?.reason || 'Not deleted');
+            }
+          },
+        });
+      } else {
+        const result = await incompleteOrdersApi.bulkDelete(ids);
+        if (result.deleted > 0) {
+          toast.success(
+            `${result.deleted} incomplete order${result.deleted === 1 ? '' : 's'} moved to the recycle bin`,
+          );
+        }
+        if (result.skipped.length > 0) {
+          toast.error(
+            `${result.skipped.length} not deleted: ${[...new Set(result.skipped.map((s) => s.reason))].join(', ')}`,
+          );
+        }
       }
       setSelectedIds(new Set());
       setConfirmDeleteOpen(false);

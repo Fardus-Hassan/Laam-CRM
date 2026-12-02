@@ -4,11 +4,13 @@ import * as React from 'react';
 import type { LeadStatus } from '@laam/types';
 import { toast } from 'sonner';
 
+import { assertBulkItem, useBulkProgress } from '@/components/bulk-progress/bulk-progress-provider';
 import { leadsApi } from '@/features/leads/api/leads-api';
 import { invalidateLeadQueryCaches } from '@/features/leads/data/lead-query-cache';
 
 export function useLeadMutations() {
   const [isLoading, setIsLoading] = React.useState(false);
+  const { run } = useBulkProgress();
 
   const createLead = React.useCallback(async (payload: Parameters<typeof leadsApi.createLead>[0]) => {
     setIsLoading(true);
@@ -45,9 +47,23 @@ export function useLeadMutations() {
 
   const bulkAction = React.useCallback(
     async (payload: Parameters<typeof leadsApi.bulkAction>[0]) => {
+      const ids = [...new Set(payload.leadIds.filter(Boolean))];
       setIsLoading(true);
       try {
-        const result = await leadsApi.bulkAction(payload);
+        if (ids.length > 1) {
+          const progress = await run({
+            title: 'Updating leads',
+            items: ids,
+            work: (id) => assertBulkItem(leadsApi.bulkAction({ ...payload, leadIds: [id] })),
+          });
+          invalidateLeadQueryCaches();
+          return {
+            successCount: progress.successCount,
+            failedCount: progress.failedCount,
+            message: progress.summary,
+          };
+        }
+        const result = await leadsApi.bulkAction({ ...payload, leadIds: ids });
         toast.success(result.message ?? `Updated ${result.successCount} lead(s)`);
         invalidateLeadQueryCaches();
         return result;
@@ -58,7 +74,7 @@ export function useLeadMutations() {
         setIsLoading(false);
       }
     },
-    [],
+    [run],
   );
 
   const startConvert = React.useCallback(async (leadId: string) => {
