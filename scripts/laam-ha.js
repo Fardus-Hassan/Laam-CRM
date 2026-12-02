@@ -12,6 +12,7 @@ process.env.PATH = "/usr/local/bin:/usr/bin:/bin:" + (process.env.PATH || "");
 const ENV_PATH = "/etc/laam-ha.env";
 const STATE_PATH = "/var/lib/laam-ha/state.json";
 const LOG_PATH = "/var/log/laam-ha.log";
+const COPY_LOCK_PATH = "/var/lock/laam-ha-copy.lock";
 const ROSE_DATA = "/var/lib/postgresql/18/main";
 
 function log(message) {
@@ -162,11 +163,36 @@ async function cloudflare(token, method, path, body) {
   return json.result;
 }
 
+async function readDnsA(env) {
+  const token = env.CF_API_TOKEN || "";
+  if (token.length < 20) return {};
+  const zones = await cloudflare(token, "GET", "/zones?name=laamcrm.io");
+  if (!zones[0]) return {};
+  const zoneId = zones[0].id;
+  const records = await cloudflare(token, "GET", "/zones/" + zoneId + "/dns_records?per_page=100");
+  const wanted = new Set(["laamcrm.io", "*.laamcrm.io"]);
+  const out = {};
+  for (const record of records) {
+    if (record.type !== "A" || !wanted.has(record.name)) continue;
+    out[record.name] = record.content;
+  }
+  return out;
+}
+
 async function pointDns(env, ip) {
   const token = env.CF_API_TOKEN || "";
   if (token.length < 20) {
     throw new Error("cloudflare token missing");
   }
+  const before = await readDnsA(env);
+  log(
+    "dns before laamcrm.io=" +
+      (before["laamcrm.io"] || "?") +
+      " *=" +
+      (before["*.laamcrm.io"] || "?") +
+      "; want " +
+      ip,
+  );
   const zones = await cloudflare(token, "GET", "/zones?name=laamcrm.io");
   if (!zones[0]) throw new Error("zone missing");
   const zoneId = zones[0].id;
@@ -188,6 +214,13 @@ async function pointDns(env, ip) {
   if (changed !== 0 && changed !== 2) {
     throw new Error("refusing partial dns change");
   }
+  const after = await readDnsA(env);
+  log(
+    "dns after laamcrm.io=" +
+      (after["laamcrm.io"] || "?") +
+      " *=" +
+      (after["*.laamcrm.io"] || "?"),
+  );
   log("dns " + ip);
 }
 
@@ -275,6 +308,43 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function copyLockHeldByOther() {
+  try {
+    if (!fs.existsSync(COPY_LOCK_PATH)) return false;
+    const pid = Number(fs.readFileSync(COPY_LOCK_PATH, "utf8").trim());
+    if (!pid || pid === process.pid) return false;
+    return tryRun(["kill", "-0", String(pid)]).ok;
+  } catch {
+    return false;
+  }
+}
+
+function acquireCopyLock() {
+  if (copyLockHeldByOther()) {
+    throw new Error("copy already running");
+  }
+  fs.mkdirSync("/var/lock", { recursive: true });
+  fs.writeFileSync(COPY_LOCK_PATH, String(process.pid) + "\n");
+}
+
+function releaseCopyLock() {
+  try {
+    if (!fs.existsSync(COPY_LOCK_PATH)) return;
+    const pid = Number(fs.readFileSync(COPY_LOCK_PATH, "utf8").trim());
+    if (pid === process.pid) fs.rmSync(COPY_LOCK_PATH, { force: true });
+  } catch {
+    // ignore
+  }
+}
+
+function incomingBytes(dir) {
+  try {
+    return Number(run(["du", "-sb", dir]).split(/\s+/)[0]) || 0;
+  } catch {
+    return 0;
+  }
+}
+
 async function copyDatabase(env, dir, createSlot) {
   const args = [
     "sudo", "-u", "postgres", env.PGBIN + "/pg_basebackup",
@@ -299,12 +369,17 @@ async function copyDatabase(env, dir, createSlot) {
   });
   const started = Date.now();
   let peerDown = 0;
+  let lastProgressLog = 0;
   while (!finished) {
     await sleep(5000);
     if (finished) break;
     if (Date.now() - started > 30 * 60 * 1000) {
       tryRunKill(child.pid);
       throw new Error("copy timed out");
+    }
+    if (Date.now() - lastProgressLog >= 60 * 1000) {
+      lastProgressLog = Date.now();
+      log("copy progress " + incomingBytes(dir) + " bytes; backup running");
     }
     const peer = peerState(env);
     if (peer.mode === "writable") peerDown = 0;
@@ -315,6 +390,7 @@ async function copyDatabase(env, dir, createSlot) {
       throw new Error("aborted copy because the main is down");
     }
   }
+  log("copy finished with " + incomingBytes(dir) + " bytes; exit=" + code);
   if (code !== 0) throw new Error(stderr.trim().slice(-400) || "basebackup failed");
 }
 
@@ -382,38 +458,44 @@ function dropPreviousCopy(env) {
 
 async function rebuildFromPeer(env, startService) {
   assertSafeDataDir(env);
-  if (!hasRoomForSecondCopy(env)) {
-    throw new Error("not enough disk to keep the old copy while taking a new one");
-  }
-  const incoming = env.LAAM_DATA + ".incoming";
-  log("copying into " + incoming + " from " + env.PEER_IP + ":" + env.PEER_PORT + "; the old copy stays");
-  tryRun(["/usr/local/bin/laam-ha-remote.sh", "quiesce"]);
-  prepareEmptyDir(incoming);
+  acquireCopyLock();
   try {
-    try {
-      await copyDatabase(env, incoming, true);
-    } catch (error) {
-      const message = String(error.message || "");
-      if (message.includes("aborted copy") || !message.includes("already exists")) throw error;
-      log("slot exists, copying into the current slot");
-      prepareEmptyDir(incoming);
-      await copyDatabase(env, incoming, false);
+    if (!hasRoomForSecondCopy(env)) {
+      throw new Error("not enough disk to keep the old copy while taking a new one");
     }
-  } catch (error) {
-    fs.rmSync(incoming, { recursive: true, force: true });
-    if (String(error.message).includes("aborted copy")) ensureOldCopyRunning(env);
-    throw error;
+    const incoming = env.LAAM_DATA + ".incoming";
+    log("copying into " + incoming + " from " + env.PEER_IP + ":" + env.PEER_PORT + "; the old copy stays");
+    tryRun(["/usr/local/bin/laam-ha-remote.sh", "quiesce"]);
+    prepareEmptyDir(incoming);
+    try {
+      try {
+        await copyDatabase(env, incoming, true);
+      } catch (error) {
+        const message = String(error.message || "");
+        if (message.includes("aborted copy") || !message.includes("already exists")) throw error;
+        log("slot exists, copying into the current slot");
+        prepareEmptyDir(incoming);
+        await copyDatabase(env, incoming, false);
+      }
+    } catch (error) {
+      fs.rmSync(incoming, { recursive: true, force: true });
+      if (String(error.message).includes("aborted copy")) ensureOldCopyRunning(env);
+      throw error;
+    }
+    const previous = swapIncoming(env, incoming);
+    try {
+      fixStandbyConfig(env);
+      // Start without unit deps so we never re-enter laam-ha-boot while holding HA locks.
+      if (startService !== false) startDb(env, 120000);
+    } catch (error) {
+      restorePrevious(env, previous);
+      if (startService !== false) tryStartDb(env, 120000);
+      throw error;
+    }
+    log("rebuild finished; previous copy kept until the new one catches up");
+  } finally {
+    releaseCopyLock();
   }
-  const previous = swapIncoming(env, incoming);
-  try {
-    fixStandbyConfig(env);
-    if (startService !== false) startDb(env, 120000);
-  } catch (error) {
-    restorePrevious(env, previous);
-    if (startService !== false) tryStartDb(env, 120000);
-    throw error;
-  }
-  log("rebuild finished; previous copy kept until the new one catches up");
 }
 
 function fixStandbyConfig(env) {
@@ -434,14 +516,24 @@ function fixStandbyConfig(env) {
   fs.chownSync(auto, Number(run(["id", "-u", "postgres"])), Number(run(["id", "-g", "postgres"])));
 }
 
+function assertPeerNotWritable(env, reason) {
+  const peer = peerState(env);
+  if (peer.mode === "writable") {
+    throw new Error(reason + "; peer is still writable");
+  }
+}
+
 async function becomeWriter(env, state) {
   if ((env.CF_API_TOKEN || "").length < 20) {
     note(state, "waiting for cloudflare token before switch");
     return;
   }
+  assertPeerNotWritable(env, "refusing to become writer");
   promote(env);
   const started = tryRun(["/usr/local/bin/laam-ha-remote.sh", "start-app"]);
   if (!started.ok || !waitHealth()) throw new Error("app health failed after promote");
+  if (!appHealth()) throw new Error("app health failed after promote");
+  assertPeerNotWritable(env, "refusing dns move");
   await pointDns(env, env.MY_IP);
   state.failures = 0;
   state.caughtUp = 0;
@@ -467,11 +559,16 @@ async function main() {
   const summary = "local=" + local.mode + "/" + local.timeline + " peer=" + peer.mode + "/" + peer.timeline + " token=" + (tokenReady ? "yes" : "no");
 
   if (statusOnly) {
-    console.log(env.ROLE + " " + summary + " failures=" + state.failures + " caughtUp=" + state.caughtUp);
+    printOwnerStatus(env, state, local, peer);
     return;
   }
 
   if (mustCopyFromPeer(env, local, peer)) {
+    if (copyLockHeldByOther()) {
+      note(state, "copy already running; " + summary);
+      saveState(state);
+      return;
+    }
     if (!boot) state.returnTicks = (state.returnTicks || 0) + 1;
     if (boot || state.returnTicks >= 2) {
       note(state, "main came back behind the copy; copying new orders");
@@ -540,6 +637,22 @@ async function main() {
   }
 
   if (env.ROLE === "standby" && local.mode === "down" && peer.mode === "writable") {
+    if (copyLockHeldByOther()) {
+      note(state, "standby copy already running; " + summary);
+      saveState(state);
+      return;
+    }
+    if (replicaOnDisk(env)) {
+      note(state, "standby database is down; starting the existing copy first");
+      tryStartDb(env, 120000);
+      const after = localState(env);
+      if (after.mode === "recovering") {
+        state.downTicks = 0;
+        note(state, "standby database restarted; local=recovering/" + after.timeline);
+        saveState(state);
+        return;
+      }
+    }
     state.downTicks = (state.downTicks || 0) + 1;
     if (state.downTicks >= 3) {
       note(state, "standby database is down; copying again");
@@ -567,7 +680,8 @@ async function main() {
   }
 
   if (local.mode === "writable" && peer.mode !== "writable") {
-    if (tokenReady && !httpOk(env.MY_IP)) {
+    if (tokenReady && !httpOk(env.MY_IP) && appHealth() && peer.mode !== "writable") {
+      assertPeerNotWritable(env, "refusing dns move while holding");
       await pointDns(env, env.MY_IP);
     }
     if (!appHealth()) {
@@ -579,6 +693,45 @@ async function main() {
     note(state, "watching; " + summary);
   }
   saveState(state);
+}
+
+function printOwnerStatus(env, state, local, peer) {
+  let writer = "unknown";
+  if (local.mode === "writable") writer = env.MY_IP + " (this server)";
+  else if (peer.mode === "writable") writer = env.PEER_IP + " (peer)";
+  else if (local.mode === "recovering") writer = env.PEER_IP + " (peer, this server is following)";
+  const incoming = env.LAAM_DATA + ".incoming";
+  let copyLine = "copy_in_progress=no";
+  if (copyLockHeldByOther() || fs.existsSync(incoming)) {
+    copyLine =
+      "copy_in_progress=yes bytes=" +
+      (fs.existsSync(incoming) ? String(incomingBytes(incoming)) : "?");
+  } else if (local.mode === "recovering") {
+    copyLine = caughtUp(env)
+      ? "replica=following_and_caught_up"
+      : "replica=following";
+  }
+  const dig = tryRun(["dig", "+short", "A", "laamcrm.io"]);
+  const publicA = dig.ok
+    ? dig.out
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => /^\d+\.\d+\.\d+\.\d+$/.test(line))
+        .join(",")
+    : "";
+  const lines = [
+    "role=" + env.ROLE,
+    "this_server=" + env.MY_IP,
+    "database=" + local.mode + " timeline=" + local.timeline,
+    "peer=" + peer.mode + " timeline=" + peer.timeline,
+    "writer=" + writer,
+    copyLine,
+    "app_local=" + (appHealth() ? "200" : "down"),
+    "public_a=" + (publicA || "unknown"),
+    "last_note=" + (state.note || ""),
+    "failures=" + state.failures + " caughtUp=" + state.caughtUp,
+  ];
+  console.log(lines.join("\n"));
 }
 
 main().catch((error) => {

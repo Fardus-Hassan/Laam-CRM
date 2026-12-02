@@ -15,7 +15,47 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - name: Deploy the live server
+      - name: Sync HA scripts on preferred
+        uses: appleboy/ssh-action@v1.2.2
+        with:
+          host: 103.138.150.10
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+          port: 22
+          timeout: 120s
+          command_timeout: 15m
+          script_stop: true
+          script: |
+            set -euo pipefail
+            cd /opt/laam-crm
+            GIT_SSH_COMMAND='ssh -i /root/.ssh/laam_github_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new' \
+              git fetch origin main
+            git checkout main
+            git reset --hard origin/main
+            install -m 755 scripts/vps-deploy.sh /usr/local/bin/laam-deploy.sh
+            bash /usr/local/bin/laam-deploy.sh --sync-ha
+
+      - name: Sync HA scripts on standby
+        uses: appleboy/ssh-action@v1.2.2
+        with:
+          host: 200.234.44.244
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+          port: 22
+          timeout: 120s
+          command_timeout: 15m
+          script_stop: true
+          script: |
+            set -euo pipefail
+            cd /opt/laam-crm
+            GIT_SSH_COMMAND='ssh -i /root/.ssh/laam_github_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new' \
+              git fetch origin main
+            git checkout main
+            git reset --hard origin/main
+            install -m 755 scripts/vps-deploy.sh /usr/local/bin/laam-deploy.sh
+            bash /usr/local/bin/laam-deploy.sh --sync-ha
+
+      - name: Deploy app on preferred by role
         uses: appleboy/ssh-action@v1.2.2
         with:
           host: 103.138.150.10
@@ -27,10 +67,9 @@ jobs:
           script_stop: true
           script: |
             set -euo pipefail
-            bash /usr/local/bin/laam-deploy.sh
+            bash /usr/local/bin/laam-deploy.sh --auto
 
-      - name: Update the standby server
-        if: success()
+      - name: Deploy app on standby host by role
         uses: appleboy/ssh-action@v1.2.2
         with:
           host: 200.234.44.244
@@ -42,4 +81,4 @@ jobs:
           script_stop: true
           script: |
             set -euo pipefail
-            bash /usr/local/bin/laam-deploy-standby.sh
+            bash /usr/local/bin/laam-deploy.sh --auto
