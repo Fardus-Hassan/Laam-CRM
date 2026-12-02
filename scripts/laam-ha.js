@@ -326,11 +326,27 @@ function tryRunKill(pid) {
   }
 }
 
+function startDb(env, timeoutMs) {
+  // Ignore unit deps so starting Postgres does not re-enter laam-ha-boot
+  // while this process already holds the HA lock.
+  run(
+    ["systemctl", "--ignore-dependencies", "start", env.LAAM_SERVICE],
+    timeoutMs || 120000,
+  );
+}
+
+function tryStartDb(env, timeoutMs) {
+  return tryRun(
+    ["systemctl", "--ignore-dependencies", "start", env.LAAM_SERVICE],
+    timeoutMs || 120000,
+  );
+}
+
 function ensureOldCopyRunning(env) {
   const active = tryRun(["systemctl", "is-active", env.LAAM_SERVICE]);
   if (active.ok && active.out.trim() === "active") return;
   log("starting the old copy so the site can move");
-  tryRun(["systemctl", "start", env.LAAM_SERVICE], 120000);
+  tryStartDb(env, 120000);
 }
 
 function swapIncoming(env, incoming) {
@@ -391,10 +407,10 @@ async function rebuildFromPeer(env, startService) {
   const previous = swapIncoming(env, incoming);
   try {
     fixStandbyConfig(env);
-    if (startService !== false) run(["systemctl", "start", env.LAAM_SERVICE], 120000);
+    if (startService !== false) startDb(env, 120000);
   } catch (error) {
     restorePrevious(env, previous);
-    if (startService !== false) tryRun(["systemctl", "start", env.LAAM_SERVICE], 120000);
+    if (startService !== false) tryStartDb(env, 120000);
     throw error;
   }
   log("rebuild finished; previous copy kept until the new one catches up");
@@ -518,7 +534,7 @@ async function main() {
 
   if (env.ROLE === "preferred" && local.mode === "down" && peer.mode === "writable" && replicaOnDisk(env)) {
     note(state, "main database is down after the copy; starting it, not switching yet");
-    run(["systemctl", "start", env.LAAM_SERVICE], 120000);
+    startDb(env, 120000);
     saveState(state);
     return;
   }

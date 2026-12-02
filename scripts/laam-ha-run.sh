@@ -1,8 +1,7 @@
 #!/bin/bash
 exec 9>/var/lock/laam-ha.lock
-if [ "${1:-}" = "--boot" ]; then
-  flock 9
-else
-  flock -n 9 || exit 0
-fi
+# Never block here. If another HA run holds the lock, exit.
+# Blocking caused a deadlock: HA held the lock, then systemctl start
+# pulled laam-ha-boot, which waited forever for the same lock.
+flock -n 9 || exit 0
 exec /usr/bin/node /usr/local/bin/laam-ha.js "$@"
