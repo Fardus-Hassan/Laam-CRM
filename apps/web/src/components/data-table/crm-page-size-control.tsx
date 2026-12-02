@@ -102,7 +102,7 @@ export function CrmPageSizeControl({
         </PopoverTrigger>
         <PopoverContent
           align="start"
-          className="w-[11.5rem] p-2"
+          className="w-[8.75rem] p-2"
           onOpenAutoFocus={(e) => e.preventDefault()}
         >
           <div className="space-y-2">
@@ -143,21 +143,13 @@ export function CrmPageSizeControl({
                     aria-selected={active}
                     onClick={() => applySize(n)}
                     className={cn(
-                      'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs transition-colors',
+                      'flex w-full items-center rounded-md px-2 py-1.5 text-left text-xs transition-colors',
                       active
                         ? 'bg-primary text-primary-foreground'
                         : 'text-foreground hover:bg-muted',
                     )}
                   >
                     <span className="font-medium tabular-nums">{n}</span>
-                    <span
-                      className={cn(
-                        'text-[10px]',
-                        active ? 'text-primary-foreground/80' : 'text-muted-foreground',
-                      )}
-                    >
-                      rows
-                    </span>
                   </button>
                 );
               })}
