@@ -95,6 +95,7 @@ export function OrderListShell({ queue }: OrderListShellProps) {
   );
   const [noteRow, setNoteRow] = React.useState<OrderListRow | null>(null);
   const [listVersion, setListVersion] = React.useState(0);
+  const [liveVersion, setLiveVersion] = React.useState(0);
   const [incompleteReason, setIncompleteReason] = React.useState<
     string | undefined
   >(initialQuery.reason);
@@ -224,6 +225,7 @@ export function OrderListShell({ queue }: OrderListShellProps) {
       sortDir: sort?.desc ? 'desc' : sort ? 'asc' : undefined,
     },
     listVersion,
+    liveVersion,
   );
 
   usePageDataRefresh(() => {
@@ -236,7 +238,7 @@ export function OrderListShell({ queue }: OrderListShellProps) {
       if (!shouldRefreshOrderListForRealtime(queue, payload, filters.status)) {
         return;
       }
-      setListVersion((v) => v + 1);
+      setLiveVersion((v) => v + 1);
     }
     window.addEventListener(ORDERS_REALTIME_CHANGED, onRealtime);
     return () =>

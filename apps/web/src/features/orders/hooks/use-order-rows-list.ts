@@ -10,10 +10,15 @@ export type OrderRowsListQuery = OrderListQuery;
 
 type OrderListPart = OrderListQuery & { part?: 'rows' | 'summary' };
 
-export function useOrderRowsList(query: OrderRowsListQuery, version = 0) {
+export function useOrderRowsList(
+  query: OrderRowsListQuery,
+  version = 0,
+  liveVersion = 0,
+) {
   return useSplitList({
     query,
     version,
+    liveVersion,
     cache: orderListCache,
     errorMessage: 'Failed to load orders.',
     fetchRows: (q) => ordersApi.listOrderRows({ ...q, part: 'rows' } as OrderListPart),
