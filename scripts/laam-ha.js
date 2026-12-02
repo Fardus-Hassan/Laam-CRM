@@ -271,7 +271,11 @@ function hasRoomForSecondCopy(env) {
   return Number.isFinite(free) && Number.isFinite(used) && free > used + 2 * 1024 * 1024 * 1024;
 }
 
-function copyDatabase(env, dir, createSlot) {
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function copyDatabase(env, dir, createSlot) {
   const args = [
     "sudo", "-u", "postgres", env.PGBIN + "/pg_basebackup",
     "-h", env.PEER_IP, "-p", env.PEER_PORT, "-U", "replicator",
@@ -296,7 +300,7 @@ function copyDatabase(env, dir, createSlot) {
   const started = Date.now();
   let peerDown = 0;
   while (!finished) {
-    tryRun(["sleep", "5"]);
+    await sleep(5000);
     if (finished) break;
     if (Date.now() - started > 30 * 60 * 1000) {
       tryRunKill(child.pid);
@@ -360,7 +364,7 @@ function dropPreviousCopy(env) {
   log("removed the previous copy");
 }
 
-function rebuildFromPeer(env, startService) {
+async function rebuildFromPeer(env, startService) {
   assertSafeDataDir(env);
   if (!hasRoomForSecondCopy(env)) {
     throw new Error("not enough disk to keep the old copy while taking a new one");
@@ -371,12 +375,13 @@ function rebuildFromPeer(env, startService) {
   prepareEmptyDir(incoming);
   try {
     try {
-      copyDatabase(env, incoming, true);
+      await copyDatabase(env, incoming, true);
     } catch (error) {
-      if (String(error.message).includes("aborted copy")) throw error;
+      const message = String(error.message || "");
+      if (message.includes("aborted copy") || !message.includes("already exists")) throw error;
       log("slot exists, copying into the current slot");
       prepareEmptyDir(incoming);
-      copyDatabase(env, incoming, false);
+      await copyDatabase(env, incoming, false);
     }
   } catch (error) {
     fs.rmSync(incoming, { recursive: true, force: true });
@@ -454,7 +459,7 @@ async function main() {
     if (!boot) state.returnTicks = (state.returnTicks || 0) + 1;
     if (boot || state.returnTicks >= 2) {
       note(state, "main came back behind the copy; copying new orders");
-      rebuildFromPeer(env, !boot);
+      await rebuildFromPeer(env, !boot);
       state.returnTicks = 0;
       state.caughtUp = 0;
     } else {
@@ -470,7 +475,7 @@ async function main() {
     note(state, "this copy is older; stopping laam app");
     tryRun(["/usr/local/bin/laam-ha-remote.sh", "quiesce"]);
     if (!appHealth() && env.ROLE === "preferred") {
-      rebuildFromPeer(env);
+      await rebuildFromPeer(env);
     }
     saveState(state);
     return;
@@ -522,7 +527,7 @@ async function main() {
     state.downTicks = (state.downTicks || 0) + 1;
     if (state.downTicks >= 3) {
       note(state, "standby database is down; copying again");
-      rebuildFromPeer(env);
+      await rebuildFromPeer(env);
       state.downTicks = 0;
     } else {
       note(state, "standby database down " + state.downTicks);
