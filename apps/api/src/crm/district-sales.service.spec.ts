@@ -59,4 +59,20 @@ describe('DistrictSalesService', () => {
     expect(result.unassigned).toEqual({ orders: 1, amount: 300 });
     expect(result.totals).toEqual({ orders: 3, amount: 2000 });
   });
+
+  it('leaves out orders that are still incomplete', async () => {
+    const findMany = jest.fn(async () => []);
+    const service = new DistrictSalesService({ order: { findMany } } as never);
+
+    await service.get('org1', '2026-10-05', '2026-10-11');
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          deletedAt: null,
+          status: { not: 'incomplete' },
+        }),
+      }),
+    );
+  });
 });
