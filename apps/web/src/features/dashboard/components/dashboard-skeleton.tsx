@@ -72,11 +72,11 @@ function LineChartSkeleton() {
 
 function DonutChartSkeleton() {
   return (
-    <div className="flex flex-col items-center gap-4">
+    <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-center">
       <Skeleton className="size-[148px] shrink-0 rounded-full" />
-      <div className="grid w-full grid-cols-2 gap-1.5">
+      <div className="grid w-full grid-cols-2 gap-2">
         {Array.from({ length: 4 }).map((_, index) => (
-          <Skeleton key={index} className="h-12 rounded-lg" />
+          <Skeleton key={index} className="h-[3.35rem] rounded-xl" />
         ))}
       </div>
     </div>
