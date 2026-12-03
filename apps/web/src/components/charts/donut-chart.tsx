@@ -48,6 +48,57 @@ function DonutLegend({
   variant?: 'percent' | 'value-percent';
   onSegmentClick?: (segment: DonutSegment) => void;
 }) {
+  if (variant === 'value-percent') {
+    return (
+      <div className={cn('@container min-w-0', className)}>
+      <ul className="grid grid-cols-2 gap-1.5 @min-[24rem]:grid-cols-3">
+        {segments.map((segment, index) => {
+          const color = getSeriesColor(index, segment.color);
+          const inner = (
+            <>
+              <span
+                className="w-1 shrink-0 self-stretch rounded-full"
+                style={{ backgroundColor: color }}
+                aria-hidden
+              />
+              <span className="min-w-0 py-1.5 pr-2">
+                <span className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">
+                  {segment.label}
+                </span>
+                <span className="mt-0.5 flex items-baseline gap-1.5">
+                  <span className="text-sm font-semibold tabular-nums text-foreground">
+                    {segment.value.toLocaleString('en-BD')}
+                  </span>
+                  <span className="text-[11px] tabular-nums text-muted-foreground">
+                    {segment.percent}%
+                  </span>
+                </span>
+              </span>
+            </>
+          );
+          return (
+            <li key={segment.id} className="min-w-0">
+              {onSegmentClick ? (
+                <button
+                  type="button"
+                  onClick={() => onSegmentClick(segment)}
+                  className="flex h-full w-full items-stretch gap-2 rounded-lg border border-border/70 bg-muted/25 px-2 text-left transition-colors hover:bg-muted/50"
+                >
+                  {inner}
+                </button>
+              ) : (
+                <div className="flex h-full items-stretch gap-2 rounded-lg border border-border/70 bg-muted/25 px-2">
+                  {inner}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      </div>
+    );
+  }
+
   return (
     <ul
       className={cn(
@@ -65,9 +116,7 @@ function DonutLegend({
             />
             <span className="truncate text-muted-foreground">{segment.label}</span>
             <span className="shrink-0 font-semibold text-foreground">
-              {variant === 'value-percent'
-                ? `${segment.value.toLocaleString('en-BD')} (${segment.percent}%)`
-                : `${segment.percent}%`}
+              {`${segment.percent}%`}
             </span>
           </>
         );
@@ -193,18 +242,27 @@ export function DonutChart({
   }
 
   if (useResponsive && showLegend) {
+    const many = segments.length > 4;
     return (
       <div className={cn('@container w-full min-w-0', className)}>
-        <div className="flex flex-col gap-3 @min-[26rem]:flex-row @min-[26rem]:items-center @min-[26rem]:gap-4">
+        <div
+          className={cn(
+            'flex flex-col items-stretch gap-4',
+            !many && '@min-[32rem]:flex-row @min-[32rem]:items-center @min-[32rem]:gap-5',
+          )}
+        >
           <div
-            className="mx-auto w-full max-w-[200px] shrink-0 @min-[26rem]:mx-0 @min-[26rem]:max-w-none"
+            className={cn(
+              'mx-auto w-full max-w-[11.5rem] shrink-0',
+              !many && '@min-[32rem]:mx-0 @min-[32rem]:max-w-none',
+            )}
             style={{ height: chartSize, width: chartSize }}
           >
             {chart}
           </div>
           <DonutLegend
             segments={segments}
-            className="min-w-0 flex-1 grid grid-cols-1 gap-x-3 gap-y-2 @min-[26rem]:flex @min-[26rem]:flex-col"
+            className="min-w-0 flex-1"
             variant={legendVariant}
             onSegmentClick={onSegmentClick}
           />
