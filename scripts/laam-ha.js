@@ -597,12 +597,18 @@ async function main() {
   if (env.ROLE === "preferred" && local.mode === "writable") {
     state.failures = 0;
     if (!appHealth()) {
-      note(state, "preferred writer is up but app is down; starting app");
+      // start-app is idempotent: online PM2 apps are left alone so Nest can finish booting.
       const started = tryRun(["/usr/local/bin/laam-ha-remote.sh", "start-app"]);
+      const startOut = String(started.out || "").trim();
       if (!started.ok) {
         note(state, "preferred writer app start failed; " + summary);
         saveState(state);
         return;
+      }
+      if (startOut.includes("already-running")) {
+        note(state, "preferred writer app online; waiting for health; " + summary);
+      } else {
+        note(state, "preferred writer is up but app is down; starting app");
       }
       // Nest boot needs time; wait so the next tick does not thrash PM2.
       if (!waitHealth()) {
