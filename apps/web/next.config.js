@@ -36,6 +36,12 @@ const nextConfig = {
         hostname: 'images.unsplash.com',
         pathname: '/**',
       },
+      // Production product images on Cloudflare R2
+      {
+        protocol: 'https',
+        hostname: 'files.laamcrm.io',
+        pathname: '/**',
+      },
       // Local MinIO object storage (product images)
       {
         protocol: 'http',

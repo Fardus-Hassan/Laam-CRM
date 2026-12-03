@@ -477,6 +477,7 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
                       unoptimized={
                         product.imageUrl.startsWith('data:') ||
                         product.imageUrl.startsWith('/api/') ||
+                        product.imageUrl.startsWith('http') ||
                         product.imageUrl.includes('localhost')
                       }
                     />

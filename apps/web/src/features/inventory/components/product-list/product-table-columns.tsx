@@ -64,6 +64,7 @@ export function buildProductTableColumns(options?: {
                 unoptimized={
                   row.original.imageUrl.startsWith('data:') ||
                   row.original.imageUrl.startsWith('/api/') ||
+                  row.original.imageUrl.startsWith('http') ||
                   row.original.imageUrl.includes('localhost')
                 }
               />
