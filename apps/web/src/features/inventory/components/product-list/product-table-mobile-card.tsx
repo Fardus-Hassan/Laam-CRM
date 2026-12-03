@@ -57,6 +57,7 @@ export function ProductTableMobileCard({
               unoptimized={
                 row.imageUrl.startsWith('data:') ||
                 row.imageUrl.startsWith('/api/') ||
+                row.imageUrl.startsWith('http') ||
                 row.imageUrl.includes('localhost')
               }
             />
