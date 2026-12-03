@@ -51,50 +51,57 @@ function DonutLegend({
   if (variant === 'value-percent') {
     return (
       <div className={cn('@container min-w-0', className)}>
-      <ul className="grid grid-cols-2 gap-1.5 @min-[24rem]:grid-cols-3">
-        {segments.map((segment, index) => {
-          const color = getSeriesColor(index, segment.color);
-          const inner = (
-            <>
-              <span
-                className="w-1 shrink-0 self-stretch rounded-full"
-                style={{ backgroundColor: color }}
-                aria-hidden
-              />
-              <span className="min-w-0 py-1.5 pr-2">
-                <span className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">
-                  {segment.label}
+        <ul className="grid grid-cols-2 gap-2 @min-[20rem]:grid-cols-[repeat(auto-fill,minmax(8.75rem,1fr))]">
+          {segments.map((segment, index) => {
+            const color = getSeriesColor(index, segment.color);
+            const inner = (
+              <>
+                <span className="flex items-center gap-1.5">
+                  <span
+                    className="size-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: color }}
+                    aria-hidden
+                  />
+                  <span className="line-clamp-2 text-[11px] font-medium leading-snug text-foreground/80">
+                    {segment.label}
+                  </span>
                 </span>
-                <span className="mt-0.5 flex items-baseline gap-1.5">
-                  <span className="text-sm font-semibold tabular-nums text-foreground">
+                <span className="mt-1 flex items-baseline justify-between gap-2 pl-3.5">
+                  <span className="text-sm font-semibold tabular-nums tracking-tight text-foreground">
                     {segment.value.toLocaleString('en-BD')}
                   </span>
-                  <span className="text-[11px] tabular-nums text-muted-foreground">
+                  <span className="text-[10px] font-medium tabular-nums text-muted-foreground">
                     {segment.percent}%
                   </span>
                 </span>
-              </span>
-            </>
-          );
-          return (
-            <li key={segment.id} className="min-w-0">
-              {onSegmentClick ? (
-                <button
-                  type="button"
-                  onClick={() => onSegmentClick(segment)}
-                  className="flex h-full w-full items-stretch gap-2 rounded-lg border border-border/70 bg-muted/25 px-2 text-left transition-colors hover:bg-muted/50"
-                >
-                  {inner}
-                </button>
-              ) : (
-                <div className="flex h-full items-stretch gap-2 rounded-lg border border-border/70 bg-muted/25 px-2">
-                  {inner}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+              </>
+            );
+            const tileClass =
+              'flex h-full min-h-[3.35rem] w-full flex-col justify-center rounded-xl border px-2.5 py-2 text-left transition-colors';
+            const tileStyle = {
+              backgroundColor: `color-mix(in oklab, ${color} 13%, transparent)`,
+              borderColor: `color-mix(in oklab, ${color} 26%, transparent)`,
+            };
+            return (
+              <li key={segment.id} className="min-w-0">
+                {onSegmentClick ? (
+                  <button
+                    type="button"
+                    onClick={() => onSegmentClick(segment)}
+                    className={cn(tileClass, 'hover:brightness-110')}
+                    style={tileStyle}
+                  >
+                    {inner}
+                  </button>
+                ) : (
+                  <div className={tileClass} style={tileStyle}>
+                    {inner}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       </div>
     );
   }
@@ -178,23 +185,27 @@ export function DonutChart({
               dataKey="value"
               nameKey="label"
               innerRadius={innerRadius}
-              outerRadius="88%"
-              paddingAngle={2.5}
-              cornerRadius={6}
-              stroke="var(--card)"
-              strokeWidth={3}
+              outerRadius="100%"
+              paddingAngle={0}
+              cornerRadius={0}
+              stroke="none"
               className={onSegmentClick ? 'cursor-pointer' : undefined}
               onClick={(_, index) => {
                 const segment = segments[index];
                 if (segment) onSegmentClick?.(segment);
               }}
             >
-              {segments.map((segment, index) => (
-                <Cell
-                  key={segment.id}
-                  fill={getSeriesColor(index, segment.color)}
-                />
-              ))}
+              {segments.map((segment, index) => {
+                const fill = getSeriesColor(index, segment.color);
+                return (
+                  <Cell
+                    key={segment.id}
+                    fill={fill}
+                    stroke={fill}
+                    strokeWidth={1}
+                  />
+                );
+              })}
             </Pie>
             {showTooltip ? (
               <Tooltip
@@ -242,21 +253,13 @@ export function DonutChart({
   }
 
   if (useResponsive && showLegend) {
-    const many = segments.length > 4;
+    const ring = Math.max(chartSize, 156);
     return (
       <div className={cn('@container w-full min-w-0', className)}>
-        <div
-          className={cn(
-            'flex flex-col items-stretch gap-4',
-            !many && '@min-[32rem]:flex-row @min-[32rem]:items-center @min-[32rem]:gap-5',
-          )}
-        >
+        <div className="flex flex-col items-stretch gap-4 @min-[26rem]:flex-row @min-[26rem]:items-center @min-[26rem]:gap-5">
           <div
-            className={cn(
-              'mx-auto w-full max-w-[11.5rem] shrink-0',
-              !many && '@min-[32rem]:mx-0 @min-[32rem]:max-w-none',
-            )}
-            style={{ height: chartSize, width: chartSize }}
+            className="mx-auto shrink-0 @min-[26rem]:mx-0"
+            style={{ height: ring, width: ring }}
           >
             {chart}
           </div>
