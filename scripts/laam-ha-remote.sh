@@ -76,10 +76,39 @@ case "$CMD" in
       set +a
       export NODE_ENV=production
     fi
-    if pm2 describe laam-api >/dev/null 2>&1 && pm2 describe laam-web >/dev/null 2>&1; then
-      pm2 start laam-api laam-web --update-env >/dev/null
-    else
+    # Never bounce an already-online process. HA ticks every ~10s; Nest boot
+    # takes longer, so "pm2 start" on an online app caused a restart loop.
+    pm2_status() {
+      local name="$1"
+      pm2 jlist 2>/dev/null | node -e "
+        let s='';
+        process.stdin.on('data', (d) => { s += d; });
+        process.stdin.on('end', () => {
+          try {
+            const list = JSON.parse(s || '[]');
+            const app = list.find((p) => p.name === process.argv[1]);
+            process.stdout.write(app && app.pm2_env ? String(app.pm2_env.status) : 'missing');
+          } catch {
+            process.stdout.write('missing');
+          }
+        });
+      " "$name"
+    }
+    api_status="$(pm2_status laam-api)"
+    web_status="$(pm2_status laam-web)"
+    if [ "$api_status" = "online" ] && [ "$web_status" = "online" ]; then
+      echo already-running
+      exit 0
+    fi
+    if [ "$api_status" = "missing" ] || [ "$web_status" = "missing" ]; then
       pm2 start /opt/laam-crm/ecosystem.config.cjs >/dev/null
+    else
+      if [ "$api_status" != "online" ]; then
+        pm2 start laam-api --update-env >/dev/null
+      fi
+      if [ "$web_status" != "online" ]; then
+        pm2 start laam-web --update-env >/dev/null
+      fi
     fi
     pm2 save >/dev/null
     echo started

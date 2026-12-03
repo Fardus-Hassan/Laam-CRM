@@ -598,7 +598,18 @@ async function main() {
     state.failures = 0;
     if (!appHealth()) {
       note(state, "preferred writer is up but app is down; starting app");
-      tryRun(["/usr/local/bin/laam-ha-remote.sh", "start-app"]);
+      const started = tryRun(["/usr/local/bin/laam-ha-remote.sh", "start-app"]);
+      if (!started.ok) {
+        note(state, "preferred writer app start failed; " + summary);
+        saveState(state);
+        return;
+      }
+      // Nest boot needs time; wait so the next tick does not thrash PM2.
+      if (!waitHealth()) {
+        note(state, "preferred writer app started but not healthy yet; " + summary);
+        saveState(state);
+        return;
+      }
     }
     if (appHealth()) dropPreviousCopy(env);
     note(state, "preferred writer healthy; " + summary);
@@ -690,6 +701,7 @@ async function main() {
     }
     if (!appHealth()) {
       tryRun(["/usr/local/bin/laam-ha-remote.sh", "start-app"]);
+      waitHealth();
     }
     if (appHealth()) dropPreviousCopy(env);
     note(state, "writer holding; " + summary);
