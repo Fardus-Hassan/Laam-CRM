@@ -137,6 +137,19 @@
   * {
     @apply border-border outline-ring/50;
   }
+
+  /*
+   * Charts become focused on click/tap and pick up the brand outline.
+   * Dashboard widgets should not show that box on laptop or phone.
+   */
+  [data-dashboard-scrollport] :focus,
+  [data-dashboard-scrollport] :focus-visible {
+    outline: none;
+  }
+
+  [data-dashboard-scrollport] {
+    -webkit-tap-highlight-color: transparent;
+  }
   body {
     @apply bg-background text-foreground;
   }
