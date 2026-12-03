@@ -596,6 +596,10 @@ async function main() {
 
   if (env.ROLE === "preferred" && local.mode === "writable") {
     state.failures = 0;
+    if (!appHealth()) {
+      note(state, "preferred writer is up but app is down; starting app");
+      tryRun(["/usr/local/bin/laam-ha-remote.sh", "start-app"]);
+    }
     if (appHealth()) dropPreviousCopy(env);
     note(state, "preferred writer healthy; " + summary);
     saveState(state);
