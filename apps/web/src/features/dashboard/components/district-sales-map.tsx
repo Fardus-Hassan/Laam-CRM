@@ -244,9 +244,6 @@ export function DistrictSalesMap() {
               More sales
             </span>
           </div>
-          <p className="px-1 pt-1 text-[10px] text-muted-foreground/80">
-            Boundaries: geoBoundaries, simplified. District is read from the order address.
-          </p>
         </div>
 
         <div className="flex max-h-[70vh] flex-col border-t border-border/60 lg:max-h-[min(860px,calc(100vh-7rem))] lg:overflow-y-auto lg:border-t-0 lg:border-l">
