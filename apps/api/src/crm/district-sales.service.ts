@@ -1,5 +1,9 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { listDistrictOptions, matchAddressLocation } from '@laam/types';
+import {
+  INCOMPLETE_ORDER_STATUS,
+  listDistrictOptions,
+  matchAddressLocation,
+} from '@laam/types';
 import type { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
@@ -38,6 +42,7 @@ export class DistrictSalesService {
     const where: Prisma.OrderWhereInput = {
       organizationId,
       deletedAt: null,
+      status: { not: INCOMPLETE_ORDER_STATUS },
       createdAt: { gte: start, lte: end },
     };
     if (storeIds.length) where.websiteStoreId = { in: storeIds };
