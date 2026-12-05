@@ -143,7 +143,6 @@ export function DataTableProductList({
   /** Staff opened / edited history for list ticks. */
   memberEngagement?: 'opened' | 'edited';
 }) {
-  const displayId = orderNumber.replace(/^ORD-/, '');
   const visible = products.slice(0, maxItems);
   const hiddenCount = Math.max(0, products.length - maxItems);
 
@@ -154,7 +153,7 @@ export function DataTableProductList({
           href={orderHref}
           className="inline-flex items-center text-sm font-semibold text-primary hover:underline"
         >
-          #{displayId}
+          {orderNumber}
         </Link>
         {viewingBy.length > 0 ? <ViewingEye viewerNames={viewingBy} /> : null}
         <MemberEngagementTicks engagement={memberEngagement} />
