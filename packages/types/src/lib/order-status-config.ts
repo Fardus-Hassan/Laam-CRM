@@ -36,6 +36,7 @@ export const bulkActionIdSchema = z.enum([
   'courier_cancel',
   'courier_unlink',
   'status_change',
+  'delete',
   'scan_move',
 ]);
 

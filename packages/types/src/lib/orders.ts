@@ -977,6 +977,7 @@ export const orderBulkActionTypeSchema = z.enum([
   'export',
   'print',
   'barcode',
+  'delete',
 ]);
 
 export type OrderBulkActionType = z.infer<typeof orderBulkActionTypeSchema>;

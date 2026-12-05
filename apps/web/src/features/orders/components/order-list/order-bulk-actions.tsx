@@ -69,6 +69,9 @@ export function OrderBulkActions({
     if (action.id === 'export' && !can('orders.export')) {
       return false;
     }
+    if (action.id === 'delete' && !can('orders.cancel')) {
+      return false;
+    }
     if (action.id === 'submit_pathao' || action.id === 'submit_carrybee') {
       return submitBulkActionIds.has(action.id);
     }
@@ -155,6 +158,22 @@ export function OrderBulkActions({
     if (actionId === 'update_courier_status') {
       void bulkAction({
         action: 'update_courier_status',
+        orderIds: selectedOrderIds,
+      }).then(() => onSuccess?.());
+      return;
+    }
+
+    if (actionId === 'delete') {
+      const ok = await confirm({
+        title: `Delete ${selectedCount} order(s)?`,
+        description:
+          'Selected orders move to the recycle bin and can be restored from there. Orders with an active courier booking must cancel/unlink courier first.',
+        confirmLabel: 'Delete',
+        destructive: true,
+      });
+      if (!ok) return;
+      void bulkAction({
+        action: 'delete',
         orderIds: selectedOrderIds,
       }).then(() => onSuccess?.());
       return;
