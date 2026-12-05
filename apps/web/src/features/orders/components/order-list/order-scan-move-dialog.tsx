@@ -216,32 +216,24 @@ export function OrderScanMoveDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[min(92vh,44rem)] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="gap-5 sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Scan parcels</DialogTitle>
           <DialogDescription>
-            Point the scanner at the sticker. Each scan moves that order out of{' '}
-            {sourceLabel}.
+            Orders leave {sourceLabel}. Choose where they go, then scan the sticker.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="rounded-xl border border-border bg-muted/30 px-3 py-2.5">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-              From
-            </p>
-            <p className="mt-0.5 text-sm font-semibold">{sourceLabel}</p>
-          </div>
-          <FormField label="Move to" required>
-            <FormSearchSelect
-              value={target}
-              onChange={setTarget}
-              options={targetOptions}
-              placeholder="Choose a status"
-              searchPlaceholder="Search statuses"
-            />
-          </FormField>
-        </div>
+        <FormField label="Move to" required>
+          <FormSearchSelect
+            value={target}
+            onChange={setTarget}
+            options={targetOptions}
+            placeholder="Choose a status"
+            searchPlaceholder="Search statuses"
+            portal
+          />
+        </FormField>
 
         {needsWarehouse ? (
           <FulfillmentWarehouseSelect
@@ -257,21 +249,14 @@ export function OrderScanMoveDialog({
           />
         ) : null}
 
-        <div
-          className={cn(
-            'rounded-xl border px-3 py-3 transition-colors',
-            latest?.tone === 'ok' && 'border-emerald-500/40 bg-emerald-500/10',
-            latest?.tone === 'bad' && 'border-destructive/40 bg-destructive/10',
-            !latest && 'border-border bg-muted/20',
-          )}
-        >
-          <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-            <ScanLine className="size-3.5" />
+        <div className="space-y-2">
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <ScanLine className="size-4 text-muted-foreground" />
             Barcode
           </label>
           <input
             ref={inputRef}
-            className="mt-1 h-11 w-full bg-transparent text-lg font-semibold tracking-tight outline-none placeholder:text-sm placeholder:font-normal placeholder:text-muted-foreground"
+            className="h-12 w-full rounded-lg border border-border bg-background px-3 text-base font-semibold tracking-tight outline-none placeholder:text-sm placeholder:font-normal placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40"
             placeholder="Scan or type the order number"
             autoComplete="off"
             autoCapitalize="off"
@@ -283,12 +268,19 @@ export function OrderScanMoveDialog({
             }}
           />
           {latest ? (
-            <p className="mt-1 text-sm">
+            <p
+              className={cn(
+                'rounded-lg px-3 py-2 text-sm',
+                latest.tone === 'ok'
+                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-destructive/10 text-destructive',
+              )}
+            >
               <span className="font-semibold">{latest.title}</span>
-              <span className="text-muted-foreground"> — {latest.detail}</span>
+              <span className="mt-0.5 block text-current/80">{latest.detail}</span>
             </p>
           ) : (
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               The scanner types the order number and presses Enter.
             </p>
           )}
@@ -319,7 +311,7 @@ export function OrderScanMoveDialog({
         </div>
 
         {logs.length > 1 ? (
-          <ul className="space-y-1.5">
+          <ul className="custom-scrollbar max-h-40 space-y-1.5 overflow-y-auto">
             {logs.slice(1).map((entry) => (
               <li
                 key={entry.key}
