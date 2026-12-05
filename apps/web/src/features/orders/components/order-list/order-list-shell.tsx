@@ -75,6 +75,8 @@ const INCOMPLETE_HIDDEN_BULK_ACTIONS = new Set<BulkActionId>([
   'courier_cancel',
   'courier_unlink',
   'print_barcode',
+  // Incomplete keeps its dedicated Delete control (status-gated API).
+  'delete',
 ]);
 
 export function OrderListShell({ queue }: OrderListShellProps) {

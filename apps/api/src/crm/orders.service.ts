@@ -2598,6 +2598,29 @@ export class OrdersService {
       };
     }
 
+    if (payload.action === 'delete') {
+      let successCount = 0;
+      let failedCount = 0;
+      const errors: string[] = [];
+      for (const orderId of ids) {
+        try {
+          await this.softDelete(organizationId, orderId, actor);
+          successCount += 1;
+        } catch (e) {
+          failedCount += 1;
+          const msg = e instanceof Error ? e.message : 'Delete failed';
+          if (errors.length < 5) errors.push(msg);
+        }
+      }
+      const detail = errors.length ? ` Examples: ${errors.join(' · ')}` : '';
+      clearNavStatusCountCache(organizationId);
+      return {
+        successCount,
+        failedCount,
+        message: `Moved ${successCount}/${ids.length} order(s) to the recycle bin.${detail}`,
+      };
+    }
+
     throw new BadRequestException(
       `Bulk action "${payload.action}" is not implemented yet`,
     );

@@ -23,6 +23,7 @@ const DEFAULT_BULK: BulkActionId[] = [
   'submit_carrybee',
   'courier_cancel',
   'courier_unlink',
+  'delete',
 ];
 
 const PENDING_BULK: BulkActionId[] = [

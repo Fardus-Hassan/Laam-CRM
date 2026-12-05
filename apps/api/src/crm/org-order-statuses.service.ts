@@ -45,6 +45,7 @@ const DEFAULT_BULK: BulkActionId[] = [
   'submit_carrybee',
   'courier_cancel',
   'courier_unlink',
+  'delete',
 ];
 
 const PENDING_BULK: BulkActionId[] = [
@@ -499,6 +500,7 @@ export class OrgOrderStatusesService {
       await this.ensureHoldFollowupStatus(organizationId);
       await this.ensureMissingDefaultStatuses(organizationId);
       await this.ensureCourierHoldPlacement(organizationId);
+      await this.ensureDeleteBulkAction(organizationId);
       await this.syncSystemStatusLabels(organizationId);
       await this.importMissingFormOptionStatuses(organizationId);
       return;
@@ -588,6 +590,33 @@ export class OrgOrderStatusesService {
 
     for (const status of missing) {
       await this.syncFormOption(organizationId, status.slug, status.label);
+    }
+  }
+
+  /**
+   * One-time: enable Delete on every status bulk bar for orgs seeded before
+   * this action existed. Skip once any status already has `delete` so Settings
+   * hide/show stays sticky after admins customize.
+   */
+  private async ensureDeleteBulkAction(organizationId: string): Promise<void> {
+    const rows = await this.prisma.orgOrderStatus.findMany({
+      where: { organizationId },
+      select: { id: true, bulkActions: true },
+    });
+    if (
+      rows.some(
+        (row) =>
+          Array.isArray(row.bulkActions) && row.bulkActions.includes('delete'),
+      )
+    ) {
+      return;
+    }
+    for (const row of rows) {
+      const cleaned = sanitizeBulkActions(row.bulkActions);
+      await this.prisma.orgOrderStatus.update({
+        where: { id: row.id },
+        data: { bulkActions: [...cleaned, 'delete'] },
+      });
     }
   }
 

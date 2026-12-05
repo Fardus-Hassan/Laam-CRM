@@ -33,6 +33,8 @@ function orderBulkTitle(action: string) {
       return 'Unlinking courier';
     case 'update_courier_status':
       return 'Updating courier status';
+    case 'delete':
+      return 'Moving to recycle bin';
     default:
       return 'Updating orders';
   }

@@ -48,6 +48,12 @@ export const BULK_ACTIONS_REGISTRY: Record<BulkActionId, BulkActionDefinition> =
     requiresSelection: true,
   },
   status_change: { id: 'status_change', label: 'Change Status', requiresSelection: true },
+  delete: {
+    id: 'delete',
+    label: 'Delete',
+    variant: 'destructive',
+    requiresSelection: true,
+  },
   scan_move: {
     id: 'scan_move',
     label: 'Scan parcels',
@@ -72,6 +78,7 @@ export const DEFAULT_ORDER_BULK_ACTIONS: BulkActionId[] = [
   'submit_carrybee',
   'courier_cancel',
   'courier_unlink',
+  'delete',
 ];
 
 /** Stable order for settings checkboxes (matches toolbar priority). */
@@ -90,6 +97,7 @@ export const BULK_ACTION_SETTINGS_ORDER: BulkActionId[] = [
   'update_courier_status',
   'courier_cancel',
   'courier_unlink',
+  'delete',
   'scan_move',
 ];
 
