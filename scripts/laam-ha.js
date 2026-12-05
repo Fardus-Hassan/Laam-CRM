@@ -268,6 +268,54 @@ function waitHealth() {
   return false;
 }
 
+const APP_START_GRACE_MS = 180000;
+
+function inAppGrace(state) {
+  return Date.now() < Number(state.appGraceUntil || 0);
+}
+
+function armAppGrace(state, ms) {
+  state.appGraceUntil = Date.now() + (ms || APP_START_GRACE_MS);
+}
+
+function clearAppGrace(state) {
+  state.appGraceUntil = 0;
+}
+
+function ensureAppWithGrace(state, summary, label) {
+  if (appHealth()) {
+    clearAppGrace(state);
+    return true;
+  }
+  if (inAppGrace(state)) {
+    note(state, label + " app grace; waiting for health; " + summary);
+    if (!waitHealth()) {
+      note(state, label + " app started but not healthy yet; " + summary);
+      return false;
+    }
+    clearAppGrace(state);
+    return true;
+  }
+  const started = tryRun(["/usr/local/bin/laam-ha-remote.sh", "start-app"]);
+  const startOut = String(started.out || "").trim();
+  if (!started.ok) {
+    note(state, label + " app start failed; " + summary);
+    return false;
+  }
+  armAppGrace(state, APP_START_GRACE_MS);
+  if (startOut.includes("already-running")) {
+    note(state, label + " app online; waiting for health; " + summary);
+  } else {
+    note(state, label + " is up but app is down; starting app");
+  }
+  if (!waitHealth()) {
+    note(state, label + " app started but not healthy yet; " + summary);
+    return false;
+  }
+  clearAppGrace(state);
+  return true;
+}
+
 function replicaOnDisk(env) {
   return fs.existsSync(env.LAAM_DATA + "/standby.signal");
 }
@@ -530,9 +578,11 @@ async function becomeWriter(env, state) {
   }
   assertPeerNotWritable(env, "refusing to become writer");
   promote(env);
+  armAppGrace(state, APP_START_GRACE_MS);
   const started = tryRun(["/usr/local/bin/laam-ha-remote.sh", "start-app"]);
   if (!started.ok || !waitHealth()) throw new Error("app health failed after promote");
   if (!appHealth()) throw new Error("app health failed after promote");
+  clearAppGrace(state);
   assertPeerNotWritable(env, "refusing dns move");
   await pointDns(env, env.MY_IP);
   state.failures = 0;
@@ -596,26 +646,9 @@ async function main() {
 
   if (env.ROLE === "preferred" && local.mode === "writable") {
     state.failures = 0;
-    if (!appHealth()) {
-      // start-app is idempotent: online PM2 apps are left alone so Nest can finish booting.
-      const started = tryRun(["/usr/local/bin/laam-ha-remote.sh", "start-app"]);
-      const startOut = String(started.out || "").trim();
-      if (!started.ok) {
-        note(state, "preferred writer app start failed; " + summary);
-        saveState(state);
-        return;
-      }
-      if (startOut.includes("already-running")) {
-        note(state, "preferred writer app online; waiting for health; " + summary);
-      } else {
-        note(state, "preferred writer is up but app is down; starting app");
-      }
-      // Nest boot needs time; wait so the next tick does not thrash PM2.
-      if (!waitHealth()) {
-        note(state, "preferred writer app started but not healthy yet; " + summary);
-        saveState(state);
-        return;
-      }
+    if (!ensureAppWithGrace(state, summary, "preferred writer")) {
+      saveState(state);
+      return;
     }
     if (appHealth()) dropPreviousCopy(env);
     note(state, "preferred writer healthy; " + summary);
@@ -705,10 +738,7 @@ async function main() {
       assertPeerNotWritable(env, "refusing dns move while holding");
       await pointDns(env, env.MY_IP);
     }
-    if (!appHealth()) {
-      tryRun(["/usr/local/bin/laam-ha-remote.sh", "start-app"]);
-      waitHealth();
-    }
+    ensureAppWithGrace(state, summary, "writer holding");
     if (appHealth()) dropPreviousCopy(env);
     note(state, "writer holding; " + summary);
   } else {
