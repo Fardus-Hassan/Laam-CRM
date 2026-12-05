@@ -32,7 +32,7 @@ import {
 import { OrderAgentSummaryDialog } from '@/features/orders/components/order-list/order-agent-summary-dialog';
 import { OrderGroupByStatus } from '@/features/orders/components/order-list/order-group-by-status';
 import { OrderListToolbar } from '@/features/orders/components/order-list/order-list-toolbar';
-import { OrderScanMoveDialog } from '@/features/orders/components/order-list/order-scan-move-dialog';
+import { OrderScanTable } from '@/features/orders/components/order-list/order-scan-table';
 import { OrderNoteModal } from '@/features/orders/components/order-list/modals/order-note-modal';
 import { OrderQueueTabs } from '@/features/orders/components/order-list/order-queue-tabs';
 import { OrderSalesSummaryPanel } from '@/features/orders/components/order-list/order-sales-summary-panel';
@@ -454,6 +454,7 @@ export function OrderListShell({ queue }: OrderListShellProps) {
                   type="button"
                   size="sm"
                   className="h-8"
+                  variant={scanOpen ? 'secondary' : 'default'}
                   onClick={() => setScanOpen(true)}
                 >
                   <ScanLine className="size-3.5" />
@@ -461,6 +462,18 @@ export function OrderListShell({ queue }: OrderListShellProps) {
                 </Button>
               ) : null
             }
+          />
+        ) : null}
+
+        {scanOpen && queue.statusFilter ? (
+          <OrderScanTable
+            sourceStatus={queue.statusFilter}
+            actionIds={queue.bulkActions.filter((id) => id !== 'scan_move')}
+            hiddenActionIds={
+              isIncompleteQueue ? INCOMPLETE_HIDDEN_BULK_ACTIONS : undefined
+            }
+            onClose={() => setScanOpen(false)}
+            onChanged={handleRefresh}
           />
         ) : null}
 
@@ -573,15 +586,6 @@ export function OrderListShell({ queue }: OrderListShellProps) {
             }));
             setPage(1);
           }}
-        />
-      ) : null}
-
-      {queue.statusFilter ? (
-        <OrderScanMoveDialog
-          open={scanOpen}
-          onOpenChange={setScanOpen}
-          sourceStatus={queue.statusFilter}
-          onMoved={handleRefresh}
         />
       ) : null}
 
