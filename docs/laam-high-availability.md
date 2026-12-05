@@ -1,6 +1,6 @@
 # Laam CRM — production high availability
 
-Last verified: 2 December 2026, after hardening copy locks, DNS single-winner guards, deploy script sync, and origin cert renew.
+Last verified: 5 December 2026 — failover/failback drills, app start anti-thrash (grace + leave launching PM2 alone), Woo store egress notes.
 
 This file is the source of truth for how the live site stays up on two servers. Read it before changing DNS, Postgres, deploys, or background jobs.
 
@@ -122,8 +122,20 @@ Remote commands, and nothing else:
 | --- | --- |
 | `status` | `writable N`, `recovering N`, or `down N`. N is the timeline. |
 | `quiesce` | `pm2 stop laam-api` and `laam-web`, then `pm2 save`. |
-| `start-app` | Starts those two apps only if this Laam database is up and is not a replica. |
+| `start-app` | Starts those two apps only if this Laam database is up and is not a replica. Never bounces an already managed process (see **App start — no restart loop**). |
 | `fence` | Quiesce, then `systemctl stop` the Laam service only. On the old server that is `laam-standby`, not `postgresql`. |
+
+### App start — no restart loop
+
+HA ticks about every 10 seconds. Nest can take longer than that to become healthy. An older `start-app` called `pm2 start` on apps that were already online / launching, which killed Nest mid-boot and caused public `502` after failback.
+
+Current rules (in git and installed on both servers):
+
+- Leave PM2 alone when status is `online`, `launching`, `stopping`, or `waiting restart`. Reply `already-running`.
+- Only start / restart when status is `missing`, `stopped`, or `errored`.
+- After a start (or while waiting), `laam-ha.js` arms a **3-minute app grace** (`state.appGraceUntil`). Later ticks wait for `/api/health` instead of calling `start-app` again.
+- Preferred writer and “writer holding” paths both use `ensureAppWithGrace()`. Promote also arms grace before health wait.
+- Local health check: `http://127.0.0.1:3333/api/health`.
 
 Status check (owner-facing):
 
@@ -275,7 +287,7 @@ Booking a courier or sending an SMS from a user action also hits the API of whic
 
 Limit, and it is accepted: one SMS or one courier call that was mid-request at the second of the switch might not be retried. Pathao and Carrybee status, and Woo, catch up on the next tick (minutes, not hours). A sudden disk death of the writer can lose the last few seconds of commits that were not shipped yet. Replication is asynchronous on purpose, so a dead standby cannot stall orders.
 
-`start-app` refuses to start the app when `pg_is_in_recovery()` is not `f`.
+`start-app` refuses to start the app when `pg_is_in_recovery()` is not `f`. It also `source`s `/opt/laam-crm/.env` before PM2 so failover does not keep a stale environment. That behavior is in git on `main`.
 
 ## Woo auto-sync
 
@@ -293,15 +305,34 @@ On 30 November 2026 the live API was logging `Woo auto-sync disabled` even thoug
 LAAM_WOO_AUTO_SYNC=true
 ```
 
-The main server’s `laam-api` was restarted with `--update-env`. Its log line after that restart:
+Expected log after a healthy start:
 
 ```text
 Woo auto-sync every 5 min (last 2 hours), reconcile last 3 days hourly
 ```
 
-The standby `.env` has the same line. Its Laam app was left **stopped**. While that database is a replica, the tick would return immediately even if the app were started.
+The standby `.env` has the same line. Its Laam app stays **stopped** while it is a replica.
 
-`scripts/laam-ha-remote.sh` `start-app` was changed to `source /opt/laam-crm/.env` before `pm2 start --update-env`, so a failover does not keep a stale PM2 environment. That edit is installed on both servers. As of this writing it is **not committed**. The next `main` deploy will overwrite `/usr/local/bin/laam-ha-remote.sh` with the git copy. Commit and ship that file, or the next failover can start the app with old env. The writer deploy already sources `.env` before its own `pm2 restart --update-env`, so the main server stays on across a normal deploy.
+### Woo store reachability (egress)
+
+Auto-sync runs on whichever server is the **writer** (normally main). The writer must be able to open HTTPS to each store’s Woo REST host.
+
+Checked 5 December 2026:
+
+| From | `laambd.com` / other stores | `laam.bd` |
+| --- | --- | --- |
+| Main `103.138.150.10` | OK | TCP 443 **timeout** to Cloudflare IPs for `laam.bd` |
+| Spare `200.234.44.244` | OK | OK |
+| Office PC | OK | OK |
+
+UI message when this happens: `Auto-sync failing: laam.bd: Could not reach the store (laam.bd)`.
+
+`laam.bd` is **not** on the Laam CRM Cloudflare account (`laamcrm.io` only). Allow rules must be set on whatever Cloudflare/hosting account owns `laam.bd`:
+
+- Allow `103.138.150.10` (main writer)
+- Allow `200.234.44.244` (spare, so sync still works after failover)
+
+If the same Woo shop is reachable under another hostname that already works from main (for example `laambd.com`), pointing that integration’s store URL at the working host is an alternative.
 
 ## Uploads
 
@@ -341,12 +372,19 @@ The boot unit was installed and enabled. A full power-off reboot of the main mac
 4. Start main again (or reboot). Main copies into `.incoming`, then follows; after catch-up it fences spare, promotes, moves DNS back.
 5. Spare recopies and returns to `recovering`. Rose still online.
 6. Accepted limit: last few seconds of writes on a hard crash of the writer can be missing.
+7. After return: main app must stay healthy without a start/healthy thrash every 10s. If public is `502` and HA log alternates `starting app` / `healthy`, the anti-thrash scripts are missing or outdated — reinstall from `main` (`laam-deploy.sh --sync-ha` on both).
+
+### Later drills (December 2026)
+
+- **3 Dec**: Main off → spare promoted + DNS moved → site `200` on spare → main returned, copied, switched back. Same day an app restart loop after failback caused `502`; fixed with non-bouncing `start-app` + health wait (PR #222), then leave-alone for launching/stopping + 3-minute grace (PR #223).
+- **5 Dec**: Main unreachable again → spare took over (~05:09 UTC) → main returned, copied, switched back (~05:30 UTC). With grace installed, HA settled on `preferred writer healthy` and public `200`. Spare returned to `recovering` / `following_and_caught_up`.
 
 ## What is in git vs only on the servers
 
 On `main` (HA hardening through December 2026):
 
-- `scripts/laam-ha.js` — failover, automatic return, copy lock, DNS guards, owner `--status`
+- `scripts/laam-ha.js` — failover, automatic return, copy lock, DNS guards, owner `--status`, app-start grace
+- `scripts/laam-ha-remote.sh` — `start-app` sources `.env`, refuses replica, does not bounce online/launching apps
 - `scripts/laam-ha-run.sh` — non-blocking lock (including `--boot`)
 - `scripts/laam-ha-boot.service` and `scripts/postgresql-ha.conf`
 - `scripts/laam-cert-renew.sh` + `.service` / `.timer` — nginx-only origin renew
@@ -360,7 +398,7 @@ Only on the servers, not in git:
 - `/etc/laam-ha.env` (Cloudflare token and the role block)
 - `/opt/laam-crm/.env` (`LAAM_WOO_AUTO_SYNC=true`, database URL, courier keys, R2 keys)
 - postgres `.pgpass`, replication role, slots, firewall, SSH forced command
-- the running copy of `laam-ha-remote.sh` if it is newer than git (the `.env` source lines)
+- live state `/var/lib/laam-ha/state.json` and log `/var/log/laam-ha.log`
 
 ## Do not
 
@@ -380,3 +418,4 @@ Only on the servers, not in git:
 3. The server whose Laam database is `writable` is the one that should run the app and own the two A records.
 4. If the agent is mid-copy, wait. A copy of this database has taken from about 5 minutes (main copying back) to about 18 minutes (standby copying again). Public traffic should already be on the other server.
 5. Emergency, only if the public site stays down: start `laam-api` and `laam-web` on the server whose Laam database is writable, and point the two A records at that IP with `/usr/local/bin/laam-ha-dns.js`. Do not start them on a replica. Do not touch Rose.
+6. If the public site is fine but Incomplete shows `Could not reach the store (laam.bd)`: that is writer egress to that store (see **Woo store reachability**), not an HA DNS failure.

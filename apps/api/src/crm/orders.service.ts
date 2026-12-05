@@ -3316,6 +3316,24 @@ export class OrdersService {
     });
   }
 
+  /** Accepts cuid id, ORD-… numbers, or plain numeric numbers like 000001. */
+  async getByIdOrNumber(
+    organizationId: string,
+    idOrNumber: string,
+  ): Promise<OrderDetail> {
+    const key = idOrNumber.trim();
+    if (!key) throw new NotFoundException('Order not found');
+    if (key.startsWith('ORD-')) {
+      return this.getByOrderNumber(organizationId, key);
+    }
+    try {
+      return await this.getById(organizationId, key);
+    } catch (error) {
+      if (!(error instanceof NotFoundException)) throw error;
+      return this.getByOrderNumber(organizationId, key);
+    }
+  }
+
   /**
    * Staff-visible Activity page (newest first). Skips website/system noise.
    * `before` = createdAt of the last item already shown (ISO).
@@ -6718,14 +6736,7 @@ export class OrdersService {
     idOrNumber: string,
   ): Promise<OrderDetail> {
     await this.pathaoSync.syncOrder(organizationId, idOrNumber);
-    if (idOrNumber.startsWith('ORD-')) {
-      return this.getByOrderNumber(organizationId, idOrNumber);
-    }
-    try {
-      return await this.getById(organizationId, idOrNumber);
-    } catch {
-      return this.getByOrderNumber(organizationId, idOrNumber);
-    }
+    return this.getByIdOrNumber(organizationId, idOrNumber);
   }
 
   /**
@@ -7258,14 +7269,7 @@ export class OrdersService {
     idOrNumber: string,
   ): Promise<OrderDetail> {
     await this.carrybeeSync.syncOrder(organizationId, idOrNumber);
-    if (idOrNumber.startsWith('ORD-')) {
-      return this.getByOrderNumber(organizationId, idOrNumber);
-    }
-    try {
-      return await this.getById(organizationId, idOrNumber);
-    } catch {
-      return this.getByOrderNumber(organizationId, idOrNumber);
-    }
+    return this.getByIdOrNumber(organizationId, idOrNumber);
   }
 
   private resolvePaymentStatus(
