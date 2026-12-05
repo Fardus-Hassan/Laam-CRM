@@ -1427,10 +1427,7 @@ export class OrdersController {
   ) {
     this.orders.requireOrg(user.organizationId);
     await this.assertOrderAccess(user, idOrNumber);
-    if (idOrNumber.startsWith('ORD-')) {
-      return this.orders.getByOrderNumber(user.organizationId!, idOrNumber);
-    }
-    return this.orders.getById(user.organizationId!, idOrNumber);
+    return this.orders.getByIdOrNumber(user.organizationId!, idOrNumber);
   }
 
   @Post()
