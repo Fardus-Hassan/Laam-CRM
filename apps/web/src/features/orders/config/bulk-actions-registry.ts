@@ -5,6 +5,8 @@ export type BulkActionDefinition = {
   label: string;
   variant?: 'default' | 'outline' | 'destructive' | 'secondary';
   requiresSelection?: boolean;
+  /** Shown on the status list itself. Never joins the selection bulk bar. */
+  listToolbar?: boolean;
 };
 
 export const BULK_ACTIONS_REGISTRY: Record<BulkActionId, BulkActionDefinition> = {
@@ -46,6 +48,11 @@ export const BULK_ACTIONS_REGISTRY: Record<BulkActionId, BulkActionDefinition> =
     requiresSelection: true,
   },
   status_change: { id: 'status_change', label: 'Change Status', requiresSelection: true },
+  scan_move: {
+    id: 'scan_move',
+    label: 'Scan parcels',
+    listToolbar: true,
+  },
 };
 
 /**
@@ -83,6 +90,7 @@ export const BULK_ACTION_SETTINGS_ORDER: BulkActionId[] = [
   'update_courier_status',
   'courier_cancel',
   'courier_unlink',
+  'scan_move',
 ];
 
 export function listBulkActionDefinitions(

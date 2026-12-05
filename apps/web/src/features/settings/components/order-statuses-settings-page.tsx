@@ -516,7 +516,9 @@ function StatusBulkActionsEditor({
       </PopoverTrigger>
       <PopoverContent className="w-72 p-3" align="start">
         <p className="mb-2 text-xs text-muted-foreground">
-          Show/hide bulk buttons for <strong>{status.label}</strong> order list.
+          Show or hide actions for <strong>{status.label}</strong>. Scan parcels
+          stays on the list as soon as you open that status. The others appear
+          after orders are selected.
         </p>
         <div className="custom-scrollbar max-h-64 space-y-1.5 overflow-y-auto">
           {definitions.map((action) => (
@@ -534,7 +536,13 @@ function StatusBulkActionsEditor({
             type="button"
             size="sm"
             variant="secondary"
-            onClick={() => setSelected(new Set(DEFAULT_ORDER_BULK_ACTIONS))}
+            onClick={() =>
+              setSelected((prev) => {
+                const next = new Set(DEFAULT_ORDER_BULK_ACTIONS);
+                if (prev.has('scan_move')) next.add('scan_move');
+                return next;
+              })
+            }
           >
             Full bar
           </Button>

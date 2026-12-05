@@ -39,6 +39,19 @@ import {
 } from '@/features/orders/data/mock-orders';
 import { buildMockCourierTracking } from '@/features/orders/data/mock-courier-tracking';
 
+export type ScanLookupOrder = {
+  id: string;
+  orderNumber: string;
+  customerName: string;
+  customerPhone: string;
+  status: string;
+  deleted: boolean;
+};
+
+export type ScanLookupResult = {
+  orders: ScanLookupOrder[];
+};
+
 export type OrdersApi = {
   listOrders: (query: OrderListQuery) => Promise<OrderListResponse>;
   listOrderRows: (query: OrderListQuery) => Promise<OrderListRowResponse>;
@@ -48,6 +61,7 @@ export type OrdersApi = {
     groupBy: OrderAgentSummaryGroupBy,
   ) => Promise<OrderAgentSummary>;
   getOrder: (orderNumber: string) => Promise<OrderDetail | null>;
+  scanLookup: (code: string) => Promise<ScanLookupResult>;
   createOrder: (payload: CreateOrderPayload) => Promise<OrderDetail>;
   updateOrder: (id: string, patch: UpdateOrderPayload) => Promise<OrderDetail>;
   checkDuplicate: (query: DuplicateCheckQuery) => Promise<DuplicateCheckResult>;
@@ -110,6 +124,22 @@ export function createMockOrdersApi(): OrdersApi {
     async getOrder(orderNumber) {
       await delay(80);
       return getMockOrderById(orderNumber) ?? null;
+    },
+    async scanLookup(code) {
+      await delay(80);
+      const trimmed = code.trim().replace(/^#/, '');
+      const byNumber = getMockOrderById(trimmed);
+      const rows = byNumber ? [byNumber] : getOrdersByPhone(trimmed);
+      return {
+        orders: rows.map((order) => ({
+          id: order.id,
+          orderNumber: order.orderNumber,
+          customerName: order.customerName,
+          customerPhone: order.customerPhone,
+          status: order.status,
+          deleted: false,
+        })),
+      };
     },
     async createOrder(payload) {
       await delay(200);
@@ -405,6 +435,14 @@ export function createHttpOrdersApi(): OrdersApi {
       } catch {
         return null;
       }
+    },
+    async scanLookup(code) {
+      const { apiRequest } = await import('@/lib/api/client');
+      const { crmEndpoints } = await import('@/lib/api/endpoints');
+      const params = new URLSearchParams({ code });
+      return apiRequest<ScanLookupResult>(
+        `${crmEndpoints.orders}/scan-lookup?${params.toString()}`,
+      );
     },
     async createOrder(payload) {
       const { apiRequest } = await import('@/lib/api/client');

@@ -62,6 +62,7 @@ export function OrderBulkActions({
   const { can } = usePermissions();
   const { submitBulkActionIds } = useConnectedCouriers();
   const actions = resolveBulkActions(actionIds).filter((action) => {
+    if (action.listToolbar) return false;
     if (hiddenActionIds?.has(action.id)) {
       return false;
     }
