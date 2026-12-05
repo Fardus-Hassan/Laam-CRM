@@ -76,8 +76,8 @@ case "$CMD" in
       set +a
       export NODE_ENV=production
     fi
-    # Never bounce an already-online process. HA ticks every ~10s; Nest boot
-    # takes longer, so "pm2 start" on an online app caused a restart loop.
+    # Never bounce a managed process. HA ticks every ~10s; Nest boot takes longer.
+    # online/launching/stopping/waiting restart must be left alone or we thrash.
     pm2_status() {
       local name="$1"
       pm2 jlist 2>/dev/null | node -e "
@@ -94,21 +94,40 @@ case "$CMD" in
         });
       " "$name"
     }
+    pm2_leave_alone() {
+      case "$1" in
+        online|launching|stopping|one-launch-at-a-time) return 0 ;;
+        "waiting restart") return 0 ;;
+      esac
+      return 1
+    }
     api_status="$(pm2_status laam-api)"
     web_status="$(pm2_status laam-web)"
-    if [ "$api_status" = "online" ] && [ "$web_status" = "online" ]; then
+    if pm2_leave_alone "$api_status" && pm2_leave_alone "$web_status"; then
       echo already-running
       exit 0
     fi
+    started_any=0
     if [ "$api_status" = "missing" ] || [ "$web_status" = "missing" ]; then
       pm2 start /opt/laam-crm/ecosystem.config.cjs >/dev/null
+      started_any=1
     else
-      if [ "$api_status" != "online" ]; then
-        pm2 start laam-api --update-env >/dev/null
+      if ! pm2_leave_alone "$api_status"; then
+        if [ "$api_status" = "stopped" ] || [ "$api_status" = "errored" ]; then
+          pm2 restart laam-api --update-env >/dev/null || pm2 start laam-api --update-env >/dev/null
+          started_any=1
+        fi
       fi
-      if [ "$web_status" != "online" ]; then
-        pm2 start laam-web --update-env >/dev/null
+      if ! pm2_leave_alone "$web_status"; then
+        if [ "$web_status" = "stopped" ] || [ "$web_status" = "errored" ]; then
+          pm2 restart laam-web --update-env >/dev/null || pm2 start laam-web --update-env >/dev/null
+          started_any=1
+        fi
       fi
+    fi
+    if [ "$started_any" -eq 0 ]; then
+      echo already-running
+      exit 0
     fi
     pm2 save >/dev/null
     echo started
