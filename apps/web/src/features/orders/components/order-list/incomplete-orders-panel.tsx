@@ -5,7 +5,6 @@ import Link from 'next/link';
 import type { IncompleteReport, IncompleteSyncStatus } from '@laam/types';
 import {
   INCOMPLETE_REASON_LABELS,
-  incompleteReasonLabel,
   incompleteReasonSchema,
 } from '@laam/types';
 import { RefreshCw } from 'lucide-react';
@@ -333,19 +332,6 @@ export function IncompleteOrdersPanel({
             ))}
           </div>
         )}
-
-        {report && report.byReason.length > 0 ? (
-          <p className="text-[11px] leading-5 text-muted-foreground">
-            {report.byReason
-              .map(
-                (row) =>
-                  `${incompleteReasonLabel(row.reason)}: ${row.total}${
-                    row.recovered ? ` (${row.recovered} by team)` : ''
-                  }${row.selfCompleted ? ` (${row.selfCompleted} by customer)` : ''}`,
-              )
-              .join(' · ')}
-          </p>
-        ) : null}
 
         <div className="flex flex-wrap gap-1.5 border-t pt-3">
           <ReasonChip
