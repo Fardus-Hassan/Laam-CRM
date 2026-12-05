@@ -12,6 +12,9 @@
   "exclude": ["src/**/*.spec.ts"],
   "references": [
     {
+      "path": "../web"
+    },
+    {
       "path": "../../packages/types/tsconfig.lib.json"
     }
   ]

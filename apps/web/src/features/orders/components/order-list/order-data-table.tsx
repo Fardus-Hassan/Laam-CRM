@@ -32,6 +32,7 @@ type OrderDataTableProps = {
   onSearchChange?: (value: string) => void;
   onNoteClick?: (row: OrderListRow) => void;
   onFollowUpSaved?: (orderId: string, followUpDueAt: string) => void;
+  title?: string;
 };
 
 export function OrderDataTable({
@@ -54,6 +55,7 @@ export function OrderDataTable({
   onSearchChange,
   onNoteClick,
   onFollowUpSaved,
+  title = 'Orders',
 }: OrderDataTableProps) {
   const [smsOrder, setSmsOrder] = React.useState<OrderListRow | null>(null);
 
@@ -134,7 +136,7 @@ export function OrderDataTable({
       }
       headerSlot={() => (
         <div className="border-b border-border px-4 py-2.5">
-          <h3 className="text-sm font-semibold">Orders</h3>
+          <h3 className="text-sm font-semibold">{title}</h3>
         </div>
       )}
     />

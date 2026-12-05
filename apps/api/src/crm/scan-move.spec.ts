@@ -1,6 +1,6 @@
 import { OrdersService } from './orders.service';
 import { barcodePayloadForOrder } from '../../../web/src/features/orders/lib/barcode-code';
-import { judgeScan } from '../../../web/src/features/orders/lib/scan-move-decision';
+import { admitScan, judgeScan } from '../../../web/src/features/orders/lib/scan-move-decision';
 import {
   BULK_ACTIONS_REGISTRY,
   DEFAULT_ORDER_BULK_ACTIONS,
@@ -146,6 +146,37 @@ describe('parcel scan', () => {
     expect(verdict).toEqual({
       kind: 'move',
       order: expect.objectContaining({ id: 'here', orderNumber: '2026-14704' }),
+    });
+  });
+
+  it('adds only an order that is already in this status', () => {
+    const base = {
+      code: 'ORD-2026-13963',
+      sourceStatus: 'pending_return',
+      sourceLabel: 'Pending Return',
+      alreadyIds: new Set<string>(),
+      labelFor: (slug: string) => (slug === 'confirmed' ? 'Confirmed' : slug),
+    };
+    const here = {
+      id: '1',
+      orderNumber: 'ORD-2026-13963',
+      customerName: 'Sohel',
+      status: 'pending_return',
+      deleted: false,
+    };
+    expect(admitScan({ ...base, orders: [here] })).toEqual({ kind: 'move', order: here });
+    expect(
+      admitScan({
+        ...base,
+        orders: [{ ...here, status: 'confirmed' }],
+      }),
+    ).toMatchObject({
+      kind: 'stop',
+      detail: 'This order is in Confirmed, not Pending Return.',
+    });
+    expect(admitScan({ ...base, orders: [here], alreadyIds: new Set(['1']) })).toMatchObject({
+      kind: 'stop',
+      detail: 'Already in the scan list.',
     });
   });
 
