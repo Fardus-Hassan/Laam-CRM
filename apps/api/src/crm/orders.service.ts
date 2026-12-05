@@ -505,7 +505,19 @@ type NavStatusCounts = {
 };
 
 const navStatusCountCache = new Map<string, { at: number; value: NavStatusCounts }>();
-const NAV_STATUS_COUNT_TTL_MS = 15_000;
+/** Short TTL only; mutations also clear the cache so badges stay in sync with the list. */
+const NAV_STATUS_COUNT_TTL_MS = 5_000;
+
+function clearNavStatusCountCache(organizationId?: string) {
+  if (!organizationId) {
+    navStatusCountCache.clear();
+    return;
+  }
+  const needle = `"${organizationId}"`;
+  for (const key of navStatusCountCache.keys()) {
+    if (key.includes(needle)) navStatusCountCache.delete(key);
+  }
+}
 
 @Injectable()
 export class OrdersService {
@@ -1831,57 +1843,10 @@ export class OrdersService {
     return Number(rows[0]?.count ?? 0);
   }
 
-  /** Sidebar counts from the saved daily totals. Assignee-only views still scan orders. */
-  private async navCountsFromDailyStat(
-    organizationId: string,
-    opts: { allowedStatuses?: string[] } = {},
-  ): Promise<NavStatusCounts> {
-    const scope = (): Prisma.Sql => {
-      const filters: Prisma.Sql[] = [Prisma.sql`"organizationId" = ${organizationId}`];
-      if (opts.allowedStatuses) {
-        const slugs = opts.allowedStatuses.length ? opts.allowedStatuses : ['__none__'];
-        filters.push(Prisma.sql`"status" IN (${Prisma.join(slugs)})`);
-      }
-      return Prisma.join(filters, ' AND ');
-    };
-    const [statusRows, courierRows, followupsDue] = await Promise.all([
-      this.prisma.$queryRaw<Array<{ status: string; count: number }>>`
-        SELECT "status", SUM("orderCount")::int AS count
-        FROM "OrderDailyStat"
-        WHERE ${scope()}
-        GROUP BY "status"
-      `,
-      this.prisma.$queryRaw<
-        Array<{ courierProvider: string; courierStatusSlug: string; count: number }>
-      >`
-        SELECT "courierProvider", "courierStatusSlug", SUM("orderCount")::int AS count
-        FROM "OrderDailyStat"
-        WHERE ${scope()}
-          AND "courierProvider" <> ''
-          AND "courierStatusSlug" <> ''
-        GROUP BY "courierProvider", "courierStatusSlug"
-      `,
-      this.countFollowUpsDue(organizationId, opts).catch((error) => {
-        this.logger.warn(
-          `followupsDue count failed for org ${organizationId}: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-        return 0;
-      }),
-    ]);
-    const byStatus: Record<string, number> = {};
-    for (const row of statusRows) byStatus[row.status] = Number(row.count);
-    const byCourier: Record<string, number> = {};
-    for (const row of courierRows) {
-      byCourier[`${row.courierProvider}:${row.courierStatusSlug}`] = Number(row.count);
-    }
-    return { byStatus, byCourier, followupsDue };
-  }
-
   /**
-   * Sidebar badge counts — same filters as status / follow-ups list pages.
-   * `byStatus.incomplete` is the Incomplete badge; it is not an order total.
+   * Sidebar badge counts — always from live `Order` rows (same source as list pages).
+   * Do not use `OrderDailyStat` here: bulk cancel/delete can leave that table stale and
+   * the sidebar would disagree with "Orders in view".
    */
   async getNavStatusCounts(
     organizationId: string,
@@ -1895,11 +1860,6 @@ export class OrdersService {
     const cached = navStatusCountCache.get(cacheKey);
     if (cached && Date.now() - cached.at < NAV_STATUS_COUNT_TTL_MS) {
       return cached.value;
-    }
-    if (!opts.visibleToUserId) {
-      const value = await this.navCountsFromDailyStat(organizationId, opts);
-      navStatusCountCache.set(cacheKey, { at: Date.now(), value });
-      return value;
     }
     const scope = opts.visibleToUserId
       ? assignedToUserWhere(opts.visibleToUserId)
@@ -1944,7 +1904,8 @@ export class OrdersService {
     const byCourier: Record<string, number> = {};
     for (const row of courierGrouped) {
       if (!row.courierProvider || !row.courierStatusSlug) continue;
-      byCourier[`${row.courierProvider}:${row.courierStatusSlug}`] = row._count._all;
+      byCourier[`${row.courierProvider}:${row.courierStatusSlug}`] =
+        row._count._all;
     }
 
     const value = { byStatus, byCourier, followupsDue };
@@ -2238,6 +2199,7 @@ export class OrdersService {
         }
       }
       const detail = errors.length ? ` Examples: ${errors.join(' · ')}` : '';
+      clearNavStatusCountCache(organizationId);
       return {
         successCount,
         failedCount,
@@ -4267,6 +4229,7 @@ export class OrdersService {
       orderId: created.id,
       status: created.status,
     });
+    clearNavStatusCountCache(organizationId);
     void this.courierPhoneHistory
       .ensureFresh(organizationId, created.customerPhone)
       .then(() => {
@@ -4678,6 +4641,7 @@ export class OrdersService {
         orderId: updated.id,
         status,
       });
+      clearNavStatusCountCache(organizationId);
       return this.getById(organizationId, updated.id);
     }
 
@@ -4686,6 +4650,7 @@ export class OrdersService {
       orderId: updated.id,
       status,
     });
+    clearNavStatusCountCache(organizationId);
     return this.toDetailEnriched(organizationId, updated);
   }
 
@@ -4950,6 +4915,7 @@ export class OrdersService {
       orderId: existing.id,
       status: existing.status,
     });
+    clearNavStatusCountCache(organizationId);
     return { ok: true };
   }
 
@@ -4992,6 +4958,7 @@ export class OrdersService {
         });
       }
     }
+    clearNavStatusCountCache(organizationId);
     return { deleted, skipped };
   }
 
@@ -5073,6 +5040,7 @@ export class OrdersService {
         orderId: existing.id,
         status: existing.status,
       });
+      clearNavStatusCountCache(organizationId);
       return { ok: true };
     }
 
@@ -5097,6 +5065,7 @@ export class OrdersService {
       orderId: existing.id,
       status: existing.status,
     });
+    clearNavStatusCountCache(organizationId);
     return { ok: true };
   }
 
