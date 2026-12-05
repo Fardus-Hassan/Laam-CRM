@@ -61,7 +61,6 @@ export function OrderTableMobileCard({
   onFollowUpSaved,
   onSmsClick,
 }: OrderTableMobileCardProps) {
-  const displayId = row.orderNumber.replace(/^ORD-/, '');
   const phoneDigits = row.customerPhone.replace(/\D/g, '');
   const submitFailed = Boolean(row.courierSubmitFailed);
   const viewers = useOrderViewers(row.id);
@@ -129,7 +128,7 @@ export function OrderTableMobileCard({
               href={`/dashboard/orders/${row.orderNumber}`}
               className="text-base font-semibold text-primary hover:underline"
             >
-              #{displayId}
+              {row.orderNumber}
             </Link>
             {viewers.length > 0 ? (
               <TooltipProvider delayDuration={150}>
