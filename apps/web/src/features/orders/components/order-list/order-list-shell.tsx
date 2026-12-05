@@ -4,7 +4,7 @@ import * as React from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import type { BulkActionId, OrderListFilters, OrderListRow } from '@laam/types';
 import { INCOMPLETE_ORDER_STATUS } from '@laam/types';
-import { Trash2 } from 'lucide-react';
+import { ScanLine, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { BulkStopError, useBulkProgress } from '@/components/bulk-progress/bulk-progress-provider';
@@ -32,6 +32,7 @@ import {
 import { OrderAgentSummaryDialog } from '@/features/orders/components/order-list/order-agent-summary-dialog';
 import { OrderGroupByStatus } from '@/features/orders/components/order-list/order-group-by-status';
 import { OrderListToolbar } from '@/features/orders/components/order-list/order-list-toolbar';
+import { OrderScanMoveDialog } from '@/features/orders/components/order-list/order-scan-move-dialog';
 import { OrderNoteModal } from '@/features/orders/components/order-list/modals/order-note-modal';
 import { OrderQueueTabs } from '@/features/orders/components/order-list/order-queue-tabs';
 import { OrderSalesSummaryPanel } from '@/features/orders/components/order-list/order-sales-summary-panel';
@@ -106,6 +107,7 @@ export function OrderListShell({ queue }: OrderListShellProps) {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [agentSummaryOpen, setAgentSummaryOpen] = React.useState(false);
+  const [scanOpen, setScanOpen] = React.useState(false);
   const { updateNote } = useOrderMutations();
   const isIncompleteQueue = queue.statusFilter === INCOMPLETE_ORDER_STATUS;
   const { can } = usePermissions();
@@ -446,6 +448,19 @@ export function OrderListShell({ queue }: OrderListShellProps) {
               }
               setPage(1);
             }}
+            trailing={
+              queue.statusFilter && queue.bulkActions.includes('scan_move') ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-8"
+                  onClick={() => setScanOpen(true)}
+                >
+                  <ScanLine className="size-3.5" />
+                  Scan
+                </Button>
+              ) : null
+            }
           />
         ) : null}
 
@@ -454,7 +469,7 @@ export function OrderListShell({ queue }: OrderListShellProps) {
             selectedCount={selectedIds.size}
             selectedOrderIds={[...selectedIds]}
             selectedRows={selectedRows}
-            actionIds={queue.bulkActions}
+            actionIds={queue.bulkActions.filter((id) => id !== 'scan_move')}
             hiddenActionIds={
               isIncompleteQueue ? INCOMPLETE_HIDDEN_BULK_ACTIONS : undefined
             }
@@ -558,6 +573,15 @@ export function OrderListShell({ queue }: OrderListShellProps) {
             }));
             setPage(1);
           }}
+        />
+      ) : null}
+
+      {queue.statusFilter ? (
+        <OrderScanMoveDialog
+          open={scanOpen}
+          onOpenChange={setScanOpen}
+          sourceStatus={queue.statusFilter}
+          onMoved={handleRefresh}
         />
       ) : null}
 

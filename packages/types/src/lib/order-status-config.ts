@@ -36,6 +36,7 @@ export const bulkActionIdSchema = z.enum([
   'courier_cancel',
   'courier_unlink',
   'status_change',
+  'scan_move',
 ]);
 
 export type BulkActionId = z.infer<typeof bulkActionIdSchema>;

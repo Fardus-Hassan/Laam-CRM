@@ -3534,6 +3534,89 @@ export class OrdersService {
     };
   }
 
+  /**
+   * Parcel scan. Order number wins. A digits-only code falls back to the
+   * customer mobile so stickers printed before order-number barcodes still scan.
+   * Includes recycle-bin rows so the desk can say why a parcel will not move.
+   */
+  async lookupScanCode(
+    organizationId: string,
+    raw: string,
+  ): Promise<{
+    orders: Array<{
+      id: string;
+      orderNumber: string;
+      customerName: string;
+      customerPhone: string;
+      status: string;
+      deleted: boolean;
+    }>;
+  }> {
+    const code = raw.trim().replace(/^#/, '').replace(/\s+/g, '');
+    if (!code) return { orders: [] };
+
+    const select = {
+      id: true,
+      orderNumber: true,
+      customerName: true,
+      customerPhone: true,
+      status: true,
+      deletedAt: true,
+      altMobile: true,
+    } as const;
+
+    const byNumber = await this.prisma.order.findMany({
+      where: {
+        organizationId,
+        orderNumber: { equals: code, mode: 'insensitive' },
+      },
+      select,
+      take: 5,
+    });
+    const mapRow = (row: {
+      id: string;
+      orderNumber: string;
+      customerName: string;
+      customerPhone: string;
+      status: string;
+      deletedAt: Date | null;
+    }) => ({
+      id: row.id,
+      orderNumber: row.orderNumber,
+      customerName: row.customerName,
+      customerPhone: row.customerPhone,
+      status: row.status,
+      deleted: row.deletedAt != null,
+    });
+    if (byNumber.length) return { orders: byNumber.map(mapRow) };
+
+    if (!/^\d{10,13}$/.test(code)) return { orders: [] };
+
+    const rows = await this.prisma.order.findMany({
+      where: {
+        organizationId,
+        OR: [
+          { customerPhone: { contains: code } },
+          { altMobile: { contains: code } },
+        ],
+      },
+      select,
+      orderBy: { createdAt: 'desc' },
+      take: 40,
+    });
+    const matched = rows.filter((row) => {
+      const primary = (row.customerPhone ?? '').replace(/\D/g, '');
+      const alt = (row.altMobile ?? '').replace(/\D/g, '');
+      return (
+        primary === code ||
+        alt === code ||
+        primary.endsWith(code) ||
+        code.endsWith(primary)
+      );
+    });
+    return { orders: matched.map(mapRow) };
+  }
+
   async listByPhone(
     organizationId: string,
     phone: string,
@@ -4098,7 +4181,9 @@ export class OrdersService {
       return order;
     });
 
-    await this.customers.refreshStats(organizationId, created.customerId);
+    if (created.customerId) {
+      await this.customers.refreshStats(organizationId, created.customerId);
+    }
 
     if (couponCode) {
       await this.coupons.consumeUsage(organizationId, couponCode);

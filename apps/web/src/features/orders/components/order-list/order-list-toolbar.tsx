@@ -27,6 +27,7 @@ type OrderListToolbarProps = {
   onFiltersChange: (values: OrderFilterValues) => void;
   onApplySavedView?: (filters: OrderFilterValues, search?: string) => void;
   onOpenAgentSummary?: () => void;
+  trailing?: React.ReactNode;
   hideStatusFilter?: boolean;
   hideRecoveredFilter?: boolean;
   className?: string;
@@ -164,6 +165,7 @@ export function OrderListToolbar({
   onFiltersChange,
   onApplySavedView,
   onOpenAgentSummary,
+  trailing,
   hideStatusFilter,
   hideRecoveredFilter,
   className,
@@ -407,6 +409,7 @@ export function OrderListToolbar({
             )}
           />
         </div>
+        {trailing ? <div className="shrink-0">{trailing}</div> : null}
       </div>
 
       <ActiveFilterChips

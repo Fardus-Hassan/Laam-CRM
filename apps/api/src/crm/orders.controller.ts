@@ -1115,6 +1115,29 @@ export class OrdersController {
     });
   }
 
+  @Get('scan-lookup')
+  @RequirePermissions('orders.view')
+  @ApiOperation({
+    summary: 'Find an order from a scanned barcode (order number, or legacy mobile)',
+  })
+  async scanLookup(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('code') code?: string,
+  ) {
+    this.orders.requireOrg(user.organizationId);
+    const result = await this.orders.lookupScanCode(
+      user.organizationId!,
+      code ?? '',
+    );
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    if (!acl.restricted) return result;
+    return {
+      orders: result.orders.filter((order) =>
+        canAccessOrderSlug(acl, order.status),
+      ),
+    };
+  }
+
   @Get('by-phone')
   @RequirePermissions('orders.view')
   @ApiOperation({ summary: 'List orders for a customer phone (history)' })

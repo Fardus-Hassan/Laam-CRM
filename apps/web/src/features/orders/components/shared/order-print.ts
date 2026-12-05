@@ -1,6 +1,7 @@
 import type { OrderDetail } from '@laam/types';
 import JsBarcode from 'jsbarcode';
 
+import { barcodePayloadForOrder } from '@/features/orders/lib/barcode-code';
 import { formatCurrency, formatDate } from '@/lib/format';
 
 export type OrderPrintType = 'invoice' | 'packing' | 'label' | 'barcode';
@@ -457,14 +458,6 @@ function buildLabelSheet(order: OrderDetail, opts: BrandPrintOpts): string {
     )}</div>
     <div class="cod">Collect: ${escapeHtml(formatCurrency(due))}</div>
   </div>`;
-}
-
-/** Digits only — scanner keyboard-wedge pastes this into Excel as the mobile. */
-function barcodePayloadForOrder(order: OrderDetail): string {
-  const digits = (order.customerPhone ?? '').replace(/\D/g, '');
-  if (digits.length >= 10) return digits;
-  // Fallback so a sticker still scans something if phone is missing.
-  return order.orderNumber.trim() || order.id;
 }
 
 function buildBarcodeSheet(
