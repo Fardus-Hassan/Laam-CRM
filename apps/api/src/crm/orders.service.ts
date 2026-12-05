@@ -3885,7 +3885,6 @@ export class OrdersService {
       amount,
     );
 
-    const orderNumber = await this.nextOrderNumber(organizationId);
     const guessed = matchAddressLocation(
       [input.shippingAddress, input.shippingArea, input.district]
         .map((part) => part?.trim())
@@ -3977,6 +3976,10 @@ export class OrdersService {
       : null;
 
     const created = await this.prisma.$transaction(async (tx) => {
+      // Lock per org so concurrent Woo/webhook creates cannot reuse the same number.
+      // Soft-deleted rows still occupy unique orderNumber — include them in MAX.
+      const orderNumber = await this.nextOrderNumber(organizationId, tx);
+
       const customer = await this.customers.ensureFromOrder(
         organizationId,
         {
@@ -5078,40 +5081,135 @@ export class OrdersService {
     return { ok: true };
   }
 
-  async listDeletedForRecycleBin(organizationId: string, search?: string) {
-    const rows = await this.prisma.order.findMany({
+  private recycleRetentionCutoff(now = new Date()) {
+    const cutoff = new Date(now);
+    cutoff.setDate(cutoff.getDate() - 30);
+    return cutoff;
+  }
+
+  /** Hard-delete soft-deleted orders older than the 30-day recycle window. */
+  async purgeExpiredRecycleOrders(organizationId?: string): Promise<number> {
+    const result = await this.prisma.order.deleteMany({
       where: {
-        organizationId,
-        deletedAt: { not: null },
-        ...(search?.trim()
-          ? {
-              OR: [
-                {
-                  orderNumber: {
-                    contains: search.trim(),
-                    mode: 'insensitive' as const,
-                  },
-                },
-                {
-                  customerName: {
-                    contains: search.trim(),
-                    mode: 'insensitive' as const,
-                  },
-                },
-                {
-                  customerPhone: {
-                    contains: search.trim(),
-                    mode: 'insensitive' as const,
-                  },
-                },
-              ],
-            }
-          : {}),
+        ...(organizationId ? { organizationId } : {}),
+        deletedAt: { not: null, lt: this.recycleRetentionCutoff() },
       },
-      orderBy: { deletedAt: 'desc' },
-      take: 200,
     });
-    return rows;
+    return result.count;
+  }
+
+  async listDeletedForRecycleBin(
+    organizationId: string,
+    opts: { search?: string; page?: number; pageSize?: number } = {},
+  ): Promise<{
+    rows: Array<{
+      id: string;
+      orderNumber: string;
+      customerName: string;
+      customerPhone: string;
+      status: string;
+      createdByName: string | null;
+      deletedAt: Date | null;
+    }>;
+    total: number;
+    page: number;
+    pageSize: number;
+  }> {
+    await this.purgeExpiredRecycleOrders(organizationId);
+    const page = Math.max(1, opts.page ?? 1);
+    const pageSize = Math.min(100, Math.max(1, opts.pageSize ?? 20));
+    const where = {
+      organizationId,
+      deletedAt: {
+        not: null,
+        gte: this.recycleRetentionCutoff(),
+      },
+      ...(opts.search?.trim()
+        ? {
+            OR: [
+              {
+                orderNumber: {
+                  contains: opts.search.trim(),
+                  mode: 'insensitive' as const,
+                },
+              },
+              {
+                customerName: {
+                  contains: opts.search.trim(),
+                  mode: 'insensitive' as const,
+                },
+              },
+              {
+                customerPhone: {
+                  contains: opts.search.trim(),
+                  mode: 'insensitive' as const,
+                },
+              },
+            ],
+          }
+        : {}),
+    };
+    const [total, rows] = await Promise.all([
+      this.prisma.order.count({ where }),
+      this.prisma.order.findMany({
+        where,
+        orderBy: { deletedAt: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        select: {
+          id: true,
+          orderNumber: true,
+          customerName: true,
+          customerPhone: true,
+          status: true,
+          createdByName: true,
+          deletedAt: true,
+        },
+      }),
+    ]);
+    return { rows, total, page, pageSize };
+  }
+
+  async bulkRestoreDeleted(
+    organizationId: string,
+    ids: string[],
+    actor: ActorLabel,
+  ): Promise<{ restored: number; failed: number }> {
+    let restored = 0;
+    let failed = 0;
+    for (const id of [...new Set(ids.map((x) => x.trim()).filter(Boolean))].slice(
+      0,
+      200,
+    )) {
+      try {
+        await this.restoreDeleted(organizationId, id, actor);
+        restored += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    clearNavStatusCountCache(organizationId);
+    return { restored, failed };
+  }
+
+  async bulkPurgeDeleted(
+    organizationId: string,
+    ids: string[],
+  ): Promise<{ purged: number; failed: number }> {
+    let purged = 0;
+    let failed = 0;
+    for (const id of [...new Set(ids.map((x) => x.trim()).filter(Boolean))].slice(
+      0,
+      200,
+    )) {
+      try {
+        await this.purgeDeleted(organizationId, id);
+        purged += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    return { purged, failed };
   }
 
   /**
@@ -7254,10 +7352,20 @@ export class OrdersService {
     return 'cod';
   }
 
-  private async nextOrderNumber(organizationId: string): Promise<string> {
-    // Plain 000001 style (no ORD-YEAR-). Continue from the highest numeric
-    // value already used, including old ORD-2026-xxxxx suffixes.
-    const rows = await this.prisma.$queryRaw<Array<{ maxSeq: bigint | number | null }>>`
+  /**
+   * Next plain numeric order number (000001…).
+   * Must run inside a transaction that already holds the org advisory lock.
+   * Counts soft-deleted rows too — unique(organizationId, orderNumber) still
+   * applies in the recycle bin, so reusing those numbers breaks Woo ingest.
+   */
+  private async nextOrderNumber(
+    organizationId: string,
+    db: Prisma.TransactionClient | PrismaService = this.prisma,
+  ): Promise<string> {
+    await db.$executeRaw`
+      SELECT pg_advisory_xact_lock(hashtext(${`laam-ord:${organizationId}`}))
+    `;
+    const rows = await db.$queryRaw<Array<{ maxSeq: bigint | number | null }>>`
       SELECT MAX(
         CASE
           WHEN o."orderNumber" ~ '^[0-9]+$'
@@ -7269,7 +7377,6 @@ export class OrdersService {
       ) AS "maxSeq"
       FROM "Order" o
       WHERE o."organizationId" = ${organizationId}
-        AND o."deletedAt" IS NULL
     `;
     const maxSeq = Number(rows[0]?.maxSeq ?? 0);
     const seq = Number.isFinite(maxSeq) && maxSeq > 0 ? maxSeq + 1 : 1;
