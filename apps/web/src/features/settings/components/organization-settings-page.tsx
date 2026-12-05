@@ -130,8 +130,8 @@ export function OrganizationSettingsPage() {
             <CardTitle className="text-sm">Order defaults</CardTitle>
           </CardHeader>
           <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'grid gap-4 sm:grid-cols-2')}>
-            <FormField label="Order prefix" hint="New orders use PREFIX-YEAR-00001. Leave empty for ORD.">
-              <FormInput value={profile.orderPrefix} onChange={(e) => setProfile({ ...profile, orderPrefix: e.target.value })} placeholder="ORD" />
+            <FormField label="Order number format" hint="New orders use 000001, 000002, … and grow past 999999 automatically.">
+              <FormInput value="000001" disabled readOnly />
             </FormField>
             <FormField label="Default courier">
               <select

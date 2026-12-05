@@ -7282,38 +7282,26 @@ export class OrdersService {
   }
 
   private async nextOrderNumber(organizationId: string): Promise<string> {
-    const year = new Date().getFullYear();
-    const org = await this.prisma.organization.findUnique({
-      where: { id: organizationId },
-      select: { settings: true },
-    });
-    const rawPrefix =
-      org?.settings &&
-      typeof org.settings === 'object' &&
-      !Array.isArray(org.settings)
-        ? (org.settings as { orderPrefix?: unknown }).orderPrefix
-        : undefined;
-    const customPrefix =
-      typeof rawPrefix === 'string'
-        ? rawPrefix
-            .trim()
-            .toUpperCase()
-            .replace(/[^A-Z0-9]/g, '')
-            .slice(0, 8)
-        : '';
-    const prefix = `${customPrefix || 'ORD'}-${year}-`;
-    const latest = await this.prisma.order.findFirst({
-      where: { organizationId, orderNumber: { startsWith: prefix } },
-      orderBy: { orderNumber: 'desc' },
-      select: { orderNumber: true },
-    });
-    let seq = 1;
-    if (latest?.orderNumber) {
-      const part = latest.orderNumber.slice(prefix.length);
-      const n = Number(part);
-      if (Number.isFinite(n)) seq = n + 1;
-    }
-    return `${prefix}${String(seq).padStart(5, '0')}`;
+    // Plain 000001 style (no ORD-YEAR-). Continue from the highest numeric
+    // value already used, including old ORD-2026-xxxxx suffixes.
+    const rows = await this.prisma.$queryRaw<Array<{ maxSeq: bigint | number | null }>>`
+      SELECT MAX(
+        CASE
+          WHEN o."orderNumber" ~ '^[0-9]+$'
+          THEN CAST(o."orderNumber" AS BIGINT)
+          WHEN o."orderNumber" ~ '-[0-9]+$'
+          THEN CAST(SUBSTRING(o."orderNumber" FROM '([0-9]+)$') AS BIGINT)
+          ELSE NULL
+        END
+      ) AS "maxSeq"
+      FROM "Order" o
+      WHERE o."organizationId" = ${organizationId}
+        AND o."deletedAt" IS NULL
+    `;
+    const maxSeq = Number(rows[0]?.maxSeq ?? 0);
+    const seq = Number.isFinite(maxSeq) && maxSeq > 0 ? maxSeq + 1 : 1;
+    // 6 digits now; past 999999 padStart naturally grows (1000000, ...).
+    return String(seq).padStart(6, '0');
   }
 
   private async loadShopCourierByPhones(
