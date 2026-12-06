@@ -67,6 +67,10 @@ export const orderStatusConfigSchema = z.object({
   sidebarOrder: z.number().optional(),
   isTerminal: z.boolean().default(false),
   isDefault: z.boolean().default(false),
+  /** Seeded/system statuses cannot be deleted from Settings. */
+  isSystem: z.boolean().optional(),
+  /** Live (non-deleted) orders currently using this status — used to gate Delete. */
+  orderCount: z.number().int().nonnegative().optional(),
   allowedTransitions: z.array(z.string()).default([]),
   bulkActions: z.array(bulkActionIdSchema).default([]),
   showInGroupByStatus: z.boolean().default(true),

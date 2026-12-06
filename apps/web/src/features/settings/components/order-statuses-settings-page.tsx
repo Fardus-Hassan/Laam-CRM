@@ -11,6 +11,13 @@ import { PageShell } from '@/components/layout/page-shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
 import {
@@ -68,6 +75,9 @@ export function OrderStatusesSettingsPage() {
     parentSlug: '',
   });
   const [saving, setSaving] = React.useState(false);
+  const [editTarget, setEditTarget] = React.useState<OrderStatusConfig | null>(null);
+  const [editDraft, setEditDraft] = React.useState({ label: '', slug: '' });
+  const [editSaving, setEditSaving] = React.useState(false);
 
   React.useEffect(() => {
     setStatuses(liveStatuses);
@@ -119,10 +129,94 @@ export function OrderStatusesSettingsPage() {
     });
 
     const current = getOrderStatuses();
-    const merged = [...current.filter((item) => item.slug !== saved.slug), saved];
+    const merged = [
+      ...current.filter(
+        (item) => item.id !== saved.id && item.slug !== saved.slug,
+      ),
+      saved,
+    ];
     setServerOrderStatuses(merged);
     setStatuses(merged);
     return saved;
+  }
+
+  function openEdit(status: OrderStatusConfig) {
+    setEditTarget(status);
+    setEditDraft({ label: status.label, slug: status.slug });
+  }
+
+  async function handleSaveEdit() {
+    if (!editTarget) return;
+    const label = editDraft.label.trim();
+    const slug = slugify(editDraft.slug);
+    if (!label || !slug) {
+      toast.error('Label and slug are required');
+      return;
+    }
+    if (!/^[a-z][a-z0-9_]*$/.test(slug)) {
+      toast.error('Slug must start with a letter (a-z) and use only a-z, 0-9, _');
+      return;
+    }
+    if (
+      statuses.some(
+        (status) => status.slug === slug && status.id !== editTarget.id,
+      )
+    ) {
+      toast.error('A status with this slug already exists');
+      return;
+    }
+
+    setEditSaving(true);
+    try {
+      await persistStatus({
+        ...editTarget,
+        label,
+        slug,
+      });
+      setEditTarget(null);
+      toast.success('Status updated');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to update status');
+    } finally {
+      setEditSaving(false);
+    }
+  }
+
+  async function handleDelete(status: OrderStatusConfig) {
+    if (status.isSystem || status.isDefault) {
+      toast.error('System / default statuses cannot be deleted');
+      return;
+    }
+    if ((status.orderCount ?? 0) > 0) {
+      toast.error('Cannot delete — orders still use this status');
+      return;
+    }
+    const ok = await confirm({
+      title: `Delete status “${status.label}”?`,
+      description: `Slug: ${status.slug}. This only works when no live orders use it.`,
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (!ok) return;
+
+    setSaving(true);
+    try {
+      if (!useApi) {
+        const next = getOrderStatuses().filter((item) => item.id !== status.id);
+        setServerOrderStatuses(next);
+        setStatuses(next);
+      } else {
+        await orderStatusConfigApi.remove(status.id);
+        const next = getOrderStatuses().filter((item) => item.id !== status.id);
+        setServerOrderStatuses(next);
+        setStatuses(next);
+      }
+      toast.success(`Deleted ${status.label}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to delete status');
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function handleAdd() {
@@ -380,6 +474,8 @@ export function OrderStatusesSettingsPage() {
               disabled={saving || isLoading}
               onReorder={(next) => void reorderStatuses(next)}
               onUpdate={(status, patch) => void updateStatus(status, patch)}
+              onEdit={openEdit}
+              onDelete={(status) => void handleDelete(status)}
               renderBulkActions={(status) => (
                 <StatusBulkActionsEditor
                   status={status}
@@ -388,6 +484,14 @@ export function OrderStatusesSettingsPage() {
               )}
             />
             <div className="mt-3 space-y-1 text-xs text-muted-foreground">
+              <p>
+                <strong>Edit</strong> changes the status name and slug. Slug changes update
+                existing orders that used the old slug.
+              </p>
+              <p>
+                <strong>Delete</strong> appears only when no live orders use that status
+                (system / default statuses stay protected).
+              </p>
               <p>
                 <strong>Drag rows</strong> to set order — sidebar and nested tabs both follow
                 this list (same parent group uses relative order).
@@ -474,6 +578,65 @@ export function OrderStatusesSettingsPage() {
           </CardContent>
         </Card>
       </div>
+
+      <Dialog
+        open={Boolean(editTarget)}
+        onOpenChange={(open) => {
+          if (!open) setEditTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit status</DialogTitle>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <FormField label="Label">
+              <FormInput
+                value={editDraft.label}
+                onChange={(event) =>
+                  setEditDraft((current) => ({
+                    ...current,
+                    label: event.target.value,
+                  }))
+                }
+                placeholder="Status name"
+              />
+            </FormField>
+            <FormField label="Slug">
+              <FormInput
+                value={editDraft.slug}
+                onChange={(event) =>
+                  setEditDraft((current) => ({
+                    ...current,
+                    slug: slugify(event.target.value),
+                  }))
+                }
+                placeholder="status_slug"
+              />
+            </FormField>
+            <p className="text-xs text-muted-foreground">
+              Changing the slug updates orders that currently use the old value.
+            </p>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setEditTarget(null)}
+              disabled={editSaving}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void handleSaveEdit()}
+              disabled={editSaving}
+            >
+              {editSaving ? 'Saving…' : 'Save'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </PageShell>
   );
 }

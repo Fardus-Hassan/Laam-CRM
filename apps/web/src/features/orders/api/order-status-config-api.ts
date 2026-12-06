@@ -13,6 +13,7 @@ export type OrderStatusConfigApi = {
   upsert: (payload: UpsertOrderStatusConfigPayload) => Promise<OrderStatusConfig>;
   /** One-shot migrate local overrides → server. */
   replaceMany: (statuses: UpsertOrderStatusConfigPayload[]) => Promise<OrderStatusConfig[]>;
+  remove: (id: string) => Promise<{ ok: true }>;
 };
 
 export function createMockOrderStatusConfigApi(): OrderStatusConfigApi {
@@ -69,6 +70,12 @@ export function createMockOrderStatusConfigApi(): OrderStatusConfigApi {
       saveOrderStatusOverrides(mapped);
       return getLocalStatuses();
     },
+    async remove(id) {
+      const current = getLocalStatuses();
+      const next = current.filter((item) => item.id !== id);
+      saveOrderStatusOverrides(next);
+      return { ok: true as const };
+    },
   };
 }
 
@@ -88,6 +95,12 @@ export function createHttpOrderStatusConfigApi(): OrderStatusConfigApi {
         method: 'POST',
         body: JSON.stringify({ statuses }),
       });
+    },
+    async remove(id) {
+      return apiRequest<{ ok: true }>(
+        `/crm/settings/order-statuses/${encodeURIComponent(id)}`,
+        { method: 'DELETE' },
+      );
     },
   };
 }

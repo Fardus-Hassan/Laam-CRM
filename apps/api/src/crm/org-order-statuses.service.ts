@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  NotFoundException,
 } from '@nestjs/common';
 import {
   bulkActionIdSchema,
@@ -13,7 +14,7 @@ import {
 
 import { PrismaService } from '../prisma/prisma.service';
 
-type SeedStatus = Omit<OrderStatusConfig, 'id'>;
+type SeedStatus = Omit<OrderStatusConfig, 'id' | 'isSystem' | 'orderCount'>;
 
 function sanitizeBulkActions(raw: unknown): BulkActionId[] {
   if (!Array.isArray(raw)) return [];
@@ -386,7 +387,10 @@ export class OrgOrderStatusesService {
       where: { organizationId, isActive: true },
       orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
     });
-    return this.toDtoListWithBulkCleanup(rows);
+    return this.withOrderCounts(
+      organizationId,
+      await this.toDtoListWithBulkCleanup(rows),
+    );
   }
 
   async listAll(organizationId: string): Promise<OrderStatusConfig[]> {
@@ -395,7 +399,10 @@ export class OrgOrderStatusesService {
       where: { organizationId },
       orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
     });
-    return this.toDtoListWithBulkCleanup(rows);
+    return this.withOrderCounts(
+      organizationId,
+      await this.toDtoListWithBulkCleanup(rows),
+    );
   }
 
   async isValidStatus(organizationId: string, slug: string): Promise<boolean> {
@@ -434,6 +441,21 @@ export class OrgOrderStatusesService {
       : await this.prisma.orgOrderStatus.findUnique({
           where: { organizationId_slug: { organizationId, slug } },
         });
+
+    if (existing && existing.slug !== slug) {
+      const clash = await this.prisma.orgOrderStatus.findFirst({
+        where: {
+          organizationId,
+          slug,
+          id: { not: existing.id },
+        },
+        select: { id: true },
+      });
+      if (clash) {
+        throw new BadRequestException(`Slug "${slug}" is already used`);
+      }
+      await this.renameStatusReferences(organizationId, existing.slug, slug);
+    }
 
     const data = {
       slug,
@@ -478,7 +500,52 @@ export class OrgOrderStatusesService {
         });
 
     await this.syncFormOption(organizationId, row.slug, row.label);
-    return this.toDto(row);
+    const [withCount] = await this.withOrderCounts(organizationId, [
+      this.toDto(row),
+    ]);
+    return withCount;
+  }
+
+  /** Delete a status only when no live orders (and no child statuses) use it. */
+  async remove(organizationId: string, id: string): Promise<{ ok: true }> {
+    const row = await this.prisma.orgOrderStatus.findFirst({
+      where: { id, organizationId },
+    });
+    if (!row) throw new NotFoundException('Status not found');
+    if (row.isDefault) {
+      throw new BadRequestException('Cannot delete the default status');
+    }
+    if (row.isSystem) {
+      throw new BadRequestException('Cannot delete a system status');
+    }
+
+    const orderCount = await this.prisma.order.count({
+      where: {
+        organizationId,
+        status: row.slug,
+        deletedAt: null,
+      },
+    });
+    if (orderCount > 0) {
+      throw new BadRequestException(
+        `Cannot delete — ${orderCount} order(s) still use this status`,
+      );
+    }
+
+    const childCount = await this.prisma.orgOrderStatus.count({
+      where: { organizationId, parentSlug: row.slug, isActive: true },
+    });
+    if (childCount > 0) {
+      throw new BadRequestException(
+        'Cannot delete — other statuses still use this as parent',
+      );
+    }
+
+    await this.prisma.orgOrderStatus.delete({ where: { id: row.id } });
+    await this.prisma.orderFormOption.deleteMany({
+      where: { organizationId, kind: 'status', value: row.slug },
+    });
+    return { ok: true };
   }
 
   /** Bulk upsert used when migrating browser localStorage overrides. */
@@ -766,6 +833,171 @@ export class OrgOrderStatusesService {
     });
   }
 
+  private async withOrderCounts(
+    organizationId: string,
+    statuses: OrderStatusConfig[],
+  ): Promise<OrderStatusConfig[]> {
+    if (statuses.length === 0) return statuses;
+    const counts = await this.prisma.order.groupBy({
+      by: ['status'],
+      where: { organizationId, deletedAt: null },
+      _count: { _all: true },
+    });
+    const map = new Map(
+      counts.map((row) => [row.status, row._count._all] as const),
+    );
+    return statuses.map((status) => ({
+      ...status,
+      orderCount: map.get(status.slug) ?? 0,
+    }));
+  }
+
+  /**
+   * When a status slug changes, move all org-scoped references so lists,
+   * transitions, and form options stay consistent.
+   */
+  private async renameStatusReferences(
+    organizationId: string,
+    oldSlug: string,
+    newSlug: string,
+  ): Promise<void> {
+    if (oldSlug === newSlug) return;
+
+    await this.prisma.order.updateMany({
+      where: { organizationId, status: oldSlug },
+      data: { status: newSlug },
+    });
+
+    // Merge daily-stat rows that would collide, then rename the rest.
+    await this.prisma.$executeRaw`
+      UPDATE "OrderDailyStat" AS dst
+      SET
+        "orderCount" = dst."orderCount" + src."orderCount",
+        "amountSum" = dst."amountSum" + src."amountSum",
+        "submittedCount" = dst."submittedCount" + src."submittedCount"
+      FROM "OrderDailyStat" AS src
+      WHERE src."organizationId" = ${organizationId}
+        AND src.status = ${oldSlug}
+        AND dst."organizationId" = src."organizationId"
+        AND dst.day = src.day
+        AND dst."websiteStoreId" = src."websiteStoreId"
+        AND dst.status = ${newSlug}
+        AND dst.source = src.source
+        AND dst."courierProvider" = src."courierProvider"
+        AND dst."courierStatusSlug" = src."courierStatusSlug"
+        AND dst."paymentStatus" = src."paymentStatus"
+        AND dst.district = src.district
+        AND dst."assignedUserId" = src."assignedUserId"
+        AND dst."assignedAgentName" = src."assignedAgentName"
+    `;
+    await this.prisma.$executeRaw`
+      DELETE FROM "OrderDailyStat" AS src
+      WHERE src."organizationId" = ${organizationId}
+        AND src.status = ${oldSlug}
+        AND EXISTS (
+          SELECT 1 FROM "OrderDailyStat" AS dst
+          WHERE dst."organizationId" = src."organizationId"
+            AND dst.day = src.day
+            AND dst."websiteStoreId" = src."websiteStoreId"
+            AND dst.status = ${newSlug}
+            AND dst.source = src.source
+            AND dst."courierProvider" = src."courierProvider"
+            AND dst."courierStatusSlug" = src."courierStatusSlug"
+            AND dst."paymentStatus" = src."paymentStatus"
+            AND dst.district = src.district
+            AND dst."assignedUserId" = src."assignedUserId"
+            AND dst."assignedAgentName" = src."assignedAgentName"
+        )
+    `;
+    await this.prisma.orderDailyStat.updateMany({
+      where: { organizationId, status: oldSlug },
+      data: { status: newSlug },
+    });
+
+    await this.prisma.orgOrderStatus.updateMany({
+      where: { organizationId, parentSlug: oldSlug },
+      data: { parentSlug: newSlug },
+    });
+
+    const withTransition = await this.prisma.orgOrderStatus.findMany({
+      where: {
+        organizationId,
+        allowedTransitions: { has: oldSlug },
+      },
+      select: { id: true, allowedTransitions: true },
+    });
+    for (const row of withTransition) {
+      const next = [
+        ...new Set(
+          row.allowedTransitions.map((item) =>
+            item === oldSlug ? newSlug : item,
+          ),
+        ),
+      ];
+      await this.prisma.orgOrderStatus.update({
+        where: { id: row.id },
+        data: { allowedTransitions: next },
+      });
+    }
+
+    const roles = await this.prisma.customRole.findMany({
+      where: {
+        organizationId,
+        allowedOrderAccessSlugs: { has: oldSlug },
+      },
+      select: { id: true, allowedOrderAccessSlugs: true },
+    });
+    for (const role of roles) {
+      const next = [
+        ...new Set(
+          role.allowedOrderAccessSlugs.map((item) =>
+            item === oldSlug ? newSlug : item,
+          ),
+        ),
+      ];
+      await this.prisma.customRole.update({
+        where: { id: role.id },
+        data: { allowedOrderAccessSlugs: next },
+      });
+    }
+
+    const oldOption = await this.prisma.orderFormOption.findFirst({
+      where: { organizationId, kind: 'status', value: oldSlug },
+    });
+    if (oldOption) {
+      const newExists = await this.prisma.orderFormOption.findFirst({
+        where: { organizationId, kind: 'status', value: newSlug },
+        select: { id: true },
+      });
+      if (newExists) {
+        await this.prisma.orderFormOption.delete({ where: { id: oldOption.id } });
+      } else {
+        await this.prisma.orderFormOption.update({
+          where: { id: oldOption.id },
+          data: { value: newSlug },
+        });
+      }
+    }
+
+    const smsRows = await this.prisma.smsIntegration.findMany({
+      where: { organizationId },
+      select: { id: true, statusSmsMap: true },
+    });
+    for (const sms of smsRows) {
+      const map = sms.statusSmsMap;
+      if (!map || typeof map !== 'object' || Array.isArray(map)) continue;
+      const record = map as Record<string, unknown>;
+      if (!(oldSlug in record)) continue;
+      const next = { ...record };
+      next[newSlug] = next[oldSlug];
+      delete next[oldSlug];
+      await this.prisma.smsIntegration.update({
+        where: { id: sms.id },
+        data: { statusSmsMap: next },
+      });
+    }
+  }
+
   private async toDtoListWithBulkCleanup(
     rows: Array<{
       id: string;
@@ -781,6 +1013,7 @@ export class OrgOrderStatusesService {
       sidebarOrder: number | null;
       isTerminal: boolean;
       isDefault: boolean;
+      isSystem?: boolean;
       allowedTransitions: string[];
       bulkActions: string[];
       showInGroupByStatus: boolean;
@@ -815,6 +1048,7 @@ export class OrgOrderStatusesService {
     sidebarOrder: number | null;
     isTerminal: boolean;
     isDefault: boolean;
+    isSystem?: boolean;
     allowedTransitions: string[];
     bulkActions: string[];
     showInGroupByStatus: boolean;
@@ -833,6 +1067,7 @@ export class OrgOrderStatusesService {
       sidebarOrder: row.sidebarOrder ?? undefined,
       isTerminal: row.isTerminal,
       isDefault: row.isDefault,
+      isSystem: row.isSystem ?? false,
       allowedTransitions: row.allowedTransitions,
       bulkActions: sanitizeBulkActions(row.bulkActions),
       showInGroupByStatus: row.showInGroupByStatus,
