@@ -60,7 +60,7 @@ describe('DistrictSalesService', () => {
     expect(result.totals).toEqual({ orders: 3, amount: 2000 });
   });
 
-  it('leaves out orders that are still incomplete', async () => {
+  it('leaves out incomplete and cancelled orders', async () => {
     const findMany = jest.fn(async () => []);
     const service = new DistrictSalesService({ order: { findMany } } as never);
 
@@ -70,7 +70,7 @@ describe('DistrictSalesService', () => {
       expect.objectContaining({
         where: expect.objectContaining({
           deletedAt: null,
-          status: { not: 'incomplete' },
+          status: { notIn: ['incomplete', 'cancelled'] },
         }),
       }),
     );
