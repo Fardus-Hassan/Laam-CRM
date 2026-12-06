@@ -42,7 +42,7 @@ export class DistrictSalesService {
     const where: Prisma.OrderWhereInput = {
       organizationId,
       deletedAt: null,
-      status: { not: INCOMPLETE_ORDER_STATUS },
+      status: { notIn: [INCOMPLETE_ORDER_STATUS, 'cancelled'] },
       createdAt: { gte: start, lte: end },
     };
     if (storeIds.length) where.websiteStoreId = { in: storeIds };
