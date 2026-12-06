@@ -19,9 +19,10 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import type { BulkActionId, OrderStatusConfig } from '@laam/types';
-import { GripVertical } from 'lucide-react';
+import { GripVertical, Pencil, Trash2 } from 'lucide-react';
 
 import { FormSelect } from '@/components/form/form-select';
+import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { getStatusParentOptions } from '@/features/orders/lib/order-status-hierarchy';
 import {
@@ -35,13 +36,22 @@ function SortableStatusRow({
   status,
   disabled,
   onUpdate,
+  onEdit,
+  onDelete,
   bulkActionsEditor,
 }: {
   status: OrderStatusConfig;
   disabled?: boolean;
   onUpdate: (status: OrderStatusConfig, patch: Partial<OrderStatusConfig>) => void;
+  onEdit: (status: OrderStatusConfig) => void;
+  onDelete?: (status: OrderStatusConfig) => void;
   bulkActionsEditor: React.ReactNode;
 }) {
+  const canDelete =
+    Boolean(onDelete) &&
+    !status.isSystem &&
+    !status.isDefault &&
+    (status.orderCount ?? 0) === 0;
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: status.slug });
 
@@ -124,6 +134,34 @@ function SortableStatusRow({
       <td className="px-3 py-2.5 text-muted-foreground">
         {statusVisibilityLabel(status)}
       </td>
+      <td className="px-3 py-2.5">
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-8 px-2"
+            disabled={disabled}
+            onClick={() => onEdit(status)}
+          >
+            <Pencil className="size-3.5" />
+            Edit
+          </Button>
+          {canDelete ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              className="h-8 px-2"
+              disabled={disabled}
+              onClick={() => onDelete?.(status)}
+            >
+              <Trash2 className="size-3.5" />
+              Delete
+            </Button>
+          ) : null}
+        </div>
+      </td>
     </tr>
   );
 }
@@ -133,6 +171,8 @@ type OrderStatusesSortableTableProps = {
   disabled?: boolean;
   onReorder: (next: OrderStatusConfig[]) => void;
   onUpdate: (status: OrderStatusConfig, patch: Partial<OrderStatusConfig>) => void;
+  onEdit: (status: OrderStatusConfig) => void;
+  onDelete: (status: OrderStatusConfig) => void;
   renderBulkActions: (status: OrderStatusConfig) => React.ReactNode;
 };
 
@@ -141,6 +181,8 @@ export function OrderStatusesSortableTable({
   disabled,
   onReorder,
   onUpdate,
+  onEdit,
+  onDelete,
   renderBulkActions,
 }: OrderStatusesSortableTableProps) {
   const ordered = React.useMemo(
@@ -172,7 +214,7 @@ export function OrderStatusesSortableTable({
   return (
     <div className="overflow-x-auto rounded-lg border border-border/70">
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-        <table className="w-full min-w-[1220px] text-sm">
+        <table className="w-full min-w-[1380px] text-sm">
           <thead className="border-b bg-muted/30 text-left text-xs text-muted-foreground">
             <tr>
               <th className="w-10 px-2 py-2 font-medium" aria-label="Reorder" />
@@ -184,6 +226,7 @@ export function OrderStatusesSortableTable({
               <th className="px-3 py-2 font-medium">Group by</th>
               <th className="px-3 py-2 font-medium">Bulk actions</th>
               <th className="px-3 py-2 font-medium">Effective</th>
+              <th className="px-3 py-2 font-medium">Actions</th>
             </tr>
           </thead>
           <SortableContext
@@ -197,6 +240,8 @@ export function OrderStatusesSortableTable({
                   status={status}
                   disabled={disabled}
                   onUpdate={onUpdate}
+                  onEdit={onEdit}
+                  onDelete={onDelete}
                   bulkActionsEditor={renderBulkActions(status)}
                 />
               ))}

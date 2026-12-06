@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
 import {
   IsArray,
   IsBoolean,
@@ -129,5 +129,12 @@ export class OrgOrderStatusesController {
   replaceMany(@CurrentUser() user: AuthUserPayload, @Body() body: ReplaceManyDto) {
     this.statuses.requireOrg(user.organizationId);
     return this.statuses.replaceMany(user.organizationId, body.statuses);
+  }
+
+  @Delete(':id')
+  @RequirePermissions('settings.manage')
+  remove(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
+    this.statuses.requireOrg(user.organizationId);
+    return this.statuses.remove(user.organizationId, id);
   }
 }
