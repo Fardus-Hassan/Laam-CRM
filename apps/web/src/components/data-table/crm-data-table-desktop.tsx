@@ -86,6 +86,7 @@ type CrmDataTableDesktopProps<T> = {
   stickyTopSlot?: React.ReactNode;
   getRowClassName?: (row: T) => string | undefined;
   getRowTitle?: (row: T) => string | undefined;
+  onRowClick?: (row: T) => void;
 };
 
 /**
@@ -106,6 +107,7 @@ export function CrmDataTableDesktop<T>({
   stickyTopSlot,
   getRowClassName,
   getRowTitle,
+  onRowClick,
 }: CrmDataTableDesktopProps<T>) {
   const cellPadding = density === 'compact' ? 'py-2' : 'py-3';
   const showExpand = Boolean(isTablet && hiddenOnTablet.length > 0);
@@ -294,6 +296,7 @@ export function CrmDataTableDesktop<T>({
                       onToggleExpanded={onToggleExpanded}
                       rowClassName={getRowClassName?.(row.original)}
                       rowTitle={getRowTitle?.(row.original)}
+                      onRowClick={onRowClick}
                       virtualIndex={item.index}
                       measureRef={virtualizer.measureElement}
                     />
@@ -321,6 +324,7 @@ export function CrmDataTableDesktop<T>({
                   onToggleExpanded={onToggleExpanded}
                   rowClassName={getRowClassName?.(row.original)}
                   rowTitle={getRowTitle?.(row.original)}
+                  onRowClick={onRowClick}
                 />
               ))
             )}
@@ -341,6 +345,7 @@ function DesktopRow<T>({
   onToggleExpanded,
   rowClassName,
   rowTitle,
+  onRowClick,
   virtualIndex,
   measureRef,
 }: {
@@ -353,6 +358,7 @@ function DesktopRow<T>({
   onToggleExpanded?: (rowId: string) => void;
   rowClassName?: string;
   rowTitle?: string;
+  onRowClick?: (row: T) => void;
   virtualIndex?: number;
   measureRef?: (node: HTMLTableRowElement | null) => void;
 }) {
@@ -366,11 +372,27 @@ function DesktopRow<T>({
         data-index={virtualIndex}
         ref={measureRef}
         title={rowTitle}
+        onClick={
+          onRowClick
+            ? (event) => {
+                const target = event.target;
+                if (!(target instanceof Element)) return;
+                if (
+                  target.closest(
+                    'a, button, input, textarea, select, label, [role="button"], [role="checkbox"], [role="menuitem"], [data-no-row-click]',
+                  )
+                ) {
+                  return;
+                }
+                onRowClick(row.original);
+              }
+            : undefined
+        }
         className={cn(
-          'transition-colors',
-          'hover:bg-muted/30 data-[state=selected]:bg-primary/5 data-[state=selected]:hover:bg-primary/8',
-          'group border-l-2 border-l-transparent hover:border-l-primary',
-          isSelected && 'border-l-primary',
+          'group transition-colors',
+          'border-l-2 border-l-transparent hover:border-l-[var(--brand-accent,#E8B931)]',
+          isSelected && 'border-l-[var(--brand-accent,#E8B931)]',
+          onRowClick && 'cursor-pointer',
           rowClassName,
         )}
       >
@@ -415,7 +437,11 @@ function DataCell<T>({
   if (cell.column.id === '__expand') {
     return (
       <td
-        className={cn(cellPadding, 'w-10 bg-card', TABLE_CELL_BORDER)}
+        className={cn(
+          cellPadding,
+          'w-10 bg-card group-hover:bg-[color-mix(in_oklab,var(--brand-accent,#E8B931)_18%,var(--card))] group-data-[state=selected]:bg-[color-mix(in_oklab,var(--brand-accent,#E8B931)_14%,var(--card))]',
+          TABLE_CELL_BORDER,
+        )}
         style={{ ...getColumnSizeStyle(cell.column), ...getPinningStyles(cell.column) }}
       >
         {showExpand ? (
@@ -439,7 +465,7 @@ function DataCell<T>({
     <td
       className={cn(
         cellPadding,
-        'overflow-hidden bg-card px-3 text-sm',
+        'overflow-hidden bg-card px-3 text-sm group-hover:bg-[color-mix(in_oklab,var(--brand-accent,#E8B931)_18%,var(--card))] group-data-[state=selected]:bg-[color-mix(in_oklab,var(--brand-accent,#E8B931)_14%,var(--card))]',
         TABLE_CELL_BORDER,
         meta.cellClassName,
         meta.align === 'top' && 'align-top whitespace-normal',

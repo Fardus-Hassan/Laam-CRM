@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import type { OrderListRow } from '@laam/types';
 import {
   Check,
@@ -61,6 +62,7 @@ export function OrderTableMobileCard({
   onFollowUpSaved,
   onSmsClick,
 }: OrderTableMobileCardProps) {
+  const router = useRouter();
   const phoneDigits = row.customerPhone.replace(/\D/g, '');
   const submitFailed = Boolean(row.courierSubmitFailed);
   const viewers = useOrderViewers(row.id);
@@ -84,8 +86,20 @@ export function OrderTableMobileCard({
 
   return (
     <div
+      onClick={(event) => {
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        if (
+          target.closest(
+            'a, button, input, textarea, select, label, [role="button"], [role="checkbox"], [data-no-row-click]',
+          )
+        ) {
+          return;
+        }
+        if (row.orderNumber) router.push(`/dashboard/orders/${row.orderNumber}`);
+      }}
       className={cn(
-        'divide-y divide-border/60',
+        'cursor-pointer divide-y divide-border/60 transition-colors hover:bg-[color-mix(in_oklab,var(--brand-accent,#E8B931)_18%,var(--card))]',
         submitFailed &&
           'rounded-md border border-[color-mix(in_oklab,var(--brand-accent,#E8B931)_45%,transparent)] bg-[color-mix(in_oklab,var(--brand-accent,#E8B931)_12%,var(--card))]',
       )}

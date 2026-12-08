@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { useRouter } from 'next/navigation';
 import type { OrderListRow } from '@laam/types';
 
 import { CrmDataTable } from '@/components/data-table';
@@ -57,6 +58,7 @@ export function OrderDataTable({
   onFollowUpSaved,
   title = 'Orders',
 }: OrderDataTableProps) {
+  const router = useRouter();
   const [smsOrder, setSmsOrder] = React.useState<OrderListRow | null>(null);
 
   const columns = React.useMemo(
@@ -115,6 +117,9 @@ export function OrderDataTable({
       search={search}
       onSearchChange={onSearchChange}
       searchPlaceholder="Search orders…"
+      onRowClick={(row) => {
+        if (row.orderNumber) router.push(`/dashboard/orders/${row.orderNumber}`);
+      }}
       getRowClassName={(row) =>
         row.courierSubmitFailed
           ? [

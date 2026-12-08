@@ -1,4 +1,10 @@
-import type { OrderQueuePage, OrderStatusConfig, Permission } from '@laam/types';
+import {
+  INCOMPLETE_REASON_LABELS,
+  incompleteReasonSchema,
+  type OrderQueuePage,
+  type OrderStatusConfig,
+  type Permission,
+} from '@laam/types';
 
 import type { NavChildDefinition } from '@/features/navigation/types/universal-nav';
 import {
@@ -60,7 +66,7 @@ function statusToNavItem(
   if (visited.has(status.slug)) {
     return {
       id: `orders-status-${status.slug}`,
-      title: status.label,
+      title: status.slug === 'incomplete' ? 'All Incomplete Orders' : status.label,
       url: statusNavUrl(status),
       permissions: ['orders.view'] as Permission[],
     };
@@ -82,7 +88,8 @@ function statusToNavItem(
 
   return {
     id: `orders-status-${status.slug}`,
-    title: status.label,
+    title:
+      status.slug === 'incomplete' ? 'All Incomplete Orders' : status.label,
     url: statusNavUrl(status),
     permissions: ['orders.view'] as Permission[],
     badge,
@@ -194,5 +201,26 @@ export function buildOrdersNav(): OrdersNavChild[] {
     .sort((a, b) => a.sidebarOrder - b.sidebarOrder)
     .map((page) => pageToNavItem(page, sidebarStatuses, folders));
 
-  return [...uniqueQueues, ...topLevelStatuses, ...looseCourierItems, ...toolPages];
+  const incompletePages: OrdersNavChild[] = [
+    {
+      id: 'incomplete-dashboard',
+      title: 'Incomplete dashboard',
+      url: '/dashboard/orders/incomplete',
+      permissions: ['orders.view'] as Permission[],
+    },
+    ...incompleteReasonSchema.options.map((reason) => ({
+      id: `incomplete-reason-${reason}`,
+      title: INCOMPLETE_REASON_LABELS[reason],
+      url: `/dashboard/orders?status=incomplete&reason=${reason}`,
+      permissions: ['orders.view'] as Permission[],
+    })),
+  ];
+
+  return [
+    ...uniqueQueues,
+    ...topLevelStatuses,
+    ...incompletePages,
+    ...looseCourierItems,
+    ...toolPages,
+  ];
 }

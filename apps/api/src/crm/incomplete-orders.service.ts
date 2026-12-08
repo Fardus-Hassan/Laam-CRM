@@ -8,7 +8,11 @@ import type {
   IncompleteSyncResult,
   IncompleteSyncStatus,
 } from '@laam/types';
-import { INCOMPLETE_ORDER_STATUS, incompleteReportQuerySchema } from '@laam/types';
+import {
+  INCOMPLETE_ORDER_STATUS,
+  incompleteReasonSchema,
+  incompleteReportQuerySchema,
+} from '@laam/types';
 
 import { Prisma } from '@prisma/client';
 
@@ -41,6 +45,9 @@ const SYNC_EXTRA_STATUSES = [
   'blocked',
   'blocked-ip',
   'blocked-repeat',
+  'blocked-origin',
+  'blocked-noad',
+  'blocked-bot',
 ] as const;
 
 type ReportRow = {
@@ -50,7 +57,32 @@ type ReportRow = {
   selfCompleted: number;
   deleted: number;
   still: number;
+  delivered: number;
 };
+
+function rate(part: number, total: number): number {
+  return total > 0 ? Math.round((part / total) * 10_000) / 100 : 0;
+}
+
+function dhakaDayKey(date: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Dhaka',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
+function eachDhakaDay(from: string, to: string): string[] {
+  const days: string[] = [];
+  let cursor = new Date(`${from}T12:00:00${DHAKA_OFFSET}`);
+  const last = new Date(`${to}T12:00:00${DHAKA_OFFSET}`);
+  while (cursor.getTime() <= last.getTime() && days.length < 400) {
+    days.push(dhakaDayKey(cursor));
+    cursor = new Date(cursor.getTime() + DAY_MS);
+  }
+  return days;
+}
 
 /** Woo `date_modified_gmt` ("2026-10-07T05:00:00", no zone) as a UTC Date. */
 export function wooModifiedGmt(wooOrder: unknown): Date | undefined {
@@ -142,34 +174,81 @@ export class IncompleteOrdersService {
         )})`
       : Prisma.empty;
 
-    const rows = await this.prisma.$queryRaw<ReportRow[]>`
-      SELECT COALESCE("incompleteReason", 'other') AS reason,
-        COUNT(*)::int AS total,
-        COUNT(*) FILTER (
-          WHERE "incompleteResolvedAt" IS NOT NULL AND "incompleteResolvedVia" IS DISTINCT FROM 'customer'
-        )::int AS recovered,
-        COUNT(*) FILTER (
-          WHERE "incompleteResolvedAt" IS NOT NULL AND "incompleteResolvedVia" = 'customer'
-        )::int AS "selfCompleted",
-        COUNT(*) FILTER (WHERE "incompleteResolvedAt" IS NULL AND "deletedAt" IS NOT NULL)::int AS deleted,
-        COUNT(*) FILTER (
-          WHERE "incompleteResolvedAt" IS NULL AND "deletedAt" IS NULL AND "status" = 'incomplete'
-        )::int AS still
-      FROM "Order"
-      WHERE "organizationId" = ${organizationId}
-        AND "incompleteAt" >= ${start}
-        AND "incompleteAt" < ${end}
-        ${storeSql}
-      GROUP BY 1
-      ORDER BY 2 DESC`;
+    const funnel = async (rangeStart: Date, rangeEnd: Date) =>
+      this.prisma.$queryRaw<ReportRow[]>`
+        SELECT COALESCE("incompleteReason", 'other') AS reason,
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (
+            WHERE "incompleteResolvedAt" IS NOT NULL AND "incompleteResolvedVia" IS DISTINCT FROM 'customer'
+          )::int AS recovered,
+          COUNT(*) FILTER (
+            WHERE "incompleteResolvedAt" IS NOT NULL AND "incompleteResolvedVia" = 'customer'
+          )::int AS "selfCompleted",
+          COUNT(*) FILTER (WHERE "incompleteResolvedAt" IS NULL AND "deletedAt" IS NOT NULL)::int AS deleted,
+          COUNT(*) FILTER (
+            WHERE "incompleteResolvedAt" IS NULL AND "deletedAt" IS NULL AND "status" = 'incomplete'
+          )::int AS still,
+          COUNT(*) FILTER (
+            WHERE "deletedAt" IS NULL AND "status" = 'delivered'
+          )::int AS delivered
+        FROM "Order"
+        WHERE "organizationId" = ${organizationId}
+          AND "incompleteAt" >= ${rangeStart}
+          AND "incompleteAt" < ${rangeEnd}
+          ${storeSql}
+        GROUP BY 1
+        ORDER BY 2 DESC`;
 
-    const sum = (key: keyof Omit<ReportRow, 'reason'>) =>
-      rows.reduce((acc, row) => acc + Number(row[key] ?? 0), 0);
-    const total = sum('total');
-    const recovered = sum('recovered');
-    const selfCompleted = sum('selfCompleted');
-    const deleted = sum('deleted');
-    const stillIncomplete = sum('still');
+    const span = end.getTime() - start.getTime();
+    const prevEnd = start;
+    const prevStart = new Date(start.getTime() - span);
+    const [rows, previousRows, trendRows, websiteRows, stores] = await Promise.all([
+      funnel(start, end),
+      funnel(prevStart, prevEnd),
+      this.prisma.$queryRaw<{ day: string; orders: number; converted: number; delivered: number }[]>`
+        SELECT to_char("incompleteAt" AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS day,
+          COUNT(*)::int AS orders,
+          COUNT(*) FILTER (WHERE "incompleteResolvedAt" IS NOT NULL)::int AS converted,
+          COUNT(*) FILTER (
+            WHERE "deletedAt" IS NULL AND "status" = 'delivered'
+          )::int AS delivered
+        FROM "Order"
+        WHERE "organizationId" = ${organizationId}
+          AND "incompleteAt" >= ${start}
+          AND "incompleteAt" < ${end}
+          ${storeSql}
+        GROUP BY 1
+        ORDER BY 1`,
+      this.prisma.$queryRaw<{ storeId: string; total: number }[]>`
+        SELECT COALESCE("websiteStoreId", '') AS "storeId",
+          COUNT(*)::int AS total
+        FROM "Order"
+        WHERE "organizationId" = ${organizationId}
+          AND "incompleteAt" >= ${start}
+          AND "incompleteAt" < ${end}
+          ${storeSql}
+        GROUP BY 1
+        ORDER BY 2 DESC
+        LIMIT 12`,
+      this.prisma.websiteStore.findMany({
+        where: { organizationId },
+        select: { id: true, name: true },
+      }),
+    ]);
+
+    const sum = (source: ReportRow[], key: keyof Omit<ReportRow, 'reason'>) =>
+      source.reduce((acc, row) => acc + Number(row[key] ?? 0), 0);
+    const total = sum(rows, 'total');
+    const recovered = sum(rows, 'recovered');
+    const selfCompleted = sum(rows, 'selfCompleted');
+    const deleted = sum(rows, 'deleted');
+    const stillIncomplete = sum(rows, 'still');
+    const delivered = sum(rows, 'delivered');
+    const byReasonMap = new Map(rows.map((row) => [row.reason, row]));
+    const storeNames = new Map(stores.map((store) => [store.id, store.name]));
+    const trendMap = new Map(trendRows.map((row) => [row.day, row]));
+    const prevFrom = dhakaDayKey(prevStart);
+    const prevTo = dhakaDayKey(new Date(prevEnd.getTime() - DAY_MS));
 
     return {
       from: query.from,
@@ -179,15 +258,44 @@ export class IncompleteOrdersService {
       selfCompleted,
       stillIncomplete,
       deleted,
+      delivered,
       cancelled: Math.max(0, total - recovered - selfCompleted - deleted - stillIncomplete),
-      recoveryRate: total > 0 ? Math.round((recovered / total) * 10_000) / 100 : 0,
-      byReason: rows.map((row) => ({
-        reason: row.reason,
+      recoveryRate: rate(recovered, total),
+      selfRate: rate(selfCompleted, total),
+      conversionRate: rate(recovered + selfCompleted, total),
+      compare: {
+        from: prevFrom,
+        to: prevTo,
+        total: sum(previousRows, 'total'),
+        recovered: sum(previousRows, 'recovered'),
+        selfCompleted: sum(previousRows, 'selfCompleted'),
+        delivered: sum(previousRows, 'delivered'),
+        stillIncomplete: sum(previousRows, 'still'),
+      },
+      trend: eachDhakaDay(query.from, query.to).map((date) => {
+        const row = trendMap.get(date);
+        return {
+          date,
+          orders: Number(row?.orders ?? 0),
+          converted: Number(row?.converted ?? 0),
+          delivered: Number(row?.delivered ?? 0),
+        };
+      }),
+      byWebsite: websiteRows.map((row) => ({
+        id: row.storeId || 'none',
+        name: storeNames.get(row.storeId) || (row.storeId ? 'Website' : 'No website'),
         total: Number(row.total),
-        recovered: Number(row.recovered),
-        selfCompleted: Number(row.selfCompleted),
-        stillIncomplete: Number(row.still),
       })),
+      byReason: incompleteReasonSchema.options.map((reason) => {
+        const row = byReasonMap.get(reason);
+        return {
+          reason,
+          total: Number(row?.total ?? 0),
+          recovered: Number(row?.recovered ?? 0),
+          selfCompleted: Number(row?.selfCompleted ?? 0),
+          stillIncomplete: Number(row?.still ?? 0),
+        };
+      }),
     };
   }
 
