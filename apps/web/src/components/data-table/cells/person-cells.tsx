@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import Link from 'next/link';
 
 import { Badge } from '@/components/ui/badge';
 import {
@@ -33,6 +34,7 @@ export function DataTableDateTime({
 
 export function DataTablePersonCell({
   name,
+  nameHref,
   phone,
   sourceLabel,
   phoneSlot,
@@ -44,6 +46,8 @@ export function DataTablePersonCell({
   compact = false,
 }: {
   name: string;
+  /** When set, the name opens this page. Phone and source stay as they are. */
+  nameHref?: string;
   phone?: string;
   sourceLabel?: string;
   phoneSlot?: ReactNode;
@@ -60,7 +64,16 @@ export function DataTablePersonCell({
             : undefined,
         )}
       >
-        <p className="text-sm font-medium leading-snug">{name}</p>
+        {nameHref ? (
+          <Link
+            href={nameHref}
+            className="text-sm font-medium leading-snug text-primary hover:underline"
+          >
+            {name}
+          </Link>
+        ) : (
+          <p className="text-sm font-medium leading-snug">{name}</p>
+        )}
         {sourceLabel && compact ? (
           <span className="text-[10px] leading-none text-muted-foreground">{sourceLabel}</span>
         ) : null}

@@ -42,6 +42,12 @@ export function getStatusCount(slug: OrderStatusType | string): number {
   return 0;
 }
 
+/** Open Incomplete leads for one reason (page visit, checkout, …). */
+export function getIncompleteReasonCount(reason: string): number {
+  if (!liveCounts?.byIncompleteReason) return 0;
+  return liveCounts.byIncompleteReason[reason] ?? 0;
+}
+
 /** Courier-status badge. Key is `provider:slug` (pathao:on_hold). */
 export function getCourierStatusCount(provider: string, slug: string): number {
   if (!liveCounts?.byCourier) return 0;
