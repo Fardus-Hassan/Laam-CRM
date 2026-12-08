@@ -205,13 +205,24 @@ export class IncompleteOrdersService {
     const [rows, previousRows, trendRows, websiteRows, stores] = await Promise.all([
       funnel(start, end),
       funnel(prevStart, prevEnd),
-      this.prisma.$queryRaw<{ day: string; orders: number; converted: number; delivered: number }[]>`
+      this.prisma.$queryRaw<{
+        day: string;
+        orders: number;
+        converted: number;
+        delivered: number;
+        moved: number;
+      }[]>`
         SELECT to_char("incompleteAt" AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS day,
           COUNT(*)::int AS orders,
           COUNT(*) FILTER (WHERE "incompleteResolvedAt" IS NOT NULL)::int AS converted,
           COUNT(*) FILTER (
             WHERE "deletedAt" IS NULL AND "status" = 'delivered'
-          )::int AS delivered
+          )::int AS delivered,
+          COUNT(*) FILTER (
+            WHERE "incompleteResolvedAt" IS NULL
+              AND "deletedAt" IS NULL
+              AND "status" <> 'incomplete'
+          )::int AS moved
         FROM "Order"
         WHERE "organizationId" = ${organizationId}
           AND "incompleteAt" >= ${start}
@@ -279,6 +290,7 @@ export class IncompleteOrdersService {
           orders: Number(row?.orders ?? 0),
           converted: Number(row?.converted ?? 0),
           delivered: Number(row?.delivered ?? 0),
+          moved: Number(row?.moved ?? 0),
         };
       }),
       byWebsite: websiteRows.map((row) => ({

@@ -34,6 +34,8 @@ type DualAxisComboChartProps = {
   showLegend?: boolean;
   /** X-axis tick interval. Default 0 = every point (desktop). */
   xAxisInterval?: number | 'preserveStartEnd' | 'preserveStart' | 'preserveEnd';
+  /** Plot the line on the same axis as the bars so the counts share one scale. */
+  shareAxis?: boolean;
   onPointClick?: (point: ComboPoint) => void;
 };
 
@@ -49,6 +51,7 @@ export function DualAxisComboChart({
   heightClassName = 'h-[220px] w-full sm:h-[240px]',
   showLegend = true,
   xAxisInterval,
+  shareAxis = false,
   onPointClick,
 }: DualAxisComboChartProps) {
   const theme = useChartTheme();
@@ -128,15 +131,17 @@ export function DualAxisComboChart({
               tickLine={false}
               tickFormatter={(value) => formatCompactNumber(Number(value))}
             />
-            <YAxis
-              yAxisId="right"
-              orientation="right"
-              width={isMobile ? 40 : 48}
-              tick={{ fontSize: tickSize, fill: theme.tick }}
-              axisLine={false}
-              tickLine={false}
-              tickFormatter={(value) => formatCompactNumber(Number(value))}
-            />
+            {shareAxis ? null : (
+              <YAxis
+                yAxisId="right"
+                orientation="right"
+                width={isMobile ? 40 : 48}
+                tick={{ fontSize: tickSize, fill: theme.tick }}
+                axisLine={false}
+                tickLine={false}
+                tickFormatter={(value) => formatCompactNumber(Number(value))}
+              />
+            )}
             <Tooltip
               cursor={{ fill: theme.cursor }}
               wrapperStyle={{ zIndex: 50, outline: 'none' }}
@@ -169,7 +174,7 @@ export function DualAxisComboChart({
               />
             ) : null}
             <Line
-              yAxisId="right"
+              yAxisId={shareAxis ? 'left' : 'right'}
               type="monotone"
               dataKey="line"
               name={lineLabel}
