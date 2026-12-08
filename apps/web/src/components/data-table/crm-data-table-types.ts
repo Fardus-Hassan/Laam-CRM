@@ -78,6 +78,11 @@ export type CrmDataTableProps<T> = {
   getRowClassName?: (row: T) => string | undefined;
   /** Optional native title tooltip for the data row. */
   getRowTitle?: (row: T) => string | undefined;
+  /**
+   * Click on the row's empty area opens this. Links, buttons, and inputs keep
+   * their own click.
+   */
+  onRowClick?: (row: T) => void;
 };
 
 export function sortingStateFromCrm(sort: CrmSortState | null | undefined): SortingState {

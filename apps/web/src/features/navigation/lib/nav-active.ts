@@ -82,6 +82,15 @@ export function isNavUrlActive(
     }
   }
 
+  // All Incomplete has no reason. A reason page must not light that row up too.
+  if (
+    params.get('status') === 'incomplete' &&
+    !params.has('reason') &&
+    currentSearch.has('reason')
+  ) {
+    return false;
+  }
+
   return true;
 }
 

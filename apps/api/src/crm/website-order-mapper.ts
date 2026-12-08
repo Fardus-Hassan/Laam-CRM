@@ -231,6 +231,13 @@ export function classifyWooStatus(wooStatus?: string | null): WooStatusIntake {
   if (slug === 'processing' || slug === 'completed') {
     return { status: 'pending', externalStatus: slug };
   }
+  if (slug.includes('blocked-origin') || slug.includes('block-origin')) {
+    return incomplete('blocked_origin');
+  }
+  if (slug.includes('noad') || slug.includes('no-ad')) return incomplete('blocked_noad');
+  if (slug.includes('blocked-bot') || slug.includes('block-bot')) {
+    return incomplete('blocked_bot');
+  }
   if (slug.includes('block')) {
     return incomplete(/(^|-)ip($|-)/.test(slug) ? 'blocked_ip' : 'repeat_order');
   }

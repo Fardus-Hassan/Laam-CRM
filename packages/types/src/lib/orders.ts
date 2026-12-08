@@ -411,11 +411,14 @@ export const incompleteReasonSchema = z.enum([
   'page_visit',
   'checkout_in_progress',
   'abandoned',
-  'repeat_order',
+  'pending_payment',
+  'blocked_origin',
+  'blocked_noad',
+  'blocked_bot',
   'blocked_ip',
+  'repeat_order',
   'blocked',
   'cancelled',
-  'pending_payment',
   'manual',
   'other',
 ]);
@@ -425,11 +428,14 @@ export const INCOMPLETE_REASON_LABELS: Record<IncompleteReason, string> = {
   page_visit: 'Page visit',
   checkout_in_progress: 'Checkout in progress',
   abandoned: 'Abandoned checkout',
-  repeat_order: 'Blocked (repeat order)',
+  pending_payment: 'Pending payment',
+  blocked_origin: 'Blocked Origin',
+  blocked_noad: 'No Ad Click',
+  blocked_bot: 'Blocked Bot',
   blocked_ip: 'Blocked (IP)',
+  repeat_order: 'Blocked (repeat order)',
   blocked: 'Blocked in CRM',
   cancelled: 'Cancelled on website',
-  pending_payment: 'Pending payment',
   manual: 'Moved by team',
   other: 'Other',
 };
@@ -467,6 +473,43 @@ export const incompleteReportSchema = z.object({
   deleted: z.number().int(),
   /** Team recoveries / total × 100, 2 decimals (customer self-completes excluded). */
   recoveryRate: z.number(),
+  /** Customer finished checkout themselves / total × 100. */
+  selfRate: z.number().optional(),
+  /** Team recoveries + customer submits / total × 100. */
+  conversionRate: z.number().optional(),
+  /** Entered Incomplete in the range and are now Delivered. */
+  delivered: z.number().int().optional(),
+  /** The equal-length window immediately before this range. */
+  compare: z
+    .object({
+      from: z.string(),
+      to: z.string(),
+      total: z.number().int(),
+      recovered: z.number().int(),
+      selfCompleted: z.number().int(),
+      delivered: z.number().int(),
+      stillIncomplete: z.number().int(),
+    })
+    .optional(),
+  trend: z
+    .array(
+      z.object({
+        date: z.string(),
+        orders: z.number().int(),
+        converted: z.number().int(),
+        delivered: z.number().int(),
+      }),
+    )
+    .optional(),
+  byWebsite: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        total: z.number().int(),
+      }),
+    )
+    .optional(),
   byReason: z.array(
     z.object({
       reason: z.string(),

@@ -2,11 +2,14 @@ import type { IncompleteReason } from '@laam/types';
 import { incompleteReasonLabel, incompleteReasonSchema } from '@laam/types';
 import {
   Ban,
+  Bot,
   CircleHelp,
   CircleX,
   CreditCard,
   DoorOpen,
   Eye,
+  Globe,
+  MousePointerClick,
   Repeat,
   ShieldBan,
   ShoppingCart,
@@ -26,6 +29,21 @@ const REASON_STYLE: Record<IncompleteReason, { short: string; icon: LucideIcon; 
     short: 'Checkout',
     icon: ShoppingCart,
     className: 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300',
+  },
+  blocked_origin: {
+    short: 'Origin',
+    icon: Globe,
+    className: 'border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-700 dark:text-fuchsia-300',
+  },
+  blocked_noad: {
+    short: 'No ad',
+    icon: MousePointerClick,
+    className: 'border-orange-500/40 bg-orange-500/10 text-orange-800 dark:text-orange-200',
+  },
+  blocked_bot: {
+    short: 'Bot',
+    icon: Bot,
+    className: 'border-slate-500/40 bg-slate-500/10 text-slate-700 dark:text-slate-300',
   },
   abandoned: {
     short: 'Abandoned',

@@ -46,6 +46,7 @@ export function CrmDataTable<T>({
   headerSlot,
   getRowClassName,
   getRowTitle,
+  onRowClick,
 }: CrmDataTableProps<T>) {
   const density = densityProp;
 
@@ -157,6 +158,7 @@ export function CrmDataTable<T>({
         stickyTopSlot={metaBar}
         getRowClassName={getRowClassName}
         getRowTitle={getRowTitle}
+        onRowClick={onRowClick}
       />
 
       {showPagination && (resolvedTotal > 0 || totalsPending) ? (

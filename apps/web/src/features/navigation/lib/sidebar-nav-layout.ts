@@ -1,4 +1,4 @@
-import type { SidebarNavLayout } from '@laam/types';
+import { incompleteReasonSchema, type SidebarNavLayout } from '@laam/types';
 import {
   BarChart3,
   Briefcase,
@@ -15,6 +15,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
+import { getUniversalNavRegistry } from '@/features/navigation/config/universal-nav-registry';
 import type {
   NavChildDefinition,
   UniversalNavGroup,
@@ -190,7 +191,6 @@ export function buildDefaultSidebarNavLayout(
     // Call-confirm queue + Pending status (confirmation team primary inbox)
     ['pendings', 'pending'],
     ['processing'],
-    ['incomplete', 'incomplete_orders', 'pending_incomplete'],
     ['good_but_no_response', 'good-but-no-response'],
     ['no_response', 'no-response'],
     ['advanced_payment', 'advanced-payment'],
@@ -256,6 +256,12 @@ export function buildDefaultSidebarNavLayout(
       id: 'folder:pending-orders',
       sectionId: 'section:operations',
       label: 'Pending Orders',
+      iconFromId: 'orders',
+    },
+    {
+      id: 'folder:incomplete',
+      sectionId: 'section:operations',
+      label: 'Incomplete Orders',
       iconFromId: 'orders',
     },
     {
@@ -338,10 +344,25 @@ export function buildDefaultSidebarNavLayout(
     },
   ];
 
+  const incompleteStatusId = pickId(
+    index,
+    used,
+    'incomplete',
+    'incomplete_orders',
+    'pending_incomplete',
+  );
+  if (incompleteStatusId) used.add(incompleteStatusId);
+  const incompleteChildren = [
+    'incomplete-dashboard',
+    ...(incompleteStatusId ? [incompleteStatusId] : []),
+    ...incompleteReasonSchema.options.map((reason) => `incomplete-reason-${reason}`),
+  ];
+
   const childrenByFolderId: Record<string, string[]> = {
     'folder:dashboard': takeMany(index, used, [['dashboard']]),
     'folder:all-orders': allOrdersChildren,
     'folder:pending-orders': pendingChildren,
+    'folder:incomplete': incompleteChildren,
     'folder:confirmed-orders': confirmedChildren,
     'folder:courier-delivery': courierChildren,
     'folder:task-followup': followupChildren.length
@@ -417,6 +438,7 @@ export function buildDefaultSidebarNavLayout(
       'folder:all-orders',
       'orders-pendings',
       'orders-status-incomplete',
+      'incomplete-sidebar-pages',
       'hrm',
     ],
   };
@@ -475,33 +497,6 @@ function applySeededPlacements(
   }
 }
 
-/**
- * If a parent module is placed (e.g. `customers`), drop its nested leaf ids
- * from the same folder so they don't render twice (nested + flat siblings).
- */
-function collapseCoveredPlacedIds(
-  placedIds: string[],
-  index: Map<string, IndexedNode>,
-): string[] {
-  const placed = new Set(placedIds);
-  const covered = new Set<string>();
-
-  function markDescendants(nodeId: string) {
-    const node = index.get(nodeId);
-    if (!node?.children?.length) return;
-    for (const child of node.children) {
-      covered.add(child.id);
-      markDescendants(child.id);
-    }
-  }
-
-  for (const id of placedIds) {
-    if (placed.has(id)) markDescendants(id);
-  }
-
-  return placedIds.filter((id) => !covered.has(id));
-}
-
 function resolveIcon(
   folder: SidebarNavLayout['folders'][number],
   index: Map<string, IndexedNode>,
@@ -524,6 +519,7 @@ function resolveIcon(
 function toChild(
   node: IndexedNode,
   hidden: Set<string>,
+  explicit: Set<string>,
 ): NavChildDefinition | null {
   if (hidden.has(node.id)) return null;
   if (node.url) {
@@ -534,7 +530,8 @@ function toChild(
       permissions: node.permissions,
       badge: node.badge,
       children: node.children
-        ?.map((child) => {
+        ?.filter((child) => !explicit.has(child.id))
+        .map((child) => {
           const indexed = {
             id: child.id,
             title: child.title,
@@ -544,7 +541,7 @@ function toChild(
             children: child.children,
             isTopLevel: false,
           } satisfies IndexedNode;
-          return toChild(indexed, hidden);
+          return toChild(indexed, hidden, explicit);
         })
         .filter((child): child is NavChildDefinition => Boolean(child)),
     };
@@ -563,7 +560,7 @@ function toChild(
           children: child.children,
           isTopLevel: false,
         };
-        return toChild(indexed, hidden);
+        return toChild(indexed, hidden, explicit);
       })
       .filter((child): child is NavChildDefinition => Boolean(child));
     // Represent as a single expandable child group by promoting children flat
@@ -576,12 +573,13 @@ function toChild(
 function expandPlacedNode(
   node: IndexedNode,
   hidden: Set<string>,
+  explicit: Set<string>,
 ): NavChildDefinition[] {
   if (hidden.has(node.id)) return [];
 
   // Leaf with URL (keeps nested children — e.g. All Customers → 1x/2x/Loyal)
   if (node.url) {
-    const child = toChild(node, hidden);
+    const child = toChild(node, hidden, explicit);
     return child ? [child] : [];
   }
 
@@ -597,7 +595,7 @@ function expandPlacedNode(
         children: child.children,
         isTopLevel: false,
       };
-      return expandPlacedNode(indexed, hidden);
+      return expandPlacedNode(indexed, hidden, explicit);
     });
   }
 
@@ -636,7 +634,7 @@ export function applySidebarNavLayout(
 
     for (const folder of sectionFolders) {
       const rawPlaced = layout.childrenByFolderId[folder.id] ?? [];
-      const placedIds = collapseCoveredPlacedIds(rawPlaced, index);
+      const placedIds = rawPlaced;
       const children: NavChildDefinition[] = [];
 
       // Special case: single dashboard leaf → top-level link item
@@ -682,7 +680,7 @@ export function applySidebarNavLayout(
       for (const childId of placedIds) {
         const node = index.get(childId);
         if (!node) continue;
-        const expanded = expandPlacedNode(node, hidden);
+        const expanded = expandPlacedNode(node, hidden, new Set(placedFolderById.keys()));
         children.push(
           ...(node.url
             ? expanded
@@ -773,7 +771,11 @@ function ensureIncompleteUnderPending(
   hidden: Set<string>,
   seeded: Set<string>,
 ): void {
-  if (seeded.has(INCOMPLETE_NAV_ID)) {
+  const alreadyPlaced = Object.values(childrenByFolderId).some((ids) =>
+    ids.some((id) => INCOMPLETE_NAV_ALIASES.has(id)),
+  );
+  if (seeded.has(INCOMPLETE_NAV_ID) || alreadyPlaced) {
+    seeded.add(INCOMPLETE_NAV_ID);
     for (const [folderId, ids] of Object.entries(childrenByFolderId)) {
       const next = [
         ...new Set(
@@ -871,6 +873,123 @@ function expandMarketingPages(
   if (appended) childrenByFolderId['folder:marketing'] = folderPages;
 
   return [...hidden];
+}
+
+const INCOMPLETE_PAGE_IDS = [
+  'incomplete-dashboard',
+  ...incompleteReasonSchema.options.map((reason) => `incomplete-reason-${reason}`),
+];
+
+/**
+ * Puts the Incomplete dashboard and one page per reason next to All Incomplete.
+ * A folder the org already made keeps them. The old Pending slot becomes its own folder.
+ */
+function placeIncompleteSidebarPages(
+  childrenByFolderId: Record<string, string[]>,
+  folders: SidebarNavLayout['folders'],
+  seeded: Set<string>,
+): SidebarNavLayout['folders'] {
+  if (seeded.has('incomplete-sidebar-pages')) return folders;
+  seeded.add('incomplete-sidebar-pages');
+
+  const found = Object.entries(childrenByFolderId).find(([, ids]) =>
+    ids.some((id) => INCOMPLETE_NAV_ALIASES.has(id)),
+  );
+  let nextFolders = folders;
+  let folderId = found?.[0];
+
+  if (!folderId || folderId === 'folder:pending-orders') {
+    if (!nextFolders.some((folder) => folder.id === 'folder:incomplete')) {
+      const pendingIdx = nextFolders.findIndex(
+        (folder) => folder.id === 'folder:pending-orders',
+      );
+      const insertAt = pendingIdx >= 0 ? pendingIdx + 1 : nextFolders.length;
+      const folder = {
+        id: 'folder:incomplete',
+        sectionId:
+          nextFolders[pendingIdx]?.sectionId ?? 'section:operations',
+        label: 'Incomplete Orders',
+        iconFromId: 'orders',
+      };
+      nextFolders = [
+        ...nextFolders.slice(0, insertAt),
+        folder,
+        ...nextFolders.slice(insertAt),
+      ];
+    }
+    if (folderId === 'folder:pending-orders') {
+      childrenByFolderId['folder:pending-orders'] = (
+        childrenByFolderId['folder:pending-orders'] ?? []
+      ).filter(
+        (id) =>
+          !INCOMPLETE_NAV_ALIASES.has(id) && !INCOMPLETE_PAGE_IDS.includes(id),
+      );
+    }
+    folderId = 'folder:incomplete';
+  }
+
+  const list = [...(childrenByFolderId[folderId] ?? [])];
+  if (!list.some((id) => INCOMPLETE_NAV_ALIASES.has(id))) {
+    list.unshift(INCOMPLETE_NAV_ID);
+  }
+  const anchor = list.findIndex((id) => INCOMPLETE_NAV_ALIASES.has(id));
+  if (!list.includes('incomplete-dashboard')) {
+    list.splice(anchor, 0, 'incomplete-dashboard');
+  }
+  let at = list.findIndex((id) => INCOMPLETE_NAV_ALIASES.has(id));
+  for (const id of INCOMPLETE_PAGE_IDS) {
+    if (id === 'incomplete-dashboard' || list.includes(id)) continue;
+    at += 1;
+    list.splice(at, 0, id);
+  }
+  childrenByFolderId[folderId] = list;
+  return nextFolders;
+}
+
+/**
+ * A folder that only stores "Settings" still shows every settings page in the
+ * sidebar. Copy those pages into the folder so Brand layout can reorder and hide
+ * each one. A page the org already removed is not put back.
+ */
+function materializeSidebarItems(
+  childrenByFolderId: Record<string, string[]>,
+  seeded: Set<string>,
+  index: Map<string, IndexedNode>,
+): void {
+  const placed = new Set<string>();
+  for (const ids of Object.values(childrenByFolderId)) {
+    for (const id of ids) placed.add(id);
+  }
+
+  for (const [folderId, ids] of Object.entries(childrenByFolderId)) {
+    const next: string[] = [];
+    const seen = new Set<string>();
+
+    const add = (id: string) => {
+      if (seen.has(id)) return;
+      const node = index.get(id);
+      if (node && !node.url && node.children?.length) {
+        for (const child of node.children) {
+          if (placed.has(child.id) && !ids.includes(child.id)) continue;
+          add(child.id);
+        }
+        return;
+      }
+      if (placed.has(id) && !ids.includes(id)) return;
+      seen.add(id);
+      next.push(id);
+      placed.add(id);
+      for (const child of node?.children ?? []) {
+        const key = `sidebar-item:${child.id}`;
+        if (placed.has(child.id) || seeded.has(key)) continue;
+        seeded.add(key);
+        add(child.id);
+      }
+    };
+
+    for (const id of ids) add(id);
+    childrenByFolderId[folderId] = next;
+  }
 }
 
 /** Merge saved layout onto defaults. Unplaced items stay available for Brand drag. */
@@ -1054,10 +1173,21 @@ export function normalizeSidebarNavLayout(
     new Set(foldersWithHrm.map((folder) => folder.id)),
   );
 
+  const foldersWithIncomplete = placeIncompleteSidebarPages(
+    childrenByFolderId,
+    foldersWithHrm,
+    seeded,
+  );
+  materializeSidebarItems(
+    childrenByFolderId,
+    seeded,
+    indexRegistryNodes(getUniversalNavRegistry()),
+  );
+
   return {
     version: 1,
     sections: saved.sections,
-    folders: foldersWithHrm,
+    folders: foldersWithIncomplete,
     childrenByFolderId,
     hiddenIds,
     seededIds: [...seeded],
@@ -1081,19 +1211,9 @@ export function listUnplacedRegistryIds(
     for (const id of ids) placed.add(id);
   }
 
-  const covered = new Set<string>();
-  function markCovered(nodeId: string) {
-    if (covered.has(nodeId)) return;
-    covered.add(nodeId);
-    const node = index.get(nodeId);
-    if (!node?.children?.length) return;
-    for (const child of node.children) markCovered(child.id);
-  }
-  for (const id of placed) markCovered(id);
-
   const out: string[] = [];
   for (const [id, node] of index) {
-    if (covered.has(id)) continue;
+    if (placed.has(id)) continue;
     if (id === 'marketing') continue;
     if (!node.url && !node.children?.length) continue;
     // Skip empty section-only noise
