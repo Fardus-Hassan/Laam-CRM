@@ -75,7 +75,7 @@ const INCOMPLETE_HIDDEN_BULK_ACTIONS = new Set<BulkActionId>([
   'courier_cancel',
   'courier_unlink',
   'print_barcode',
-  // Incomplete keeps its dedicated Delete control (status-gated API).
+  // Incomplete uses its own Delete button, shown only when this action is checked.
   'delete',
 ]);
 
@@ -113,7 +113,10 @@ export function OrderListShell({ queue }: OrderListShellProps) {
   const { updateNote } = useOrderMutations();
   const isIncompleteQueue = queue.statusFilter === INCOMPLETE_ORDER_STATUS;
   const { can } = usePermissions();
-  const canDeleteIncomplete = isIncompleteQueue && can('orders.cancel');
+  const canDeleteIncomplete =
+    isIncompleteQueue &&
+    can('orders.cancel') &&
+    queue.bulkActions.includes('delete');
 
   const debouncedSearch = useDebouncedValue(search, 300);
   const searchParamsKey = searchParams.toString();
