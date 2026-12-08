@@ -29,13 +29,24 @@ export function isNavItemBranchActive(
   );
 }
 
-/** Pathname-only branch match — stable while search params update during navigation. */
+/**
+ * Which folder should stay open for the current page.
+ * Links that only differ by ?status= / ?courier= share a path, so a prefix
+ * match would open every orders folder at once. Those open only when the
+ * path is exactly that folder's queue (…/queues/pending), not a parent path.
+ */
 export function isNavItemBranchOpenByPath(
   currentPathname: string,
   item: NavUrlItem,
 ): boolean {
   return collectChildUrls(item).some((url) => {
-    const { pathname } = parseNavUrl(url);
+    const { pathname, params } = parseNavUrl(url);
+    const distinguishedByQuery = [...params.keys()].some((key) =>
+      QUERY_SCOPED_NAV_KEYS.has(key),
+    );
+    if (distinguishedByQuery) {
+      return isOrderQueuePath(pathname) && currentPathname === pathname;
+    }
     return currentPathname === pathname || currentPathname.startsWith(`${pathname}/`);
   });
 }
@@ -87,5 +98,12 @@ function isOrderQueuePath(pathname: string) {
 
 /** Query keys that distinguish sibling nav items sharing the same pathname. */
 const NAV_DISCRIMINATOR_PARAMS = ['status', 'tab', 'view'] as const;
+
+/** Same path, different sidebar row: do not treat these links as a parent folder. */
+const QUERY_SCOPED_NAV_KEYS = new Set<string>([
+  ...NAV_DISCRIMINATOR_PARAMS,
+  'courier',
+  'courierStatusSlug',
+]);
 
 export type { ResolvedNavItem };
