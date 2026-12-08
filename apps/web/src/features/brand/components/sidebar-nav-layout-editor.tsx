@@ -349,6 +349,17 @@ export function SidebarNavLayoutEditor({ value, onChange, onReset }: Props) {
 
       const childrenByFolderId = { ...layout.childrenByFolderId };
 
+      if (fromFolderId === toFolderId) {
+        if (fromFolderId === AVAILABLE_POOL_ID || over.kind !== 'child') return;
+        const list = [...(childrenByFolderId[fromFolderId] ?? [])];
+        const oldIndex = list.indexOf(active.key);
+        const newIndex = list.indexOf(over.key);
+        if (oldIndex < 0 || newIndex < 0 || oldIndex === newIndex) return;
+        childrenByFolderId[fromFolderId] = arrayMove(list, oldIndex, newIndex);
+        commit({ ...layout, childrenByFolderId });
+        return;
+      }
+
       if (fromFolderId !== AVAILABLE_POOL_ID) {
         childrenByFolderId[fromFolderId] = [
           ...(childrenByFolderId[fromFolderId] ?? []),

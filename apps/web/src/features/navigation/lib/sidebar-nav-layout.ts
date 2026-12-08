@@ -408,9 +408,17 @@ export function buildDefaultSidebarNavLayout(
     folders,
     childrenByFolderId,
     hiddenIds: [],
-    seededIds: SEEDED_NAV_PLACEMENTS.map((seed) => seed.id).filter((id) =>
-      placedIds.has(id),
-    ),
+    seededIds: [
+      ...SEEDED_NAV_PLACEMENTS.map((seed) => seed.id).filter((id) =>
+        placedIds.has(id),
+      ),
+      // These placements are already in the default tree. Marking them seeded
+      // stops a later drag from being pulled back into the legacy slot.
+      'folder:all-orders',
+      'orders-pendings',
+      'orders-status-incomplete',
+      'hrm',
+    ],
   };
 }
 
@@ -757,13 +765,29 @@ const PENDING_INBOX_IDS = new Set([
 ]);
 
 /**
- * Incomplete Orders always lives under Pending Orders (it replaced the retired
- * Failed Orders page). Hidden stays hidden.
+ * Older layouts are missing Incomplete Orders (it replaced Failed Orders).
+ * Place it under Pending once. After that, a drag to another folder stays.
  */
 function ensureIncompleteUnderPending(
   childrenByFolderId: Record<string, string[]>,
   hidden: Set<string>,
+  seeded: Set<string>,
 ): void {
+  if (seeded.has(INCOMPLETE_NAV_ID)) {
+    for (const [folderId, ids] of Object.entries(childrenByFolderId)) {
+      const next = [
+        ...new Set(
+          ids.map((id) =>
+            INCOMPLETE_NAV_ALIASES.has(id) ? INCOMPLETE_NAV_ID : id,
+          ),
+        ),
+      ];
+      childrenByFolderId[folderId] = next;
+    }
+    return;
+  }
+  seeded.add(INCOMPLETE_NAV_ID);
+
   for (const [folderId, ids] of Object.entries(childrenByFolderId)) {
     childrenByFolderId[folderId] = ids.filter(
       (id) => !INCOMPLETE_NAV_ALIASES.has(id),
@@ -873,7 +897,10 @@ export function normalizeSidebarNavLayout(
     }
   }
 
+  const seeded = new Set(saved.seededIds ?? []);
+
   // Migrate All Orders out of Confirmed (or elsewhere) into its own parent folder.
+  // Once seeded, a drag into another folder (or into Available) stays there.
   let folders = [...(saved.folders ?? [])];
   const hasAllOrdersFolder = folders.some((f) => f.id === 'folder:all-orders');
   if (!hasAllOrdersFolder) {
@@ -894,44 +921,45 @@ export function normalizeSidebarNavLayout(
     ];
   }
 
-  let migratedAllId: string | null = null;
-  for (const [folderId, ids] of Object.entries(childrenByFolderId)) {
-    if (folderId === 'folder:all-orders') continue;
-    const hit = ids.find((id) => ALL_ORDERS_LEAF_IDS.has(id));
-    if (!hit) continue;
-    migratedAllId = hit;
-    childrenByFolderId[folderId] = ids.filter(
-      (id) => !ALL_ORDERS_LEAF_IDS.has(id),
+  if (!seeded.has('folder:all-orders')) {
+    seeded.add('folder:all-orders');
+    let migratedAllId: string | null = null;
+    for (const [folderId, ids] of Object.entries(childrenByFolderId)) {
+      if (folderId === 'folder:all-orders') continue;
+      const hit = ids.find((id) => ALL_ORDERS_LEAF_IDS.has(id));
+      if (!hit) continue;
+      migratedAllId = hit;
+      childrenByFolderId[folderId] = ids.filter(
+        (id) => !ALL_ORDERS_LEAF_IDS.has(id),
+      );
+    }
+    const existingAll = (childrenByFolderId['folder:all-orders'] ?? []).filter(
+      (id) => ALL_ORDERS_LEAF_IDS.has(id),
     );
-  }
-  const existingAll = (childrenByFolderId['folder:all-orders'] ?? []).filter(
-    (id) => ALL_ORDERS_LEAF_IDS.has(id),
-  );
-  if (
-    migratedAllId ||
-    existingAll.length ||
-    defaults.childrenByFolderId['folder:all-orders']?.length
-  ) {
-    childrenByFolderId['folder:all-orders'] = existingAll.length
-      ? existingAll
-      : migratedAllId
-        ? [migratedAllId]
-        : [...(defaults.childrenByFolderId['folder:all-orders'] ?? ['all'])];
+    if (
+      migratedAllId ||
+      existingAll.length ||
+      defaults.childrenByFolderId['folder:all-orders']?.length
+    ) {
+      childrenByFolderId['folder:all-orders'] = existingAll.length
+        ? existingAll
+        : migratedAllId
+          ? [migratedAllId]
+          : [...(defaults.childrenByFolderId['folder:all-orders'] ?? ['all'])];
+    }
   }
 
   // Ensure confirmation inbox (Call confirm / Pending) sits under Pending Orders
-  // even when an older Brand layout omitted it from the folder.
+  // when an older Brand layout omitted it. A later drag is kept.
+  const pendingPlaced = Object.values(childrenByFolderId).some((ids) =>
+    ids.some((id) => PENDING_INBOX_IDS.has(id)),
+  );
+  const pendingAlreadySeeded = seeded.has('orders-pendings');
+  if (!pendingAlreadySeeded) seeded.add('orders-pendings');
   const pendingFolderIds = [
     ...(childrenByFolderId['folder:pending-orders'] ?? []),
   ];
-  const hasPendingInbox = pendingFolderIds.some(
-    (id) =>
-      id === 'pendings' ||
-      id === 'pending' ||
-      id === 'orders-pendings' ||
-      id === 'orders-status-pending',
-  );
-  if (!hasPendingInbox) {
+  if (!pendingAlreadySeeded && !pendingPlaced) {
     const defaultPending = (
       defaults.childrenByFolderId['folder:pending-orders'] ?? []
     ).find(
@@ -960,6 +988,7 @@ export function normalizeSidebarNavLayout(
   ensureIncompleteUnderPending(
     childrenByFolderId,
     new Set(saved.hiddenIds ?? []),
+    seeded,
   );
 
   // Migrate HR pages into HRM & Payroll (even if an older Brand layout put them
@@ -983,32 +1012,34 @@ export function normalizeSidebarNavLayout(
     ];
   }
 
-  const collectedHrm: string[] = [];
-  for (const [folderId, ids] of Object.entries(childrenByFolderId)) {
-    const kept: string[] = [];
-    for (const id of ids) {
-      if (HRM_NAV_ID_SET.has(id)) {
-        if (!collectedHrm.includes(id)) collectedHrm.push(id);
-      } else {
-        kept.push(id);
+  if (!seeded.has('hrm')) {
+    seeded.add('hrm');
+    const collectedHrm: string[] = [];
+    for (const [folderId, ids] of Object.entries(childrenByFolderId)) {
+      const kept: string[] = [];
+      for (const id of ids) {
+        if (HRM_NAV_ID_SET.has(id)) {
+          if (!collectedHrm.includes(id)) collectedHrm.push(id);
+        } else {
+          kept.push(id);
+        }
       }
+      childrenByFolderId[folderId] = kept;
     }
-    childrenByFolderId[folderId] = kept;
+    const defaultHrmOrder = defaults.childrenByFolderId['folder:hrm'] ?? ['hrm'];
+    // Prefer a single `hrm` module placement when available.
+    const preferModule =
+      collectedHrm.includes('hrm') || defaultHrmOrder.includes('hrm');
+    const orderedHrm = preferModule
+      ? ['hrm']
+      : [
+          ...defaultHrmOrder.filter((id) => collectedHrm.includes(id)),
+          ...collectedHrm.filter((id) => !defaultHrmOrder.includes(id)),
+          ...defaultHrmOrder.filter((id) => !collectedHrm.includes(id)),
+        ].filter((id) => id !== 'hrm');
+    childrenByFolderId['folder:hrm'] = [...new Set(orderedHrm)];
   }
-  const defaultHrmOrder = defaults.childrenByFolderId['folder:hrm'] ?? ['hrm'];
-  // Prefer a single `hrm` module placement when available.
-  const preferModule =
-    collectedHrm.includes('hrm') || defaultHrmOrder.includes('hrm');
-  const orderedHrm = preferModule
-    ? ['hrm']
-    : [
-        ...defaultHrmOrder.filter((id) => collectedHrm.includes(id)),
-        ...collectedHrm.filter((id) => !defaultHrmOrder.includes(id)),
-        ...defaultHrmOrder.filter((id) => !collectedHrm.includes(id)),
-      ].filter((id) => id !== 'hrm');
-  childrenByFolderId['folder:hrm'] = [...new Set(orderedHrm)];
 
-  const seeded = new Set(saved.seededIds ?? []);
   const hiddenIds = expandMarketingPages(
     childrenByFolderId,
     [...new Set(saved.hiddenIds ?? [])],
