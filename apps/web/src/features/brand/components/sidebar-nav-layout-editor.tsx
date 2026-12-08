@@ -5,9 +5,12 @@ import {
   DndContext,
   DragOverlay,
   PointerSensor,
-  closestCorners,
+  closestCenter,
+  pointerWithin,
+  useDroppable,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
@@ -53,14 +56,27 @@ type Props = {
   onReset: () => void;
 };
 
-type DragKind = 'section' | 'folder' | 'child' | 'available';
+type DragKind = 'section' | 'folder' | 'child' | 'available' | 'drop';
+
+function parseDragId(id: string): { kind: DragKind; key: string } | null {
+  if (id.startsWith('sec:')) return { kind: 'section', key: id.slice(4) };
+  if (id.startsWith('fld:')) return { kind: 'folder', key: id.slice(4) };
+  if (id.startsWith('drop:')) return { kind: 'drop', key: id.slice(5) };
+  if (id.startsWith('chd:')) return { kind: 'child', key: id.slice(4) };
+  if (id.startsWith('avl:')) return { kind: 'available', key: id.slice(4) };
+  return null;
+}
+
+function rectArea(rect: { width: number; height: number } | null | undefined): number {
+  return rect ? rect.width * rect.height : Number.POSITIVE_INFINITY;
+}
 
 function titleForRegistryId(id: string): string {
   const index = indexRegistryNodes(getUniversalNavRegistry());
   return index.get(id)?.title ?? id;
 }
 
-function SortableRow({
+function SortableHeader({
   id,
   children,
   className,
@@ -80,23 +96,45 @@ function SortableRow({
         transition,
       }}
       className={cn(
-        'rounded-lg border border-transparent bg-white/5',
-        isDragging && 'opacity-60 ring-1 ring-white/20',
+        'flex items-start gap-2 rounded-lg border border-transparent bg-white/5 p-2',
+        isDragging && 'z-10 opacity-70 ring-1 ring-white/30',
         className,
       )}
     >
-      <div className="flex items-start gap-2 p-2">
-        <button
-          type="button"
-          className="mt-1.5 shrink-0 cursor-grab touch-none text-white/40 hover:text-white/80 active:cursor-grabbing"
-          aria-label="Drag"
-          {...attributes}
-          {...listeners}
-        >
-          <GripVertical className="size-4" />
-        </button>
-        <div className="min-w-0 flex-1">{children}</div>
-      </div>
+      <button
+        type="button"
+        className="mt-1.5 shrink-0 cursor-grab touch-none text-white/40 hover:text-white/80 active:cursor-grabbing"
+        aria-label="Drag"
+        {...attributes}
+        {...listeners}
+      >
+        <GripVertical className="size-4" />
+      </button>
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  );
+}
+
+function DropZone({
+  id,
+  children,
+  className,
+}: {
+  id: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id });
+  return (
+    <div
+      ref={setNodeRef}
+      className={cn(
+        'min-h-8 rounded-md',
+        isOver && 'bg-white/10 ring-1 ring-white/25',
+        className,
+      )}
+    >
+      {children}
     </div>
   );
 }
@@ -112,8 +150,32 @@ export function SidebarNavLayoutEditor({ value, onChange, onReset }: Props) {
   );
   const [activeId, setActiveId] = React.useState<string | null>(null);
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
   );
+  const collisionDetection = React.useCallback<CollisionDetection>((args) => {
+    const active = parseDragId(String(args.active.id));
+    const droppableContainers = args.droppableContainers.filter((container) => {
+      const over = parseDragId(String(container.id));
+      if (!active || !over || String(container.id) === String(args.active.id)) return false;
+      if (active.kind === 'section') return over.kind === 'section';
+      if (active.kind === 'folder') {
+        return over.kind === 'folder' && over.key !== AVAILABLE_POOL_ID;
+      }
+      return (
+        over.kind === 'child' ||
+        over.kind === 'available' ||
+        over.kind === 'drop' ||
+        over.kind === 'folder'
+      );
+    });
+    const scoped = { ...args, droppableContainers };
+    const hits = pointerWithin(scoped);
+    const pool = hits.length > 0 ? hits : closestCenter(scoped);
+    return [...pool].sort(
+      (a, b) =>
+        rectArea(args.droppableRects.get(a.id)) - rectArea(args.droppableRects.get(b.id)),
+    );
+  }, []);
 
   const hidden = new Set(layout.hiddenIds);
   const availableIds = React.useMemo(
@@ -196,17 +258,6 @@ export function SidebarNavLayoutEditor({ value, onChange, onReset }: Props) {
     commit({ ...layout, hiddenIds: [...set] });
   }
 
-  function parseDragId(id: string): { kind: DragKind; key: string } | null {
-    if (id.startsWith('sec:')) return { kind: 'section', key: id.slice(4) };
-    if (id.startsWith('fld:')) return { kind: 'folder', key: id.slice(4) };
-    if (id.startsWith('chd:')) return { kind: 'child', key: id.slice(4) };
-    if (id.startsWith('avl:')) return { kind: 'available', key: id.slice(4) };
-    if (id === `fld:${AVAILABLE_POOL_ID}`) {
-      return { kind: 'folder', key: AVAILABLE_POOL_ID };
-    }
-    return null;
-  }
-
   function onDragStart(event: DragStartEvent) {
     setActiveId(String(event.active.id));
   }
@@ -273,7 +324,8 @@ export function SidebarNavLayoutEditor({ value, onChange, onReset }: Props) {
     const isChildDrop =
       over.kind === 'child' ||
       over.kind === 'available' ||
-      over.kind === 'folder';
+      over.kind === 'folder' ||
+      over.kind === 'drop';
 
     if (isChildDrag && isChildDrop) {
       const fromFolderId =
@@ -285,7 +337,7 @@ export function SidebarNavLayoutEditor({ value, onChange, onReset }: Props) {
       if (!fromFolderId) return;
 
       const toFolderId =
-        over.kind === 'folder'
+        over.kind === 'folder' || over.kind === 'drop'
           ? over.key
           : over.kind === 'available'
             ? AVAILABLE_POOL_ID
@@ -326,7 +378,7 @@ export function SidebarNavLayoutEditor({ value, onChange, onReset }: Props) {
   const sectionIds = layout.sections.map((section) => `sec:${section.id}`);
 
   return (
-    <Card className="overflow-hidden border-border/70 shadow-sm">
+    <Card className="border-border/70 shadow-sm">
       <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0 pb-3">
         <div className="space-y-1">
           <CardTitle className="flex items-center gap-2 text-base">
@@ -365,7 +417,7 @@ export function SidebarNavLayoutEditor({ value, onChange, onReset }: Props) {
 
           <DndContext
             sensors={sensors}
-            collisionDetection={closestCorners}
+            collisionDetection={collisionDetection}
             onDragStart={onDragStart}
             onDragEnd={onDragEnd}
           >
@@ -380,8 +432,8 @@ export function SidebarNavLayoutEditor({ value, onChange, onReset }: Props) {
                   );
 
                   return (
-                    <SortableRow key={section.id} id={`sec:${section.id}`}>
-                      <div className="space-y-2">
+                    <div key={section.id} className="space-y-2">
+                      <SortableHeader id={`sec:${section.id}`}>
                         <div className="flex items-center gap-2">
                           <Input
                             value={section.label}
@@ -414,6 +466,7 @@ export function SidebarNavLayoutEditor({ value, onChange, onReset }: Props) {
                             </Button>
                           ) : null}
                         </div>
+                      </SortableHeader>
 
                         <SortableContext
                           items={folderSortIds}
@@ -428,12 +481,11 @@ export function SidebarNavLayoutEditor({ value, onChange, onReset }: Props) {
                               );
 
                               return (
-                                <SortableRow
+                                <div
                                   key={folder.id}
-                                  id={`fld:${folder.id}`}
-                                  className="bg-black/15"
+                                  className="space-y-2 rounded-lg bg-black/15 p-2"
                                 >
-                                  <div className="space-y-2">
+                                  <SortableHeader id={`fld:${folder.id}`}>
                                     <div className="flex items-center gap-2">
                                       <Input
                                         value={folder.label}
@@ -457,7 +509,9 @@ export function SidebarNavLayoutEditor({ value, onChange, onReset }: Props) {
                                         </Button>
                                       ) : null}
                                     </div>
+                                  </SortableHeader>
 
+                                    <DropZone id={`drop:${folder.id}`}>
                                     <SortableContext
                                       items={childSortIds}
                                       strategy={verticalListSortingStrategy}
@@ -466,7 +520,7 @@ export function SidebarNavLayoutEditor({ value, onChange, onReset }: Props) {
                                         {childIds.map((childId) => {
                                           const isHidden = hidden.has(childId);
                                           return (
-                                            <SortableRow
+                                            <SortableHeader
                                               key={childId}
                                               id={`chd:${childId}`}
                                               className="bg-black/20"
@@ -503,7 +557,7 @@ export function SidebarNavLayoutEditor({ value, onChange, onReset }: Props) {
                                                   )}
                                                 </Button>
                                               </div>
-                                            </SortableRow>
+                                            </SortableHeader>
                                           );
                                         })}
                                         {!childIds.length ? (
@@ -513,25 +567,20 @@ export function SidebarNavLayoutEditor({ value, onChange, onReset }: Props) {
                                         ) : null}
                                       </div>
                                     </SortableContext>
-                                  </div>
-                                </SortableRow>
+                                    </DropZone>
+                                </div>
                               );
                             })}
                           </div>
                         </SortableContext>
-                      </div>
-                    </SortableRow>
+                    </div>
                   );
                 })}
               </div>
             </SortableContext>
 
             <div className="mt-4 rounded-xl border border-dashed border-white/25 bg-black/20 p-3">
-              <SortableRow
-                id={`fld:${AVAILABLE_POOL_ID}`}
-                className="border-transparent bg-transparent"
-              >
-                <div className="space-y-2">
+              <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2 px-1">
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-200/90">
                       Available (not in sidebar)
@@ -544,13 +593,14 @@ export function SidebarNavLayoutEditor({ value, onChange, onReset }: Props) {
                     Drag into a folder to show in the live sidebar. Drag a child
                     here to unplace it.
                   </p>
+                  <DropZone id={`drop:${AVAILABLE_POOL_ID}`}>
                   <SortableContext
                     items={availableIds.map((id) => `avl:${id}`)}
                     strategy={verticalListSortingStrategy}
                   >
                     <div className="max-h-56 space-y-1 overflow-y-auto pl-1">
                       {availableIds.map((childId) => (
-                        <SortableRow
+                        <SortableHeader
                           key={childId}
                           id={`avl:${childId}`}
                           className="bg-black/25"
@@ -558,7 +608,7 @@ export function SidebarNavLayoutEditor({ value, onChange, onReset }: Props) {
                           <span className="block truncate text-sm text-white/85">
                             {titleForRegistryId(childId)}
                           </span>
-                        </SortableRow>
+                        </SortableHeader>
                       ))}
                       {!availableIds.length ? (
                         <p className="px-2 py-1 text-xs text-white/35">
@@ -567,8 +617,8 @@ export function SidebarNavLayoutEditor({ value, onChange, onReset }: Props) {
                       ) : null}
                     </div>
                   </SortableContext>
-                </div>
-              </SortableRow>
+                  </DropZone>
+              </div>
             </div>
 
             <DragOverlay>
