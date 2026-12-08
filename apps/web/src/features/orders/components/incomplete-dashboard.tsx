@@ -11,13 +11,19 @@ import {
 } from '@laam/types';
 import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 
+import { PageShell } from '@/components/layout/page-shell';
 import { DonutChart } from '@/components/charts/donut-chart';
 import { DualAxisComboChart } from '@/components/charts/dual-axis-combo-chart';
-import { getSeriesColor } from '@/components/charts/chart-theme';
+import { SimpleBarChart } from '@/components/charts/simple-bar-chart';
+import { CHART_COLORS } from '@/components/charts/chart-theme';
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
-import { MetricRowList } from '@/components/dashboard/metric-row-list';
-import { DashboardFilterBar } from '@/features/dashboard/components/dashboard-filter-bar';
-import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-provider';
+import { InfoHint } from '@/components/ui/info-hint';
+import { WidgetFilterAction } from '@/features/dashboard/components/dashboard-widget-filters';
+import {
+  DashboardWidgetScope,
+  useDashboardDate,
+} from '@/features/dashboard/providers/dashboard-date-provider';
+import { siteConfig } from '@/config/site';
 import { env } from '@/config/env';
 import { apiRequest } from '@/lib/api/client';
 import { crmEndpoints } from '@/lib/api/endpoints';
@@ -45,7 +51,7 @@ function Shift({ current, previous }: { current: number; previous?: number }) {
       )}
     >
       {flat ? null : up ? <ArrowUpRight className="size-3.5" /> : <ArrowDownRight className="size-3.5" />}
-      {flat ? 'Same as previous range' : `${Math.abs(change).toFixed(1)}% vs previous range`}
+      {flat ? 'Same as the previous range' : `${Math.abs(change).toFixed(1)}% vs previous range`}
     </p>
   );
 }
@@ -64,18 +70,21 @@ function Stat({
   hint?: string;
 }) {
   return (
-    <DashboardCard title={title} description={description} compact className="h-full">
-      <p className="text-2xl font-semibold tracking-tight">{formatNumber(value)}</p>
+    <div className="min-w-0">
+      <div className="flex items-center gap-1">
+        <p className="text-xs font-medium text-muted-foreground">{title}</p>
+        <InfoHint content={description} label={`${title} help`} />
+      </div>
+      <p className="mt-1 text-xl font-semibold tracking-tight tabular-nums sm:text-2xl">{formatNumber(value)}</p>
       {hint ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
-      <div className="mt-2">
+      <div className="mt-1">
         <Shift current={value} previous={previous} />
       </div>
-    </DashboardCard>
+    </div>
   );
 }
 
-export function IncompleteDashboard() {
-  const router = useRouter();
+function useIncompleteReport() {
   const { isoRange, websiteStoreIds } = useDashboardDate();
   const from = isoRange?.from;
   const to = isoRange?.to;
@@ -116,195 +125,305 @@ export function IncompleteDashboard() {
     return () => controller.abort();
   }, [from, to, storeKey]);
 
+  return { report, loading, error, from, to };
+}
+
+function countLabel(value: number) {
+  return formatNumber(value);
+}
+
+function reasonTitle(reason: string) {
+  return (
+    INCOMPLETE_REASON_LABELS[reason as keyof typeof INCOMPLETE_REASON_LABELS] ??
+    incompleteReasonLabel(reason)
+  );
+}
+
+function SummarySection() {
+  const { report, loading, error, from, to } = useIncompleteReport();
   const compare = report?.compare;
-  const reasons = (report?.byReason ?? []).filter((row) => row.total > 0);
-  const donutTotal = reasons.reduce((sum, row) => sum + row.total, 0);
-  const segments = reasons.map((row, index) => ({
-    id: row.reason,
-    label: incompleteReasonLabel(row.reason),
-    value: row.total,
-    percent: donutTotal > 0 ? Math.round((row.total / donutTotal) * 1000) / 10 : 0,
-    color: getSeriesColor(index),
-  }));
+
+  return (
+    <DashboardCard
+      title="Leads"
+      description="Leads that entered Incomplete in the selected dates, compared with the same number of days just before."
+      subtitle={from && to ? `${from} → ${to}` : 'Today'}
+      action={<WidgetFilterAction />}
+      loading={loading}
+      compact
+    >
+      {error ? (
+        <p className="py-6 text-center text-sm text-destructive">{error}</p>
+      ) : (
+        <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-x-6">
+          <Stat
+            title="Came in"
+            description="Entered Incomplete in the selected dates"
+            value={report?.total ?? 0}
+            previous={compare?.total}
+          />
+          <Stat
+            title="Customer submitted"
+            description="The customer finished checkout on the website"
+            value={report?.selfCompleted ?? 0}
+            previous={compare?.selfCompleted}
+            hint={`${(report?.selfRate ?? 0).toFixed(1)}% of leads`}
+          />
+          <Stat
+            title="Team recovered"
+            description="Someone on the team moved it to a real order"
+            value={report?.recovered ?? 0}
+            previous={compare?.recovered}
+            hint={`${(report?.recoveryRate ?? 0).toFixed(1)}% of leads`}
+          />
+          <Stat
+            title="Delivered"
+            description="Those leads that are now Delivered"
+            value={report?.delivered ?? 0}
+            previous={compare?.delivered}
+          />
+        </div>
+      )}
+    </DashboardCard>
+  );
+}
+
+function TrendSection() {
+  const { report, loading, error, from, to } = useIncompleteReport();
   const trend = (report?.trend ?? []).map((point) => ({
     label: point.date.slice(5),
     bar: point.orders,
-    bar2: point.delivered,
-    line: point.converted,
+    bar2: point.converted,
+    line: point.moved ?? 0,
+  }));
+  const cameIn = trend.reduce((sum, point) => sum + point.bar, 0);
+  const converted = trend.reduce((sum, point) => sum + point.bar2, 0);
+  const moved = trend.reduce((sum, point) => sum + point.line, 0);
+
+  return (
+    <DashboardCard
+      title="Trend"
+      description="Each day for the last 30 days: leads that came in, how many became an order, and how many were moved to another status without becoming an order."
+      subtitle={from && to ? `${from} → ${to} · each day` : 'Last 30 days · each day'}
+      action={<WidgetFilterAction />}
+      loading={loading}
+      compact
+    >
+      {error ? (
+        <p className="py-8 text-center text-sm text-destructive">{error}</p>
+      ) : trend.length === 0 ? (
+        <p className="py-8 text-center text-sm text-muted-foreground">No days in this range</p>
+      ) : (
+        <div className="space-y-3">
+          <div className="grid grid-cols-3 gap-2">
+            <div className="min-w-0">
+              <p className="text-[11px] text-muted-foreground">Came in</p>
+              <p className="text-lg font-semibold tabular-nums sm:text-xl">{formatNumber(cameIn)}</p>
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] text-muted-foreground">Converted</p>
+              <p className="text-lg font-semibold tabular-nums sm:text-xl">{formatNumber(converted)}</p>
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] text-muted-foreground">Moved, not converted</p>
+              <p className="text-lg font-semibold tabular-nums sm:text-xl">{formatNumber(moved)}</p>
+            </div>
+          </div>
+          <DualAxisComboChart
+            data={trend}
+            barLabel="Came in"
+            bar2Label="Converted"
+            lineLabel="Moved, not converted"
+            barFormatter={countLabel}
+            bar2Formatter={countLabel}
+            lineFormatter={countLabel}
+            shareAxis
+            heightClassName="h-[240px] w-full sm:h-[320px] lg:h-[380px]"
+          />
+        </div>
+      )}
+    </DashboardCard>
+  );
+}
+
+function ConversionSection() {
+  const { report, loading, error } = useIncompleteReport();
+  const parts = [
+    {
+      id: 'customer',
+      label: 'Customer submitted',
+      value: report?.selfCompleted ?? 0,
+      color: CHART_COLORS.primary,
+    },
+    {
+      id: 'team',
+      label: 'Team recovered',
+      value: report?.recovered ?? 0,
+      color: CHART_COLORS.blue,
+    },
+    {
+      id: 'moved',
+      label: 'Moved, not converted',
+      value: report?.cancelled ?? 0,
+      color: CHART_COLORS.accent,
+    },
+    {
+      id: 'still',
+      label: 'Still incomplete',
+      value: report?.stillIncomplete ?? 0,
+      color: CHART_COLORS.slate,
+    },
+    {
+      id: 'deleted',
+      label: 'Deleted',
+      value: report?.deleted ?? 0,
+      color: CHART_COLORS.red,
+    },
+  ].filter((part) => part.value > 0);
+  const whole = parts.reduce((sum, part) => sum + part.value, 0);
+  const segments = parts.map((part) => ({
+    ...part,
+    percent: whole > 0 ? Math.round((part.value / whole) * 1000) / 10 : 0,
   }));
 
   return (
-    <div className="flex min-w-0 flex-col gap-3 p-3 sm:gap-4 sm:p-4">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-        <div className="space-y-1">
-          <h1 className="text-lg font-semibold tracking-tight">Incomplete</h1>
-          <p className="text-sm text-muted-foreground">
-            Leads that have not become a sale. The previous range is the same number of days just before the dates you pick.
-          </p>
-          <Link
-            href="/dashboard/orders?status=incomplete"
-            className="text-sm font-medium text-primary underline-offset-4 hover:underline"
-          >
-            All Incomplete Orders
-          </Link>
-        </div>
-        <DashboardFilterBar />
-      </div>
-
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
-
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat
-          title="Came in"
-          description="Entered Incomplete in the selected dates"
-          value={report?.total ?? 0}
-          previous={compare?.total}
+    <DashboardCard
+      title="Conversion"
+      description="Customer submit and team recovery became an order. Moved means the lead left Incomplete into another status, such as Cancelled, and is not a conversion."
+      action={<WidgetFilterAction />}
+      loading={loading}
+      compact
+      className="h-full"
+    >
+      {error ? (
+        <p className="py-8 text-center text-sm text-destructive">{error}</p>
+      ) : segments.length === 0 ? (
+        <p className="py-8 text-center text-sm text-muted-foreground">No leads in this range</p>
+      ) : (
+        <DonutChart
+          segments={segments}
+          centerValue={`${(report?.conversionRate ?? 0).toFixed(1)}%`}
+          centerLabel="Converted"
+          height={200}
+          legendPosition="bottom"
+          legendVariant="value-percent"
         />
-        <Stat
-          title="Customer submitted"
-          description="The customer finished checkout on the website"
-          value={report?.selfCompleted ?? 0}
-          previous={compare?.selfCompleted}
-          hint={`${(report?.selfRate ?? 0).toFixed(1)}% of leads`}
+      )}
+    </DashboardCard>
+  );
+}
+
+function StatusSection() {
+  const router = useRouter();
+  const { report, loading, error } = useIncompleteReport();
+  const rows = [...(report?.byReason ?? [])].sort((a, b) => b.total - a.total);
+  const bars = rows.map((row) => ({
+    label: reasonTitle(row.reason),
+    value: row.total,
+  }));
+
+  return (
+    <DashboardCard
+      title="All statuses"
+      description="Every Incomplete reason. Click a bar to open those orders."
+      action={<WidgetFilterAction />}
+      loading={loading}
+      compact
+    >
+      {error ? (
+        <p className="py-8 text-center text-sm text-destructive">{error}</p>
+      ) : bars.length === 0 ? (
+        <p className="py-8 text-center text-sm text-muted-foreground">No leads in this range</p>
+      ) : (
+        <SimpleBarChart
+          data={bars}
+          orientation="horizontal"
+          colored
+          showValueLabels
+          valueFormatter={countLabel}
+          onBarClick={(point) => {
+            const row = rows.find((item) => reasonTitle(item.reason) === point.label);
+            if (!row) return;
+            router.push(
+              `/dashboard/orders?status=incomplete&reason=${encodeURIComponent(row.reason)}`,
+            );
+          }}
         />
-        <Stat
-          title="Team recovered"
-          description="Someone on the team moved it to a real order"
-          value={report?.recovered ?? 0}
-          previous={compare?.recovered}
-          hint={`${(report?.recoveryRate ?? 0).toFixed(1)}% of leads`}
+      )}
+    </DashboardCard>
+  );
+}
+
+function WebsiteSection() {
+  const { report, loading, error } = useIncompleteReport();
+  const bars = [...(report?.byWebsite ?? [])]
+    .sort((a, b) => b.total - a.total)
+    .map((row) => ({ label: row.name, value: row.total }));
+
+  return (
+    <DashboardCard
+      title="Websites"
+      description="Which store the leads came from"
+      action={<WidgetFilterAction />}
+      loading={loading}
+      compact
+      className="h-full"
+    >
+      {error ? (
+        <p className="py-8 text-center text-sm text-destructive">{error}</p>
+      ) : bars.length === 0 ? (
+        <p className="py-8 text-center text-sm text-muted-foreground">No website split yet</p>
+      ) : (
+        <SimpleBarChart
+          data={bars}
+          orientation="horizontal"
+          colored
+          showValueLabels
+          valueFormatter={countLabel}
         />
-        <Stat
-          title="Delivered"
-          description="Those leads that are now Delivered"
-          value={report?.delivered ?? 0}
-          previous={compare?.delivered}
-        />
-      </div>
+      )}
+    </DashboardCard>
+  );
+}
 
-      <div className="grid gap-3 xl:grid-cols-5">
-        <DashboardCard
-          className="xl:col-span-3"
-          title="Trend"
-          description="Came in, then converted (customer or team), then delivered"
-          subtitle={from && to ? `${from} → ${to}` : undefined}
-          loading={loading}
-          compact
-        >
-          {trend.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">No days in this range</p>
-          ) : (
-            <DualAxisComboChart
-              data={trend}
-              barLabel="Came in"
-              bar2Label="Delivered"
-              lineLabel="Converted"
-              heightClassName="h-[240px] w-full"
-            />
-          )}
-        </DashboardCard>
-
-        <DashboardCard
-          className="xl:col-span-2"
-          title="Conversion"
-          description="Share of leads that became a real order"
-          loading={loading}
-          compact
-        >
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <p className="text-xs text-muted-foreground">Customer</p>
-              <p className="text-2xl font-semibold">{(report?.selfRate ?? 0).toFixed(1)}%</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">Team</p>
-              <p className="text-2xl font-semibold">{(report?.recoveryRate ?? 0).toFixed(1)}%</p>
-            </div>
-          </div>
-          <p className="mt-3 text-sm text-muted-foreground">
-            Together{' '}
-            <span className="font-medium text-foreground">
-              {(report?.conversionRate ?? 0).toFixed(1)}%
-            </span>{' '}
-            of these leads became an order. {formatNumber(report?.stillIncomplete ?? 0)} are still incomplete.
-          </p>
-        </DashboardCard>
-      </div>
-
-      <div className="grid gap-3 lg:grid-cols-2">
-        <DashboardCard
-          title="By status"
-          description="Every Incomplete reason in this range"
-          loading={loading}
-          compact
-          className="h-full"
-        >
-          {segments.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">No leads in this range</p>
-          ) : (
-            <DonutChart
-              segments={segments}
-              centerValue={formatNumber(report?.total ?? 0)}
-              centerLabel="Came in"
-              height={180}
-              legendPosition="responsive"
-              legendVariant="value-percent"
-              onSegmentClick={(segment) => {
-                router.push(
-                  `/dashboard/orders?status=incomplete&reason=${encodeURIComponent(segment.id)}`,
-                );
-              }}
-            />
-          )}
-        </DashboardCard>
-
-        <DashboardCard
-          title="Websites"
-          description="Which store the leads came from"
-          loading={loading}
-          compact
-          className="h-full"
-        >
-          {(report?.byWebsite ?? []).length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">No website split yet</p>
-          ) : (
-            <MetricRowList
-              metrics={(report?.byWebsite ?? []).map((row) => ({
-                id: row.id,
-                label: row.name,
-                value: formatNumber(row.total),
-              }))}
-            />
-          )}
-        </DashboardCard>
-      </div>
-
-      <DashboardCard
-        title="All statuses"
-        description="Open a status to see only those orders"
-        loading={loading}
-        compact
+export function IncompleteDashboard() {
+  return (
+    <PageShell
+      title="Incomplete"
+      description="Leads that have not become a sale."
+      breadcrumbs={[
+        { label: 'Dashboard', href: siteConfig.dashboardRoute },
+        { label: 'Orders', href: '/dashboard/orders' },
+        { label: 'Incomplete' },
+      ]}
+    >
+      <Link
+        href="/dashboard/orders?status=incomplete"
+        className="w-fit text-sm font-medium text-primary underline-offset-4 hover:underline"
       >
-        <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {(report?.byReason ?? []).map((row) => (
-            <li key={row.reason}>
-              <Link
-                href={`/dashboard/orders?status=incomplete&reason=${encodeURIComponent(row.reason)}`}
-                className="flex items-center justify-between gap-3 rounded-lg border border-border/70 px-3 py-2 text-sm hover:bg-muted/50"
-              >
-                <span className="truncate">
-                  {INCOMPLETE_REASON_LABELS[
-                    row.reason as keyof typeof INCOMPLETE_REASON_LABELS
-                  ] ?? incompleteReasonLabel(row.reason)}
-                </span>
-                <span className="shrink-0 tabular-nums text-muted-foreground">
-                  {formatNumber(row.total)}
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </DashboardCard>
-    </div>
+        All Incomplete Orders
+      </Link>
+
+      <DashboardWidgetScope widgetId="incomplete-dash-summary">
+        <SummarySection />
+      </DashboardWidgetScope>
+
+      <DashboardWidgetScope widgetId="incomplete-dash-trend">
+        <TrendSection />
+      </DashboardWidgetScope>
+
+      <div className="grid gap-3 xl:grid-cols-2">
+        <DashboardWidgetScope widgetId="incomplete-dash-conversion">
+          <ConversionSection />
+        </DashboardWidgetScope>
+        <DashboardWidgetScope widgetId="incomplete-dash-websites">
+          <WebsiteSection />
+        </DashboardWidgetScope>
+      </div>
+
+      <DashboardWidgetScope widgetId="incomplete-dash-statuses">
+        <StatusSection />
+      </DashboardWidgetScope>
+    </PageShell>
   );
 }

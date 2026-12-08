@@ -498,6 +498,8 @@ export const incompleteReportSchema = z.object({
         orders: z.number().int(),
         converted: z.number().int(),
         delivered: z.number().int(),
+        /** Left Incomplete into another status without becoming an order. */
+        moved: z.number().int().optional(),
       }),
     )
     .optional(),

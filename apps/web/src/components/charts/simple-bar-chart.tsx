@@ -4,6 +4,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   LabelList,
   ResponsiveContainer,
   Tooltip,
@@ -14,7 +15,7 @@ import type { ChartPoint } from '@laam/types';
 
 import { cn } from '@/lib/utils';
 import { formatCompactNumber, formatCurrency } from '@/lib/format';
-import { CHART_COLORS } from '@/components/charts/chart-theme';
+import { CHART_COLORS, getSeriesColor } from '@/components/charts/chart-theme';
 import { ChartTooltipContent } from '@/components/charts/chart-tooltip';
 import { useChartTheme } from '@/components/charts/use-chart-theme';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -26,6 +27,10 @@ type SimpleBarChartProps = {
   className?: string;
   size?: 'sm' | 'md' | 'lg';
   showValueLabels?: boolean;
+  /** Category labels on the Y axis. Better when names are long. */
+  orientation?: 'vertical' | 'horizontal';
+  /** One color per bar, in data order. Horizontal charts only. */
+  colored?: boolean;
   onBarClick?: (point: ChartPoint) => void;
 };
 
@@ -42,11 +47,84 @@ export function SimpleBarChart({
   className,
   size = 'md',
   showValueLabels = false,
+  orientation = 'vertical',
+  colored = false,
   onBarClick,
 }: SimpleBarChartProps) {
   const theme = useChartTheme();
   const isMobile = useIsMobile();
   const tickSize = isMobile ? 10 : 11;
+  const formatValue = (value: number) =>
+    valueFormatter ? valueFormatter(value) : formatCurrency(value, { compact: true });
+
+  if (orientation === 'horizontal') {
+    const chartHeight = Math.max(168, data.length * (isMobile ? 28 : 32) + 16);
+    return (
+      <div className={cn('w-full min-w-0', className)} style={{ height: chartHeight }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart
+            data={data}
+            layout="vertical"
+            margin={{ top: 4, right: showValueLabels ? 36 : 12, left: 4, bottom: 0 }}
+          >
+            <CartesianGrid strokeDasharray="3 3" stroke={theme.grid} horizontal={false} />
+            <XAxis
+              type="number"
+              tick={{ fontSize: tickSize, fill: theme.tick }}
+              axisLine={false}
+              tickLine={false}
+              tickFormatter={(value) => formatCompactNumber(Number(value))}
+            />
+            <YAxis
+              type="category"
+              dataKey="label"
+              width={isMobile ? 96 : 148}
+              tick={{ fontSize: tickSize, fill: theme.tick }}
+              axisLine={false}
+              tickLine={false}
+              interval={0}
+              tickFormatter={(value) => {
+                const text = String(value);
+                const limit = isMobile ? 14 : 22;
+                return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+              }}
+            />
+            <Tooltip
+              cursor={{ fill: theme.cursor }}
+              content={
+                <ChartTooltipContent valueFormatter={(value) => formatValue(value)} />
+              }
+            />
+            <Bar
+              dataKey="value"
+              fill={color}
+              radius={[0, 4, 4, 0]}
+              maxBarSize={18}
+              className={onBarClick ? 'cursor-pointer' : undefined}
+              onClick={(entry) => {
+                const point = (entry as { payload?: ChartPoint }).payload;
+                if (point) onBarClick?.(point);
+              }}
+            >
+              {colored
+                ? data.map((point, index) => (
+                    <Cell key={`${point.label}-${index}`} fill={getSeriesColor(index)} />
+                  ))
+                : null}
+              {showValueLabels ? (
+                <LabelList
+                  dataKey="value"
+                  position="right"
+                  className="fill-muted-foreground text-[10px] sm:text-[11px]"
+                  formatter={(value) => formatValue(Number(value))}
+                />
+              ) : null}
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    );
+  }
 
   return (
     <div className={cn('w-full min-w-0', SIZE_CLASS[size], className)}>

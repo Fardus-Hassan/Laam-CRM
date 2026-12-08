@@ -42,7 +42,7 @@ export function DashboardCard({
     >
       <div
         className={cn(
-          'flex items-start justify-between gap-3 border-b',
+          'flex flex-col gap-2 border-b sm:flex-row sm:items-start sm:justify-between sm:gap-3',
           compact ? 'px-3 py-2 sm:px-4' : 'px-3 py-3 sm:px-5',
         )}
       >
@@ -60,7 +60,7 @@ export function DashboardCard({
           ) : null}
         </div>
         {action ? (
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2 sm:shrink-0">
             {action}
           </div>
         ) : null}
