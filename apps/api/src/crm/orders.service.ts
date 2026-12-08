@@ -501,6 +501,7 @@ export function incompleteSubmitOrderTime(
 type NavStatusCounts = {
   byStatus: Record<string, number>;
   byCourier: Record<string, number>;
+  byIncompleteReason: Record<string, number>;
   followupsDue: number;
 };
 
@@ -1868,7 +1869,9 @@ export class OrdersService {
       ? { status: { in: opts.allowedStatuses.length ? opts.allowedStatuses : ['__none__'] } }
       : {};
 
-    const [grouped, courierGrouped, followupsDue] = await Promise.all([
+    const incompleteAllowed =
+      !opts.allowedStatuses || opts.allowedStatuses.includes('incomplete');
+    const [grouped, courierGrouped, incompleteGrouped, followupsDue] = await Promise.all([
       this.prisma.order.groupBy({
         by: ['status'],
         where: { organizationId, deletedAt: null, ...scope, ...statusScope },
@@ -1886,6 +1889,18 @@ export class OrdersService {
         },
         _count: { _all: true },
       }),
+      incompleteAllowed
+        ? this.prisma.order.groupBy({
+            by: ['incompleteReason'],
+            where: {
+              organizationId,
+              deletedAt: null,
+              status: 'incomplete',
+              ...scope,
+            },
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
       this.countFollowUpsDue(organizationId, opts).catch((error) => {
         this.logger.warn(
           `followupsDue count failed for org ${organizationId}: ${
@@ -1908,7 +1923,13 @@ export class OrdersService {
         row._count._all;
     }
 
-    const value = { byStatus, byCourier, followupsDue };
+    const byIncompleteReason: Record<string, number> = {};
+    for (const row of incompleteGrouped) {
+      const reason = row.incompleteReason?.trim() || 'other';
+      byIncompleteReason[reason] = (byIncompleteReason[reason] ?? 0) + row._count._all;
+    }
+
+    const value = { byStatus, byCourier, byIncompleteReason, followupsDue };
     navStatusCountCache.set(cacheKey, { at: Date.now(), value });
     return value;
   }

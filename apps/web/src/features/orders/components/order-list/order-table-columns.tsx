@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { MessageSquare, MessageSquarePlus } from 'lucide-react';
 import type { OrderListRow } from '@laam/types';
 import type { CrmColumnDef } from '@/components/data-table';
@@ -183,6 +184,7 @@ export function buildOrderTableColumns(options?: {
           compact
           className="w-max max-w-full"
           name={row.original.customerName}
+          nameHref={`/dashboard/orders/${row.original.orderNumber}`}
           sourceLabel={ORDER_SOURCE_LABELS[row.original.source]}
           phoneSlot={
             <div className="flex max-w-full items-center gap-0.5">
@@ -251,12 +253,17 @@ export function buildOrderTableColumns(options?: {
           copyValue={row.original.shippingAddress}
           copyToastMessage="Address copied"
         >
-          <TruncatedText
-            className="text-xs leading-relaxed text-muted-foreground"
-            lines={3}
+          <Link
+            href={`/dashboard/orders/${row.original.orderNumber}`}
+            className="block hover:underline"
           >
-            {row.original.shippingAddress}
-          </TruncatedText>
+            <TruncatedText
+              className="text-xs leading-relaxed text-muted-foreground"
+              lines={3}
+            >
+              {row.original.shippingAddress}
+            </TruncatedText>
+          </Link>
         </DataTableCopyableText>
       ),
     },

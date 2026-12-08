@@ -16,6 +16,7 @@ import {
 import {
   getCourierStatusCount,
   getFollowupsDueBadgeCount,
+  getIncompleteReasonCount,
   getStatusCount,
 } from '@/features/orders/data/order-status-counts-store';
 import { getOrderQueuePages, getOrderStatuses } from '@/features/orders/data/order-status-store';
@@ -208,12 +209,16 @@ export function buildOrdersNav(): OrdersNavChild[] {
       url: '/dashboard/orders/incomplete',
       permissions: ['orders.view'] as Permission[],
     },
-    ...incompleteReasonSchema.options.map((reason) => ({
-      id: `incomplete-reason-${reason}`,
-      title: INCOMPLETE_REASON_LABELS[reason],
-      url: `/dashboard/orders?status=incomplete&reason=${reason}`,
-      permissions: ['orders.view'] as Permission[],
-    })),
+    ...incompleteReasonSchema.options.map((reason) => {
+      const count = getIncompleteReasonCount(reason);
+      return {
+        id: `incomplete-reason-${reason}`,
+        title: INCOMPLETE_REASON_LABELS[reason],
+        url: `/dashboard/orders?status=incomplete&reason=${reason}`,
+        permissions: ['orders.view'] as Permission[],
+        badge: count > 0 ? count : undefined,
+      };
+    }),
   ];
 
   return [

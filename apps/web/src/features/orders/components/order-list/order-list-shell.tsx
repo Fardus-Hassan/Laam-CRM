@@ -394,7 +394,7 @@ export function OrderListShell({ queue }: OrderListShellProps) {
       <div className={cn(ORDER_PAGE_GAP, 'min-w-0')}>
         <CrmSummaryStrip items={summaryItems} loading={isLoading || summaryLoading} />
 
-        {isIncompleteQueue ? (
+        {isIncompleteQueue && !incompleteReason ? (
           <IncompleteOrdersPanel
             reason={incompleteReason}
             onReasonChange={(next) => {

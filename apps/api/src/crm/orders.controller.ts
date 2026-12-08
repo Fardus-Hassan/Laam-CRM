@@ -768,7 +768,13 @@ export class OrdersController {
     for (const [slug, count] of Object.entries(counts.byStatus)) {
       if (canAccessOrderSlug(acl, slug)) byStatus[slug] = count;
     }
-    return { ...counts, byStatus };
+    return {
+      ...counts,
+      byStatus,
+      byIncompleteReason: canAccessOrderSlug(acl, 'incomplete')
+        ? counts.byIncompleteReason
+        : {},
+    };
   }
 
   @Get('meta/agent-summary')
