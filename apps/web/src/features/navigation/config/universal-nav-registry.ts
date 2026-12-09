@@ -726,6 +726,12 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
               permissionMatch: 'all',
             },
             {
+              id: 'settings-incomplete',
+              title: 'Incomplete',
+              url: '/dashboard/settings/incomplete',
+              permissions: ['settings.manage'],
+            },
+            {
               id: 'settings-customer-statuses',
               title: 'Customer statuses',
               url: '/dashboard/settings/customer-statuses',

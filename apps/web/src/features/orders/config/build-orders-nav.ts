@@ -20,6 +20,7 @@ import {
   getStatusCount,
 } from '@/features/orders/data/order-status-counts-store';
 import { getOrderQueuePages, getOrderStatuses } from '@/features/orders/data/order-status-store';
+import { getCustomIncompleteReasons } from '@/features/orders/data/incomplete-settings-store';
 import {
   getSidebarChildStatuses,
   getStatusQueueFolderSlugs,
@@ -215,6 +216,16 @@ export function buildOrdersNav(): OrdersNavChild[] {
         id: `incomplete-reason-${reason}`,
         title: INCOMPLETE_REASON_LABELS[reason],
         url: `/dashboard/orders?status=incomplete&reason=${reason}`,
+        permissions: ['orders.view'] as Permission[],
+        badge: count > 0 ? count : undefined,
+      };
+    }),
+    ...getCustomIncompleteReasons().map((row) => {
+      const count = getIncompleteReasonCount(row.reason);
+      return {
+        id: `incomplete-reason-${row.reason}`,
+        title: row.label,
+        url: `/dashboard/orders?status=incomplete&reason=${encodeURIComponent(row.reason)}`,
         permissions: ['orders.view'] as Permission[],
         badge: count > 0 ? count : undefined,
       };

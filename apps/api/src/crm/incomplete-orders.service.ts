@@ -5,6 +5,7 @@ import { BadRequestException, HttpException, HttpStatus, Injectable, Logger } fr
 import type {
   IncompleteReport,
   IncompleteReportQuery,
+  IncompleteSettings,
   IncompleteSyncResult,
   IncompleteSyncStatus,
 } from '@laam/types';
@@ -12,11 +13,18 @@ import {
   INCOMPLETE_ORDER_STATUS,
   incompleteReasonSchema,
   incompleteReportQuerySchema,
+  incompleteSettingsSchema,
 } from '@laam/types';
 
 import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  pluginReasonSlug,
+  readIncompleteSettings,
+  statusInList,
+  writeIncompleteSettings,
+} from './incomplete-settings';
 import { FailedOrdersService } from './failed-orders.service';
 import { OrderRealtimeService } from './order-realtime.service';
 import { classifyWooStatus } from './website-order-mapper';
@@ -58,6 +66,8 @@ type ReportRow = {
   deleted: number;
   still: number;
   delivered: number;
+  returned: number;
+  notConverted: number;
 };
 
 function rate(part: number, total: number): number {
@@ -164,6 +174,20 @@ export class IncompleteOrdersService {
 
     await this.ensureLegacyMigrated(organizationId);
 
+    const [settings, returnStatuses] = await Promise.all([
+      readIncompleteSettings(this.prisma, organizationId),
+      this.prisma.orgOrderStatus.findMany({
+        where: { organizationId, group: 'returns' },
+        select: { slug: true },
+      }),
+    ]);
+    const excludeSql = statusInList(settings.excludeStatusSlugs);
+    const returnSlugs = returnStatuses.map((row) => row.slug);
+    const returnSql = statusInList(
+      returnSlugs.length ? returnSlugs : ['returned', 'pending_return'],
+    );
+    const countsAsConversion = Prisma.sql`"deletedAt" IS NULL AND "status" <> 'incomplete' AND NOT (${excludeSql})`;
+
     const storeIds = websiteStoreIds
       .map((id) => id.trim())
       .filter(Boolean)
@@ -179,18 +203,24 @@ export class IncompleteOrdersService {
         SELECT COALESCE("incompleteReason", 'other') AS reason,
           COUNT(*)::int AS total,
           COUNT(*) FILTER (
-            WHERE "incompleteResolvedAt" IS NOT NULL AND "incompleteResolvedVia" IS DISTINCT FROM 'customer'
+            WHERE ${countsAsConversion} AND "incompleteResolvedVia" IS DISTINCT FROM 'customer'
           )::int AS recovered,
           COUNT(*) FILTER (
-            WHERE "incompleteResolvedAt" IS NOT NULL AND "incompleteResolvedVia" = 'customer'
+            WHERE ${countsAsConversion} AND "incompleteResolvedVia" = 'customer'
           )::int AS "selfCompleted",
-          COUNT(*) FILTER (WHERE "incompleteResolvedAt" IS NULL AND "deletedAt" IS NOT NULL)::int AS deleted,
+          COUNT(*) FILTER (WHERE "deletedAt" IS NOT NULL)::int AS deleted,
           COUNT(*) FILTER (
-            WHERE "incompleteResolvedAt" IS NULL AND "deletedAt" IS NULL AND "status" = 'incomplete'
+            WHERE "deletedAt" IS NULL AND "status" = 'incomplete'
           )::int AS still,
           COUNT(*) FILTER (
             WHERE "deletedAt" IS NULL AND "status" = 'delivered'
-          )::int AS delivered
+          )::int AS delivered,
+          COUNT(*) FILTER (
+            WHERE "deletedAt" IS NULL AND (${returnSql})
+          )::int AS returned,
+          COUNT(*) FILTER (
+            WHERE "deletedAt" IS NULL AND ("status" = 'incomplete' OR (${excludeSql}))
+          )::int AS "notConverted"
         FROM "Order"
         WHERE "organizationId" = ${organizationId}
           AND "incompleteAt" >= ${rangeStart}
@@ -214,14 +244,12 @@ export class IncompleteOrdersService {
       }[]>`
         SELECT to_char("incompleteAt" AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS day,
           COUNT(*)::int AS orders,
-          COUNT(*) FILTER (WHERE "incompleteResolvedAt" IS NOT NULL)::int AS converted,
+          COUNT(*) FILTER (WHERE ${countsAsConversion})::int AS converted,
           COUNT(*) FILTER (
             WHERE "deletedAt" IS NULL AND "status" = 'delivered'
           )::int AS delivered,
           COUNT(*) FILTER (
-            WHERE "incompleteResolvedAt" IS NULL
-              AND "deletedAt" IS NULL
-              AND "status" <> 'incomplete'
+            WHERE "deletedAt" IS NULL AND (${excludeSql})
           )::int AS moved
         FROM "Order"
         WHERE "organizationId" = ${organizationId}
@@ -255,6 +283,8 @@ export class IncompleteOrdersService {
     const deleted = sum(rows, 'deleted');
     const stillIncomplete = sum(rows, 'still');
     const delivered = sum(rows, 'delivered');
+    const returned = sum(rows, 'returned');
+    const notConverted = sum(rows, 'notConverted');
     const byReasonMap = new Map(rows.map((row) => [row.reason, row]));
     const storeNames = new Map(stores.map((store) => [store.id, store.name]));
     const trendMap = new Map(trendRows.map((row) => [row.day, row]));
@@ -270,10 +300,16 @@ export class IncompleteOrdersService {
       stillIncomplete,
       deleted,
       delivered,
-      cancelled: Math.max(0, total - recovered - selfCompleted - deleted - stillIncomplete),
+      returned,
+      notConverted,
+      notConvertedRate: rate(notConverted, total),
+      cancelled: Math.max(0, notConverted - stillIncomplete),
       recoveryRate: rate(recovered, total),
       selfRate: rate(selfCompleted, total),
       conversionRate: rate(recovered + selfCompleted, total),
+      reasonLabels: Object.fromEntries(
+        settings.websiteStatuses.map((row) => [pluginReasonSlug(row.wooSlug), row.label]),
+      ),
       compare: {
         from: prevFrom,
         to: prevTo,
@@ -298,7 +334,20 @@ export class IncompleteOrdersService {
         name: storeNames.get(row.storeId) || (row.storeId ? 'Website' : 'No website'),
         total: Number(row.total),
       })),
-      byReason: incompleteReasonSchema.options.map((reason) => {
+      byReason: [
+        ...incompleteReasonSchema.options,
+        ...new Set(
+          [
+            ...settings.websiteStatuses.map((row) => pluginReasonSlug(row.wooSlug)),
+            ...rows.map((row) => row.reason),
+          ].filter(
+            (reason) =>
+              !incompleteReasonSchema.options.includes(
+                reason as (typeof incompleteReasonSchema.options)[number],
+              ),
+          ),
+        ),
+      ].map((reason) => {
         const row = byReasonMap.get(reason);
         return {
           reason,
@@ -309,6 +358,29 @@ export class IncompleteOrdersService {
         };
       }),
     };
+  }
+
+  async getSettings(organizationId: string): Promise<IncompleteSettings> {
+    return readIncompleteSettings(this.prisma, organizationId);
+  }
+
+  async updateSettings(organizationId: string, raw: unknown): Promise<IncompleteSettings> {
+    const parsed = incompleteSettingsSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.issues[0]?.message ?? 'Invalid Incomplete settings');
+    }
+    const known = await this.prisma.orgOrderStatus.findMany({
+      where: { organizationId },
+      select: { slug: true },
+    });
+    const allowed = new Set(known.map((row) => row.slug));
+    const excludeStatusSlugs = parsed.data.excludeStatusSlugs
+      .map((slug) => slug.trim().toLowerCase())
+      .filter((slug) => slug !== 'incomplete' && allowed.has(slug));
+    return writeIncompleteSettings(this.prisma, organizationId, {
+      excludeStatusSlugs,
+      websiteStatuses: parsed.data.websiteStatuses,
+    });
   }
 
   async syncStatus(organizationId: string): Promise<IncompleteSyncStatus> {

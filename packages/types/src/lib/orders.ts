@@ -424,6 +424,33 @@ export const incompleteReasonSchema = z.enum([
 ]);
 export type IncompleteReason = z.infer<typeof incompleteReasonSchema>;
 
+/** Statuses that do not count as a conversion until the org changes the list. */
+export const DEFAULT_INCOMPLETE_EXCLUDE_STATUSES = ['cancelled'] as const;
+
+export const incompleteWebsiteStatusSchema = z.object({
+  /** WooCommerce status slug, without the wc- prefix. */
+  wooSlug: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .regex(/^[a-z0-9][a-z0-9_-]*$/i, 'Use the website status slug'),
+  /** Name shown in Incomplete. */
+  label: z.string().trim().min(1).max(80),
+});
+export type IncompleteWebsiteStatus = z.infer<typeof incompleteWebsiteStatusSchema>;
+
+export const incompleteSettingsSchema = z.object({
+  /** Order statuses that do not count as a conversion. */
+  excludeStatusSlugs: z.array(z.string().trim().min(1).max(64)).max(80),
+  /** Plugin statuses to park in Incomplete under a chosen name. */
+  websiteStatuses: z.array(incompleteWebsiteStatusSchema).max(40),
+});
+export type IncompleteSettings = z.infer<typeof incompleteSettingsSchema>;
+
+export const updateIncompleteSettingsSchema = incompleteSettingsSchema;
+export type UpdateIncompleteSettings = z.infer<typeof updateIncompleteSettingsSchema>;
+
 export const INCOMPLETE_REASON_LABELS: Record<IncompleteReason, string> = {
   page_visit: 'Page visit',
   checkout_in_progress: 'Checkout in progress',
@@ -477,6 +504,14 @@ export const incompleteReportSchema = z.object({
   selfRate: z.number().optional(),
   /** Team recoveries + customer submits / total × 100. */
   conversionRate: z.number().optional(),
+  /** Still Incomplete, or sitting in a status that is not a conversion. */
+  notConverted: z.number().int().optional(),
+  /** notConverted / total × 100. */
+  notConvertedRate: z.number().optional(),
+  /** Entered Incomplete in the range and are now in a return status. */
+  returned: z.number().int().optional(),
+  /** Display names for custom website reasons. Built-in reasons use their own labels. */
+  reasonLabels: z.record(z.string(), z.string()).optional(),
   /** Entered Incomplete in the range and are now Delivered. */
   delivered: z.number().int().optional(),
   /** The equal-length window immediately before this range. */

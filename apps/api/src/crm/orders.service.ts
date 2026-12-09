@@ -62,6 +62,7 @@ import {
 } from '../common/zoned-date-range';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { readIncompleteSettings } from './incomplete-settings';
 import { CarrybeeCourierService } from './carrybee-courier.service';
 import type { CarrybeeSyncService } from './carrybee-sync.service';
 import {
@@ -109,8 +110,11 @@ export function normalizeIncompleteReason(
   raw: string | null | undefined,
   fallback: string,
 ): string {
-  const parsed = incompleteReasonSchema.safeParse(raw?.trim());
-  return parsed.success ? parsed.data : fallback;
+  const trimmed = raw?.trim() ?? '';
+  const parsed = incompleteReasonSchema.safeParse(trimmed);
+  if (parsed.success) return parsed.data;
+  if (/^plugin_[a-z0-9_]{1,32}$/.test(trimmed)) return trimmed;
+  return fallback;
 }
 
 export type OrderFormOptionsResponse = {
@@ -4329,6 +4333,9 @@ export class OrdersService {
       return this.getById(organizationId, existing.id);
     }
 
+    const incompleteSettings = await readIncompleteSettings(this.prisma, organizationId);
+    const conversionExclude = new Set(incompleteSettings.excludeStatusSlugs);
+
     // Cancelling a booked order must cancel the remote consignment first.
     if (status === 'cancelled' && existing.courierConsignmentId) {
       await this.cancelRemoteCourierOrThrow(organizationId, existing, {
@@ -4548,6 +4555,7 @@ export class OrdersService {
             options?.incompleteReason,
             options?.incompleteResolvedVia,
             options?.resolvedAt,
+            conversionExclude,
           ),
           ...(shouldCut && cutWarehouseId
             ? { fulfillmentWarehouseId: cutWarehouseId }
@@ -4720,6 +4728,7 @@ export class OrdersService {
     reason?: string,
     resolvedVia: IncompleteResolvedVia = 'team',
     resolvedAt?: Date,
+    conversionExclude: Set<string> = new Set(['cancelled']),
   ): Pick<
     Prisma.OrderUncheckedUpdateInput,
     | 'incompleteAt'
@@ -4740,11 +4749,13 @@ export class OrdersService {
         ),
       };
     }
-    if (
-      existing.incompleteAt &&
-      !existing.incompleteResolvedAt &&
-      status !== 'cancelled'
-    ) {
+    if (existing.incompleteAt && conversionExclude.has(status)) {
+      return {
+        incompleteResolvedAt: null,
+        incompleteResolvedVia: null,
+      };
+    }
+    if (existing.incompleteAt && !existing.incompleteResolvedAt) {
       const at = incompleteSubmitOrderTime(
         existing.incompleteAt,
         resolvedAt,

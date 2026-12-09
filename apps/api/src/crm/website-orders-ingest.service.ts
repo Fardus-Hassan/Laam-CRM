@@ -1,6 +1,5 @@
 import { BadRequestException, HttpException, Injectable } from '@nestjs/common';
 import type {
-  IncompleteReason,
   WebsiteIngestChannel,
   WebsiteIngestConfig,
   WebsiteOrderIngestLine,
@@ -35,6 +34,11 @@ import {
 } from './website-order-mapper';
 import { WebsiteIngestLogService } from './website-ingest-log.service';
 import { WebsiteIntegrationsService } from './website-integrations.service';
+import {
+  normalizeWooSlug,
+  pluginReasonSlug,
+  readIncompleteSettings,
+} from './incomplete-settings';
 
 export type IngestOptions = {
   channel: WebsiteIngestChannel;
@@ -108,7 +112,7 @@ type ResolvedLine = {
 /** What the incoming webhook means for CRM. */
 type Intake = {
   status: string;
-  incompleteReason?: IncompleteReason;
+  incompleteReason?: string;
   externalStatus?: string;
   /** CRM security block hit (phone / IP) — parked in Incomplete. */
   blockedNote?: string;
@@ -521,6 +525,16 @@ export class WebsiteOrdersIngestService {
     clientIp: string | undefined,
   ): Promise<Intake> {
     const requested = (payload.status ?? '').trim().toLowerCase();
+    const settings = await readIncompleteSettings(this.prisma, store.organizationId);
+    const wooSlug = normalizeWooSlug(payload.externalStatus || requested);
+    const mapped = settings.websiteStatuses.find((row) => row.wooSlug === wooSlug);
+    if (mapped) {
+      return {
+        status: INCOMPLETE_ORDER_STATUS,
+        incompleteReason: pluginReasonSlug(mapped.wooSlug),
+        externalStatus: wooSlug,
+      };
+    }
     const externalStatus =
       payload.externalStatus?.trim() ||
       (store.platform !== 'woocommerce' && requested ? requested : undefined);
@@ -534,7 +548,7 @@ export class WebsiteOrdersIngestService {
         incompleteReason: normalizeIncompleteReason(
           payload.incompleteReason,
           'other',
-        ) as IncompleteReason,
+        ),
       };
     } else {
       intake = { status: await this.resolveCreateStatus(store.organizationId, requested) };

@@ -132,8 +132,9 @@ function countLabel(value: number) {
   return formatNumber(value);
 }
 
-function reasonTitle(reason: string) {
+function reasonTitle(reason: string, labels?: Record<string, string>) {
   return (
+    labels?.[reason] ??
     INCOMPLETE_REASON_LABELS[reason as keyof typeof INCOMPLETE_REASON_LABELS] ??
     incompleteReasonLabel(reason)
   );
@@ -155,7 +156,7 @@ function SummarySection() {
       {error ? (
         <p className="py-6 text-center text-sm text-destructive">{error}</p>
       ) : (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-x-6">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-4 xl:grid-cols-5 sm:gap-x-6">
           <Stat
             title="Came in"
             description="Entered Incomplete in the selected dates"
@@ -163,24 +164,32 @@ function SummarySection() {
             previous={compare?.total}
           />
           <Stat
-            title="Customer submitted"
-            description="The customer finished checkout on the website"
-            value={report?.selfCompleted ?? 0}
-            previous={compare?.selfCompleted}
-            hint={`${(report?.selfRate ?? 0).toFixed(1)}% of leads`}
+            title="Converted"
+            description="Moved to a status that counts as an order. Statuses you exclude in Settings are left out."
+            value={(report?.selfCompleted ?? 0) + (report?.recovered ?? 0)}
+            hint={`${(report?.conversionRate ?? 0).toFixed(1)}% of leads`}
           />
           <Stat
-            title="Team recovered"
-            description="Someone on the team moved it to a real order"
-            value={report?.recovered ?? 0}
-            previous={compare?.recovered}
-            hint={`${(report?.recoveryRate ?? 0).toFixed(1)}% of leads`}
+            title="Not converted"
+            description="Still Incomplete, or sitting in a status that is not a conversion."
+            value={report?.notConverted ?? report?.stillIncomplete ?? 0}
+            hint={`${(report?.notConvertedRate ?? 0).toFixed(1)}% of leads`}
           />
           <Stat
             title="Delivered"
             description="Those leads that are now Delivered"
             value={report?.delivered ?? 0}
             previous={compare?.delivered}
+          />
+          <Stat
+            title="Returned"
+            description="Those leads that are now in a return status"
+            value={report?.returned ?? 0}
+            hint={
+              (report?.total ?? 0) > 0
+                ? `${(((report?.returned ?? 0) / (report?.total ?? 1)) * 100).toFixed(1)}% of leads`
+                : '0.0% of leads'
+            }
           />
         </div>
       )}
@@ -203,7 +212,7 @@ function TrendSection() {
   return (
     <DashboardCard
       title="Trend"
-      description="Each day for the last 30 days: leads that came in, how many became an order, and how many were moved to another status without becoming an order."
+      description="Each day: leads that came in, how many became an order, and how many moved to a status that is not a conversion."
       subtitle={from && to ? `${from} → ${to} · each day` : 'Last 30 days · each day'}
       action={<WidgetFilterAction />}
       loading={loading}
@@ -262,16 +271,10 @@ function ConversionSection() {
       color: CHART_COLORS.blue,
     },
     {
-      id: 'moved',
-      label: 'Moved, not converted',
-      value: report?.cancelled ?? 0,
+      id: 'waiting',
+      label: 'Not converted',
+      value: report?.notConverted ?? 0,
       color: CHART_COLORS.accent,
-    },
-    {
-      id: 'still',
-      label: 'Still incomplete',
-      value: report?.stillIncomplete ?? 0,
-      color: CHART_COLORS.slate,
     },
     {
       id: 'deleted',
@@ -318,7 +321,7 @@ function StatusSection() {
   const { report, loading, error } = useIncompleteReport();
   const rows = [...(report?.byReason ?? [])].sort((a, b) => b.total - a.total);
   const bars = rows.map((row) => ({
-    label: reasonTitle(row.reason),
+    label: reasonTitle(row.reason, report?.reasonLabels),
     value: row.total,
   }));
 
@@ -342,7 +345,9 @@ function StatusSection() {
           showValueLabels
           valueFormatter={countLabel}
           onBarClick={(point) => {
-            const row = rows.find((item) => reasonTitle(item.reason) === point.label);
+            const row = rows.find(
+              (item) => reasonTitle(item.reason, report?.reasonLabels) === point.label,
+            );
             if (!row) return;
             router.push(
               `/dashboard/orders?status=incomplete&reason=${encodeURIComponent(row.reason)}`,
