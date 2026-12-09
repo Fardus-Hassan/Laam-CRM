@@ -342,7 +342,6 @@ function ConversionSection() {
       action={<WidgetFilterAction />}
       loading={loading}
       compact
-      className="h-full"
     >
       {error ? (
         <p className="py-8 text-center text-sm text-destructive">{error}</p>
@@ -351,10 +350,10 @@ function ConversionSection() {
       ) : (
         <DonutChart
           segments={segments}
-          centerValue={`${(report?.conversionRate ?? 0).toFixed(1)}%`}
-          centerLabel="Converted"
-          height={200}
-          legendPosition="bottom"
+          centerValue={formatNumber(report?.total ?? whole)}
+          centerLabel="Leads"
+          height={148}
+          legendPosition="responsive"
           legendVariant="value-percent"
         />
       )}
@@ -418,7 +417,6 @@ function WebsiteSection() {
       action={<WidgetFilterAction />}
       loading={loading}
       compact
-      className="h-full"
     >
       {error ? (
         <p className="py-8 text-center text-sm text-destructive">{error}</p>
@@ -456,7 +454,7 @@ export function IncompleteDashboard() {
         <TrendSection />
       </DashboardWidgetScope>
 
-      <div className="grid gap-3 xl:grid-cols-2">
+      <div className="grid items-start gap-3 xl:grid-cols-2">
         <DashboardWidgetScope widgetId="incomplete-dash-conversion">
           <ConversionSection />
         </DashboardWidgetScope>

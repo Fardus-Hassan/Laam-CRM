@@ -8,15 +8,15 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Legend,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
 
-import { CHART_SERIES_PALETTE } from '@/components/charts/chart-theme';
+import { ChartTooltipContent } from '@/components/charts/chart-tooltip';
 import { DualAxisComboChart } from '@/components/charts/dual-axis-combo-chart';
+import { useChartTheme } from '@/components/charts/use-chart-theme';
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
 import { Badge } from '@/components/ui/badge';
 import { WidgetFilterAction } from '@/features/dashboard/components/dashboard-widget-filters';
@@ -154,38 +154,101 @@ export function OrderTrendChart() {
   );
 }
 
+const HOUR_DAY_COLORS = [
+  '#34d399',
+  '#60a5fa',
+  '#fbbf24',
+  '#f472b6',
+  '#a78bfa',
+  '#fb7185',
+  '#2dd4bf',
+  '#fb923c',
+  '#818cf8',
+  '#4ade80',
+  '#e879f9',
+  '#38bdf8',
+] as const;
+
 function HourlyDayBars({
   points,
 }: {
   points: OrderTrendChart['points'];
 }) {
+  const theme = useChartTheme();
   const days = points[0]?.days ?? [];
   const data = points.map((point) => {
     const row: Record<string, string | number> = { label: point.label };
     for (const day of point.days ?? []) row[day.date] = day.orders;
     return row;
   });
+  const plotWidth = Math.max(640, points.length * Math.max(days.length, 1) * 14);
 
   return (
-    <div className="h-[240px] w-full">
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} barGap={1} barCategoryGap="18%">
-          <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="label" tick={{ fontSize: 11 }} interval={0} />
-          <YAxis allowDecimals={false} width={32} tick={{ fontSize: 11 }} />
-          <Tooltip formatter={(value) => formatNumber(Number(value ?? 0))} />
-          <Legend wrapperStyle={{ fontSize: 11 }} />
-          {days.map((day, index) => (
-            <Bar
-              key={day.date}
-              dataKey={day.date}
-              name={day.label}
-              fill={CHART_SERIES_PALETTE[index % CHART_SERIES_PALETTE.length]}
-              maxBarSize={18}
+    <div className="space-y-3">
+      <ul className="flex flex-wrap gap-x-3 gap-y-1.5">
+        {days.map((day, index) => (
+          <li key={day.date} className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <span
+              className="size-2 shrink-0 rounded-full"
+              style={{ backgroundColor: HOUR_DAY_COLORS[index % HOUR_DAY_COLORS.length] }}
             />
-          ))}
-        </BarChart>
-      </ResponsiveContainer>
+            {day.label}
+          </li>
+        ))}
+      </ul>
+      <div className="overflow-x-auto">
+        <div className="h-[220px]" style={{ minWidth: plotWidth }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={data} barGap={2} barCategoryGap="28%" margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+              <CartesianGrid vertical={false} stroke={theme.grid} />
+              <XAxis
+                dataKey="label"
+                tick={{ fontSize: 11, fill: theme.tick }}
+                axisLine={false}
+                tickLine={false}
+                interval={0}
+              />
+              <YAxis
+                allowDecimals={false}
+                width={36}
+                tick={{ fontSize: 11, fill: theme.tick }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <Tooltip
+                cursor={{ fill: theme.cursor }}
+                content={({ active, payload, label }) => (
+                  <ChartTooltipContent
+                    active={active}
+                    label={label}
+                    payload={(payload ?? [])
+                      .map((entry) => ({
+                        name: String(entry.name ?? ''),
+                        value: Number(entry.value ?? 0),
+                        color: String(entry.color ?? ''),
+                        dataKey:
+                          typeof entry.dataKey === 'function' ? undefined : entry.dataKey,
+                      }))
+                      .filter((entry) => entry.value > 0)
+                      .sort((a, b) => b.value - a.value)}
+                    valueFormatter={(value) => formatNumber(value)}
+                  />
+                )}
+              />
+              {days.map((day, index) => (
+                <Bar
+                  key={day.date}
+                  dataKey={day.date}
+                  name={day.label}
+                  fill={HOUR_DAY_COLORS[index % HOUR_DAY_COLORS.length]}
+                  maxBarSize={14}
+                  radius={[3, 3, 0, 0]}
+                />
+              ))}
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
     </div>
   );
 }

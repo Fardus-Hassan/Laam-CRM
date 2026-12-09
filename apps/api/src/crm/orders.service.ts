@@ -2837,18 +2837,20 @@ export class OrdersService {
       query.createdTimeFrom,
       query.createdTimeTo,
     );
+    const createdAtFilter = createdWindows
+      ? createdWindows[0]
+      : resolveCreatedAtFilter(
+          query.dateRange,
+          query.dateFrom,
+          query.dateTo,
+          query.tz,
+          query.createdTimeFrom,
+          query.createdTimeTo,
+        );
     if (createdWindows) {
       andFilters.push({ OR: createdWindows.map((window) => ({ createdAt: window })) });
-    } else {
-      const createdAtFilter = resolveCreatedAtFilter(
-        query.dateRange,
-        query.dateFrom,
-        query.dateTo,
-        query.tz,
-        query.createdTimeFrom,
-        query.createdTimeTo,
-      );
-      if (createdAtFilter) where.createdAt = createdAtFilter;
+    } else if (createdAtFilter) {
+      where.createdAt = createdAtFilter;
     }
 
     const courierWindows = dailyWindowsFor(

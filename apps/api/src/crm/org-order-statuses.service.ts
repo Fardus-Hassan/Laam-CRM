@@ -12,6 +12,8 @@ import {
   type UpsertOrderStatusConfigPayload,
 } from '@laam/types';
 
+import { Prisma } from '@prisma/client';
+
 import { PrismaService } from '../prisma/prisma.service';
 
 type SeedStatus = Omit<OrderStatusConfig, 'id' | 'isSystem' | 'orderCount'>;
@@ -993,7 +995,7 @@ export class OrgOrderStatusesService {
       delete next[oldSlug];
       await this.prisma.smsIntegration.update({
         where: { id: sms.id },
-        data: { statusSmsMap: next },
+        data: { statusSmsMap: next as Prisma.InputJsonValue },
       });
     }
   }
