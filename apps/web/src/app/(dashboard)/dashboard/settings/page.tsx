@@ -58,6 +58,12 @@ const SETTINGS_LINKS = [
     icon: GitBranch,
   },
   {
+    title: 'Incomplete',
+    description: 'Which statuses count as a conversion, and names for website statuses.',
+    href: '/dashboard/settings/incomplete',
+    icon: GitBranch,
+  },
+  {
     title: 'Order form options',
     description: 'District, source, tags, payment, status list, and default courier note.',
     href: '/dashboard/settings/order-form-options',

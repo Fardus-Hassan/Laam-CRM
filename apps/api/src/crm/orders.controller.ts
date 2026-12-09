@@ -12,6 +12,7 @@ import {
   ParseFilePipe,
   Patch,
   Post,
+  Put,
   Query,
   Sse,
   UploadedFile,
@@ -1372,6 +1373,24 @@ export class OrdersController {
         .map((id) => id.trim())
         .filter(Boolean),
     );
+  }
+
+  @Get('incomplete/settings')
+  @RequirePermissions('orders.view', 'settings.manage')
+  @ApiOperation({ summary: 'Incomplete conversion rules and website status names' })
+  async incompleteSettings(@CurrentUser() user: AuthUserPayload) {
+    this.orders.requireOrg(user.organizationId);
+    return this.incomplete.getSettings(user.organizationId!);
+  }
+
+  @Put('incomplete/settings')
+  @RequirePermissions('settings.manage')
+  @ApiOperation({
+    summary: 'Choose which statuses are not a conversion, and name website statuses',
+  })
+  async updateIncompleteSettings(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
+    this.orders.requireOrg(user.organizationId);
+    return this.incomplete.updateSettings(user.organizationId!, body);
   }
 
   @Get('incomplete/sync')

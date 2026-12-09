@@ -12,6 +12,7 @@ import {
   sortNavChildrenByFavorites,
 } from '@/features/orders/lib/order-queue-favorites';
 import { ORDER_STATUSES_CHANGED } from '@/features/orders/data/order-status-store';
+import { INCOMPLETE_SETTINGS_CHANGED } from '@/features/orders/data/incomplete-settings-store';
 import { PURCHASE_SEGMENTS_CHANGED } from '@/features/customers/data/purchase-segments-store';
 import {
   ORDER_NAV_COUNTS_REFRESH,
@@ -70,6 +71,7 @@ export function useNavigation() {
 
     window.addEventListener(ORDER_QUEUE_FAVORITES_CHANGED, refresh);
     window.addEventListener(ORDER_STATUSES_CHANGED, refresh);
+    window.addEventListener(INCOMPLETE_SETTINGS_CHANGED, refresh);
     window.addEventListener(ORDER_STATUS_COUNTS_CHANGED, refresh);
     window.addEventListener(NAV_BADGES_CHANGED, refresh);
     window.addEventListener(SIDEBAR_NAV_ORDER_CHANGED, refresh);
@@ -78,6 +80,7 @@ export function useNavigation() {
     return () => {
       window.removeEventListener(ORDER_QUEUE_FAVORITES_CHANGED, refresh);
       window.removeEventListener(ORDER_STATUSES_CHANGED, refresh);
+      window.removeEventListener(INCOMPLETE_SETTINGS_CHANGED, refresh);
       window.removeEventListener(ORDER_STATUS_COUNTS_CHANGED, refresh);
       window.removeEventListener(NAV_BADGES_CHANGED, refresh);
       window.removeEventListener(SIDEBAR_NAV_ORDER_CHANGED, refresh);
@@ -95,6 +98,9 @@ export function useNavigation() {
       void import('@/features/orders/hooks/use-order-status-config').then(
         ({ ensureOrderStatusConfigHydrated }) =>
           ensureOrderStatusConfigHydrated(user?.organizationId),
+      );
+      void import('@/features/orders/data/incomplete-settings-store').then(
+        ({ refreshIncompleteSettings }) => refreshIncompleteSettings(),
       );
     }, 150);
 

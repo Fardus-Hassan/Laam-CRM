@@ -1,4 +1,5 @@
 import { incompleteReasonSchema, type SidebarNavLayout } from '@laam/types';
+import { getCustomIncompleteReasons } from '@/features/orders/data/incomplete-settings-store';
 import {
   BarChart3,
   Briefcase,
@@ -875,6 +876,34 @@ function expandMarketingPages(
   return [...hidden];
 }
 
+function placeCustomIncompleteReasons(
+  childrenByFolderId: Record<string, string[]>,
+  hidden: Set<string>,
+  seeded: Set<string>,
+) {
+  const folderId = Object.entries(childrenByFolderId).find(([, ids]) =>
+    ids.includes('incomplete-dashboard'),
+  )?.[0];
+  if (!folderId) return;
+  const ids = childrenByFolderId[folderId] ?? [];
+  const next = [...ids];
+  for (const row of getCustomIncompleteReasons()) {
+    const id = `incomplete-reason-${row.reason}`;
+    const key = `sidebar-item:${id}`;
+    if (next.includes(id) || hidden.has(id) || seeded.has(key)) continue;
+    seeded.add(key);
+    let anchor = -1;
+    for (let index = next.length - 1; index >= 0; index -= 1) {
+      if (next[index]?.startsWith('incomplete-reason-')) {
+        anchor = index;
+        break;
+      }
+    }
+    next.splice(anchor >= 0 ? anchor + 1 : next.length, 0, id);
+  }
+  childrenByFolderId[folderId] = next;
+}
+
 const INCOMPLETE_PAGE_IDS = [
   'incomplete-dashboard',
   ...incompleteReasonSchema.options.map((reason) => `incomplete-reason-${reason}`),
@@ -1183,6 +1212,7 @@ export function normalizeSidebarNavLayout(
     seeded,
     indexRegistryNodes(getUniversalNavRegistry()),
   );
+  placeCustomIncompleteReasons(childrenByFolderId, new Set(hiddenIds), seeded);
 
   return {
     version: 1,
