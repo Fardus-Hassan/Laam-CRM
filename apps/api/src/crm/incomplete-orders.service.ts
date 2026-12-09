@@ -374,11 +374,17 @@ export class IncompleteOrdersService {
       select: { slug: true },
     });
     const allowed = new Set(known.map((row) => row.slug));
+    const keepKnown = (slug: string) =>
+      slug !== 'incomplete' && (allowed.size === 0 || allowed.has(slug));
     const excludeStatusSlugs = parsed.data.excludeStatusSlugs
       .map((slug) => slug.trim().toLowerCase())
-      .filter((slug) => slug !== 'incomplete' && allowed.has(slug));
+      .filter(keepKnown);
+    const underIncompleteSlugs = parsed.data.underIncompleteSlugs
+      .map((slug) => slug.trim().toLowerCase())
+      .filter(keepKnown);
     return writeIncompleteSettings(this.prisma, organizationId, {
       excludeStatusSlugs,
+      underIncompleteSlugs,
       websiteStatuses: parsed.data.websiteStatuses,
     });
   }

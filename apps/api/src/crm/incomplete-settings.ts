@@ -35,6 +35,7 @@ export function normalizeWooSlug(value: string | null | undefined): string {
 export function emptyIncompleteSettings(): IncompleteSettings {
   return {
     excludeStatusSlugs: [...DEFAULT_INCOMPLETE_EXCLUDE_STATUSES],
+    underIncompleteSlugs: [],
     websiteStatuses: [],
   };
 }
@@ -55,6 +56,13 @@ export function parseIncompleteSettings(raw: unknown): IncompleteSettings {
         .filter((slug) => slug && slug !== 'incomplete'),
     ),
   ];
+  const underIncomplete = [
+    ...new Set(
+      parsed.data.underIncompleteSlugs
+        .map((slug) => slug.trim().toLowerCase())
+        .filter((slug) => slug && slug !== 'incomplete'),
+    ),
+  ];
   const seen = new Set<string>();
   const websiteStatuses: IncompleteWebsiteStatus[] = [];
   for (const row of parsed.data.websiteStatuses) {
@@ -63,7 +71,7 @@ export function parseIncompleteSettings(raw: unknown): IncompleteSettings {
     seen.add(wooSlug);
     websiteStatuses.push({ wooSlug, label: row.label.trim() });
   }
-  return { excludeStatusSlugs: exclude, websiteStatuses };
+  return { excludeStatusSlugs: exclude, underIncompleteSlugs: underIncomplete, websiteStatuses };
 }
 
 export async function readIncompleteSettings(
