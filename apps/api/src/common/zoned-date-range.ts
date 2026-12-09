@@ -190,6 +190,49 @@ export function resolveZonedDateFilter(
  * through the end day's clock. 22 Nov 22:00 → 23 Nov 17:00 is a single window.
  * The end minute is included through :59.999. Presets stay full calendar days.
  */
+const MAX_DAILY_CLOCK_DAYS = 92;
+
+/**
+ * One window per calendar day. End minute 00 includes that whole hour
+ * (10:00–17:00 keeps 17:00–17:59). A later minute stops at that minute.
+ */
+export function dailyClockWindows(
+  fromIso: string,
+  toIso: string,
+  timeFrom: string,
+  timeTo: string,
+  timeZone?: string,
+): Array<{ gte: Date; lte: Date }> {
+  const tz = resolveBusinessTimeZone(timeZone);
+  const fromDay = parseCalendarDay(fromIso, tz);
+  const toDay = parseCalendarDay(toIso, tz);
+  const start = parseClock(timeFrom);
+  const end = parseClock(timeTo);
+  if (!fromDay || !toDay || !start || !end || fromIso > toIso) {
+    throw new Error('Choose a valid hourly range');
+  }
+  const startMin = start.h * 60 + start.m;
+  const endMin = end.m === 0 ? end.h * 60 + 59 : end.h * 60 + end.m;
+  if (startMin > endMin) throw new Error('End time is before the start time');
+
+  const windows: Array<{ gte: Date; lte: Date }> = [];
+  let day = fromDay;
+  for (let guard = 0; guard < MAX_DAILY_CLOCK_DAYS; guard += 1) {
+    const iso = `${day.y}-${String(day.m).padStart(2, '0')}-${String(day.d).padStart(2, '0')}`;
+    if (iso > toIso) break;
+    windows.push({
+      gte: zonedAtClock(day, tz, start.h, start.m, 0, 0),
+      lte:
+        end.m === 0
+          ? zonedAtClock(day, tz, end.h, 59, 59, 999)
+          : zonedAtClock(day, tz, end.h, end.m, 59, 999),
+    });
+    if (iso === toIso) return windows;
+    day = addDays(day, 1);
+  }
+  throw new Error(`Hourly view can cover at most ${MAX_DAILY_CLOCK_DAYS} days`);
+}
+
 export function applyClockToRange(
   range: InstantRange | undefined,
   opts: { dateRange?: string; timeFrom?: string; timeTo?: string; timeZone?: string },

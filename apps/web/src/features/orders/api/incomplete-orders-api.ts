@@ -8,7 +8,11 @@ import type {
 const useHttpApi = process.env.NEXT_PUBLIC_USE_API === 'true';
 
 export type IncompleteOrdersApi = {
-  getReport: (from: string, to: string) => Promise<IncompleteReport>;
+  getReport: (
+    from: string,
+    to: string,
+    clock?: { timeFrom?: string; timeTo?: string },
+  ) => Promise<IncompleteReport>;
   getSyncStatus: () => Promise<IncompleteSyncStatus>;
   syncFromWoo: () => Promise<IncompleteSyncResult>;
   bulkDelete: (ids: string[]) => Promise<BulkDeleteIncompleteResult>;
@@ -22,8 +26,12 @@ function createHttpIncompleteOrdersApi(): IncompleteOrdersApi {
   }
 
   return {
-    getReport(from, to) {
+    getReport(from, to, clock) {
       const params = new URLSearchParams({ from, to });
+      if (clock?.timeFrom && clock.timeTo) {
+        params.set('timeFrom', clock.timeFrom);
+        params.set('timeTo', clock.timeTo);
+      }
       return request<IncompleteReport>(`report?${params}`);
     },
     getSyncStatus() {

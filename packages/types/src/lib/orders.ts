@@ -344,6 +344,7 @@ export const orderListQuerySchema = z.object({
       'last_year',
       'all_time',
       'custom',
+      'hourly',
     ])
     .optional(),
   /** ISO date (YYYY-MM-DD) — used with custom or to pin preset bounds */
@@ -374,10 +375,19 @@ export const orderListQuerySchema = z.object({
       'last_year',
       'all_time',
       'custom',
+      'hourly',
     ])
     .optional(),
   courierDateFrom: z.string().optional(),
   courierDateTo: z.string().optional(),
+  courierTimeFrom: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .optional(),
+  courierTimeTo: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .optional(),
   followUpDue: z.boolean().optional(),
   /** Open pipeline: last update at least this many hours ago. */
   staleHours: z.number().int().positive().max(2160).optional(),
@@ -483,7 +493,12 @@ export function incompleteReasonLabel(reason?: string | null): string {
 const ymdString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 
 export const incompleteReportQuerySchema = z
-  .object({ from: ymdString, to: ymdString })
+  .object({
+    from: ymdString,
+    to: ymdString,
+    timeFrom: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+    timeTo: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+  })
   .refine((v) => v.from <= v.to, {
     message: 'From must be on or before To',
     path: ['to'],

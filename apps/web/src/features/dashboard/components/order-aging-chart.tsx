@@ -18,7 +18,7 @@ import { CHART_COLORS } from '@/components/charts/chart-theme';
 import { formatNumber } from '@/lib/format';
 
 export function OrderAgingChart() {
-  const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
+  const { isoRange, timeFrom, timeTo, websiteStoreIds: storeIds } = useDashboardDate();
   const [chart, setChart] = React.useState<OrderAgingChart>(EMPTY_AGING_CHART);
   const from = isoRange?.from;
   const to = isoRange?.to;
@@ -37,6 +37,10 @@ export function OrderAgingChart() {
     setLoading(true);
     const params = new URLSearchParams({ from, to });
     if (storeKey) params.set('websiteStoreIds', storeKey);
+    if (timeFrom && timeTo) {
+      params.set('timeFrom', timeFrom);
+      params.set('timeTo', timeTo);
+    }
     apiRequest<unknown>(
       `${crmEndpoints.dashboard}/order-aging?${params.toString()}`,
       { signal: controller.signal },
@@ -53,7 +57,7 @@ export function OrderAgingChart() {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [from, to, storeKey]);
+  }, [from, to, storeKey, timeFrom, timeTo]);
 
   const showSample = Boolean(chart.sample);
 

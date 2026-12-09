@@ -217,6 +217,8 @@ export function OrderListShell({ queue }: OrderListShellProps) {
     courierDateRange: filters.courierDateRange,
     courierDateFrom: filters.courierDateFrom,
     courierDateTo: filters.courierDateTo,
+    courierTimeFrom: filters.courierTimeFrom,
+    courierTimeTo: filters.courierTimeTo,
     staleHours: filters.staleHours,
     repeatCustomer: filters.repeatCustomer,
     outcome: filters.outcome,
@@ -325,6 +327,8 @@ export function OrderListShell({ queue }: OrderListShellProps) {
       if (key === 'courierDateRange') {
         next.courierDateFrom = undefined;
         next.courierDateTo = undefined;
+        next.courierTimeFrom = undefined;
+        next.courierTimeTo = undefined;
       }
       return next;
     });

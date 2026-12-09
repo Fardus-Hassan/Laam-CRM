@@ -33,7 +33,10 @@ import { downloadExcel } from '@/lib/export-csv';
 import { formatCurrency, formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
-type DateFilter = Pick<OrderListFilters, 'dateRange' | 'dateFrom' | 'dateTo'>;
+type DateFilter = Pick<
+  OrderListFilters,
+  'dateRange' | 'dateFrom' | 'dateTo' | 'createdTimeFrom' | 'createdTimeTo'
+>;
 
 function dateFilterToRange(filter: DateFilter): DateRange | undefined {
   return (
@@ -302,12 +305,17 @@ export function OrderAgentSummaryDialog({
             placeholder="All Time"
             value={dateFilterToRange(dateFilter)}
             preset={(dateFilter.dateRange as DateRangePresetId) ?? 'all_time'}
-            onChange={(range) => {
-              const q = presetToOrderQuery(detectDateRangePreset(range), range);
+            timeFrom={dateFilter.createdTimeFrom}
+            timeTo={dateFilter.createdTimeTo}
+            onChange={(range, apply) => {
+              const preset = apply?.preset ?? detectDateRangePreset(range);
+              const q = presetToOrderQuery(preset, range);
               setDateOverride({
                 dateRange: q.dateRange as OrderListFilters['dateRange'],
                 dateFrom: q.dateFrom,
                 dateTo: q.dateTo,
+                createdTimeFrom: preset === 'hourly' ? apply?.timeFrom : undefined,
+                createdTimeTo: preset === 'hourly' ? apply?.timeTo : undefined,
               });
             }}
           />

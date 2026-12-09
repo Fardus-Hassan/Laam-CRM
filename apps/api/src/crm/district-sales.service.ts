@@ -6,6 +6,7 @@ import {
 } from '@laam/types';
 import type { Prisma } from '@prisma/client';
 
+import { dailyClockWindows } from '../common/zoned-date-range';
 import { PrismaService } from '../prisma/prisma.service';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -25,6 +26,7 @@ export class DistrictSalesService {
     from: string,
     to: string,
     websiteStoreIds: string[] = [],
+    clock?: { timeFrom?: string; timeTo?: string },
   ) {
     if (!ISO_DATE.test(from) || !ISO_DATE.test(to) || from > to) {
       throw new BadRequestException('Choose a valid date range');
@@ -39,11 +41,25 @@ export class DistrictSalesService {
       .map((id) => id.trim())
       .filter(Boolean)
       .slice(0, 50);
+    let createdAt: Prisma.OrderWhereInput['createdAt'] | undefined = { gte: start, lte: end };
+    let hourWindows: Prisma.OrderWhereInput | undefined;
+    if (clock?.timeFrom && clock.timeTo) {
+      try {
+        const windows = dailyClockWindows(from, to, clock.timeFrom, clock.timeTo);
+        createdAt = undefined;
+        hourWindows = { OR: windows.map((window) => ({ createdAt: window })) };
+      } catch (error) {
+        throw new BadRequestException(
+          error instanceof Error ? error.message : 'Choose a valid hourly range',
+        );
+      }
+    }
     const where: Prisma.OrderWhereInput = {
       organizationId,
       deletedAt: null,
       status: { notIn: [INCOMPLETE_ORDER_STATUS, 'cancelled'] },
-      createdAt: { gte: start, lte: end },
+      ...(createdAt ? { createdAt } : {}),
+      ...(hourWindows ? { AND: [hourWindows] } : {}),
     };
     if (storeIds.length) where.websiteStoreId = { in: storeIds };
 

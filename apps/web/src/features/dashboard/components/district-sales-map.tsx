@@ -38,7 +38,7 @@ function saleStrength(amount: number, max: number) {
 }
 
 export function DistrictSalesMap() {
-  const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
+  const { isoRange, timeFrom, timeTo, websiteStoreIds: storeIds } = useDashboardDate();
   const [sales, setSales] = React.useState<DistrictSales>(EMPTY);
   const [status, setStatus] = React.useState<'idle' | 'loading' | 'error'>(
     env.useApi ? 'loading' : 'idle',
@@ -69,6 +69,10 @@ export function DistrictSalesMap() {
     setError(null);
     const params = new URLSearchParams({ from, to });
     if (storeKey) params.set('websiteStoreIds', storeKey);
+    if (timeFrom && timeTo) {
+      params.set('timeFrom', timeFrom);
+      params.set('timeTo', timeTo);
+    }
     apiRequest<DistrictSales>(
       `${crmEndpoints.dashboard}/district-sales?${params.toString()}`,
       { signal: controller.signal },
@@ -83,7 +87,7 @@ export function DistrictSalesMap() {
         setError(err instanceof Error ? err.message : 'Could not load district sales');
       });
     return () => controller.abort();
-  }, [from, to, storeKey]);
+  }, [from, to, storeKey, timeFrom, timeTo]);
 
   const byName = React.useMemo(() => {
     const map = new Map<string, DistrictRow>();

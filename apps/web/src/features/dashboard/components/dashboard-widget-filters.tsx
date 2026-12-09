@@ -26,6 +26,8 @@ export function DashboardWidgetFilters() {
   const {
     range,
     websiteStoreIds,
+    timeFrom,
+    timeTo,
     dateOverridden,
     websiteOverridden,
     setWidgetRange,
@@ -68,6 +70,9 @@ export function DashboardWidgetFilters() {
           <DateRangePicker
             value={range}
             onChange={setWidgetRange}
+            preset={timeFrom && timeTo ? 'hourly' : undefined}
+            timeFrom={timeFrom}
+            timeTo={timeTo}
             align="end"
             allowAllTime={false}
             className={cn(

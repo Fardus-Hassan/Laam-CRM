@@ -166,11 +166,23 @@ export const orderTrendPointSchema = z.object({
   amount: z.number().nonnegative(),
   /** Booked with a courier consignment that day. */
   submitted: z.number().int().nonnegative().default(0),
+  /** Hourly grain: one entry per day inside this hour. */
+  days: z
+    .array(
+      z.object({
+        date: z.string(),
+        label: z.string(),
+        orders: z.number().int().nonnegative(),
+        amount: z.number().nonnegative(),
+        submitted: z.number().int().nonnegative(),
+      }),
+    )
+    .optional(),
 });
 export type OrderTrendPoint = z.infer<typeof orderTrendPointSchema>;
 
 export const orderTrendChartSchema = z.object({
-  grain: z.enum(['day', 'week']),
+  grain: z.enum(['day', 'week', 'hour']),
   total: z.number().int().nonnegative(),
   amount: z.number().nonnegative(),
   submitted: z.number().int().nonnegative().default(0),
@@ -414,7 +426,7 @@ export const agentComparePointSchema = z.object({
 export type AgentComparePoint = z.infer<typeof agentComparePointSchema>;
 
 export const agentCompareChartSchema = z.object({
-  grain: z.enum(['day', 'week']),
+  grain: z.enum(['day', 'week', 'hour']),
   currentFrom: z.string(),
   currentTo: z.string(),
   previousFrom: z.string(),

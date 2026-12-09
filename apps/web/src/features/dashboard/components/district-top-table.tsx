@@ -41,7 +41,7 @@ const SAMPLE: DistrictSales = {
 };
 
 export function DistrictTopTable() {
-  const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
+  const { isoRange, timeFrom, timeTo, websiteStoreIds: storeIds } = useDashboardDate();
   const [sales, setSales] = React.useState<DistrictSales>(EMPTY);
   const [sample, setSample] = React.useState(false);
 
@@ -63,6 +63,10 @@ export function DistrictTopTable() {
     setLoading(true);
     const params = new URLSearchParams({ from, to });
     if (storeKey) params.set('websiteStoreIds', storeKey);
+    if (timeFrom && timeTo) {
+      params.set('timeFrom', timeFrom);
+      params.set('timeTo', timeTo);
+    }
     apiRequest<DistrictSales>(
       `${crmEndpoints.dashboard}/district-sales?${params.toString()}`,
       { signal: controller.signal },
@@ -80,7 +84,7 @@ export function DistrictTopTable() {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [from, to, storeKey]);
+  }, [from, to, storeKey, timeFrom, timeTo]);
 
   const ranked = [...sales.districts]
     .filter((row) => row.orders > 0)

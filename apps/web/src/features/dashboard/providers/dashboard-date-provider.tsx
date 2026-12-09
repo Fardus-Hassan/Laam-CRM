@@ -4,19 +4,28 @@ import * as React from 'react';
 import type { DateRange } from 'react-day-picker';
 
 import { widgetDefaultDateRange } from '@/features/dashboard/lib/widget-default-dates';
+import type { DateRangeApply } from '@/components/date-range/date-range-picker';
 import {
   getDefaultDateRange,
   toISODateRange,
 } from '@/lib/date-range';
 
+type ClockWindow = {
+  timeFrom?: string;
+  timeTo?: string;
+};
+
 type WidgetOverride = {
   range?: DateRange;
   websiteStoreIds?: string[];
+  timeFrom?: string;
+  timeTo?: string;
 };
 
 type DashboardDateStore = {
   range: DateRange;
-  setRange: (range: DateRange | undefined) => void;
+  setRange: (range: DateRange | undefined, apply?: DateRangeApply) => void;
+  clock: ClockWindow;
   isoRange: { from: string; to: string } | null;
   websiteStoreIds: string[];
   setWebsiteStoreIds: (ids: string[]) => void;
@@ -49,14 +58,20 @@ export function DashboardDateProvider({
   children: React.ReactNode;
 }) {
   const [range, setRangeState] = React.useState<DateRange>(getDefaultDateRange);
+  const [clock, setClock] = React.useState<ClockWindow>({});
   const [websiteStoreIds, setWebsiteStoreIds] = React.useState<string[]>([]);
   const [widgetOverrides, setWidgetOverrides] = React.useState<
     Record<string, WidgetOverride>
   >({});
 
-  const setRange = React.useCallback((next: DateRange | undefined) => {
+  const setRange = React.useCallback((next: DateRange | undefined, apply?: DateRangeApply) => {
     if (next?.from) {
       setRangeState(next);
+      setClock(
+        apply?.preset === 'hourly' && apply.timeFrom && apply.timeTo
+          ? { timeFrom: apply.timeFrom, timeTo: apply.timeTo }
+          : {},
+      );
     }
   }, []);
 
@@ -87,13 +102,14 @@ export function DashboardDateProvider({
     () => ({
       range,
       setRange,
+      clock,
       isoRange,
       websiteStoreIds,
       setWebsiteStoreIds,
       widgetOverrides,
       setWidgetOverride,
     }),
-    [range, setRange, isoRange, websiteStoreIds, widgetOverrides, setWidgetOverride],
+    [range, setRange, clock, isoRange, websiteStoreIds, widgetOverrides, setWidgetOverride],
   );
 
   return (
@@ -116,13 +132,18 @@ export function useDashboardDate() {
   );
   const range = override?.range ?? presetRange ?? store.range;
   const websiteStoreIds = override?.websiteStoreIds ?? store.websiteStoreIds;
+  const timeFrom = override?.range ? override.timeFrom : presetRange ? undefined : store.clock.timeFrom;
+  const timeTo = override?.range ? override.timeTo : presetRange ? undefined : store.clock.timeTo;
   const isoRange = React.useMemo(() => toISODateRange(range), [range]);
 
   const setWidgetRange = React.useCallback(
-    (next: DateRange | undefined) => {
+    (next: DateRange | undefined, apply?: DateRangeApply) => {
       if (!widgetId || !next?.from) return;
+      const hourly = apply?.preset === 'hourly' && apply.timeFrom && apply.timeTo;
       store.setWidgetOverride(widgetId, {
         range: { from: next.from, to: next.to ?? next.from },
+        timeFrom: hourly ? apply.timeFrom : undefined,
+        timeTo: hourly ? apply.timeTo : undefined,
       });
     },
     [store, widgetId],
@@ -145,6 +166,8 @@ export function useDashboardDate() {
     range,
     setRange: store.setRange,
     isoRange,
+    timeFrom,
+    timeTo,
     websiteStoreIds,
     setWebsiteStoreIds: store.setWebsiteStoreIds,
     widgetId,

@@ -134,22 +134,29 @@ export function DateRangePicker({
   const draftFromClock = toClock(fromHour, fromMinute);
   const draftToClock = toClock(toHour, toMinute);
   const appliedTime =
-    enableCustomTime &&
-    appliedPreset === 'custom' &&
     timeFrom &&
     timeTo &&
-    !(timeFrom === '00:00' && timeTo === '23:59')
+    (appliedPreset === 'hourly' ||
+      (enableCustomTime &&
+        appliedPreset === 'custom' &&
+        !(timeFrom === '00:00' && timeTo === '23:59')))
       ? formatClockRange(timeFrom, timeTo)
       : undefined;
   const label =
-    appliedPreset === 'custom'
+    appliedPreset === 'hourly'
       ? value?.from
-        ? appliedTime
-          ? `${formatDateRangeLabel(value)} · ${appliedTime}`
-          : formatDateRangeLabel(value)
-        : placeholder
-      : presetLabel;
+        ? `Hourly · ${formatDateRangeLabel(value)}${appliedTime ? ` · ${appliedTime}` : ''}`
+        : 'Hourly'
+      : appliedPreset === 'custom'
+        ? value?.from
+          ? appliedTime
+            ? `${formatDateRangeLabel(value)} · ${appliedTime}`
+            : formatDateRangeLabel(value)
+          : placeholder
+        : presetLabel;
   const showCustomTime = enableCustomTime && activePreset === 'custom';
+  const showHourlyTime = activePreset === 'hourly';
+  const showClock = showCustomTime || showHourlyTime;
   const sameDayInverted = Boolean(
     showCustomTime &&
       draft?.from &&
@@ -157,8 +164,11 @@ export function DateRangePicker({
       isSameDay(draft.from, draft.to) &&
       draftFromClock > draftToClock,
   );
+  const hourlyInverted = showHourlyTime && draftFromClock > draftToClock;
   const footerLabel =
-    showCustomTime && draft?.from && draft?.to
+    showHourlyTime && draft?.from && draft?.to
+      ? `Each day ${formatClockLabel(draftFromClock)} – ${formatClockLabel(draftToClock)} · ${formatDateRangeLabel(draft)}`
+      : showCustomTime && draft?.from && draft?.to
       ? `${format(draft.from, 'dd/MM/yyyy')} ${formatClockLabel(draftFromClock)} – ${format(draft.to, 'dd/MM/yyyy')} ${formatClockLabel(draftToClock)}`
       : formatDateRangeLabelLong(
           draft?.from && draft?.to
@@ -171,10 +181,10 @@ export function DateRangePicker({
   function commit(next: DateRange | undefined, preset: DateRangePresetId) {
     setActivePreset(preset);
     onPresetChange?.(preset);
-    if (enableCustomTime && preset === 'custom') {
+    if (preset === 'hourly' || (enableCustomTime && preset === 'custom')) {
       const from = toClock(fromHour, fromMinute);
       const to = toClock(toHour, toMinute);
-      const fullDay = from === '00:00' && to === '23:59';
+      const fullDay = preset === 'custom' && from === '00:00' && to === '23:59';
       onChange(next, {
         preset,
         timeFrom: fullDay ? undefined : from,
@@ -188,8 +198,8 @@ export function DateRangePicker({
 
   function handlePresetClick(id: DateRangePresetId) {
     setActivePreset(id);
-    if (id === 'custom') {
-      setDraft(value?.from ? value : resolvePresetToRange('last_30'));
+    if (id === 'custom' || id === 'hourly') {
+      setDraft(value?.from ? value : resolvePresetToRange(id === 'hourly' ? 'last_7' : 'last_30'));
       return;
     }
     if (id === 'all_time') {
@@ -200,9 +210,9 @@ export function DateRangePicker({
   }
 
   function handleApply() {
-    if (activePreset === 'custom') {
-      if (!draft?.from || !draft.to) return;
-      commit(draft, 'custom');
+    if (activePreset === 'custom' || activePreset === 'hourly') {
+      if (!draft?.from || !draft.to || hourlyInverted) return;
+      commit(draft, activePreset);
       return;
     }
     if (activePreset === 'all_time') {
@@ -260,13 +270,13 @@ export function DateRangePicker({
               defaultMonth={draft?.from ?? value?.from ?? new Date()}
               selected={draft}
               onSelect={(range) => {
-                setActivePreset('custom');
+                setActivePreset((current) => (current === 'hourly' ? 'hourly' : 'custom'));
                 setDraft(range);
               }}
               numberOfMonths={months}
               disabled={disableFuture ? { after: new Date() } : undefined}
             />
-            {showCustomTime ? (
+            {showClock ? (
               <div className="flex items-center justify-between gap-4 border-t px-3 py-2.5">
                 <ClockPair
                   hour={fromHour}
@@ -290,11 +300,11 @@ export function DateRangePicker({
               <p
                 className={cn(
                   'text-xs text-muted-foreground',
-                  sameDayInverted && 'text-destructive',
+                  (sameDayInverted || hourlyInverted) && 'text-destructive',
                 )}
               >
-                {sameDayInverted
-                  ? 'End time is before the start on this day.'
+                {sameDayInverted || hourlyInverted
+                  ? 'End time is before the start time.'
                   : footerLabel}
               </p>
               <div className="flex justify-end gap-2">
@@ -311,7 +321,9 @@ export function DateRangePicker({
                   size="sm"
                   onClick={handleApply}
                   disabled={
-                    activePreset === 'custom' && !(draft?.from && draft?.to)
+                    ((activePreset === 'custom' || activePreset === 'hourly') &&
+                      !(draft?.from && draft?.to)) ||
+                    hourlyInverted
                   }
                 >
                   Apply

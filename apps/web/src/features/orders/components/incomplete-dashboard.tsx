@@ -114,7 +114,7 @@ function Stat({
 }
 
 function useIncompleteReport() {
-  const { isoRange, websiteStoreIds } = useDashboardDate();
+  const { isoRange, timeFrom, timeTo, websiteStoreIds } = useDashboardDate();
   const from = isoRange?.from;
   const to = isoRange?.to;
   const storeKey = websiteStoreIds.join(',');
@@ -135,6 +135,10 @@ function useIncompleteReport() {
     setError(null);
     const params = new URLSearchParams({ from, to });
     if (storeKey) params.set('websiteStoreIds', storeKey);
+    if (timeFrom && timeTo) {
+      params.set('timeFrom', timeFrom);
+      params.set('timeTo', timeTo);
+    }
     apiRequest<unknown>(`${crmEndpoints.orders}/incomplete/report?${params.toString()}`, {
       signal: controller.signal,
     })
@@ -152,7 +156,7 @@ function useIncompleteReport() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [from, to, storeKey]);
+  }, [from, to, storeKey, timeFrom, timeTo]);
 
   return { report, loading, error, from, to };
 }

@@ -28,7 +28,7 @@ import { CHART_COLORS } from '@/components/charts/chart-theme';
 import { useChartTheme } from '@/components/charts/use-chart-theme';
 
 export function OrderCourierOutcomeCard() {
-  const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
+  const { isoRange, timeFrom, timeTo, websiteStoreIds: storeIds } = useDashboardDate();
   const [chart, setChart] = React.useState<OrderCourierOutcome>(
     EMPTY_COURIER_OUTCOME,
   );
@@ -49,6 +49,10 @@ export function OrderCourierOutcomeCard() {
     setLoading(true);
     const params = new URLSearchParams({ from, to });
     if (storeKey) params.set('websiteStoreIds', storeKey);
+    if (timeFrom && timeTo) {
+      params.set('timeFrom', timeFrom);
+      params.set('timeTo', timeTo);
+    }
     apiRequest<unknown>(
       `${crmEndpoints.dashboard}/order-courier-outcome?${params.toString()}`,
       { signal: controller.signal },
@@ -65,7 +69,7 @@ export function OrderCourierOutcomeCard() {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [from, to, storeKey]);
+  }, [from, to, storeKey, timeFrom, timeTo]);
 
   const showSample = Boolean(chart.sample);
 

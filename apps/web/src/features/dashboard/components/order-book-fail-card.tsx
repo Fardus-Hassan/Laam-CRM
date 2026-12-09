@@ -17,7 +17,7 @@ import { crmEndpoints } from '@/lib/api/endpoints';
 import { formatCurrency, formatNumber } from '@/lib/format';
 
 export function OrderBookFailCard() {
-  const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
+  const { isoRange, timeFrom, timeTo, websiteStoreIds: storeIds } = useDashboardDate();
   const [chart, setChart] = React.useState<OrderBookFailChart>(
     EMPTY_BOOK_FAIL_CHART,
   );
@@ -38,6 +38,10 @@ export function OrderBookFailCard() {
     setLoading(true);
     const params = new URLSearchParams({ from, to });
     if (storeKey) params.set('websiteStoreIds', storeKey);
+    if (timeFrom && timeTo) {
+      params.set('timeFrom', timeFrom);
+      params.set('timeTo', timeTo);
+    }
     apiRequest<unknown>(
       `${crmEndpoints.dashboard}/order-book-fail?${params.toString()}`,
       { signal: controller.signal },
@@ -54,7 +58,7 @@ export function OrderBookFailCard() {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [from, to, storeKey]);
+  }, [from, to, storeKey, timeFrom, timeTo]);
 
   const showSample = Boolean(chart.sample);
 

@@ -24,7 +24,8 @@ export type DateRangePresetId =
   | 'this_year'
   | 'last_year'
   | 'all_time'
-  | 'custom';
+  | 'custom'
+  | 'hourly';
 
 export type DateRangePresetOption = {
   id: DateRangePresetId;
@@ -42,6 +43,7 @@ export const DATE_RANGE_PRESETS: DateRangePresetOption[] = [
   { id: 'this_year', label: 'This Year' },
   { id: 'last_year', label: 'Last Year' },
   { id: 'all_time', label: 'Max' },
+  { id: 'hourly', label: 'Hourly' },
   { id: 'custom', label: 'Custom Range' },
 ];
 
@@ -84,6 +86,7 @@ export function resolvePresetToRange(
     case 'all_time':
       return undefined;
     case 'custom':
+    case 'hourly':
       return undefined;
     default:
       return undefined;
@@ -97,7 +100,7 @@ export function detectDateRangePreset(
   if (!range?.from || !range.to) return 'all_time';
 
   for (const preset of DATE_RANGE_PRESETS) {
-    if (preset.id === 'custom' || preset.id === 'all_time') continue;
+    if (preset.id === 'custom' || preset.id === 'all_time' || preset.id === 'hourly') continue;
     const resolved = resolvePresetToRange(preset.id, now);
     if (
       resolved?.from &&
@@ -169,10 +172,10 @@ export function presetToOrderQuery(preset: DateRangePresetId, range?: DateRange)
   if (preset === 'all_time') {
     return { dateRange: 'all_time' };
   }
-  if (preset === 'custom') {
+  if (preset === 'custom' || preset === 'hourly') {
     const iso = toISODateRange(range);
     return {
-      dateRange: 'custom',
+      dateRange: preset,
       dateFrom: iso?.from,
       dateTo: iso?.to,
     };

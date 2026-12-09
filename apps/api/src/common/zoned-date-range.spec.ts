@@ -1,5 +1,6 @@
 import {
   applyClockToRange,
+  dailyClockWindows,
   parseCalendarDay,
   parseClock,
   resolveBusinessTimeZone,
@@ -100,6 +101,15 @@ describe('zoned date range', () => {
     expect(parseClock('17:05')).toEqual({ h: 17, m: 5 });
     expect(parseClock('12:00 PM')).toBeUndefined();
     expect(parseClock('24:00')).toBeUndefined();
+  });
+
+  it('repeats 10:00–17:00 on each Dhaka day, including the 5pm hour', () => {
+    const windows = dailyClockWindows('2026-12-08', '2026-12-09', '10:00', '17:00', 'Asia/Dhaka');
+    expect(windows).toHaveLength(2);
+    expect(windows[0]!.gte.toISOString()).toBe('2026-12-08T04:00:00.000Z');
+    expect(windows[0]!.lte.toISOString()).toBe('2026-12-08T11:59:59.999Z');
+    expect(windows[1]!.gte.toISOString()).toBe('2026-12-09T04:00:00.000Z');
+    expect(windows[1]!.lte.toISOString()).toBe('2026-12-09T11:59:59.999Z');
   });
 
   it('falls back to the business zone for unknown input', () => {

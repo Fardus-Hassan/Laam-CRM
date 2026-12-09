@@ -40,7 +40,7 @@ const SAMPLE: AgentCompareChart = {
 };
 
 export function AgentCompareChartWidget() {
-  const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
+  const { isoRange, timeFrom, timeTo, websiteStoreIds: storeIds } = useDashboardDate();
   const [chart, setChart] = React.useState<AgentCompareChart>(EMPTY_AGENT_COMPARE);
   const from = isoRange?.from;
   const to = isoRange?.to;
@@ -59,6 +59,10 @@ export function AgentCompareChartWidget() {
     setLoading(true);
     const params = new URLSearchParams({ from, to });
     if (storeKey) params.set('websiteStoreIds', storeKey);
+    if (timeFrom && timeTo) {
+      params.set('timeFrom', timeFrom);
+      params.set('timeTo', timeTo);
+    }
     apiRequest<unknown>(
       `${crmEndpoints.dashboard}/agent-compare?${params.toString()}`,
       { signal: controller.signal },
@@ -75,7 +79,7 @@ export function AgentCompareChartWidget() {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [from, to, storeKey]);
+  }, [from, to, storeKey, timeFrom, timeTo]);
 
   const showSample = Boolean(chart.sample);
   const sign = chart.changePercent > 0 ? '+' : '';

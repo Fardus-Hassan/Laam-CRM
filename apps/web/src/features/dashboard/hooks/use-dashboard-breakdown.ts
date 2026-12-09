@@ -69,7 +69,7 @@ export function useDashboardBreakdown({
   colorFor: (slug: string, index: number) => string;
 }) {
   const preview = useIsDashboardPreview();
-  const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
+  const { isoRange, timeFrom, timeTo, websiteStoreIds: storeIds } = useDashboardDate();
   const [chart, setChart] = React.useState<OrderStatusChart>(EMPTY_STATUS_CHART);
   const [status, setStatus] = React.useState<'idle' | 'loading' | 'error'>(
     env.useApi ? 'loading' : 'idle',
@@ -91,6 +91,10 @@ export function useDashboardBreakdown({
     setStatus('loading');
     const params = new URLSearchParams({ from, to });
     if (storeKey) params.set('websiteStoreIds', storeKey);
+    if (timeFrom && timeTo) {
+      params.set('timeFrom', timeFrom);
+      params.set('timeTo', timeTo);
+    }
     apiRequest<unknown>(
       `${crmEndpoints.dashboard}/${endpoint}?${params.toString()}`,
       { signal: controller.signal },
@@ -108,7 +112,7 @@ export function useDashboardBreakdown({
       });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from, to, storeKey, endpoint, preview]);
+  }, [from, to, storeKey, timeFrom, timeTo, endpoint, preview]);
 
   const rows = React.useMemo<BreakdownRow[]>(
     () =>

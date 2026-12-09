@@ -23,7 +23,7 @@ import { formatCurrency } from '@/lib/format';
 export function OrderUnassignedCard() {
   const router = useRouter();
   const preview = useIsDashboardPreview();
-  const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
+  const { isoRange, timeFrom, timeTo, websiteStoreIds: storeIds } = useDashboardDate();
   const [chart, setChart] = React.useState<OrderUnassignedChart>(
     EMPTY_UNASSIGNED_CHART,
   );
@@ -44,6 +44,10 @@ export function OrderUnassignedCard() {
     setLoading(true);
     const params = new URLSearchParams({ from, to });
     if (storeKey) params.set('websiteStoreIds', storeKey);
+    if (timeFrom && timeTo) {
+      params.set('timeFrom', timeFrom);
+      params.set('timeTo', timeTo);
+    }
     apiRequest<unknown>(
       `${crmEndpoints.dashboard}/order-unassigned?${params.toString()}`,
       { signal: controller.signal },
@@ -60,7 +64,7 @@ export function OrderUnassignedCard() {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [from, to, storeKey]);
+  }, [from, to, storeKey, timeFrom, timeTo]);
 
   const showSample = Boolean(chart.sample);
 
