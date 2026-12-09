@@ -245,6 +245,10 @@ export function sampleIncompleteReport(): IncompleteReport {
     cancelled: 8,
     deleted: 6,
     recoveryRate: 22.09,
+    selfRate: 12.79,
+    conversionRate: 34.88,
+    notConverted: 50,
+    notConvertedRate: 58.14,
     byReason: [
       { reason: 'abandoned', total: 34, recovered: 8, selfCompleted: 4, stillIncomplete: 18 },
       { reason: 'checkout_in_progress', total: 22, recovered: 5, selfCompleted: 6, stillIncomplete: 11 },

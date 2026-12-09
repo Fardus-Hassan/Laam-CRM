@@ -60,11 +60,36 @@ export function IncompleteOrdersCard() {
     return () => controller.abort();
   }, [from, to, storeKey]);
 
+  const converted = report.selfCompleted + report.recovered;
+  const notConverted = report.notConverted ?? report.stillIncomplete + report.cancelled;
+  const share = (value: number) =>
+    report.total ? Math.round((value / report.total) * 1000) / 10 : 0;
+  const stages = [
+    { id: 'total', label: 'Entered', value: report.total, percent: 100 },
+    { id: 'converted', label: 'Converted', value: converted, percent: share(converted) },
+    {
+      id: 'open',
+      label: 'Not converted',
+      value: notConverted,
+      percent: share(notConverted),
+    },
+    ...(report.deleted > 0
+      ? [
+          {
+            id: 'deleted',
+            label: 'Deleted',
+            value: report.deleted,
+            percent: share(report.deleted),
+          },
+        ]
+      : []),
+  ];
+
   return (
     <DashboardChartFrame
       loading={loading}
       title="Incomplete checkout"
-      description="Never became a real order"
+      description="Entered, then converted or not"
       compact
       className="h-full"
       showSample={sample}
@@ -74,30 +99,7 @@ export function IncompleteOrdersCard() {
           No incomplete leads
         </p>
       ) : (
-        <FunnelChart
-            stages={[
-              {
-                id: 'total',
-                label: 'Entered',
-                value: report.total,
-                percent: 100,
-              },
-              {
-                id: 'open',
-                label: 'Still open',
-                value: report.stillIncomplete,
-                percent: report.total
-                  ? Math.round((report.stillIncomplete / report.total) * 1000) / 10
-                  : 0,
-              },
-              {
-                id: 'recovered',
-                label: 'Recovered',
-                value: report.recovered,
-                percent: report.recoveryRate,
-              },
-            ]}
-          />
+        <FunnelChart stages={stages} />
       )}
     </DashboardChartFrame>
   );
