@@ -2,13 +2,10 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import type { OrderCourierStats } from '@laam/types';
 import { History } from 'lucide-react';
 
-import { DataTableCourierStats } from '@/components/data-table/cells';
 import { StatusBadge } from '@/components/dashboard/status-badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { courierPhoneHistoryApi } from '@/features/courier/api/courier-phone-history-api';
 import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
@@ -22,6 +19,7 @@ const DELIVERED = new Set(['delivered', 'completed', 'partial_delivered']);
 type CustomerOrderHistoryCardProps = {
   phone: string;
   currentOrderId: string;
+  currentOrderNumber?: string;
   currentStatus?: string;
   currentAmount?: number;
   className?: string;
@@ -30,6 +28,7 @@ type CustomerOrderHistoryCardProps = {
 export function CustomerOrderHistoryCard({
   phone,
   currentOrderId,
+  currentOrderNumber,
   currentStatus,
   currentAmount = 0,
   className,
@@ -38,17 +37,15 @@ export function CustomerOrderHistoryCard({
     Awaited<ReturnType<typeof ordersApi.getOrdersByPhone>>
   >([]);
   const [shop, setShop] = React.useState({ orders: 0, delivered: 0, spent: 0 });
-  const [network, setNetwork] = React.useState<OrderCourierStats | null>(null);
   const [loading, setLoading] = React.useState(true);
 
   React.useEffect(() => {
     let cancelled = false;
     setLoading(true);
     void Promise.all([
-      ordersApi.getOrdersByPhone(phone, currentOrderId).catch(() => []),
+      ordersApi.getOrdersByPhone(phone).catch(() => []),
       ordersApi.lookupCustomer(phone).catch(() => null),
-      courierPhoneHistoryApi.check(phone, false).catch(() => null),
-    ]).then(([items, profile, history]) => {
+    ]).then(([items, profile]) => {
       if (cancelled) return;
       setOrders(items);
       if (profile) {
@@ -70,7 +67,6 @@ export function CustomerOrderHistoryCard({
           spent: spentOthers + (includeCurrent && DELIVERED.has(currentStatus) ? currentAmount : 0),
         });
       }
-      setNetwork(history?.aggregate ?? null);
       setLoading(false);
     });
     return () => {
@@ -78,7 +74,13 @@ export function CustomerOrderHistoryCard({
     };
   }, [phone, currentOrderId, currentStatus, currentAmount]);
 
-  const historyOrders = orders.filter((order) => order.status !== 'incomplete');
+  const isCurrent = (order: { id: string; orderNumber: string }) =>
+    order.id === currentOrderId || order.orderNumber === currentOrderNumber;
+  const current = orders.find(isCurrent);
+  const historyOrders = [
+    ...(current ? [current] : []),
+    ...orders.filter((order) => !isCurrent(order) && order.status !== 'incomplete'),
+  ];
 
   return (
     <Card className={cn('gap-0 py-0 shadow-none', className)}>
@@ -111,31 +113,35 @@ export function CustomerOrderHistoryCard({
                 <p className="text-muted-foreground">Lifetime</p>
               </div>
             </div>
-            <DataTableCourierStats
-              compact
-              shop={{ to: shop.orders, co: shop.delivered }}
-              network={network}
-            />
             {historyOrders.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No other orders on this phone.</p>
+              <p className="text-sm text-muted-foreground">No orders on this phone.</p>
             ) : (
               <ul className="max-h-48 space-y-1.5 overflow-y-auto">
-                {historyOrders.slice(0, 8).map((item) => (
-                  <li key={item.id}>
-                    <Link
-                      href={`/dashboard/orders/${item.orderNumber}`}
-                      className="flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-sm transition-colors hover:bg-muted/40"
-                    >
-                      <span className="flex min-w-0 items-center gap-2">
-                        <StatusBadge status={item.status} kind="order" />
-                        <span className="truncate font-medium">{item.orderNumber}</span>
-                      </span>
-                      <span className="shrink-0 tabular-nums text-muted-foreground">
-                        {formatCurrency(item.amount)}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
+                {historyOrders.slice(0, 8).map((item) => {
+                  const open = isCurrent(item);
+                  return (
+                    <li key={item.id}>
+                      <Link
+                        href={`/dashboard/orders/${item.orderNumber}`}
+                        className={cn(
+                          'flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-sm transition-colors hover:bg-muted/40',
+                          open && 'border-primary/40 bg-primary/5',
+                        )}
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <StatusBadge status={item.status} kind="order" />
+                          <span className="truncate font-medium">{item.orderNumber}</span>
+                          {open ? (
+                            <span className="shrink-0 text-[10px] text-muted-foreground">This order</span>
+                          ) : null}
+                        </span>
+                        <span className="shrink-0 tabular-nums text-muted-foreground">
+                          {formatCurrency(item.amount)}
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </>

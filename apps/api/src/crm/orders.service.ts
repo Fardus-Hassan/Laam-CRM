@@ -58,6 +58,7 @@ import { assignedToUserWhere } from '../common/order-access-acl';
 import { clampPageSize } from '../common/pagination';
 import {
   applyClockToRange,
+  dailyClockWindows,
   resolveZonedDateFilter,
 } from '../common/zoned-date-range';
 import { Prisma } from '@prisma/client';
@@ -2829,23 +2830,45 @@ export class OrdersService {
       });
     }
 
-    const createdAtFilter = resolveCreatedAtFilter(
+    const createdWindows = dailyWindowsFor(
       query.dateRange,
       query.dateFrom,
       query.dateTo,
-      query.tz,
       query.createdTimeFrom,
       query.createdTimeTo,
     );
-    if (createdAtFilter) where.createdAt = createdAtFilter;
+    if (createdWindows) {
+      andFilters.push({ OR: createdWindows.map((window) => ({ createdAt: window })) });
+    } else {
+      const createdAtFilter = resolveCreatedAtFilter(
+        query.dateRange,
+        query.dateFrom,
+        query.dateTo,
+        query.tz,
+        query.createdTimeFrom,
+        query.createdTimeTo,
+      );
+      if (createdAtFilter) where.createdAt = createdAtFilter;
+    }
 
-    const courierBookedFilter = resolveCreatedAtFilter(
+    const courierWindows = dailyWindowsFor(
       query.courierDateRange,
       query.courierDateFrom,
       query.courierDateTo,
-      query.tz,
+      query.courierTimeFrom,
+      query.courierTimeTo,
     );
-    if (courierBookedFilter) where.courierBookedAt = courierBookedFilter;
+    if (courierWindows) {
+      andFilters.push({ OR: courierWindows.map((window) => ({ courierBookedAt: window })) });
+    } else {
+      const courierBookedFilter = resolveCreatedAtFilter(
+        query.courierDateRange,
+        query.courierDateFrom,
+        query.courierDateTo,
+        query.tz,
+      );
+      if (courierBookedFilter) where.courierBookedAt = courierBookedFilter;
+    }
 
     if (query.followUpDue === true) {
       const dueOrderIds = await this.resolveFollowUpDueOrderIds(organizationId);
@@ -8168,6 +8191,23 @@ export class OrdersService {
 }
 
 /** Day bounds in the shopper-facing business zone, never the server's local TZ. */
+function dailyWindowsFor(
+  dateRange?: string,
+  dateFrom?: string,
+  dateTo?: string,
+  timeFrom?: string,
+  timeTo?: string,
+): Array<{ gte: Date; lte: Date }> | undefined {
+  if (dateRange !== 'hourly' || !dateFrom || !dateTo || !timeFrom || !timeTo) return undefined;
+  try {
+    return dailyClockWindows(dateFrom, dateTo, timeFrom, timeTo);
+  } catch (error) {
+    throw new BadRequestException(
+      error instanceof Error ? error.message : 'Choose a valid hourly range',
+    );
+  }
+}
+
 function resolveCreatedAtFilter(
   dateRange?: string,
   dateFrom?: string,

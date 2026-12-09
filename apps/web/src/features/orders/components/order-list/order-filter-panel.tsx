@@ -79,6 +79,8 @@ export type OrderFilterValues = Pick<
   | 'courierDateRange'
   | 'courierDateFrom'
   | 'courierDateTo'
+  | 'courierTimeFrom'
+  | 'courierTimeTo'
   | 'staleHours'
   | 'repeatCustomer'
   | 'outcome'
@@ -371,13 +373,13 @@ export function OrderFilterPanel({
           onChange={(range, apply) => {
             const preset = apply?.preset ?? detectDateRangePreset(range);
             const q = presetToOrderQuery(preset, range);
+            const timed = preset === 'hourly' || preset === 'custom';
             patch({
               dateRange: q.dateRange as OrderFilterValues['dateRange'],
               dateFrom: q.dateFrom,
               dateTo: q.dateTo,
-              createdTimeFrom:
-                preset === 'custom' ? apply?.timeFrom : undefined,
-              createdTimeTo: preset === 'custom' ? apply?.timeTo : undefined,
+              createdTimeFrom: timed ? apply?.timeFrom : undefined,
+              createdTimeTo: timed ? apply?.timeTo : undefined,
             });
           }}
         />
@@ -398,14 +400,18 @@ export function OrderFilterPanel({
               : undefined)
           }
           preset={(values.courierDateRange as DateRangePresetId) ?? 'all_time'}
-          onChange={(range) => {
-            const preset = detectDateRangePreset(range);
+          timeFrom={values.courierTimeFrom}
+          timeTo={values.courierTimeTo}
+          onChange={(range, apply) => {
+            const preset = apply?.preset ?? detectDateRangePreset(range);
             const q = presetToOrderQuery(preset, range);
             patch({
               courierDateRange:
                 q.dateRange as OrderFilterValues['courierDateRange'],
               courierDateFrom: q.dateFrom,
               courierDateTo: q.dateTo,
+              courierTimeFrom: preset === 'hourly' ? apply?.timeFrom : undefined,
+              courierTimeTo: preset === 'hourly' ? apply?.timeTo : undefined,
             });
           }}
         />

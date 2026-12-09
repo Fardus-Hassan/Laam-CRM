@@ -657,6 +657,8 @@ function parseOrderListFilters(
     courierDateRange: q.courierDateRange as never,
     courierDateFrom: q.courierDateFrom,
     courierDateTo: q.courierDateTo,
+    courierTimeFrom: q.courierTimeFrom,
+    courierTimeTo: q.courierTimeTo,
     followUpDue: parseBoolQuery(q.followUpDue),
     staleHours: optionalNumberQuery(q.staleHours),
     repeatCustomer: parseBoolQuery(q.repeatCustomer),
@@ -1362,12 +1364,14 @@ export class OrdersController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     this.orders.requireOrg(user.organizationId);
     await this.assertIncompleteAccess(user);
     return this.incomplete.report(
       user.organizationId!,
-      { from, to },
+      { from, to, timeFrom, timeTo },
       (websiteStoreIds ?? '')
         .split(',')
         .map((id) => id.trim())

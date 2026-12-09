@@ -55,6 +55,8 @@ export class DashboardController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -67,6 +69,7 @@ export class DashboardController {
         .split(',')
         .map((id) => id.trim())
         .filter(Boolean),
+      { timeFrom, timeTo },
     );
   }
 
@@ -80,6 +83,8 @@ export class DashboardController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -96,6 +101,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }
@@ -110,6 +117,8 @@ export class DashboardController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -126,6 +135,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }
@@ -140,6 +151,8 @@ export class DashboardController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -156,6 +169,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }
@@ -168,6 +183,8 @@ export class DashboardController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -184,6 +201,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }
@@ -196,6 +215,8 @@ export class DashboardController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -212,6 +233,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }
@@ -224,6 +247,8 @@ export class DashboardController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -240,6 +265,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }
@@ -252,6 +279,8 @@ export class DashboardController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -268,6 +297,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }
@@ -280,6 +311,8 @@ export class DashboardController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -296,6 +329,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }
@@ -308,6 +343,8 @@ export class DashboardController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -324,6 +361,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }
@@ -336,6 +375,8 @@ export class DashboardController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -352,6 +393,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }
@@ -364,6 +407,8 @@ export class DashboardController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -380,6 +425,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }
@@ -392,6 +439,8 @@ export class DashboardController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -408,6 +457,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }
@@ -420,6 +471,8 @@ export class DashboardController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -436,6 +489,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }
@@ -450,6 +505,8 @@ export class DashboardController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -466,6 +523,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }
@@ -478,6 +537,8 @@ export class DashboardController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -494,6 +555,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }
@@ -506,6 +569,8 @@ export class DashboardController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -522,6 +587,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }
@@ -558,6 +625,8 @@ export class DashboardController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -572,7 +641,11 @@ export class DashboardController {
         .split(',')
         .map((id) => id.trim())
         .filter(Boolean),
-      { allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined },
+      {
+        allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
+      },
     );
   }
 
@@ -641,6 +714,8 @@ export class DashboardController {
   async getPendingAging(
     @CurrentUser() user: AuthUserPayload,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -655,6 +730,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }
@@ -665,6 +742,8 @@ export class DashboardController {
   async getHoldLeftover(
     @CurrentUser() user: AuthUserPayload,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -679,6 +758,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }
@@ -689,6 +770,8 @@ export class DashboardController {
   async getBookFailRetry(
     @CurrentUser() user: AuthUserPayload,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -703,6 +786,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }
@@ -713,6 +798,8 @@ export class DashboardController {
   async getTodayOutcome(
     @CurrentUser() user: AuthUserPayload,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -727,6 +814,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }
@@ -739,6 +828,8 @@ export class DashboardController {
   async getNextCalls(
     @CurrentUser() user: AuthUserPayload,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -753,6 +844,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }
@@ -765,6 +858,8 @@ export class DashboardController {
   async getFollowupsDue(
     @CurrentUser() user: AuthUserPayload,
     @Query('websiteStoreIds') websiteStoreIds?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -779,6 +874,8 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
+        timeFrom,
+        timeTo,
       },
     );
   }

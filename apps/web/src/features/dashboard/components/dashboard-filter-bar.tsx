@@ -10,7 +10,7 @@ import {
 } from '@/features/settings/hooks/use-website-stores';
 
 export function DashboardFilterBar() {
-  const { range, setRange, websiteStoreIds, setWebsiteStoreIds } =
+  const { range, setRange, timeFrom, timeTo, websiteStoreIds, setWebsiteStoreIds } =
     useDashboardDate();
   const stores = useWebsiteStores();
   const liveStores = websiteStoreOptions(stores);
@@ -36,6 +36,9 @@ export function DashboardFilterBar() {
       <DateRangePicker
         value={range}
         onChange={setRange}
+        preset={timeFrom && timeTo ? 'hourly' : undefined}
+        timeFrom={timeFrom}
+        timeTo={timeTo}
         align="end"
         className="w-full sm:w-auto"
       />

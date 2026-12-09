@@ -34,6 +34,24 @@ import { WOO_SYNC_LOOKBACK_MS, wooAutoSyncConfig } from './woo-auto-sync.util';
 
 const DHAKA_OFFSET = '+06:00';
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+function clockMinute(value: string | undefined, fullHour: boolean): number | undefined {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value ?? '');
+  if (!match) return undefined;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  return hour * 60 + (fullHour && minute === 0 ? 59 : minute);
+}
+
+function incompleteClockSql(timeFrom?: string, timeTo?: string): Prisma.Sql {
+  const start = clockMinute(timeFrom, false);
+  const end = clockMinute(timeTo, true);
+  if (start == null || end == null || start > end) return Prisma.empty;
+  return Prisma.sql`AND (
+    EXTRACT(HOUR FROM "incompleteAt" AT TIME ZONE 'Asia/Dhaka') * 60
+    + EXTRACT(MINUTE FROM "incompleteAt" AT TIME ZONE 'Asia/Dhaka')
+  ) BETWEEN ${start} AND ${end}`;
+}
 const MAX_REPORT_DAYS = 366;
 const SYNC_PAGE_SIZE = 50;
 const SYNC_MAX_PAGES = 6;
@@ -171,6 +189,7 @@ export class IncompleteOrdersService {
     if ((end.getTime() - start.getTime()) / DAY_MS > MAX_REPORT_DAYS) {
       throw new BadRequestException(`Date range can be at most ${MAX_REPORT_DAYS} days`);
     }
+    const clockSql = incompleteClockSql(query.timeFrom, query.timeTo);
 
     await this.ensureLegacyMigrated(organizationId);
 
@@ -226,6 +245,7 @@ export class IncompleteOrdersService {
           AND "incompleteAt" >= ${rangeStart}
           AND "incompleteAt" < ${rangeEnd}
           ${storeSql}
+          ${clockSql}
         GROUP BY 1
         ORDER BY 2 DESC`;
 
@@ -256,6 +276,7 @@ export class IncompleteOrdersService {
           AND "incompleteAt" >= ${start}
           AND "incompleteAt" < ${end}
           ${storeSql}
+          ${clockSql}
         GROUP BY 1
         ORDER BY 1`,
       this.prisma.$queryRaw<{ storeId: string; total: number }[]>`
@@ -266,6 +287,7 @@ export class IncompleteOrdersService {
           AND "incompleteAt" >= ${start}
           AND "incompleteAt" < ${end}
           ${storeSql}
+          ${clockSql}
         GROUP BY 1
         ORDER BY 2 DESC
         LIMIT 12`,

@@ -65,6 +65,8 @@ export function IncompleteOrdersPanel({
   const [range, setRange] = React.useState<DateRange | undefined>(() =>
     resolvePresetToRange('last_30'),
   );
+  const [timeFrom, setTimeFrom] = React.useState<string | undefined>();
+  const [timeTo, setTimeTo] = React.useState<string | undefined>();
   const iso = toISODateRange(range);
   const from = iso?.from ?? '';
   const to = iso?.to ?? '';
@@ -88,7 +90,7 @@ export function IncompleteOrdersPanel({
     if (!rangeValid) return;
     let cancelled = false;
     incompleteOrdersApi
-      .getReport(from, to)
+      .getReport(from, to, { timeFrom, timeTo })
       .then((next) => {
         if (cancelled) return;
         setReport(next);
@@ -101,7 +103,7 @@ export function IncompleteOrdersPanel({
     return () => {
       cancelled = true;
     };
-  }, [from, to, rangeValid, refreshKey]);
+  }, [from, to, timeFrom, timeTo, rangeValid, refreshKey]);
 
   const loadSyncStatus = React.useCallback(() => {
     if (!useHttpApi) return;
@@ -241,7 +243,20 @@ export function IncompleteOrdersPanel({
           <DateRangePicker
             align="start"
             value={range}
-            onChange={(next) => next?.from && setRange(next)}
+            preset={timeFrom && timeTo ? 'hourly' : undefined}
+            timeFrom={timeFrom}
+            timeTo={timeTo}
+            onChange={(next, apply) => {
+              if (!next?.from) return;
+              setRange(next);
+              if (apply?.preset === 'hourly' && apply.timeFrom && apply.timeTo) {
+                setTimeFrom(apply.timeFrom);
+                setTimeTo(apply.timeTo);
+              } else {
+                setTimeFrom(undefined);
+                setTimeTo(undefined);
+              }
+            }}
             allowAllTime={false}
             placeholder="Last 30 days"
           />

@@ -4,6 +4,18 @@ import * as React from 'react';
 import { orderTrendChartSchema, type OrderTrendChart } from '@laam/types';
 import { PackageSearch } from 'lucide-react';
 
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+
+import { CHART_SERIES_PALETTE } from '@/components/charts/chart-theme';
 import { DualAxisComboChart } from '@/components/charts/dual-axis-combo-chart';
 import { DashboardCard } from '@/components/dashboard/dashboard-card';
 import { Badge } from '@/components/ui/badge';
@@ -19,7 +31,7 @@ import { formatCurrency, formatNumber } from '@/lib/format';
 
 export function OrderTrendChart() {
   const preview = useIsDashboardPreview();
-  const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
+  const { isoRange, timeFrom, timeTo, websiteStoreIds: storeIds } = useDashboardDate();
   const [chart, setChart] = React.useState<OrderTrendChart>(EMPTY_TREND_CHART);
   const [status, setStatus] = React.useState<'idle' | 'loading' | 'error'>(
     env.useApi ? 'loading' : 'idle',
@@ -42,6 +54,10 @@ export function OrderTrendChart() {
     setError(null);
     const params = new URLSearchParams({ from, to });
     if (storeKey) params.set('websiteStoreIds', storeKey);
+    if (timeFrom && timeTo) {
+      params.set('timeFrom', timeFrom);
+      params.set('timeTo', timeTo);
+    }
     apiRequest<unknown>(
       `${crmEndpoints.dashboard}/order-trend?${params.toString()}`,
       { signal: controller.signal },
@@ -64,10 +80,11 @@ export function OrderTrendChart() {
       });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from, to, storeKey, preview]);
+  }, [from, to, storeKey, timeFrom, timeTo, preview]);
 
   const showSample = Boolean(chart.sample);
-  const grainLabel = chart.grain === 'week' ? 'by week' : 'by day';
+  const grainLabel =
+    chart.grain === 'hour' ? 'by hour, each day' : chart.grain === 'week' ? 'by week' : 'by day';
 
   return (
     <DashboardCard
@@ -111,6 +128,9 @@ export function OrderTrendChart() {
               courier submitted {formatNumber(chart.submitted)}
             </p>
           </div>
+          {chart.grain === 'hour' ? (
+            <HourlyDayBars points={chart.points} />
+          ) : (
           <DualAxisComboChart
             data={chart.points.map((point) => ({
               label: point.label,
@@ -127,8 +147,45 @@ export function OrderTrendChart() {
             }
             heightClassName="h-[200px] w-full sm:h-[220px]"
           />
+          )}
         </div>
       )}
     </DashboardCard>
+  );
+}
+
+function HourlyDayBars({
+  points,
+}: {
+  points: OrderTrendChart['points'];
+}) {
+  const days = points[0]?.days ?? [];
+  const data = points.map((point) => {
+    const row: Record<string, string | number> = { label: point.label };
+    for (const day of point.days ?? []) row[day.date] = day.orders;
+    return row;
+  });
+
+  return (
+    <div className="h-[240px] w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} barGap={1} barCategoryGap="18%">
+          <CartesianGrid vertical={false} stroke="var(--border)" />
+          <XAxis dataKey="label" tick={{ fontSize: 11 }} interval={0} />
+          <YAxis allowDecimals={false} width={32} tick={{ fontSize: 11 }} />
+          <Tooltip formatter={(value) => formatNumber(Number(value ?? 0))} />
+          <Legend wrapperStyle={{ fontSize: 11 }} />
+          {days.map((day, index) => (
+            <Bar
+              key={day.date}
+              dataKey={day.date}
+              name={day.label}
+              fill={CHART_SERIES_PALETTE[index % CHART_SERIES_PALETTE.length]}
+              maxBarSize={18}
+            />
+          ))}
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
   );
 }

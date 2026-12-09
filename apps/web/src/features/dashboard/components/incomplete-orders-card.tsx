@@ -16,7 +16,7 @@ import { apiRequest } from '@/lib/api/client';
 import { crmEndpoints } from '@/lib/api/endpoints';
 
 export function IncompleteOrdersCard() {
-  const { isoRange, websiteStoreIds: storeIds } = useDashboardDate();
+  const { isoRange, timeFrom, timeTo, websiteStoreIds: storeIds } = useDashboardDate();
   const [report, setReport] = React.useState<IncompleteReport>(
     EMPTY_INCOMPLETE_REPORT,
   );
@@ -39,6 +39,10 @@ export function IncompleteOrdersCard() {
     setLoading(true);
     const params = new URLSearchParams({ from, to });
     if (storeKey) params.set('websiteStoreIds', storeKey);
+    if (timeFrom && timeTo) {
+      params.set('timeFrom', timeFrom);
+      params.set('timeTo', timeTo);
+    }
     apiRequest<unknown>(
       `${crmEndpoints.orders}/incomplete/report?${params.toString()}`,
       { signal: controller.signal },
@@ -58,7 +62,7 @@ export function IncompleteOrdersCard() {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [from, to, storeKey]);
+  }, [from, to, storeKey, timeFrom, timeTo]);
 
   const converted = report.selfCompleted + report.recovered;
   const notConverted = report.notConverted ?? report.stillIncomplete + report.cancelled;

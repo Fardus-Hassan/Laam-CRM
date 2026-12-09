@@ -367,6 +367,7 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
               <CustomerOrderHistoryCard
                 phone={order.customerPhone}
                 currentOrderId={order.id}
+                currentOrderNumber={order.orderNumber}
                 currentStatus={order.status}
                 currentAmount={order.amount}
                 className="w-full"

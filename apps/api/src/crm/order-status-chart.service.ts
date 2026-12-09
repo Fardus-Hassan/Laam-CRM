@@ -28,10 +28,18 @@ import {
   assignedToUserWhere,
   canAccessOrderSlug,
 } from '../common/order-access-acl';
+import { dailyClockWindows } from '../common/zoned-date-range';
 import { PrismaService } from '../prisma/prisma.service';
 import { OrgOrderStatusesService } from './org-order-statuses.service';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+type ChartWindow = {
+  visibleToUserId?: string;
+  allowedStatuses?: string[];
+  timeFrom?: string;
+  timeTo?: string;
+};
 
 const SOURCE_ORDER = [
   'facebook',
@@ -92,8 +100,11 @@ export class OrderStatusChartService {
     from: string,
     to: string,
     websiteStoreIds: string[],
-    opts: { allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<Array<{ key: string; count: number; amount: number; submitted: number }>> {
+    if (opts.timeFrom && opts.timeTo) {
+      return this.liveStatGroups(column, organizationId, from, to, websiteStoreIds, opts);
+    }
     const storeIds = websiteStoreIds
       .map((id) => id.trim())
       .filter(Boolean)
@@ -137,7 +148,7 @@ export class OrderStatusChartService {
   private liveOrderWhere(
     organizationId: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Prisma.OrderWhereInput {
     const storeIds = websiteStoreIds
       .map((id) => id.trim())
@@ -169,7 +180,7 @@ export class OrderStatusChartService {
     from: string,
     to: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Prisma.OrderWhereInput {
     if (!ISO_DATE.test(from) || !ISO_DATE.test(to) || from > to) {
       throw new BadRequestException('Choose a valid date range');
@@ -180,10 +191,66 @@ export class OrderStatusChartService {
       throw new BadRequestException('Choose a valid date range');
     }
 
+    const live = this.liveOrderWhere(organizationId, websiteStoreIds, opts);
+    if (opts.timeFrom && opts.timeTo) {
+      let windows: Array<{ gte: Date; lte: Date }>;
+      try {
+        windows = dailyClockWindows(from, to, opts.timeFrom, opts.timeTo);
+      } catch (error) {
+        throw new BadRequestException(
+          error instanceof Error ? error.message : 'Choose a valid hourly range',
+        );
+      }
+      return {
+        AND: [live, { OR: windows.map((window) => ({ createdAt: window })) }],
+      };
+    }
+
     return {
-      ...this.liveOrderWhere(organizationId, websiteStoreIds, opts),
+      ...live,
       createdAt: { gte: start, lte: end },
     };
+  }
+
+  private async liveStatGroups(
+    column: 'status' | 'source' | 'courierProvider' | 'assignedAgentName' | 'day',
+    organizationId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+    opts: ChartWindow,
+  ): Promise<Array<{ key: string; count: number; amount: number; submitted: number }>> {
+    const orders = await this.prisma.order.findMany({
+      where: this.scopedWhere(organizationId, from, to, websiteStoreIds, opts),
+      select: {
+        status: true,
+        source: true,
+        courierProvider: true,
+        assignedAgentName: true,
+        createdAt: true,
+        amount: true,
+        courierConsignmentId: true,
+      },
+    });
+    const buckets = new Map<string, { count: number; amount: number; submitted: number }>();
+    for (const order of orders) {
+      const key =
+        column === 'day'
+          ? dhakaIsoDate(order.createdAt)
+          : column === 'status'
+            ? order.status
+            : column === 'source'
+              ? order.source
+              : column === 'courierProvider'
+                ? (order.courierProvider ?? '')
+                : (order.assignedAgentName ?? '');
+      const hit = buckets.get(key) ?? { count: 0, amount: 0, submitted: 0 };
+      hit.count += 1;
+      hit.amount += Number(order.amount ?? 0);
+      if (order.courierConsignmentId?.trim()) hit.submitted += 1;
+      buckets.set(key, hit);
+    }
+    return [...buckets.entries()].map(([key, hit]) => ({ key, ...hit }));
   }
 
   async get(
@@ -191,7 +258,7 @@ export class OrderStatusChartService {
     from: string,
     to: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<OrderStatusChart> {
     const where = this.scopedWhere(
       organizationId,
@@ -282,7 +349,7 @@ export class OrderStatusChartService {
     from: string,
     to: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<OrderStatusChart> {
     const where = this.scopedWhere(
       organizationId,
@@ -352,8 +419,11 @@ export class OrderStatusChartService {
     from: string,
     to: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<OrderTrendChart> {
+    if (opts.timeFrom && opts.timeTo) {
+      return this.getHourlyTrend(organizationId, from, to, websiteStoreIds, opts);
+    }
     const where = this.scopedWhere(
       organizationId,
       from,
@@ -430,12 +500,68 @@ export class OrderStatusChartService {
     };
   }
 
+  private async getHourlyTrend(
+    organizationId: string,
+    from: string,
+    to: string,
+    websiteStoreIds: string[],
+    opts: ChartWindow,
+  ): Promise<OrderTrendChart> {
+    const timeFrom = opts.timeFrom ?? '00:00';
+    const timeTo = opts.timeTo ?? '23:00';
+    const orders = await this.prisma.order.findMany({
+      where: this.scopedWhere(organizationId, from, to, websiteStoreIds, opts),
+      select: { createdAt: true, amount: true, courierConsignmentId: true },
+    });
+    const days = listIsoDays(from, to);
+    const hours = hoursInClock(timeFrom, timeTo);
+    const buckets = new Map<string, { orders: number; amount: number; submitted: number }>();
+    for (const order of orders) {
+      const date = dhakaIsoDate(order.createdAt);
+      const hour = dhakaHour(order.createdAt);
+      const key = `${date}|${hour}`;
+      const hit = buckets.get(key) ?? { orders: 0, amount: 0, submitted: 0 };
+      hit.orders += 1;
+      hit.amount += Number(order.amount ?? 0);
+      if (order.courierConsignmentId?.trim()) hit.submitted += 1;
+      buckets.set(key, hit);
+    }
+    const points = hours.map((hour) => {
+      const dayRows = days.map((date) => {
+        const hit = buckets.get(`${date}|${hour}`) ?? { orders: 0, amount: 0, submitted: 0 };
+        return {
+          date,
+          label: formatDayLabel(date),
+          orders: hit.orders,
+          amount: Math.round(hit.amount),
+          submitted: hit.submitted,
+        };
+      });
+      return {
+        from,
+        to,
+        label: formatHourLabel(hour),
+        orders: dayRows.reduce((sum, row) => sum + row.orders, 0),
+        amount: dayRows.reduce((sum, row) => sum + row.amount, 0),
+        submitted: dayRows.reduce((sum, row) => sum + row.submitted, 0),
+        days: dayRows,
+      };
+    });
+    return {
+      grain: 'hour',
+      total: points.reduce((sum, row) => sum + row.orders, 0),
+      amount: points.reduce((sum, row) => sum + row.amount, 0),
+      submitted: points.reduce((sum, row) => sum + row.submitted, 0),
+      points,
+    };
+  }
+
   async getByCourier(
     organizationId: string,
     from: string,
     to: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<OrderStatusChart> {
     const where = this.scopedWhere(
       organizationId,
@@ -509,7 +635,7 @@ export class OrderStatusChartService {
     from: string,
     to: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<OrderStatusChart> {
     const where = this.scopedWhere(
       organizationId,
@@ -571,7 +697,7 @@ export class OrderStatusChartService {
     from: string,
     to: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<OrderStatusChart> {
     const where = this.scopedWhere(
       organizationId,
@@ -621,7 +747,7 @@ export class OrderStatusChartService {
     from: string,
     to: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<OrderStatusChart> {
     const where = this.scopedWhere(
       organizationId,
@@ -676,7 +802,7 @@ export class OrderStatusChartService {
     from: string,
     to: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<OrderAgingChart> {
     const where = this.scopedWhere(
       organizationId,
@@ -795,7 +921,7 @@ export class OrderStatusChartService {
     from: string,
     to: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<OrderHoldChart> {
     const where = this.scopedWhere(
       organizationId,
@@ -877,7 +1003,7 @@ export class OrderStatusChartService {
     from: string,
     to: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<OrderTopProducts> {
     const where = this.scopedWhere(
       organizationId,
@@ -919,7 +1045,7 @@ export class OrderStatusChartService {
     from: string,
     to: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<OrderAgingChart> {
     const where = this.scopedWhere(
       organizationId,
@@ -1005,7 +1131,7 @@ export class OrderStatusChartService {
     from: string,
     to: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<OrderCodChart> {
     const where = this.scopedWhere(
       organizationId,
@@ -1063,7 +1189,7 @@ export class OrderStatusChartService {
     from: string,
     to: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<OrderRepeatChart> {
     const where = this.scopedWhere(
       organizationId,
@@ -1126,7 +1252,7 @@ export class OrderStatusChartService {
     from: string,
     to: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<OrderCourierOutcome> {
     const where = this.scopedWhere(
       organizationId,
@@ -1197,7 +1323,7 @@ export class OrderStatusChartService {
     from: string,
     to: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<OrderUnassignedChart> {
     const where = this.scopedWhere(
       organizationId,
@@ -1240,7 +1366,7 @@ export class OrderStatusChartService {
     from: string,
     to: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<OrderBookFailChart> {
     const where = this.scopedWhere(
       organizationId,
@@ -1438,7 +1564,7 @@ export class OrderStatusChartService {
   async getPendingAging(
     organizationId: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<PendingAgingChart> {
     const empty: PendingAgingChart = {
       waiting: 0,
@@ -1503,7 +1629,7 @@ export class OrderStatusChartService {
   async getHoldLeftover(
     organizationId: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<HoldLeftoverChart> {
     const empty: HoldLeftoverChart = { count: 0, rows: [] };
     const allowed = HOLD_SLUGS.filter((slug) =>
@@ -1557,7 +1683,7 @@ export class OrderStatusChartService {
   async getBookFailRetry(
     organizationId: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<BookFailRetryChart> {
     const extraAnd: Prisma.OrderWhereInput[] = [courierSubmitFailedWhere()];
     const where: Prisma.OrderWhereInput = {
@@ -1596,7 +1722,7 @@ export class OrderStatusChartService {
   async getTodayOutcome(
     organizationId: string,
     websiteStoreIds: string[],
-    opts: { visibleToUserId?: string; allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<TodayOutcomeChart> {
     const today = dhakaIsoDate(new Date());
     const where = this.scopedWhere(
@@ -1663,12 +1789,17 @@ export class OrderStatusChartService {
     from: string,
     to: string,
     websiteStoreIds: string[],
-    opts: { allowedStatuses?: string[] } = {},
+    opts: ChartWindow = {},
   ): Promise<AgentCompareChart> {
     const span = listIsoDays(from, to).length;
     const previousTo = addIsoDays(from, -1);
     const previousFrom = addIsoDays(previousTo, -(span - 1));
-    const scope = { visibleToUserId: userId, allowedStatuses: opts.allowedStatuses };
+    const scope = {
+      visibleToUserId: userId,
+      allowedStatuses: opts.allowedStatuses,
+      timeFrom: opts.timeFrom,
+      timeTo: opts.timeTo,
+    };
     const [current, previous] = await Promise.all([
       this.getTrend(organizationId, from, to, websiteStoreIds, scope),
       this.getTrend(
@@ -1991,6 +2122,31 @@ function dhakaIsoDate(date: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(
     date,
   );
+}
+
+function dhakaHour(date: Date): number {
+  const hour = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Dhaka',
+    hour: '2-digit',
+    hourCycle: 'h23',
+  })
+    .formatToParts(date)
+    .find((part) => part.type === 'hour')?.value;
+  const value = Number(hour);
+  return value === 24 ? 0 : value;
+}
+
+function hoursInClock(timeFrom: string, timeTo: string): number[] {
+  const start = Number(timeFrom.slice(0, 2));
+  const end = Number(timeTo.slice(0, 2));
+  const hours: number[] = [];
+  for (let hour = start; hour <= end; hour += 1) hours.push(hour);
+  return hours.length ? hours : [start];
+}
+
+function formatHourLabel(hour: number): string {
+  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
+  return `${hour12} ${hour < 12 ? 'AM' : 'PM'}`;
 }
 
 function listIsoDays(from: string, to: string): string[] {
