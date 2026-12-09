@@ -9,7 +9,16 @@ import {
   incompleteReportSchema,
   type IncompleteReport,
 } from '@laam/types';
-import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  BadgeCheck,
+  Clock,
+  Inbox,
+  Truck,
+  Undo2,
+  type LucideIcon,
+} from 'lucide-react';
 
 import { PageShell } from '@/components/layout/page-shell';
 import { DonutChart } from '@/components/charts/donut-chart';
@@ -62,23 +71,43 @@ function Stat({
   value,
   previous,
   hint,
+  icon: Icon,
+  href,
 }: {
   title: string;
   description: string;
   value: number;
   previous?: number;
   hint?: string;
+  icon: LucideIcon;
+  href: string;
 }) {
   return (
-    <div className="min-w-0">
-      <div className="flex items-center gap-1">
-        <p className="text-xs font-medium text-muted-foreground">{title}</p>
-        <InfoHint content={description} label={`${title} help`} />
+    <div className="flex min-w-0 flex-col rounded-xl border bg-card px-3.5 py-3.5 shadow-sm sm:px-4">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1">
+          <p className="truncate text-xs font-medium text-muted-foreground sm:text-sm">{title}</p>
+          <InfoHint content={description} label={`${title} help`} />
+        </div>
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+          <Icon className="size-4" />
+        </span>
       </div>
-      <p className="mt-1 text-xl font-semibold tracking-tight tabular-nums sm:text-2xl">{formatNumber(value)}</p>
-      {hint ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
-      <div className="mt-1">
-        <Shift current={value} previous={previous} />
+      <p className="mt-3 text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl">
+        {formatNumber(value)}
+      </p>
+      <div className="mt-3 flex items-end justify-between gap-2">
+        <div className="min-w-0">
+          <Shift current={value} previous={previous} />
+          {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+        </div>
+        <Link
+          href={href}
+          className="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+        >
+          Details
+          <ArrowUpRight className="size-3.5" />
+        </Link>
       </div>
     </div>
   );
@@ -144,56 +173,69 @@ function SummarySection() {
   const { report, loading, error, from, to } = useIncompleteReport();
   const compare = report?.compare;
 
+  const converted = (report?.selfCompleted ?? 0) + (report?.recovered ?? 0);
+  const previousConverted =
+    compare == null ? undefined : compare.recovered + compare.selfCompleted;
+
   return (
-    <DashboardCard
-      title="Leads"
-      description="Leads that entered Incomplete in the selected dates, compared with the same number of days just before."
-      subtitle={from && to ? `${from} → ${to}` : 'Today'}
-      action={<WidgetFilterAction />}
-      loading={loading}
-      compact
-    >
-      {error ? (
-        <p className="py-6 text-center text-sm text-destructive">{error}</p>
-      ) : (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-4 xl:grid-cols-5 sm:gap-x-6">
-          <Stat
-            title="Came in"
-            description="Entered Incomplete in the selected dates"
-            value={report?.total ?? 0}
-            previous={compare?.total}
-          />
-          <Stat
-            title="Converted"
-            description="Moved to a status that counts as an order. Statuses you exclude in Settings are left out."
-            value={(report?.selfCompleted ?? 0) + (report?.recovered ?? 0)}
-            hint={`${(report?.conversionRate ?? 0).toFixed(1)}% of leads`}
-          />
-          <Stat
-            title="Not converted"
-            description="Still Incomplete, or sitting in a status that is not a conversion."
-            value={report?.notConverted ?? report?.stillIncomplete ?? 0}
-            hint={`${(report?.notConvertedRate ?? 0).toFixed(1)}% of leads`}
-          />
-          <Stat
-            title="Delivered"
-            description="Those leads that are now Delivered"
-            value={report?.delivered ?? 0}
-            previous={compare?.delivered}
-          />
-          <Stat
-            title="Returned"
-            description="Those leads that are now in a return status"
-            value={report?.returned ?? 0}
-            hint={
-              (report?.total ?? 0) > 0
-                ? `${(((report?.returned ?? 0) / (report?.total ?? 1)) * 100).toFixed(1)}% of leads`
-                : '0.0% of leads'
-            }
-          />
-        </div>
-      )}
-    </DashboardCard>
+    <section className={cn('flex flex-col gap-3', loading && 'opacity-60')}>
+      <div className="flex justify-end">
+        <WidgetFilterAction />
+      </div>
+      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
+        <Stat
+          title="Came in"
+          description="Entered Incomplete in the selected dates"
+          value={report?.total ?? 0}
+          previous={compare?.total}
+          icon={Inbox}
+          href="/dashboard/orders?status=incomplete"
+        />
+        <Stat
+          title="Converted"
+          description="Moved to a status that counts as an order. Statuses you exclude in Settings are left out."
+          value={converted}
+          previous={previousConverted}
+          hint={`${(report?.conversionRate ?? 0).toFixed(1)}% of leads`}
+          icon={BadgeCheck}
+          href="/dashboard/orders"
+        />
+        <Stat
+          title="Not converted"
+          description="Still Incomplete, or sitting in a status that is not a conversion."
+          value={report?.notConverted ?? report?.stillIncomplete ?? 0}
+          hint={`${(report?.notConvertedRate ?? 0).toFixed(1)}% of leads`}
+          icon={Clock}
+          href="/dashboard/orders?status=incomplete"
+        />
+        <Stat
+          title="Delivered"
+          description="Those leads that are now Delivered"
+          value={report?.delivered ?? 0}
+          previous={compare?.delivered}
+          icon={Truck}
+          href="/dashboard/orders?status=delivered"
+        />
+        <Stat
+          title="Returned"
+          description="Those leads that are now in a return status"
+          value={report?.returned ?? 0}
+          hint={
+            (report?.total ?? 0) > 0
+              ? `${(((report?.returned ?? 0) / (report?.total ?? 1)) * 100).toFixed(1)}% of leads`
+              : '0.0% of leads'
+          }
+          icon={Undo2}
+          href="/dashboard/orders?status=returned"
+        />
+      </div>
+      {from && to ? (
+        <p className="text-[11px] text-muted-foreground">
+          {from} → {to}, compared with the same number of days just before.
+        </p>
+      ) : null}
+    </section>
   );
 }
 
@@ -402,13 +444,6 @@ export function IncompleteDashboard() {
         { label: 'Incomplete' },
       ]}
     >
-      <Link
-        href="/dashboard/orders?status=incomplete"
-        className="w-fit text-sm font-medium text-primary underline-offset-4 hover:underline"
-      >
-        All Incomplete Orders
-      </Link>
-
       <DashboardWidgetScope widgetId="incomplete-dash-summary">
         <SummarySection />
       </DashboardWidgetScope>
