@@ -942,6 +942,10 @@ export const orderCustomerLookupSchema = z.object({
   stats: z.object({
     totalOrders: z.number(),
     completedDelivered: z.number(),
+    /** Returned, cancelled, or failed. Same bucket as All Customers. */
+    failedCount: z.number().optional(),
+    /** Delivered spend. Same as All Customers lifetime. */
+    totalSpent: z.number().optional(),
   }),
 });
 

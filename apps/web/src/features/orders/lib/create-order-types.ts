@@ -37,6 +37,8 @@ export type CreateOrderLineItem = {
 export type CustomerLookupStats = {
   totalOrders: number;
   completedDelivered: number;
+  failedCount?: number;
+  totalSpent?: number;
 };
 
 export type CreateOrderFormState = {
