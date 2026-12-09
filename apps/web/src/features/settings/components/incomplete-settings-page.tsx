@@ -16,6 +16,7 @@ import {
 
 const EMPTY: IncompleteSettings = {
   excludeStatusSlugs: ['cancelled'],
+  underIncompleteSlugs: [],
   websiteStatuses: [],
 };
 
@@ -55,6 +56,15 @@ export function IncompleteSettingsPage() {
     });
   }
 
+  function toggleUnder(slug: string, checked: boolean) {
+    setSettings((current) => {
+      const next = new Set(current.underIncompleteSlugs);
+      if (checked) next.add(slug);
+      else next.delete(slug);
+      return { ...current, underIncompleteSlugs: [...next] };
+    });
+  }
+
   function addWebsiteStatus() {
     const woo = wooSlug.trim().toLowerCase().replace(/^wc-/, '').replace(/[\s_]+/g, '-');
     const label = wooLabel.trim();
@@ -90,7 +100,7 @@ export function IncompleteSettingsPage() {
   return (
     <PageShell
       title="Incomplete"
-      description="Choose which moves count as a conversion, and name website statuses."
+      description="Choose which statuses stay out of All Orders, which moves count as a conversion, and names for website statuses."
       breadcrumbs={[
         { label: 'Dashboard', href: '/dashboard' },
         { label: 'Settings', href: '/dashboard/settings' },
@@ -98,6 +108,42 @@ export function IncompleteSettingsPage() {
       ]}
     >
       <div className="flex flex-col gap-4">
+        <section className="rounded-xl border bg-card">
+          <div className="flex flex-col gap-1 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-sm font-semibold">Under Incomplete</h2>
+              <p className="text-xs text-muted-foreground">
+                Checked statuses stay with Incomplete. Their orders do not show in All Orders.
+                Incomplete itself is always left out.
+              </p>
+            </div>
+            <Button type="button" size="sm" disabled={saving || loading} onClick={() => void save()}>
+              {saving ? 'Saving…' : 'Save'}
+            </Button>
+          </div>
+          <div className="grid gap-2 p-4 sm:grid-cols-2 xl:grid-cols-3">
+            {statusesLoading || loading ? (
+              <p className="text-sm text-muted-foreground">Loading statuses…</p>
+            ) : (
+              choices.map((status) => {
+                const checked = settings.underIncompleteSlugs.includes(status.slug);
+                return (
+                  <label
+                    key={status.slug}
+                    className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"
+                  >
+                    <Checkbox
+                      checked={checked}
+                      onCheckedChange={(value) => toggleUnder(status.slug, value === true)}
+                    />
+                    <span className="min-w-0 truncate">{status.label}</span>
+                  </label>
+                );
+              })
+            )}
+          </div>
+        </section>
+
         <section className="rounded-xl border bg-card">
           <div className="flex flex-col gap-1 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <div>

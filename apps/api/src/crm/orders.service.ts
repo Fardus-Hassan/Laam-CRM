@@ -2663,6 +2663,14 @@ export class OrdersService {
     return this.listPage(organizationId, query, where);
   }
 
+  /** Incomplete itself, plus statuses the org parked under Incomplete. */
+  private async statusesHiddenFromAllOrders(organizationId: string): Promise<string[]> {
+    const settings = await readIncompleteSettings(this.prisma, organizationId);
+    return [
+      ...new Set([INCOMPLETE_ORDER_STATUS, ...settings.underIncompleteSlugs]),
+    ];
+  }
+
   /** Shared by the list and its summaries so the numbers always match the rows. */
   private async buildListWhere(
     organizationId: string,
@@ -2671,18 +2679,19 @@ export class OrdersService {
     const where: Record<string, unknown> = { organizationId, deletedAt: null };
     const andFilters: Record<string, unknown>[] = [];
 
-    // Incomplete leads are not orders: only the Incomplete queue lists them.
+    // Incomplete, plus any status the org marked as under Incomplete, stays out of All Orders.
+    const hiddenFromAll = await this.statusesHiddenFromAllOrders(organizationId);
     if (query.status) {
       if (query.excludeStatus) {
         andFilters.push({
-          status: { notIn: [query.status, INCOMPLETE_ORDER_STATUS] },
+          status: { notIn: [...new Set([query.status, ...hiddenFromAll])] },
         });
       } else {
         where.status = query.status;
       }
     } else if (query.allowedStatusSlugs?.length) {
       const allowed = query.allowedStatusSlugs.filter(
-        (s) => s !== INCOMPLETE_ORDER_STATUS,
+        (s) => !hiddenFromAll.includes(s),
       );
       where.status = { in: allowed.length ? allowed : ['__none__'] };
     } else if (
@@ -2692,7 +2701,7 @@ export class OrdersService {
       // Restricted role with empty allow-list → no rows
       where.status = { in: ['__none__'] };
     } else {
-      where.status = { not: INCOMPLETE_ORDER_STATUS };
+      where.status = { notIn: hiddenFromAll };
     }
     if (
       query.status === INCOMPLETE_ORDER_STATUS &&

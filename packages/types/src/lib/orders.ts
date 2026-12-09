@@ -443,6 +443,11 @@ export type IncompleteWebsiteStatus = z.infer<typeof incompleteWebsiteStatusSche
 export const incompleteSettingsSchema = z.object({
   /** Order statuses that do not count as a conversion. */
   excludeStatusSlugs: z.array(z.string().trim().min(1).max(64)).max(80),
+  /**
+   * Extra statuses treated as Incomplete. Their orders stay out of All Orders.
+   * The Incomplete status itself is always excluded.
+   */
+  underIncompleteSlugs: z.array(z.string().trim().min(1).max(64)).max(80).default([]),
   /** Plugin statuses to park in Incomplete under a chosen name. */
   websiteStatuses: z.array(incompleteWebsiteStatusSchema).max(40),
 });
