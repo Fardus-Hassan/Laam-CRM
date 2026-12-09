@@ -3794,21 +3794,43 @@ export class OrdersService {
         stats: {
           totalOrders: fresh.orderCount,
           completedDelivered: fresh.deliveredCount,
+          failedCount: fresh.failedCount,
+          totalSpent: fresh.totalSpent,
         },
       };
     }
 
-    const orders = await this.prisma.order.findMany({
-      where: { organizationId, customerPhone: normalized },
-      orderBy: { createdAt: 'desc' },
-      take: 50,
+    const digits = normalized.replace(/\D/g, '');
+    const orders = digits
+      ? await this.prisma.order.findMany({
+          where: {
+            organizationId,
+            deletedAt: null,
+            status: { not: INCOMPLETE_ORDER_STATUS },
+            OR: [
+              { customerPhone: { contains: digits } },
+              { altMobile: { contains: digits } },
+            ],
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 200,
+        })
+      : [];
+    const matched = orders.filter((row) => {
+      const primary = (row.customerPhone ?? '').replace(/\D/g, '');
+      const alt = (row.altMobile ?? '').replace(/\D/g, '');
+      return primary === digits || alt === digits || primary.endsWith(digits) || digits.endsWith(primary);
     });
-    if (orders.length === 0) return null;
+    if (matched.length === 0) return null;
 
-    const latest = orders[0]!;
-    const completedDelivered = orders.filter((o) =>
-      ['delivered', 'completed'].includes(o.status),
-    ).length;
+    const deliveredStatuses = new Set(['delivered', 'completed', 'partial_delivered']);
+    const failedStatuses = new Set(['failed', 'returned', 'pending_return', 'cancelled']);
+    const latest = matched[0]!;
+    const completedDelivered = matched.filter((order) => deliveredStatuses.has(order.status)).length;
+    const failedCount = matched.filter((order) => failedStatuses.has(order.status)).length;
+    const totalSpent = matched
+      .filter((order) => order.status === 'delivered' || order.status === 'completed' || order.status === 'partial_delivered')
+      .reduce((sum, order) => sum + (order.amount || 0), 0);
 
     return {
       mobile: latest.customerPhone,
@@ -3819,8 +3841,10 @@ export class OrdersService {
       orderSource: latest.source,
       customerTag: latest.customerTag ?? '',
       stats: {
-        totalOrders: orders.length,
+        totalOrders: matched.length,
         completedDelivered,
+        failedCount,
+        totalSpent,
       },
     };
   }
