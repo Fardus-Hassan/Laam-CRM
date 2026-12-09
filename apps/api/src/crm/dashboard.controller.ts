@@ -828,8 +828,6 @@ export class DashboardController {
   async getNextCalls(
     @CurrentUser() user: AuthUserPayload,
     @Query('websiteStoreIds') websiteStoreIds?: string,
-    @Query('timeFrom') timeFrom?: string,
-    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -844,8 +842,6 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
-        timeFrom,
-        timeTo,
       },
     );
   }
@@ -858,8 +854,6 @@ export class DashboardController {
   async getFollowupsDue(
     @CurrentUser() user: AuthUserPayload,
     @Query('websiteStoreIds') websiteStoreIds?: string,
-    @Query('timeFrom') timeFrom?: string,
-    @Query('timeTo') timeTo?: string,
   ) {
     if (!user.organizationId) {
       throw new BadRequestException('Organization context required');
@@ -874,8 +868,6 @@ export class DashboardController {
       {
         visibleToUserId: acl.assignedOnly ? user.userId : undefined,
         allowedStatuses: acl.restricted ? acl.allowedSlugs : undefined,
-        timeFrom,
-        timeTo,
       },
     );
   }

@@ -226,7 +226,8 @@ function HourlyDayBars({
                         name: String(entry.name ?? ''),
                         value: Number(entry.value ?? 0),
                         color: String(entry.color ?? ''),
-                        dataKey: entry.dataKey,
+                        dataKey:
+                          typeof entry.dataKey === 'function' ? undefined : entry.dataKey,
                       }))
                       .filter((entry) => entry.value > 0)
                       .sort((a, b) => b.value - a.value)}
