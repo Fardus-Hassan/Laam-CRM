@@ -321,10 +321,10 @@ export class LeaveService {
           ? row.reportingRole
           : null,
       recommendedDays: row.recommendedDays ?? null,
-      managerReviewerName:
-        row.managerReviewerName?.trim() ||
-        managerProfile?.name?.trim() ||
-        null,
+      // Never invent a reviewer name from the assigned manager profile — that
+      // made print look "signed" before the LM actually reviewed. Only backfill
+      // ID / designation when a real manager review already stored a name/role/days.
+      managerReviewerName: row.managerReviewerName?.trim() || null,
       managerReviewerCode:
         row.managerReviewerCode?.trim() ||
         managerProfile?.employeeCode?.trim() ||
@@ -421,17 +421,22 @@ export class LeaveService {
     organizationId: string,
     rows: Parameters<LeaveService['mapRequest']>[0][],
   ): Promise<LeaveRequest[]> {
+    // Always resolve the assigned line-manager profile so ID/designation can
+    // backfill for older manager approvals that only stored the name.
     const managerProfileIds = rows.map((row) => {
       const managerActed =
         Boolean(row.managerReviewerName) ||
         Boolean(row.reportingRole) ||
         row.recommendedDays != null;
-      if (!managerActed) return null;
+      if (!managerActed) return row.employee.managerUserId ?? null;
       // After LM recommend, reviewedByUserId is still the manager until HR acts.
-      if (row.status === 'pending' && row.reviewedByUserId) {
+      if (
+        (row.status === 'pending' || row.status === 'pending_manager') &&
+        row.reviewedByUserId
+      ) {
         return row.reviewedByUserId;
       }
-      return row.employee.managerUserId ?? null;
+      return row.employee.managerUserId ?? row.reviewedByUserId ?? null;
     });
     const [reviewers, managerProfiles, lwpType] = await Promise.all([
       this.resolveReviewerSignatures(
@@ -446,13 +451,18 @@ export class LeaveService {
     ]);
     return rows.map((row, index) => {
       const managerUserId = managerProfileIds[index];
+      const managerActed =
+        Boolean(row.managerReviewerName) ||
+        Boolean(row.reportingRole) ||
+        row.recommendedDays != null;
       return this.mapRequest(
         row,
         row.reviewedByUserId
           ? reviewers.get(row.reviewedByUserId) ?? null
           : null,
         lwpType,
-        managerUserId
+        // Only attach for display backfill when manager already acted.
+        managerActed && managerUserId
           ? managerProfiles.get(managerUserId) ?? null
           : null,
       );

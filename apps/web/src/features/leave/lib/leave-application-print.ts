@@ -113,17 +113,18 @@ export function buildLeaveApplicationHtml(
     : 'Not Taken';
   const unpaid = request.withoutPayDays ?? 0;
   const paid = request.paidDays ?? Math.max(0, request.days - unpaid);
+  // Only treat as signed when the line manager actually reviewed — not merely
+  // because status is pending or the employee has an assigned manager name.
   const managerDone =
-    request.status === 'pending' ||
-    request.status === 'approved' ||
-    request.status === 'rejected' ||
-    Boolean(request.managerReviewerName) ||
-    Boolean(request.reviewedByUserId);
+    Boolean(request.managerReviewerName?.trim()) ||
+    Boolean(request.reportingRole) ||
+    request.recommendedDays != null;
   const recommends =
     request.recommendedDays != null &&
     request.status !== 'rejected' &&
     request.status !== 'cancelled';
-  const declines = request.status === 'rejected';
+  const declines =
+    request.status === 'rejected' && Boolean(request.managerReviewerName);
   const hrDecided = request.status === 'approved' || request.status === 'rejected';
   const reason = clip(request.reason, 250);
   const managerId = request.managerReviewerCode?.trim() || '';
@@ -207,15 +208,13 @@ export function buildLeaveApplicationHtml(
             <td class="vn">${ymd(request.createdAt)}</td>
           </tr>
           <tr>
-            <td colspan="4" class="leave-type-cell">
-              <div class="leave-type-row">
-                <div class="leave-type-label">Leave type</div>
-                <div class="checks full">
-                  <span>${box(isCasual)} Casual leave</span>
-                  <span>${box(isSick)} Sick leave</span>
-                  <span>${box(isEarned)} Earned leave</span>
-                  <span>${box(isOther)} Other${isOther && request.leaveTypeName ? ` (${escapeHtml(request.leaveTypeName)})` : ''}</span>
-                </div>
+            <td class="k">Leave type</td>
+            <td colspan="3">
+              <div class="checks full">
+                <span>${box(isCasual)} Casual leave</span>
+                <span>${box(isSick)} Sick leave</span>
+                <span>${box(isEarned)} Earned leave</span>
+                <span>${box(isOther)} Other${isOther && request.leaveTypeName ? ` (${escapeHtml(request.leaveTypeName)})` : ''}</span>
               </div>
             </td>
           </tr>
@@ -320,17 +319,17 @@ export function buildLeaveApplicationHtml(
             </td>
             <td class="sign-info">
               <div class="k-inline">Signature</div>
-              <div class="sign-line">${managerDone ? text(request.managerReviewerName || request.reviewedByName || request.managerName) : ''}</div>
+              <div class="sign-line">${managerDone ? text(request.managerReviewerName) : ''}</div>
               <div class="meta autofill">${
-                managerId || managerDesignation
-                  ? escapeHtml(
-                      [managerId, managerDesignation]
-                        .filter(Boolean)
-                        .join(' · '),
-                    )
-                  : managerDone
-                    ? '—'
-                    : 'ID / designation'
+                managerDone
+                  ? managerId || managerDesignation
+                    ? escapeHtml(
+                        [managerId, managerDesignation]
+                          .filter(Boolean)
+                          .join(' · '),
+                      )
+                    : 'ID / designation missing in manager profile'
+                  : 'ID / designation'
               }</div>
             </td>
           </tr>
@@ -469,32 +468,14 @@ export function buildLeaveApplicationHtml(
     .meta { margin-top: 3px; font-size: 10.5px; color: #333; }
     .meta-k { font-weight: 700; }
 
-    /* Leave type: full-width row */
-    td.leave-type-cell { padding: 0; }
-    .leave-type-row {
-      display: flex;
-      width: 100%;
-      min-height: 34px;
-      align-items: stretch;
-    }
-    .leave-type-label {
-      flex: 0 0 22%;
-      font-weight: 700;
-      background: #fafafa;
-      padding: 5px 7px;
-      border-right: 1px solid #222;
-      display: flex;
-      align-items: center;
-    }
+    /* Leave type options span the content column evenly */
     .checks.full {
-      flex: 1 1 auto;
       display: flex;
       flex-wrap: nowrap;
       align-items: center;
       justify-content: space-between;
       gap: 4px 10px;
-      padding: 5px 8px;
-      width: auto;
+      width: 100%;
     }
     .checks.full > span {
       flex: 1 1 0;
