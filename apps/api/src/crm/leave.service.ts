@@ -417,6 +417,26 @@ export class LeaveService {
     return map;
   }
 
+  /** Snapshot written on LM review — used by leave PDF signature. */
+  private async resolveManagerSignatureSnapshot(
+    organizationId: string,
+    reviewerUserId: string,
+  ): Promise<{
+    managerReviewerName: string | null;
+    managerReviewerCode: string | null;
+    managerReviewerDesignation: string | null;
+  }> {
+    const map = await this.resolveReviewerSignatures(organizationId, [
+      reviewerUserId,
+    ]);
+    const profile = map.get(reviewerUserId);
+    return {
+      managerReviewerName: profile?.name?.trim() || null,
+      managerReviewerCode: profile?.employeeCode?.trim() || null,
+      managerReviewerDesignation: profile?.designation?.trim() || null,
+    };
+  }
+
   private async mapRequests(
     organizationId: string,
     rows: Parameters<LeaveService['mapRequest']>[0][],
@@ -2545,11 +2565,17 @@ export class LeaveService {
       );
     }
 
+    const signature = await this.resolveManagerSignatureSnapshot(
+      organizationId,
+      reviewerUserId,
+    );
+    if (!signature.managerReviewerName) {
+      throw new BadRequestException(
+        'Your HR profile is missing a name — update profile before approving leave',
+      );
+    }
+
     const mapped = await this.prisma.$transaction(async (tx) => {
-      const reviewer = await tx.attendanceEmployee.findFirst({
-        where: { organizationId, userId: reviewerUserId, isActive: true },
-        select: { name: true, employeeCode: true, designation: true },
-      });
       await this.claimRequestStatus(
         tx,
         organizationId,
@@ -2562,9 +2588,7 @@ export class LeaveService {
           reviewedAt: new Date(),
           reportingRole: payload.reportingRole ?? null,
           recommendedDays,
-          managerReviewerName: reviewer?.name?.trim() || null,
-          managerReviewerCode: reviewer?.employeeCode?.trim() || null,
-          managerReviewerDesignation: reviewer?.designation?.trim() || null,
+          ...signature,
         },
         'Leave request was already reviewed',
       );
@@ -2624,14 +2648,14 @@ export class LeaveService {
     payload: ReviewLeaveRequestPayload,
   ): Promise<LeaveRequest> {
     const fromStatus = current.status;
+    const signature =
+      fromStatus === 'pending_manager'
+        ? await this.resolveManagerSignatureSnapshot(
+            organizationId,
+            reviewerUserId,
+          )
+        : null;
     const mapped = await this.prisma.$transaction(async (tx) => {
-      const reviewer =
-        fromStatus === 'pending_manager'
-          ? await tx.attendanceEmployee.findFirst({
-              where: { organizationId, userId: reviewerUserId, isActive: true },
-              select: { name: true, employeeCode: true, designation: true },
-            })
-          : null;
       await this.claimRequestStatus(
         tx,
         organizationId,
@@ -2648,10 +2672,10 @@ export class LeaveService {
             ? {
                 reportingRole: payload.reportingRole ?? null,
                 recommendedDays: null,
-                managerReviewerName: reviewer?.name?.trim() || null,
-                managerReviewerCode: reviewer?.employeeCode?.trim() || null,
+                managerReviewerName: signature?.managerReviewerName ?? null,
+                managerReviewerCode: signature?.managerReviewerCode ?? null,
                 managerReviewerDesignation:
-                  reviewer?.designation?.trim() || null,
+                  signature?.managerReviewerDesignation ?? null,
               }
             : {}),
         },

@@ -1763,7 +1763,7 @@ export function HrLeavePage() {
                   {balancesTotal > balancePageSize ? (
                     <div className="flex items-center justify-between gap-2 pt-2">
                       <p className="text-xs text-muted-foreground">
-                        Page {balancePage} · {balancesTotal} balance rows
+                        Page {balancePage} · {balancesTotal} leave-type rows
                       </p>
                       <div className="flex gap-2">
                         <Button
