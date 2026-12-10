@@ -242,23 +242,34 @@ export function LeaveApplicationForm({
       reasonKind,
       // LWP is set only by manager/HR on review — not at apply time.
       withoutPayDays: 0,
-      handoverName: handoverName.trim() || null,
-      handoverDesignation: handoverDesignation.trim() || null,
-      handoverMobile: handoverMobile.trim() || null,
-      leaveAddress: leaveAddress.trim() || null,
-      emergencyName: emergencyName.trim() || null,
-      emergencyRelation: emergencyRelation.trim() || null,
-      emergencyMobile: emergencyMobile.trim() || null,
+      handoverName: handoverName.trim(),
+      handoverDesignation: handoverDesignation.trim(),
+      handoverMobile: handoverMobile.trim(),
+      leaveAddress: leaveAddress.trim(),
+      emergencyName: emergencyName.trim(),
+      emergencyRelation: emergencyRelation.trim(),
+      emergencyMobile: emergencyMobile.trim(),
       attachmentNames: attachments.map((a) => a.name),
       attachmentUrls: attachments.map((a) => a.url),
     });
     if (!editingRequestId) resetNew();
   }
 
+  const handoverReady = [
+    handoverName,
+    handoverDesignation,
+    handoverMobile,
+    leaveAddress,
+    emergencyName,
+    emergencyRelation,
+    emergencyMobile,
+  ].every((value) => value.trim().length > 0);
   const canSubmit =
     Boolean(leaveTypeId) &&
     Boolean(fromDate) &&
     reason.trim().length >= 3 &&
+    reason.trim().length <= 300 &&
+    handoverReady &&
     (dayPart !== 'full' || Boolean(toDate || fromDate));
 
   return (
@@ -316,8 +327,16 @@ export function LeaveApplicationForm({
                 <ReadOnlyField label="Department" value={employee.department} />
                 <ReadOnlyField label="Designation" value={employee.designation} />
                 <ReadOnlyField
-                  label="Reporting manager"
-                  value={employee.managerName}
+                  label="Reporting senior / manager / head"
+                  value={
+                    [
+                      employee.managerName,
+                      employee.managerDesignation,
+                      employee.managerEmployeeCode,
+                    ]
+                      .filter((part) => part?.trim())
+                      .join(' · ') || null
+                  }
                 />
                 <ReadOnlyField label="Joining date" value={employee.joiningDate} />
               </div>
@@ -388,6 +407,28 @@ export function LeaveApplicationForm({
                     onChange={(e) => setToDate(e.target.value)}
                   />
                 </FormField>
+                <ReadOnlyField
+                  label="Leave days"
+                  value={(() => {
+                    if (!fromDate) return null;
+                    if (dayPart !== 'full') return '0.5';
+                    const end = toDate || fromDate;
+                    if (end < fromDate) return null;
+                    const start = new Date(`${fromDate}T00:00:00`);
+                    const finish = new Date(`${end}T00:00:00`);
+                    let count = 0;
+                    for (
+                      const day = new Date(start);
+                      day <= finish;
+                      day.setDate(day.getDate() + 1)
+                    ) {
+                      const weekday = day.getDay();
+                      if (weekday === 5 || weekday === 6) continue;
+                      count += 1;
+                    }
+                    return String(count);
+                  })()}
+                />
                 <FormField label="Day part">
                   <FormSelect
                     value={dayPart}
@@ -410,7 +451,7 @@ export function LeaveApplicationForm({
                       initial?.lastLeaveTakenDate ??
                       context?.lastLeaveTakenDate ??
                       null;
-                    if (!date) return 'None yet';
+                    if (!date) return 'Not Taken';
                     const ago = formatLeaveDaysAgo(
                       date,
                       context?.today ?? date,
@@ -466,10 +507,14 @@ export function LeaveApplicationForm({
                 >
                   <textarea
                     value={reason}
-                    onChange={(e) => setReason(e.target.value)}
+                    maxLength={300}
+                    onChange={(e) => setReason(e.target.value.slice(0, 300))}
                     placeholder="Describe why you need leave (min 3 characters)"
                     className="border-input bg-background ring-offset-background placeholder:text-muted-foreground focus-visible:ring-ring flex min-h-[88px] w-full rounded-md border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                   />
+                  <p className="text-[11px] text-muted-foreground">
+                    {reason.trim().length}/300
+                  </p>
                 </FormField>
               </div>
             </section>
@@ -481,21 +526,21 @@ export function LeaveApplicationForm({
                 hint="Who covers your work and how to reach you"
               />
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <FormField label="Colleague in charge — name">
+                <FormField label="Colleague in charge — name" required>
                   <Input
                     value={handoverName}
                     onChange={(e) => setHandoverName(e.target.value)}
                     placeholder="Colleague name"
                   />
                 </FormField>
-                <FormField label="Colleague — designation">
+                <FormField label="Colleague — designation" required>
                   <Input
                     value={handoverDesignation}
                     onChange={(e) => setHandoverDesignation(e.target.value)}
                     placeholder="Designation"
                   />
                 </FormField>
-                <FormField label="Colleague — mobile">
+                <FormField label="Colleague — mobile" required>
                   <Input
                     value={handoverMobile}
                     onChange={(e) => setHandoverMobile(e.target.value)}
@@ -504,6 +549,7 @@ export function LeaveApplicationForm({
                 </FormField>
                 <FormField
                   label="Address during leave"
+                  required
                   className="sm:col-span-2 lg:col-span-3"
                 >
                   <textarea
@@ -513,21 +559,21 @@ export function LeaveApplicationForm({
                     className="border-input bg-background ring-offset-background placeholder:text-muted-foreground focus-visible:ring-ring flex min-h-[72px] w-full rounded-md border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
                   />
                 </FormField>
-                <FormField label="Emergency contact — name">
+                <FormField label="Emergency contact — name" required>
                   <Input
                     value={emergencyName}
                     onChange={(e) => setEmergencyName(e.target.value)}
                     placeholder="Contact name"
                   />
                 </FormField>
-                <FormField label="Relationship">
+                <FormField label="Relationship" required>
                   <Input
                     value={emergencyRelation}
                     onChange={(e) => setEmergencyRelation(e.target.value)}
                     placeholder="e.g. Spouse, Parent"
                   />
                 </FormField>
-                <FormField label="Emergency mobile">
+                <FormField label="Emergency mobile" required>
                   <Input
                     value={emergencyMobile}
                     onChange={(e) => setEmergencyMobile(e.target.value)}

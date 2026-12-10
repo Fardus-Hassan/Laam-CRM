@@ -1,3 +1,14 @@
+/** Same wording on the leave portal and the printed application. */
+export const LEAVE_POLICY_RULES = [
+  'Casual leave must be applied for at least 3 working days in advance. If it is not approved, it does not count as leave.',
+  'For sick leave, inform the authority as soon as possible and submit a registered doctor’s prescription or medical certificate.',
+  'Urgent or unforeseen leave is at most 1 day. The application still has to be submitted, including during a working day.',
+  'To extend leave, get approval at least 2 days before the approved leave ends.',
+  'If you return to work before the approved leave ends, the remaining days are not counted as leave.',
+  'Leave beyond the allowed limit without prior approval is unauthorized absence, and pay may be cut.',
+  'Leave cancelled without the authority’s approval stays in force, and the employee must report to work.',
+] as const;
+
 /** Detailed hover copy for Leave / LWP (i) icons. */
 
 export const LEAVE_INFO = {

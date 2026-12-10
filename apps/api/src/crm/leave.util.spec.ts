@@ -1,5 +1,6 @@
 import {
   countLeaveWorkingDays,
+  proratedYearEntitlement,
   countLeaveWorkingDaysByYear,
   daysByYearFromJson,
   daysByYearToJson,
@@ -11,6 +12,18 @@ import {
   paidLeaveDays,
   sumDaysByYear,
 } from './leave.util';
+
+describe('proratedYearEntitlement', () => {
+  it('floors a November joiner to whole days', () => {
+    expect(proratedYearEntitlement(10, '2026-11-15', 2026)).toBe(1);
+    expect(proratedYearEntitlement(14, '2026-11-01', 2026)).toBe(2);
+  });
+
+  it('gives the full year when they joined earlier', () => {
+    expect(proratedYearEntitlement(10, '2024-03-01', 2026)).toBe(10);
+    expect(proratedYearEntitlement(18, null, 2026)).toBe(18);
+  });
+});
 
 describe('countLeaveWorkingDays', () => {
   it('excludes Fri/Sat weekends by default BD policy', () => {

@@ -200,6 +200,10 @@ export const leaveRequestSchema = z.object({
   emergencyName: z.string().nullable().optional(),
   emergencyRelation: z.string().nullable().optional(),
   emergencyMobile: z.string().nullable().optional(),
+  reportingRole: z.enum(['senior', 'manager', 'head']).nullable().optional(),
+  recommendedDays: z.number().nonnegative().nullable().optional(),
+  managerReviewerName: z.string().nullable().optional(),
+  managerReviewerCode: z.string().nullable().optional(),
   /**
    * Leave-without-pay (LWP) portion set on manager/HR review.
    * Only (days − withoutPayDays) is deducted from the leave-type balance.
@@ -242,6 +246,8 @@ export const leaveApplicationContextSchema = z.object({
       joiningDate: z.string().nullable(),
       managerUserId: z.string().nullable(),
       managerName: z.string().nullable(),
+      managerDesignation: z.string().nullable().optional(),
+      managerEmployeeCode: z.string().nullable().optional(),
       emergencyContactName: z.string().nullable(),
       emergencyContactPhone: z.string().nullable(),
       address: z.string().nullable(),
@@ -316,15 +322,17 @@ const attachmentFields = {
   attachmentUrls: z.array(z.string().trim().min(1).max(500)).max(5).optional(),
 };
 
+const requiredContact = (max: number) => z.string().trim().min(1).max(max);
+
 const leaveFormExtraFields = {
   reasonKind: leaveReasonKindSchema.optional(),
-  handoverName: z.string().trim().max(120).optional().nullable(),
-  handoverDesignation: z.string().trim().max(120).optional().nullable(),
-  handoverMobile: z.string().trim().max(40).optional().nullable(),
-  leaveAddress: z.string().trim().max(500).optional().nullable(),
-  emergencyName: z.string().trim().max(120).optional().nullable(),
-  emergencyRelation: z.string().trim().max(80).optional().nullable(),
-  emergencyMobile: z.string().trim().max(40).optional().nullable(),
+  handoverName: requiredContact(120),
+  handoverDesignation: requiredContact(120),
+  handoverMobile: requiredContact(40),
+  leaveAddress: requiredContact(500),
+  emergencyName: requiredContact(120),
+  emergencyRelation: requiredContact(80),
+  emergencyMobile: requiredContact(40),
 };
 
 const leaveRequestCoreFields = {
@@ -332,7 +340,7 @@ const leaveRequestCoreFields = {
   fromDate: ymd,
   toDate: ymd,
   dayPart: leaveDayPartSchema.optional(),
-  reason: z.string().trim().min(3).max(2000),
+  reason: z.string().trim().min(3).max(300),
   /**
    * Expected LWP at apply time. Pending balance reserves only (days − LWP).
    * Manager/HR may change this on review; final approve charges paid days only.
@@ -400,8 +408,12 @@ export type CreateLeaveRequestForEmployeePayload = z.infer<
   typeof createLeaveRequestForEmployeePayloadSchema
 >;
 
+export const reportingRoleSchema = z.enum(['senior', 'manager', 'head']);
+
 export const reviewLeaveRequestPayloadSchema = z.object({
   reviewNote: z.string().trim().max(500).optional(),
+  reportingRole: reportingRoleSchema.optional(),
+  recommendedDays: z.number().min(0).max(366).multipleOf(0.5).optional(),
   /** Optional: change the primary / sole leave type on approve. */
   leaveTypeId: z.string().min(1).optional(),
   /**

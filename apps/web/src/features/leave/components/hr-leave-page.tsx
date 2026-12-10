@@ -152,11 +152,22 @@ export function HrLeavePage() {
   const [fromDate, setFromDate] = React.useState('');
   const [toDate, setToDate] = React.useState('');
   const [reason, setReason] = React.useState('');
+  const [handoverName, setHandoverName] = React.useState('');
+  const [handoverDesignation, setHandoverDesignation] = React.useState('');
+  const [handoverMobile, setHandoverMobile] = React.useState('');
+  const [leaveAddress, setLeaveAddress] = React.useState('');
+  const [emergencyName, setEmergencyName] = React.useState('');
+  const [emergencyRelation, setEmergencyRelation] = React.useState('');
+  const [emergencyMobile, setEmergencyMobile] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
   const [balanceQuery, setBalanceQuery] = React.useState('');
   const [debouncedBalanceQuery, setDebouncedBalanceQuery] = React.useState('');
   const [remainingTotal, setRemainingTotal] = React.useState(0);
   const [reviewNote, setReviewNote] = React.useState('');
+  const [reportingRole, setReportingRole] = React.useState<
+    'senior' | 'manager' | 'head' | ''
+  >('');
+  const [recommendedDays, setRecommendedDays] = React.useState('');
   const [withoutPayDays, setWithoutPayDays] = React.useState('');
   const [allocationDraft, setAllocationDraft] = React.useState<
     LeaveAllocationDraftRow[]
@@ -391,17 +402,54 @@ export function HrLeavePage() {
     void refresh();
   }, [refresh]);
 
-  async function review(id: string, decision: 'approve' | 'reject', note?: string) {
+  async function review(
+    id: string,
+    decision: 'approve' | 'reject',
+    note?: string,
+    lineManager?: boolean,
+  ) {
     setBusyId(id);
     try {
       const row = pendingRequests.find((r) => r.id === id);
       let payload: {
         reviewNote?: string;
         allocations?: Array<{ leaveTypeId: string; days: number }>;
+        reportingRole?: 'senior' | 'manager' | 'head';
+        recommendedDays?: number;
+        withoutPayDays?: number;
+        leaveTypeId?: string;
       } = {
         ...(note?.trim() ? { reviewNote: note.trim() } : {}),
       };
-      if (decision === 'approve') {
+      if (decision === 'reject' && !note?.trim()) {
+        toast.error('Write why you do not recommend this leave');
+        return;
+      }
+      if (lineManager && row && !reportingRole) {
+        toast.error('Choose Senior, Manager, or Head');
+        return;
+      }
+      if (lineManager && row && reportingRole) {
+        payload = { ...payload, reportingRole };
+      }
+      if (decision === 'approve' && lineManager && row) {
+        if (!reportingRole) {
+          toast.error('Choose Senior, Manager, or Head');
+          return;
+        }
+        const days = Number(recommendedDays);
+        if (!Number.isFinite(days) || days <= 0 || days > row.days) {
+          toast.error(`Recommended days must be between 0.5 and ${row.days}`);
+          return;
+        }
+        payload = {
+          ...payload,
+          reportingRole,
+          recommendedDays: days,
+          withoutPayDays: Math.max(0, row.days - days),
+          leaveTypeId: row.leaveTypeId,
+        };
+      } else if (decision === 'approve') {
         const allocations = allocationPayloadFromDrafts(allocationDraft);
         if (!row || allocations.length === 0) {
           toast.error('Add at least one leave type split');
@@ -455,6 +503,13 @@ export function HrLeavePage() {
   function resetCreateForm() {
     setEditingRequestId(null);
     setReason('');
+    setHandoverName('');
+    setHandoverDesignation('');
+    setHandoverMobile('');
+    setLeaveAddress('');
+    setEmergencyName('');
+    setEmergencyRelation('');
+    setEmergencyMobile('');
     setFromDate('');
     setToDate('');
     setDayPart('full');
@@ -469,6 +524,13 @@ export function HrLeavePage() {
     setToDate(r.toDate);
     setDayPart(r.dayPart === 'am' || r.dayPart === 'pm' ? r.dayPart : 'full');
     setReason(r.reason);
+    setHandoverName(r.handoverName ?? '');
+    setHandoverDesignation(r.handoverDesignation ?? '');
+    setHandoverMobile(r.handoverMobile ?? '');
+    setLeaveAddress(r.leaveAddress ?? '');
+    setEmergencyName(r.emergencyName ?? '');
+    setEmergencyRelation(r.emergencyRelation ?? '');
+    setEmergencyMobile(r.emergencyMobile ?? '');
     setShowCreate(true);
   }
 
@@ -502,7 +564,14 @@ export function HrLeavePage() {
         fromDate,
         toDate: dayPart === 'full' ? toDate || fromDate : fromDate,
         dayPart,
-        reason,
+        reason: reason.trim(),
+        handoverName: handoverName.trim(),
+        handoverDesignation: handoverDesignation.trim(),
+        handoverMobile: handoverMobile.trim(),
+        leaveAddress: leaveAddress.trim(),
+        emergencyName: emergencyName.trim(),
+        emergencyRelation: emergencyRelation.trim(),
+        emergencyMobile: emergencyMobile.trim(),
       };
       if (editingRequestId) {
         await leaveApi.updateForEmployee(editingRequestId, payload);
@@ -514,12 +583,7 @@ export function HrLeavePage() {
         });
         toast.success('Leave request created');
       }
-      setReason('');
-      setFromDate('');
-      setToDate('');
-      setDayPart('full');
-      setEditingRequestId(null);
-      setShowCreate(false);
+      resetCreateForm();
       setTab('inbox');
       await refresh();
     } catch (error) {
@@ -784,9 +848,31 @@ export function HrLeavePage() {
                       <FormField label="Reason">
                         <Input
                           value={reason}
-                          onChange={(e) => setReason(e.target.value)}
+                          maxLength={300}
+                          onChange={(e) => setReason(e.target.value.slice(0, 300))}
                           placeholder="Sick / family…"
                         />
+                      </FormField>
+                      <FormField label="Colleague in charge" required>
+                        <Input value={handoverName} onChange={(e) => setHandoverName(e.target.value)} />
+                      </FormField>
+                      <FormField label="Colleague designation" required>
+                        <Input value={handoverDesignation} onChange={(e) => setHandoverDesignation(e.target.value)} />
+                      </FormField>
+                      <FormField label="Colleague mobile" required>
+                        <Input value={handoverMobile} onChange={(e) => setHandoverMobile(e.target.value)} />
+                      </FormField>
+                      <FormField label="Address during leave" required>
+                        <Input value={leaveAddress} onChange={(e) => setLeaveAddress(e.target.value)} />
+                      </FormField>
+                      <FormField label="Emergency contact" required>
+                        <Input value={emergencyName} onChange={(e) => setEmergencyName(e.target.value)} />
+                      </FormField>
+                      <FormField label="Relationship" required>
+                        <Input value={emergencyRelation} onChange={(e) => setEmergencyRelation(e.target.value)} />
+                      </FormField>
+                      <FormField label="Emergency mobile" required>
+                        <Input value={emergencyMobile} onChange={(e) => setEmergencyMobile(e.target.value)} />
                       </FormField>
                     </div>
                     <div className="flex justify-end">
@@ -798,7 +884,15 @@ export function HrLeavePage() {
                           !employeeId ||
                           !leaveTypeId ||
                           !fromDate ||
-                          reason.trim().length < 3
+                          reason.trim().length < 3 ||
+                          reason.trim().length > 300 ||
+                          !handoverName.trim() ||
+                          !handoverDesignation.trim() ||
+                          !handoverMobile.trim() ||
+                          !leaveAddress.trim() ||
+                          !emergencyName.trim() ||
+                          !emergencyRelation.trim() ||
+                          !emergencyMobile.trim()
                         }
                         onClick={() => void createOnBehalf()}
                       >
@@ -974,6 +1068,9 @@ export function HrLeavePage() {
                                 {r.leaveTypeName} · {r.fromDate}
                                 {r.toDate !== r.fromDate ? ` → ${r.toDate}` : ''} ·{' '}
                                 {r.days}d
+                                {r.recommendedDays != null
+                                  ? ` · recommended ${r.recommendedDays}d`
+                                  : ''}
                                 {r.dayPart && r.dayPart !== 'full'
                                   ? ` · ${r.dayPart.toUpperCase()}`
                                   : ''}
@@ -1040,6 +1137,8 @@ export function HrLeavePage() {
                                         decision: 'approve',
                                       });
                                       setReviewNote('');
+                                      setReportingRole('');
+                                      setRecommendedDays(String(r.days));
                                       beginAllocationEdit(r);
                                     }}
                                   >
@@ -1088,7 +1187,9 @@ export function HrLeavePage() {
                                   .join(' · ')}
                               </p>
                             ) : null}
-                            {r.managerName ? <p>Manager: {r.managerName}</p> : null}
+                            {r.managerName ? (
+                              <p>Reporting senior: {r.managerName}</p>
+                            ) : null}
                             {r.reasonKind === 'unplanned' ? (
                               <p className="text-amber-700 dark:text-amber-300">
                                 Unplanned / emergency
@@ -1133,12 +1234,55 @@ export function HrLeavePage() {
                           </div>
                           {canActOnRow && reviewTarget?.id === r.id ? (
                             <div className="mt-2 space-y-2 rounded-md border bg-muted/30 p-2">
+                              {isRowLineManager && r.status === 'pending_manager' ? (
+                                <div className="grid gap-2 sm:grid-cols-2">
+                                  <FormSelect
+                                    value={reportingRole}
+                                    onChange={(value) =>
+                                      setReportingRole(
+                                        value === 'senior' ||
+                                          value === 'manager' ||
+                                          value === 'head'
+                                          ? value
+                                          : '',
+                                      )
+                                    }
+                                    options={[
+                                      { value: 'senior', label: 'Senior' },
+                                      { value: 'manager', label: 'Manager' },
+                                      { value: 'head', label: 'Department head' },
+                                    ]}
+                                    placeholder="Your role"
+                                  />
+                                  {reviewTarget.decision === 'approve' ? (
+                                    <Input
+                                      type="number"
+                                      min={0.5}
+                                      max={r.days}
+                                      step={0.5}
+                                      value={recommendedDays}
+                                      onChange={(e) =>
+                                        setRecommendedDays(e.target.value)
+                                      }
+                                      placeholder="Days you recommend"
+                                    />
+                                  ) : null}
+                                </div>
+                              ) : null}
                               <Input
                                 value={reviewNote}
                                 onChange={(e) => setReviewNote(e.target.value)}
-                                placeholder="Optional note for the employee"
+                                placeholder={
+                                  reviewTarget.decision === 'reject'
+                                    ? 'Why you do not recommend this leave'
+                                    : 'Optional note for the employee'
+                                }
                               />
-                              {reviewTarget.decision === 'approve' ? (
+                              {reviewTarget.decision === 'approve' &&
+                              !(
+                                isRowLineManager &&
+                                r.status === 'pending_manager'
+                              ) ? (
                                 <div className="space-y-2">
                                   <LeaveAllocationEditor
                                     totalDays={r.days}
@@ -1176,6 +1320,8 @@ export function HrLeavePage() {
                                       r.id,
                                       reviewTarget.decision,
                                       reviewNote,
+                                      isRowLineManager &&
+                                        r.status === 'pending_manager',
                                     )
                                   }
                                 >

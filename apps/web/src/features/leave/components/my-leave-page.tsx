@@ -40,6 +40,7 @@ import { LeaveApplicationForm } from '@/features/leave/components/leave-applicat
 import {
   LeaveBalanceCards,
   LeaveLwpNotice,
+  LeavePolicyNotes,
   LeaveEmptyState,
   LeaveMonthCalendar,
   LeaveRecencyMeta,
@@ -273,6 +274,7 @@ export function MyLeavePage() {
                 </p>
               </div>
               <LeaveBalanceCards balances={balances} />
+              <LeavePolicyNotes />
             </section>
 
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(320px,400px)] xl:items-start">
