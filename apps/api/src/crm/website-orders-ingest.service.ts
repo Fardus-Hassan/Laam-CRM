@@ -131,6 +131,8 @@ const EXISTING_ORDER_SELECT = {
   notes: true,
   externalStatus: true,
   incompleteReason: true,
+  incompleteAt: true,
+  courierConsignmentId: true,
   customerName: true,
   customerPhone: true,
   customerEmail: true,
@@ -631,9 +633,35 @@ export class WebsiteOrdersIngestService {
   }
 
   /**
+   * Team already took the Incomplete lead (confirm / cancel / not-conversion /
+   * hold / …). Shopper later submitted the same Woo order → park it back in
+   * Incomplete as `customer_again_submitted` so agents see the re-submit.
+   * Fulfilled / courier-booked rows stay owned by the team.
+   */
+  private shouldReopenAsCustomerAgainSubmitted(
+    existing: ExistingOrder,
+    intake: Intake,
+  ): boolean {
+    if (existing.status === INCOMPLETE_ORDER_STATUS) return false;
+    if (intake.status === INCOMPLETE_ORDER_STATUS) return false;
+    if (!existing.incompleteAt) return false;
+    if (existing.courierConsignmentId?.trim()) return false;
+    const locked = new Set([
+      'delivered',
+      'completed',
+      'returned',
+      'pending_return',
+      'in_courier',
+      'courier_hold',
+    ]);
+    return !locked.has(existing.status.trim().toLowerCase());
+  }
+
+  /**
    * Same external order again. Incomplete leads follow the shop live (data,
-   * reason, submit → Pending). Real orders are owned by the team: only the
-   * website status is recorded, CRM status is never changed from here.
+   * reason, submit → Pending). If the team already moved the lead out of
+   * Incomplete and the shopper submits again, reopen as Incomplete
+   * (`customer_again_submitted`). Other real CRM rows only get externalStatus.
    */
   private async syncExistingExternalOrder(params: {
     store: WebsiteStoreRow;
@@ -649,6 +677,7 @@ export class WebsiteOrdersIngestService {
       Boolean(intake.externalStatus) && !sameText(existing.externalStatus, intake.externalStatus);
     const noteLines: string[] = [];
     let changed = false;
+    let publishedStatus = existing.status;
 
     // First-touch attribution: fill blanks only, never overwrite what CRM already has.
     const incomingAttribution = payloadAttribution(payload);
@@ -701,6 +730,7 @@ export class WebsiteOrdersIngestService {
         });
         noteLines.push(`Website submit · ext #${payload.externalOrderId} · incomplete → ${intake.status}`);
         changed = true;
+        publishedStatus = intake.status;
       } else {
         const nextReason = intake.incompleteReason ?? existing.incompleteReason ?? 'other';
         const reasonChanged = !sameText(existing.incompleteReason, nextReason);
@@ -722,7 +752,34 @@ export class WebsiteOrdersIngestService {
         if (intake.blockedNote && !(existing.notes ?? '').includes(intake.blockedNote)) {
           noteLines.push(intake.blockedNote);
         }
+        publishedStatus = INCOMPLETE_ORDER_STATUS;
       }
+    } else if (this.shouldReopenAsCustomerAgainSubmitted(existing, intake)) {
+      await this.orders.updateStatus(
+        organizationId,
+        existing.id,
+        INCOMPLETE_ORDER_STATUS,
+        actor,
+        { incompleteReason: 'customer_again_submitted' },
+      );
+      const patch = this.diffIncompleteFields(existing, payload, lineItems);
+      if (Object.keys(patch).length > 0) {
+        await this.orders.update(organizationId, existing.id, patch, actor, {
+          allowBlockedIncomplete: true,
+        });
+      } else if (externalChanged || intake.externalStatus) {
+        await this.prisma.order.update({
+          where: { id: existing.id },
+          data: {
+            ...(intake.externalStatus ? { externalStatus: intake.externalStatus } : {}),
+          },
+        });
+      }
+      noteLines.push(
+        `Website submit again · ext #${payload.externalOrderId} · ${existing.status} → incomplete (customer_again_submitted)`,
+      );
+      changed = true;
+      publishedStatus = INCOMPLETE_ORDER_STATUS;
     } else if (externalChanged) {
       await this.prisma.order.update({
         where: { id: existing.id },
@@ -742,7 +799,7 @@ export class WebsiteOrdersIngestService {
       this.orderRealtime.publish(organizationId, {
         reason: 'updated',
         orderId: existing.id,
-        status: intake.status === INCOMPLETE_ORDER_STATUS ? existing.status : intake.status,
+        status: publishedStatus,
       });
     }
 
