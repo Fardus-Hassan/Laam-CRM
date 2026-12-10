@@ -803,8 +803,9 @@ model Order {
   clientIp           String?
   /// Raw status slug from the source shop (e.g. Woo "checkout-in-progress").
   externalStatus     String?
-  /// Why the order is Incomplete: checkout_in_progress | abandoned | repeat_order |
-  /// blocked_ip | blocked | cancelled | pending_payment | manual | other.
+  /// Why the order is Incomplete: page_visit | checkout_in_progress | abandoned |
+  /// repeat_order | customer_again_submitted | blocked_* | cancelled | pending_payment |
+  /// manual | other | plugin_*.
   incompleteReason   String?
   /// First time the order entered Incomplete (report date).
   incompleteAt       DateTime?

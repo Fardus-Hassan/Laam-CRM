@@ -443,6 +443,8 @@ export const incompleteReasonSchema = z.enum([
   'repeat_order',
   'blocked',
   'cancelled',
+  /** Team already moved the lead out of Incomplete; shopper submitted again on Woo. */
+  'customer_again_submitted',
   'manual',
   'other',
 ]);
@@ -492,6 +494,7 @@ export const INCOMPLETE_REASON_LABELS: Record<IncompleteReason, string> = {
   repeat_order: 'Blocked (repeat order)',
   blocked: 'Blocked in CRM',
   cancelled: 'Cancelled on website',
+  customer_again_submitted: 'Customer again submitted',
   manual: 'Moved by team',
   other: 'Other',
 };

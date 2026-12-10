@@ -11,6 +11,7 @@ import {
   Globe,
   MousePointerClick,
   Repeat,
+  RotateCcw,
   ShieldBan,
   ShoppingCart,
   UserCog,
@@ -69,6 +70,11 @@ const REASON_STYLE: Record<IncompleteReason, { short: string; icon: LucideIcon; 
     short: 'Cancelled',
     icon: CircleX,
     className: 'border-zinc-500/40 bg-zinc-500/10 text-zinc-700 dark:text-zinc-300',
+  },
+  customer_again_submitted: {
+    short: 'Again submitted',
+    icon: RotateCcw,
+    className: 'border-teal-500/40 bg-teal-500/10 text-teal-800 dark:text-teal-300',
   },
   pending_payment: {
     short: 'Payment pending',
