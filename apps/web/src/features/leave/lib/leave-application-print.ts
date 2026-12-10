@@ -1,5 +1,7 @@
 import type { LeaveBalance, LeaveRequest } from '@laam/types';
 
+import { LEAVE_POLICY_RULES } from '@/features/leave/lib/leave-info-copy';
+
 export type LeavePrintOrg = {
   brandName: string;
   logoUrl?: string | null;
@@ -33,58 +35,45 @@ function absoluteUrl(url: string) {
   return new URL(url, window.location.origin).href;
 }
 
-function dash(value: string | null | undefined) {
+function text(value: string | null | undefined) {
   const t = value?.trim();
-  return t ? escapeHtml(t) : '—';
+  return t ? escapeHtml(t) : '';
 }
 
-function dashClamped(value: string | null | undefined, max = 260) {
-  const t = value?.trim();
-  if (!t) return '—';
-  const cut = t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
-  return escapeHtml(cut);
+function ymd(iso: string | null | undefined) {
+  const t = iso?.trim();
+  if (!t) return '';
+  return escapeHtml(t.slice(0, 10));
 }
 
-function statusLabel(status: LeaveRequest['status']) {
-  if (status === 'approved') return 'Approved';
-  if (status === 'rejected') return 'Rejected';
-  if (status === 'cancelled') return 'Cancelled';
-  if (status === 'pending_manager') return 'Pending — Manager';
-  if (status === 'pending') return 'Pending — HR';
-  return status;
+function nextDay(iso: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!match) return '';
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
 }
 
-function statusTone(status: LeaveRequest['status']) {
-  if (status === 'approved')
-    return { bg: '#dcfce7', fg: '#166534', border: '#86efac' };
-  if (status === 'rejected')
-    return { bg: '#fee2e2', fg: '#991b1b', border: '#fca5a5' };
-  if (status === 'cancelled')
-    return { bg: '#f3f4f6', fg: '#4b5563', border: '#d1d5db' };
-  return { bg: '#fef3c7', fg: '#92400e', border: '#fcd34d' };
+function clip(value: string | null | undefined, max = 300) {
+  const t = value?.trim() ?? '';
+  if (!t) return '';
+  return escapeHtml(t.length > max ? t.slice(0, max).trimEnd() : t);
 }
 
-function formatAppliedOn(iso: string) {
-  try {
-    return new Intl.DateTimeFormat('en-GB', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    }).format(new Date(iso));
-  } catch {
-    return iso.slice(0, 10);
-  }
+function box(checked: boolean) {
+  return checked ? '☑' : '☐';
 }
 
-function field(label: string, value: string, wide = false) {
-  return `<div class="field${wide ? ' wide' : ''}">
-    <div class="label">${escapeHtml(label)}</div>
-    <div class="value">${value}</div>
-  </div>`;
+function num(value: number | null | undefined) {
+  if (value == null || Number.isNaN(value)) return '';
+  return escapeHtml(String(value));
 }
 
-function checkbox(label: string, checked: boolean) {
-  return `<span class="check${checked ? ' on' : ''}">${checked ? '☑' : '☐'} ${escapeHtml(label)}</span>`;
+function matchesType(code: string, name: string, kind: 'casual' | 'sick' | 'earned') {
+  const blob = `${code} ${name}`.toLowerCase();
+  if (kind === 'casual') return /\b(casual|cl)\b/.test(blob);
+  if (kind === 'sick') return /\b(sick|sl)\b/.test(blob);
+  return /\b(earned|annual|el)\b/.test(blob);
 }
 
 export function buildLeaveApplicationHtml(
@@ -92,209 +81,283 @@ export function buildLeaveApplicationHtml(
   org: LeavePrintOrg,
   balances: LeaveBalance[] = [],
 ): string {
-  const primary = org.primaryColor?.trim() || '#127A3B';
-  const brandName = org.brandName?.trim() || 'Organization';
   const logo = org.logoUrl ? absoluteUrl(org.logoUrl) : '';
-  const tone = statusTone(request.status);
   const addressLine = [org.address, org.district]
-    .map((x) => x?.trim())
+    .map((part) => part?.trim())
     .filter(Boolean)
     .join(', ');
-  const contactLine = [org.phone, org.email, org.website]
-    .map((x) => x?.trim())
-    .filter(Boolean)
-    .join(' · ');
 
-  const dayPart =
-    request.dayPart && request.dayPart !== 'full'
-      ? request.dayPart.toUpperCase()
-      : 'Full day(s)';
-
-  const typeBlob = `${request.leaveTypeCode || ''} ${request.leaveTypeName || ''}`;
-  const isCasual = /\b(casual|cl)\b/i.test(typeBlob);
-  const isSick = /\b(sick|sl)\b/i.test(typeBlob);
-  const isAnnual = /\b(annual|earned|el)\b/i.test(typeBlob);
-  const isOther = !isCasual && !isSick && !isAnnual;
-  const leaveTypeChecks = [
-    checkbox('Casual (CL)', isCasual),
-    checkbox('Sick (SL)', isSick),
-    checkbox('Annual / EL', isAnnual),
-    checkbox(isOther ? request.leaveTypeName || 'Other' : 'Other', isOther),
-  ].join(' ');
-
-  const balanceRows =
-    balances.length > 0
-      ? balances
-          .map((b) => {
-            const left = Math.max(
-              0,
-              (b.entitledDays ?? 0) - (b.usedDays ?? 0) - (b.pendingDays ?? 0),
-            );
-            return `<tr>
-              <td>${escapeHtml(b.leaveTypeName || b.leaveTypeCode || '—')}</td>
-              <td class="num">${b.entitledDays ?? 0}</td>
-              <td class="num">${b.usedDays ?? 0}</td>
-              <td class="num">${b.pendingDays ?? 0}</td>
-              <td class="num">${left}</td>
-            </tr>`;
-          })
-          .join('')
-      : `<tr><td colspan="5" class="muted">Balance snapshot not attached</td></tr>`;
-
-  const managerFilled =
+  const isCasual = matchesType(request.leaveTypeCode, request.leaveTypeName, 'casual');
+  const isSick = matchesType(request.leaveTypeCode, request.leaveTypeName, 'sick');
+  const isEarned = matchesType(request.leaveTypeCode, request.leaveTypeName, 'earned');
+  const isOther = !isCasual && !isSick && !isEarned;
+  const planned = request.reasonKind !== 'unplanned';
+  const lastLeave = request.lastLeaveTakenDate?.trim()
+    ? ymd(request.lastLeaveTakenDate)
+    : 'Not Taken';
+  const unpaid = request.withoutPayDays ?? 0;
+  const paid = request.paidDays ?? Math.max(0, request.days - unpaid);
+  const managerDone =
+    request.status === 'pending' ||
     request.status === 'approved' ||
     request.status === 'rejected' ||
     Boolean(request.reviewedByUserId);
+  const recommends =
+    request.recommendedDays != null &&
+    request.status !== 'rejected' &&
+    request.status !== 'cancelled';
+  const declines = request.status === 'rejected';
+  const hrDecided = request.status === 'approved' || request.status === 'rejected';
+  const reason = clip(request.reason, 300);
 
-  const recommendation =
-    request.status === 'rejected'
-      ? 'Not recommended / Rejected'
-      : managerFilled && request.status === 'approved'
-        ? 'Recommended / Approved'
-        : request.status === 'pending_manager'
-          ? 'Awaiting manager'
-          : request.status === 'pending'
-            ? 'Forwarded to HR'
-            : '—';
+  const balanceFor = (kind: 'casual' | 'sick' | 'earned') =>
+    balances.find((row) =>
+      matchesType(row.leaveTypeCode, row.leaveTypeName, kind),
+    );
+
+  const appliedFor = (kind: 'casual' | 'sick' | 'earned', selected: boolean) => {
+    const fromSplit = request.allocations?.find((row) =>
+      matchesType(row.leaveTypeCode, row.leaveTypeName, kind),
+    );
+    if (fromSplit) return fromSplit.days;
+    if (!selected) return null;
+    return paid;
+  };
+
+  const hrRow = (
+    label: string,
+    kind: 'casual' | 'sick' | 'earned',
+    selected: boolean,
+    signature: string,
+  ) => {
+    const balance = balanceFor(kind);
+    const allotted = balance?.entitledDays;
+    const taken = balance?.usedDays;
+    const left =
+      balance == null
+        ? null
+        : (balance.remainingDays ??
+          Math.max(0, (balance.entitledDays ?? 0) - (balance.usedDays ?? 0)));
+    const applied = appliedFor(kind, selected);
+    const due = left == null ? null : Math.max(0, left - (applied ?? 0));
+    return `<tr>
+      <td>${escapeHtml(label)}</td>
+      <td class="num">${num(allotted)}</td>
+      <td class="num">${num(taken)}</td>
+      <td class="num">${num(left)}</td>
+      <td class="num">${num(applied)}</td>
+      <td class="num">${num(due)}</td>
+      ${signature}
+    </tr>`;
+  };
 
   const htmlBody = `
   <div class="sheet">
     <div class="page">
-      <header class="header">
-        <div class="brand">
-          ${
-            logo
-              ? `<img class="logo" src="${escapeHtml(logo)}" alt="${escapeHtml(brandName)}" />`
-              : `<div class="logo-fallback">${escapeHtml(brandName.slice(0, 1))}</div>`
-          }
-          <div>
-            <div class="brand-name">${escapeHtml(brandName)}</div>
-            ${addressLine ? `<div class="addr">${escapeHtml(addressLine)}</div>` : ''}
-            ${contactLine ? `<div class="addr">${escapeHtml(contactLine)}</div>` : ''}
-          </div>
-        </div>
-        <div class="doc-meta">
-          <div class="doc-title">Leave Application Form</div>
-          <div class="doc-sub">ছুটির আবেদন ফরম</div>
-          <div class="status" style="background:${tone.bg};color:${tone.fg};border-color:${tone.border}">
-            ${escapeHtml(statusLabel(request.status))}
-          </div>
-        </div>
+      <header class="head">
+        ${
+          logo
+            ? `<img class="logo" src="${escapeHtml(logo)}" alt="" />`
+            : ''
+        }
+        ${addressLine ? `<div class="addr">${escapeHtml(addressLine)}</div>` : ''}
+        <h1>Leave Application Form</h1>
+        <p class="hint">Fill this form correctly to apply for leave.</p>
       </header>
 
-      <div class="bar">
-        <div class="bar-item"><span class="muted">Application date</span><strong>${escapeHtml(formatAppliedOn(request.createdAt))}</strong></div>
-        <div class="bar-item"><span class="muted">Request ID</span><strong class="mono">${escapeHtml(request.id.slice(-10).toUpperCase())}</strong></div>
-        <div class="bar-item"><span class="muted">Working days</span><strong>${request.days}${request.dayPart && request.dayPart !== 'full' ? ` · ${escapeHtml(dayPart)}` : ''}</strong></div>
-      </div>
+      <table class="form">
+        <thead>
+          <tr><th colspan="4">To be filled by the applicant</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="k">Employee name</td>
+            <td>${text(request.employeeName)}</td>
+            <td class="k">ID no.</td>
+            <td>${text(request.employeeCode?.trim() || request.devicePin)}</td>
+          </tr>
+          <tr>
+            <td class="k">Department</td>
+            <td>${text(request.department)}</td>
+            <td class="k">Designation</td>
+            <td>${text(request.designation)}</td>
+          </tr>
+          <tr>
+            <td class="k">Reporting senior / manager / head</td>
+            <td>${text(request.managerName)}</td>
+            <td class="k">Date</td>
+            <td>${ymd(request.createdAt)}</td>
+          </tr>
+          <tr>
+            <td class="k">Leave type</td>
+            <td colspan="3" class="checks">
+              <span>${box(isCasual)} Casual leave</span>
+              <span>${box(isSick)} Sick leave</span>
+              <span>${box(isEarned)} Earned leave</span>
+              <span>${box(isOther)} Other${isOther && request.leaveTypeName ? ` (${escapeHtml(request.leaveTypeName)})` : ''}</span>
+            </td>
+          </tr>
+          <tr>
+            <td class="k">Reason for leave</td>
+            <td colspan="3">
+              <div class="checks">
+                <span>${box(planned)} Planned</span>
+                <span>${box(!planned)} Unplanned (sudden need)</span>
+              </div>
+              ${reason ? `<div class="reason">${reason}</div>` : ''}
+            </td>
+          </tr>
+          <tr>
+            <td class="k">Last leave taken</td>
+            <td colspan="3">${lastLeave}</td>
+          </tr>
+          <tr>
+            <td class="k">From</td>
+            <td>${ymd(request.fromDate)}</td>
+            <td class="k">To</td>
+            <td>${ymd(request.toDate)}</td>
+          </tr>
+          <tr>
+            <td class="k">Leave days</td>
+            <td>${escapeHtml(String(request.days))}${
+              request.dayPart && request.dayPart !== 'full'
+                ? ` · ${escapeHtml(request.dayPart.toUpperCase())}`
+                : ''
+            }</td>
+            <td class="k">Rejoining date</td>
+            <td>${escapeHtml(nextDay(request.toDate))}</td>
+          </tr>
+          <tr>
+            <td class="k">Applicant signature</td>
+            <td colspan="3">${text(request.employeeName)}${
+              request.employeeCode?.trim() || request.devicePin
+                ? ` · ${text(request.employeeCode?.trim() || request.devicePin)}`
+                : ''
+            }</td>
+          </tr>
+        </tbody>
+      </table>
 
-      <div class="body">
-        <section class="section">
-          <h2>1. Applicant details <span>/ আবেদনকারীর তথ্য</span></h2>
-          <div class="grid">
-            ${field('Name / নাম', dash(request.employeeName))}
-            ${field('Employee ID / আইডি', dash(request.employeeCode?.trim() || request.devicePin))}
-            ${field('Department / বিভাগ', dash(request.department))}
-            ${field('Designation / পদবি', dash(request.designation))}
-            ${field('Reporting manager / রিপোর্টিং ম্যানেজার', dash(request.managerName))}
-            ${field('Joining date / যোগদান', dash(request.joiningDate))}
-          </div>
-        </section>
+      <table class="form">
+        <thead>
+          <tr><th colspan="4">Handover and contact</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="k">Colleague in charge</td>
+            <td>${text(request.handoverName)}</td>
+            <td class="k">Designation</td>
+            <td>${text(request.handoverDesignation)}</td>
+          </tr>
+          <tr>
+            <td class="k">Mobile</td>
+            <td colspan="3">${text(request.handoverMobile)}</td>
+          </tr>
+          <tr>
+            <td class="k">Address during leave</td>
+            <td colspan="3">${text(request.leaveAddress)}</td>
+          </tr>
+          <tr>
+            <td class="k">Emergency contact</td>
+            <td>${text(request.emergencyName)}</td>
+            <td class="k">Relationship</td>
+            <td>${text(request.emergencyRelation)}</td>
+          </tr>
+          <tr>
+            <td class="k">Emergency mobile</td>
+            <td colspan="3">${text(request.emergencyMobile)}</td>
+          </tr>
+        </tbody>
+      </table>
 
-        <section class="section">
-          <h2>2. Leave details <span>/ ছুটির বিবরণ</span></h2>
-          <div class="checks">${leaveTypeChecks}</div>
-          <div class="grid">
-            ${field('Nature', escapeHtml(request.reasonKind === 'unplanned' ? 'Unplanned / Emergency' : 'Planned'))}
-            ${field('From', escapeHtml(request.fromDate))}
-            ${field('To', escapeHtml(request.toDate))}
-            ${field('Day part', escapeHtml(dayPart))}
-            ${field('Last leave taken', dash(request.lastLeaveTakenDate))}
-            ${field('Leave type', escapeHtml(request.leaveTypeName))}
-            ${field('Reason / কারণ', dashClamped(request.reason, 260), true)}
-          </div>
-        </section>
+      <table class="form">
+        <thead>
+          <tr><th colspan="3">To be filled by the reporting senior / manager / head</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="role">
+              <div class="k">Reporting</div>
+              <div>${box(request.reportingRole === 'senior')} Senior</div>
+              <div>${box(request.reportingRole === 'manager')} Manager</div>
+              <div>${box(request.reportingRole === 'head')} Head</div>
+              ${
+                request.managerReviewerName
+                  ? `<div class="gap">${escapeHtml(request.managerReviewerName)}${
+                      request.managerReviewerCode
+                        ? ` · ${escapeHtml(request.managerReviewerCode)}`
+                        : ''
+                    }</div>`
+                  : ''
+              }
+            </td>
+            <td>
+              <div>${box(recommends)} I recommend <strong>${
+                recommends
+                  ? escapeHtml(String(request.recommendedDays ?? paid))
+                  : '____'
+              }</strong> day(s)</div>
+              <div class="gap">${box(declines)} I do not recommend. Reason: ${declines ? clip(request.reviewNote, 180) || '—' : '____________________'}</div>
+              <div class="gap">${box(unpaid > 0)} Can be given without pay <strong>${unpaid > 0 ? escapeHtml(String(unpaid)) : '____'}</strong> day(s)</div>
+            </td>
+            <td class="sign">
+              <div class="k">Signature</div>
+              <div class="sign-line">${managerDone ? text(request.managerReviewerName || request.reviewedByName || request.managerName) : ''}</div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
 
-        <section class="section">
-          <h2>3. Handover &amp; contact <span>/ দায়িত্ব হস্তান্তর ও যোগাযোগ</span></h2>
-          <div class="grid">
-            ${field('Colleague in charge', dash(request.handoverName))}
-            ${field('Colleague designation', dash(request.handoverDesignation))}
-            ${field('Colleague mobile', dash(request.handoverMobile))}
-            ${field('Address during leave', dash(request.leaveAddress), true)}
-            ${field('Emergency contact', dash(request.emergencyName))}
-            ${field('Relationship', dash(request.emergencyRelation))}
-            ${field('Emergency mobile', dash(request.emergencyMobile))}
-          </div>
-        </section>
+      <table class="form hr">
+        <thead>
+          <tr><th colspan="7">To be filled by the HR department</th></tr>
+          <tr>
+            <th>Leave type</th>
+            <th>Leave allotted</th>
+            <th>Leave taken</th>
+            <th>Leave balance</th>
+            <th>Leave applied for</th>
+            <th>Due leave</th>
+            <th>HR signature</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${hrRow(
+            'Casual leave (CL)',
+            'casual',
+            isCasual,
+            `<td class="sign" rowspan="3">${hrDecided ? text(request.reviewedByName) : ''}</td>`,
+          )}
+          ${hrRow('Sick leave (SL)', 'sick', isSick, '')}
+          ${hrRow('Earned leave (EL)', 'earned', isEarned, '')}
+        </tbody>
+      </table>
 
-        <section class="section">
-          <h2>4. Manager review <span>/ ম্যানেজার সুপারিশ</span></h2>
-          <div class="grid">
-            ${field('Recommendation', escapeHtml(recommendation))}
-            ${field('Manager note', dashClamped(request.reviewNote, 180), true)}
-          </div>
-          ${
-            request.withoutPayDays != null && request.withoutPayDays > 0
-              ? `<div class="lwp-box">
-            <div class="lwp-row">
-              <span class="lwp-label">LWP / Without pay</span>
-              <strong>${escapeHtml(String(request.withoutPayDays))} day${
-                  request.withoutPayDays === 1 ? '' : 's'
-                }</strong>
-            </div>
-            <div class="lwp-row">
-              <span class="lwp-label">Est. salary cut</span>
-              <strong>Finalized in payroll (daily rate × LWP)</strong>
-            </div>
-            <p class="lwp-hint">Paid leave balance is not reduced for LWP days.</p>
-          </div>`
-              : ''
-          }
-        </section>
+      <table class="form">
+        <thead>
+          <tr><th colspan="3">Approved by</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="k">Head of HR &amp; Admin</td>
+            <td class="checks">
+              <span>${box(request.status === 'approved')} Approved</span>
+              <span>${box(request.status === 'rejected')} Not approved</span>
+            </td>
+            <td class="sign">
+              <div class="k">Signature</div>
+              <div class="sign-line">${hrDecided ? text(request.reviewedByName) : ''}</div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
 
-        <section class="section">
-          <h2>5. HR balance check <span>/ এইচআর ব্যালেন্স</span></h2>
-          <table>
-            <thead>
-              <tr>
-                <th>Leave type</th>
-                <th class="num">Entitled</th>
-                <th class="num">Used</th>
-                <th class="num">Pending</th>
-                <th class="num">Left</th>
-              </tr>
-            </thead>
-            <tbody>${balanceRows}</tbody>
-          </table>
-        </section>
-
-        <section class="section signatures">
-          <h2>6. Signatures <span>/ স্বাক্ষর (Name + Employee ID)</span></h2>
-          <div class="sig-grid">
-            <div class="sig">
-              <div class="sig-label">Applicant</div>
-              <div class="sig-name">${dash(request.employeeName)}</div>
-              <div class="sig-id">Employee ID: ${dash(request.employeeCode?.trim() || request.devicePin)}</div>
-              <div class="sig-date">Date: ${escapeHtml(formatAppliedOn(request.createdAt))}</div>
-            </div>
-            <div class="sig">
-              <div class="sig-label">Reviewer / Approver</div>
-              <div class="sig-name">${dash(request.reviewedByName)}</div>
-              <div class="sig-id">Employee ID: ${dash(request.reviewedByEmployeeCode)}</div>
-              <div class="sig-date">Date: ${
-                request.reviewedAt
-                  ? escapeHtml(formatAppliedOn(request.reviewedAt))
-                  : '—'
-              }</div>
-            </div>
-          </div>
-        </section>
-      </div>
-
-      <footer class="footer">
-        Generated from ${escapeHtml(brandName)} CRM · One-page leave application · ${escapeHtml(statusLabel(request.status))}
-      </footer>
+      <section class="rules">
+        <h2>Important information</h2>
+        <ul>
+          ${LEAVE_POLICY_RULES.map((rule) => `<li>${escapeHtml(rule)}</li>`).join('')}
+        </ul>
+      </section>
     </div>
   </div>`;
 
@@ -302,229 +365,75 @@ export function buildLeaveApplicationHtml(
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>Leave application — ${escapeHtml(request.employeeName)} — ${escapeHtml(brandName)}</title>
+  <title>Leave application — ${escapeHtml(request.employeeName)}</title>
   <style>
-    :root { --print-primary: ${escapeHtml(primary)}; }
     * { box-sizing: border-box; }
     html, body {
       margin: 0;
       padding: 0;
       background: #fff;
       color: #111;
-      font-family: "Segoe UI", "Noto Sans Bengali", system-ui, sans-serif;
+      font-family: "Segoe UI", system-ui, sans-serif;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
     @page { size: A4 portrait; margin: 0; }
     .sheet {
       width: 210mm;
-      height: 297mm;
-      padding: 9mm 10mm;
+      min-height: 297mm;
+      padding: 8mm 9mm 7mm;
       margin: 0 auto;
       background: #fff;
-      overflow: hidden;
     }
-    .page {
-      height: 100%;
-      display: flex;
-      flex-direction: column;
-      transform-origin: top center;
+    .page { transform-origin: top center; }
+    .head { text-align: center; margin-bottom: 6px; }
+    .logo { height: 42px; width: auto; max-width: 120px; object-fit: contain; }
+    .addr { margin-top: 2px; font-size: 9px; font-weight: 600; }
+    h1 { margin: 4px 0 0; font-size: 15px; letter-spacing: 0.01em; }
+    .hint { margin: 1px 0 0; font-size: 9px; }
+    table.form {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 6px;
     }
-    .header {
-      display: flex;
-      justify-content: space-between;
-      gap: 14px;
-      align-items: flex-start;
-      border-bottom: 2.5px solid var(--print-primary);
-      padding-bottom: 8px;
-      flex: 0 0 auto;
-    }
-    .brand { display: flex; gap: 10px; align-items: center; min-width: 0; }
-    .logo { height: 46px; width: auto; max-width: 150px; object-fit: contain; }
-    .logo-fallback {
-      width: 42px; height: 42px; border-radius: 9px;
-      background: var(--print-primary); color: #fff;
-      display: flex; align-items: center; justify-content: center;
-      font-size: 18px; font-weight: 700;
-    }
-    .brand-name {
-      font-size: 17px; font-weight: 700; color: var(--print-primary);
-      letter-spacing: -0.02em;
-    }
-    .addr { color: #222; font-size: 9.5px; margin-top: 2px; font-weight: 600; }
-    .doc-meta { text-align: right; }
-    .doc-title { font-size: 15px; font-weight: 700; color: #111; }
-    .doc-sub { color: #111; font-size: 11px; margin-top: 2px; font-weight: 700; }
-    .status {
-      display: inline-block; margin-top: 6px;
-      padding: 3px 10px; border-radius: 999px;
-      border: 1px solid; font-size: 9.5px; font-weight: 700;
-      text-transform: uppercase; letter-spacing: 0.04em;
-    }
-    .bar {
-      display: flex;
-      flex-direction: row;
-      flex-wrap: nowrap;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 12px 18px;
-      background: #f4f8f5; border: 1px solid #d9e7dd; border-radius: 8px;
-      padding: 8px 12px; margin-top: 10px; flex: 0 0 auto;
-    }
-    .bar-item {
-      display: flex;
-      flex-direction: row;
-      flex-wrap: nowrap;
-      align-items: baseline;
-      gap: 6px;
-      min-width: 0;
-      flex: 1 1 0;
-    }
-    .bar .muted {
-      display: inline;
-      font-size: 9px;
-      text-transform: uppercase;
-      letter-spacing: 0.03em;
-      color: #555;
-      font-weight: 700;
-      white-space: nowrap;
-    }
-    .bar strong {
-      font-size: 12px;
-      font-weight: 700;
-      color: #111;
-      white-space: nowrap;
-    }
-    .lwp-box {
-      margin-top: 8px;
-      padding: 8px 10px;
-      border: 1px solid #f0d9a8;
-      background: #fffbeb;
-      border-radius: 8px;
-    }
-    .lwp-row {
-      display: flex;
-      flex-direction: row;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 12px;
-      font-size: 11px;
-    }
-    .lwp-row + .lwp-row { margin-top: 4px; }
-    .lwp-label { color: #92400e; font-weight: 700; }
-    .lwp-hint {
-      margin: 6px 0 0;
+    table.form th, table.form td {
+      border: 1px solid #222;
+      padding: 3px 5px;
+      vertical-align: top;
       font-size: 9.5px;
-      color: #78716c;
+      line-height: 1.3;
     }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.03em; }
-    .body {
-      flex: 1 1 auto;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 8px;
-      margin-top: 10px;
-      min-height: 0;
-    }
-    .section { flex: 0 0 auto; }
-    .section h2 {
-      margin: 0 0 6px;
-      font-size: 10.5px;
-      font-weight: 800;
-      color: var(--print-primary);
-      border-bottom: 1.5px solid #c5d8cc;
-      padding-bottom: 4px;
-      text-transform: uppercase;
-      letter-spacing: 0.03em;
-    }
-    .section h2 span {
-      color: #111;
-      font-weight: 700;
-      text-transform: none;
-      letter-spacing: 0;
-    }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px 12px;
-    }
-    .field.wide { grid-column: 1 / -1; }
-    .label {
-      font-size: 9px;
-      text-transform: uppercase;
-      letter-spacing: 0.03em;
-      color: #111;
-      font-weight: 700;
-      margin-bottom: 3px;
-    }
-    .value {
-      min-height: 18px;
-      font-size: 11px;
-      font-weight: 600;
-      color: #111;
-      border-bottom: 1px solid #d7e2db;
-      padding: 2px 0 4px;
-      line-height: 1.35;
-      word-break: break-word;
-    }
-    .field.wide .value {
-      min-height: 34px;
-      max-height: 52px;
-      overflow: hidden;
-    }
-    .checks {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px 14px;
-      margin-bottom: 8px;
-      font-size: 10.5px;
-      font-weight: 700;
-      color: #111;
-    }
-    .check.on { color: var(--print-primary); font-weight: 800; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { border: 1px solid #cfdcd5; padding: 5px 7px; text-align: left; }
-    th {
-      background: var(--print-primary);
-      color: #fff;
-      font-size: 9px;
-      text-transform: uppercase;
-      font-weight: 700;
-      letter-spacing: 0.02em;
-    }
-    td { font-size: 10.5px; font-weight: 600; color: #111; }
-    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-    td.muted { color: #333; text-align: center; font-weight: 600; }
-    .sig-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .sig {
-      border: 1px dashed #a9c4b4;
-      border-radius: 8px;
-      padding: 10px 12px;
-      min-height: 72px;
-      background: #fbfdfc;
-    }
-    .sig-label {
-      font-size: 9px;
-      text-transform: uppercase;
-      color: #111;
-      font-weight: 700;
-      letter-spacing: 0.03em;
-    }
-    .sig-name { margin-top: 6px; font-size: 12.5px; font-weight: 700; color: #111; }
-    .sig-id, .sig-date { margin-top: 2px; font-size: 10px; color: #111; font-weight: 600; }
-    .footer {
-      margin-top: 8px;
-      padding-top: 6px;
-      border-top: 1px solid #d0d8d3;
-      color: #222;
-      font-size: 9px;
-      font-weight: 600;
+    table.form thead th {
+      background: #ececec;
       text-align: center;
-      flex: 0 0 auto;
+      font-size: 10px;
+      font-weight: 700;
     }
+    table.hr thead tr:last-child th {
+      background: #f7f7f7;
+      font-size: 8px;
+      font-weight: 700;
+      text-align: center;
+    }
+    td.k {
+      width: 28%;
+      font-weight: 700;
+      background: #fafafa;
+      white-space: nowrap;
+    }
+    td.num { text-align: center; min-width: 14mm; }
+    td.role { width: 28mm; }
+    td.sign { width: 38mm; }
+    .checks { display: flex; flex-wrap: wrap; gap: 3px 10px; }
+    .reason { margin-top: 3px; white-space: pre-wrap; }
+    .gap { margin-top: 4px; }
+    .sign-line { min-height: 16px; margin-top: 8px; font-weight: 700; }
+    .rules { margin-top: 6px; }
+    .rules h2 { margin: 0 0 2px; font-size: 10px; }
+    .rules ul { margin: 0; padding-left: 14px; }
+    .rules li { font-size: 8px; line-height: 1.3; margin: 0; }
     @media print {
-      html, body { width: 210mm; height: 297mm; overflow: hidden; }
+      html, body { width: 210mm; }
       .sheet { box-shadow: none; }
     }
   </style>
@@ -568,11 +477,10 @@ export function printLeaveApplication(
       const page = frameDocument.querySelector('.page') as HTMLElement | null;
       const sheet = frameDocument.querySelector('.sheet') as HTMLElement | null;
       if (page && sheet) {
-        // Fit exactly inside the A4 sheet: scale down only if needed.
         const available = sheet.clientHeight;
         const content = page.scrollHeight;
         if (available > 0 && content > available) {
-          const scale = Math.max(0.78, available / content);
+          const scale = Math.max(0.72, available / content);
           page.style.transform = `scale(${scale})`;
           page.style.width = `${100 / scale}%`;
         }

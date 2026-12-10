@@ -42,7 +42,8 @@ export function useLeavePrintOrg(): LeavePrintOrg {
   return React.useMemo(
     () => ({
       brandName: brand.name,
-      logoUrl: brand.logos.light || brand.logos.dark || null,
+      logoUrl:
+        brand.logos.light || brand.logos.dark || '/images/brand/logo.png',
       primaryColor: brand.colors.primary,
       email: profile?.email,
       phone: profile?.phone,

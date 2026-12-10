@@ -82,6 +82,28 @@ export function sumDaysByYear(byYear: Map<number, number>): number {
   return total;
 }
 
+/**
+ * Yearly leave granted for months actually in the job this year.
+ * November join with 10 days/year → floor(10/12*2) = 1. No decimals.
+ * Joined before this year, or no joining date → the full yearly amount.
+ */
+export function proratedYearEntitlement(
+  daysPerYear: number,
+  joiningDate: string | null | undefined,
+  year: number,
+): number {
+  const annual = Math.max(0, daysPerYear);
+  if (annual === 0) return 0;
+  let months = 12;
+  if (joiningDate && /^\d{4}-\d{2}-\d{2}$/.test(joiningDate)) {
+    const joinYear = Number(joiningDate.slice(0, 4));
+    const joinMonth = Number(joiningDate.slice(5, 7));
+    if (joinYear > year) months = 0;
+    else if (joinYear === year) months = Math.max(0, 13 - joinMonth);
+  }
+  return Math.floor((annual / 12) * months);
+}
+
 /** Quantize to half-day units to avoid float drift in balances. */
 export function quantizeLeaveDays(days: number): number {
   return Math.round(days * 2) / 2;

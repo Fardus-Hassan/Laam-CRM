@@ -53,6 +53,7 @@ import {
   normalizeWithoutPayDays,
   paidDaysByYear,
   paidLeaveDays,
+  proratedYearEntitlement,
   quantizeLeaveDays,
   sumDaysByYear,
 } from './leave.util';
@@ -210,6 +211,10 @@ export class LeaveService {
     emergencyName?: string | null;
     emergencyRelation?: string | null;
     emergencyMobile?: string | null;
+    reportingRole?: string | null;
+    recommendedDays?: number | null;
+    managerReviewerName?: string | null;
+    managerReviewerCode?: string | null;
     withoutPayDays?: number | null;
     attachmentNames?: string[] | null;
     attachmentUrls?: string[] | null;
@@ -298,6 +303,15 @@ export class LeaveService {
       emergencyName: row.emergencyName ?? null,
       emergencyRelation: row.emergencyRelation ?? null,
       emergencyMobile: row.emergencyMobile ?? null,
+      reportingRole:
+        row.reportingRole === 'senior' ||
+        row.reportingRole === 'manager' ||
+        row.reportingRole === 'head'
+          ? row.reportingRole
+          : null,
+      recommendedDays: row.recommendedDays ?? null,
+      managerReviewerName: row.managerReviewerName ?? null,
+      managerReviewerCode: row.managerReviewerCode ?? null,
       withoutPayDays: row.withoutPayDays ?? null,
       paidDays: paidLeaveDays(row.days, row.withoutPayDays),
       allocations,
@@ -567,21 +581,6 @@ export class LeaveService {
         },
       });
 
-      // Keep non-override year balances in sync with the type entitlement.
-      if (
-        payload.daysPerYear !== undefined &&
-        payload.daysPerYear !== existing.daysPerYear
-      ) {
-        await tx.leaveBalance.updateMany({
-          where: {
-            organizationId,
-            leaveTypeId: typeId,
-            entitlementOverride: false,
-          },
-          data: { entitledDays: payload.daysPerYear },
-        });
-      }
-
       return updated;
     });
 
@@ -609,6 +608,16 @@ export class LeaveService {
           .join('; ') || null,
       actorUserId,
     });
+
+    if (
+      payload.daysPerYear !== undefined &&
+      payload.daysPerYear !== existing.daysPerYear
+    ) {
+      const year = Number(
+        formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE).slice(0, 4),
+      );
+      await this.syncProratedBalances(organizationId, year, undefined, typeId);
+    }
 
     return this.mapType(row);
   }
@@ -887,6 +896,10 @@ export class LeaveService {
       days?: number;
       daysByYear?: Record<string, number>;
       withoutPayDays?: number | null;
+      reportingRole?: string | null;
+      recommendedDays?: number | null;
+      managerReviewerName?: string | null;
+      managerReviewerCode?: string | null;
     },
     conflictMessage: string,
   ): Promise<void> {
@@ -956,6 +969,10 @@ export class LeaveService {
     const types = await this.prisma.leaveType.findMany({
       where: { organizationId, isActive: true },
     });
+    const employee = await this.prisma.attendanceEmployee.findFirst({
+      where: { id: employeeId, organizationId },
+      select: { joiningDate: true },
+    });
     for (const type of types) {
       const existing = await this.prisma.leaveBalance.findUnique({
         where: {
@@ -991,16 +1008,70 @@ export class LeaveService {
         }
       }
 
+      const granted = proratedYearEntitlement(
+        type.daysPerYear,
+        employee?.joiningDate,
+        year,
+      );
       await this.prisma.leaveBalance.create({
         data: {
           organizationId,
           employeeId,
           leaveTypeId: type.id,
           year,
-          entitledDays: quantizeLeaveDays(type.daysPerYear + carry),
+          entitledDays: quantizeLeaveDays(granted + carry),
           usedDays: 0,
           pendingDays: 0,
         },
+      });
+    }
+    await this.syncProratedBalances(organizationId, year, employeeId);
+  }
+
+  /** Non-override balances follow joining-month pro-rata, not the full year up front. */
+  private async syncProratedBalances(
+    organizationId: string,
+    year: number,
+    employeeId?: string,
+    leaveTypeId?: string,
+  ): Promise<void> {
+    const rows = await this.prisma.leaveBalance.findMany({
+      where: {
+        organizationId,
+        year,
+        entitlementOverride: false,
+        ...(employeeId ? { employeeId } : {}),
+        ...(leaveTypeId ? { leaveTypeId } : {}),
+      },
+      select: {
+        id: true,
+        entitledDays: true,
+        usedDays: true,
+        pendingDays: true,
+        employee: { select: { joiningDate: true } },
+        leaveType: { select: { daysPerYear: true } },
+      },
+    });
+    for (const row of rows) {
+      const annual = Math.max(0, row.leaveType.daysPerYear);
+      const granted = proratedYearEntitlement(
+        annual,
+        row.employee.joiningDate,
+        year,
+      );
+      const reserved = row.usedDays + row.pendingDays;
+      const carryKept =
+        annual > 0 && row.entitledDays > annual
+          ? row.entitledDays - annual
+          : 0;
+      const next =
+        row.entitledDays === annual && granted < annual
+          ? Math.max(granted, reserved)
+          : Math.max(granted + carryKept, row.entitledDays, reserved);
+      if (next === row.entitledDays) continue;
+      await this.prisma.leaveBalance.update({
+        where: { id: row.id },
+        data: { entitledDays: next },
       });
     }
   }
@@ -1065,6 +1136,8 @@ export class LeaveService {
         options.employeeId,
         year,
       );
+    } else {
+      await this.syncProratedBalances(organizationId, year);
     }
     // Do not eagerly seed balances for every active employee on list/KPI loads.
     // Rows are created on leave request, type setup, or single-employee ensure above.
@@ -1218,6 +1291,8 @@ export class LeaveService {
       joiningDate: string | null;
       managerUserId: string | null;
       managerName: string | null;
+      managerDesignation: string | null;
+      managerEmployeeCode: string | null;
       emergencyContactName: string | null;
       emergencyContactPhone: string | null;
       address: string | null;
@@ -1258,6 +1333,16 @@ export class LeaveService {
       employee.managerUserId,
       userId,
     );
+    const managerProfile = activeManagerId
+      ? await this.prisma.attendanceEmployee.findFirst({
+          where: {
+            organizationId,
+            userId: activeManagerId,
+            isActive: true,
+          },
+          select: { name: true, designation: true, employeeCode: true },
+        })
+      : null;
     const [lastApproved, lastApplied] = await Promise.all([
       this.prisma.leaveRequest.findFirst({
         where: {
@@ -1290,8 +1375,12 @@ export class LeaveService {
         joiningDate: employee.joiningDate,
         managerUserId: activeManagerId,
         managerName: activeManagerId
-          ? employee.manager?.name?.trim() || null
+          ? managerProfile?.name?.trim() ||
+            employee.manager?.name?.trim() ||
+            null
           : null,
+        managerDesignation: managerProfile?.designation?.trim() || null,
+        managerEmployeeCode: managerProfile?.employeeCode?.trim() || null,
         emergencyContactName: employee.emergencyContactName,
         emergencyContactPhone: employee.emergencyContactPhone,
         address: employee.address,
@@ -1325,7 +1414,24 @@ export class LeaveService {
     organizationId: string,
     actorUserId: string,
     employeeId: string,
-    payload: CreateLeaveRequestPayload,
+    payload: {
+      leaveTypeId: string;
+      fromDate: string;
+      toDate: string;
+      dayPart?: LeaveDayPart;
+      reason: string;
+      reasonKind?: 'planned' | 'unplanned';
+      withoutPayDays?: number;
+      handoverName?: string | null;
+      handoverDesignation?: string | null;
+      handoverMobile?: string | null;
+      leaveAddress?: string | null;
+      emergencyName?: string | null;
+      emergencyRelation?: string | null;
+      emergencyMobile?: string | null;
+      attachmentNames?: string[];
+      attachmentUrls?: string[];
+    },
   ): Promise<LeaveRequest> {
     const employee = await this.prisma.attendanceEmployee.findFirst({
       where: { id: employeeId, organizationId, isActive: true },
@@ -1398,8 +1504,9 @@ export class LeaveService {
     );
     const needsManager = Boolean(managerUserId);
     const initialStatus = needsManager ? 'pending_manager' : 'pending';
-    const reasonKind =
-      payload.reasonKind === 'unplanned' ? 'unplanned' : 'planned';
+    const reasonKind = payload.reasonKind === 'unplanned' ? 'unplanned' : 'planned';
+    const contact = (value?: string | null) =>
+      value?.trim() ? value.trim() : null;
     const lastApproved = await this.prisma.leaveRequest.findFirst({
       where: {
         organizationId,
@@ -1412,13 +1519,13 @@ export class LeaveService {
     const formFields = {
       reasonKind,
       lastLeaveTakenDate: lastApproved?.toDate ?? null,
-      handoverName: payload.handoverName?.trim() || null,
-      handoverDesignation: payload.handoverDesignation?.trim() || null,
-      handoverMobile: payload.handoverMobile?.trim() || null,
-      leaveAddress: payload.leaveAddress?.trim() || null,
-      emergencyName: payload.emergencyName?.trim() || null,
-      emergencyRelation: payload.emergencyRelation?.trim() || null,
-      emergencyMobile: payload.emergencyMobile?.trim() || null,
+      handoverName: contact(payload.handoverName),
+      handoverDesignation: contact(payload.handoverDesignation),
+      handoverMobile: contact(payload.handoverMobile),
+      leaveAddress: contact(payload.leaveAddress),
+      emergencyName: contact(payload.emergencyName),
+      emergencyRelation: contact(payload.emergencyRelation),
+      emergencyMobile: contact(payload.emergencyMobile),
     };
 
     const row = await this.prisma.$transaction(async (tx) => {
@@ -2131,6 +2238,10 @@ export class LeaveService {
           paidDaysByYear(byYear, unpaid),
         );
       }
+      const reviewer = await tx.attendanceEmployee.findFirst({
+        where: { organizationId, userId: reviewerUserId, isActive: true },
+        select: { name: true, employeeCode: true },
+      });
       await this.claimRequestStatus(
         tx,
         organizationId,
@@ -2143,6 +2254,10 @@ export class LeaveService {
           withoutPayDays: unpaid,
           reviewedByUserId: reviewerUserId,
           reviewedAt: new Date(),
+          reportingRole: payload.reportingRole ?? null,
+          recommendedDays: payload.recommendedDays ?? null,
+          managerReviewerName: reviewer?.name?.trim() || null,
+          managerReviewerCode: reviewer?.employeeCode?.trim() || null,
         },
         'Leave request was already reviewed',
       );
@@ -2204,6 +2319,13 @@ export class LeaveService {
   ): Promise<LeaveRequest> {
     const fromStatus = current.status;
     const mapped = await this.prisma.$transaction(async (tx) => {
+      const reviewer =
+        fromStatus === 'pending_manager'
+          ? await tx.attendanceEmployee.findFirst({
+              where: { organizationId, userId: reviewerUserId, isActive: true },
+              select: { name: true, employeeCode: true },
+            })
+          : null;
       await this.claimRequestStatus(
         tx,
         organizationId,
@@ -2216,6 +2338,14 @@ export class LeaveService {
           withoutPayDays: null,
           reviewedByUserId: reviewerUserId,
           reviewedAt: new Date(),
+          ...(fromStatus === 'pending_manager'
+            ? {
+                reportingRole: payload.reportingRole ?? null,
+                recommendedDays: null,
+                managerReviewerName: reviewer?.name?.trim() || null,
+                managerReviewerCode: reviewer?.employeeCode?.trim() || null,
+              }
+            : {}),
         },
         'Leave request was already reviewed',
       );

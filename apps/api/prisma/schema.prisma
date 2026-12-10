@@ -3074,6 +3074,13 @@ model LeaveRequest {
   emergencyName     String?
   emergencyRelation String?
   emergencyMobile   String?
+  /// senior | manager | head — who filled the reporting section
+  reportingRole     String?
+  /// Days the reporting senior recommended (may be less than `days`)
+  recommendedDays   Float?
+  /// Snapshot so the form still shows the reporting officer after HR reviews
+  managerReviewerName String?
+  managerReviewerCode String?
   /// LWP (leave without pay) set on manager/HR review.
   /// Balance deducts only (days − withoutPayDays); unpaid is not charged to leave type.
   /// Prefer allocations[]; this field stays synced for attendance/payroll.
