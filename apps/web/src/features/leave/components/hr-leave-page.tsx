@@ -1242,20 +1242,32 @@ export function HrLeavePage() {
                               </p>
                             ) : null}
                           </div>
-                          <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                            <LeaveDigitalSignature
-                              label="Applicant signature"
-                              name={r.employeeName}
-                              employeeId={r.employeeCode || r.devicePin}
-                            />
-                            {r.reviewedByUserId ? (
-                              <LeaveDigitalSignature
-                                label="Reviewer signature"
-                                name={r.reviewedByName || 'Reviewer'}
-                                employeeId={r.reviewedByEmployeeCode}
-                              />
-                            ) : null}
-                          </div>
+                          {r.reviewedByUserId || r.managerReviewerName ? (
+                            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                              {r.managerReviewerName ? (
+                                <LeaveDigitalSignature
+                                  label="Manager"
+                                  name={r.managerReviewerName}
+                                  employeeId={
+                                    [
+                                      r.managerReviewerCode,
+                                      r.managerReviewerDesignation,
+                                    ]
+                                      .filter((part) => part?.trim())
+                                      .join(' · ') || null
+                                  }
+                                />
+                              ) : null}
+                              {r.reviewedByUserId &&
+                              r.status !== 'pending' ? (
+                                <LeaveDigitalSignature
+                                  label="HR / reviewer"
+                                  name={r.reviewedByName || 'Reviewer'}
+                                  employeeId={r.reviewedByEmployeeCode}
+                                />
+                              ) : null}
+                            </div>
+                          ) : null}
                           {canActOnRow && reviewTarget?.id === r.id ? (
                             <div className="mt-2 space-y-2 rounded-md border bg-muted/30 p-2">
                               {isRowLineManager && r.status === 'pending_manager' ? (

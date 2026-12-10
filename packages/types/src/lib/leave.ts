@@ -206,6 +206,7 @@ export const leaveRequestSchema = z.object({
   recommendedDays: z.number().nonnegative().nullable().optional(),
   managerReviewerName: z.string().nullable().optional(),
   managerReviewerCode: z.string().nullable().optional(),
+  managerReviewerDesignation: z.string().nullable().optional(),
   /**
    * Leave-without-pay (LWP) portion set on manager/HR review.
    * Only (days − withoutPayDays) is deducted from the leave-type balance.
