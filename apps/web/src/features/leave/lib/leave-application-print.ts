@@ -111,7 +111,7 @@ export function buildLeaveApplicationHtml(
     request.status !== 'cancelled';
   const declines = request.status === 'rejected';
   const hrDecided = request.status === 'approved' || request.status === 'rejected';
-  const reason = clip(request.reason, 300);
+  const reason = clip(request.reason, 250);
 
   const balanceFor = (kind: 'casual' | 'sick' | 'earned') =>
     balances.find((row) =>

@@ -866,7 +866,7 @@ export function HrLeavePage() {
                       <FormField label="Reason">
                         <Input
                           value={reason}
-                          maxLength={300}
+                          maxLength={250}
                           onChange={(e) => setReason(e.target.value.slice(0, 300))}
                           placeholder="Sick / family…"
                         />
@@ -903,7 +903,7 @@ export function HrLeavePage() {
                           !leaveTypeId ||
                           pickedDates.length === 0 ||
                           reason.trim().length < 3 ||
-                          reason.trim().length > 300 ||
+                          reason.trim().length > 250 ||
                           !handoverName.trim() ||
                           !handoverDesignation.trim() ||
                           !handoverMobile.trim() ||

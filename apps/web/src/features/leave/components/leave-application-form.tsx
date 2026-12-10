@@ -336,7 +336,7 @@ export function LeaveApplicationForm({
     Boolean(leaveTypeId) &&
     sortedPicked.length > 0 &&
     reason.trim().length >= 3 &&
-    reason.trim().length <= 300 &&
+    reason.trim().length <= 250 &&
     handoverReady;
 
   return (
@@ -565,13 +565,13 @@ export function LeaveApplicationForm({
                 >
                   <textarea
                     value={reason}
-                    maxLength={300}
+                    maxLength={250}
                     onChange={(e) => setReason(e.target.value.slice(0, 300))}
                     placeholder="Describe why you need leave (min 3 characters)"
                     className="border-input bg-background ring-offset-background placeholder:text-muted-foreground focus-visible:ring-ring flex min-h-[88px] w-full rounded-md border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                   />
                   <p className="text-[11px] text-muted-foreground">
-                    {reason.trim().length}/300
+                    {reason.trim().length}/250
                   </p>
                 </FormField>
               </div>
