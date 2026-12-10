@@ -126,12 +126,9 @@ export function buildLeaveApplicationHtml(
   const declines = request.status === 'rejected';
   const hrDecided = request.status === 'approved' || request.status === 'rejected';
   const reason = clip(request.reason, 250);
-  const managerMeta = [
-    request.managerReviewerCode?.trim(),
-    request.managerReviewerDesignation?.trim(),
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const managerId = request.managerReviewerCode?.trim() || '';
+  const managerDesignation =
+    request.managerReviewerDesignation?.trim() || '';
 
   const balanceFor = (kind: 'casual' | 'sick' | 'earned') =>
     balances.find((row) =>
@@ -210,12 +207,16 @@ export function buildLeaveApplicationHtml(
             <td class="vn">${ymd(request.createdAt)}</td>
           </tr>
           <tr>
-            <td class="k">Leave type</td>
-            <td colspan="3" class="checks full">
-              <span>${box(isCasual)} Casual leave</span>
-              <span>${box(isSick)} Sick leave</span>
-              <span>${box(isEarned)} Earned leave</span>
-              <span>${box(isOther)} Other${isOther && request.leaveTypeName ? ` (${escapeHtml(request.leaveTypeName)})` : ''}</span>
+            <td colspan="4" class="leave-type-cell">
+              <div class="leave-type-row">
+                <div class="leave-type-label">Leave type</div>
+                <div class="checks full">
+                  <span>${box(isCasual)} Casual leave</span>
+                  <span>${box(isSick)} Sick leave</span>
+                  <span>${box(isEarned)} Earned leave</span>
+                  <span>${box(isOther)} Other${isOther && request.leaveTypeName ? ` (${escapeHtml(request.leaveTypeName)})` : ''}</span>
+                </div>
+              </div>
             </td>
           </tr>
           <tr>
@@ -225,7 +226,8 @@ export function buildLeaveApplicationHtml(
                 <span>${box(planned)} Planned</span>
                 <span>${box(!planned)} Unplanned (sudden need)</span>
               </div>
-              ${reason ? `<div class="reason">${reason}</div>` : ''}
+              <div class="reason-label">Details</div>
+              <div class="reason">${reason || '—'}</div>
             </td>
           </tr>
           <tr>
@@ -291,8 +293,13 @@ export function buildLeaveApplicationHtml(
       </table>
 
       <table class="form manager">
+        <colgroup>
+          <col class="col-role" />
+          <col class="col-recommend" />
+          <col class="col-sign-info" />
+        </colgroup>
         <thead>
-          <tr><th colspan="4">To be filled by the reporting senior / manager / head</th></tr>
+          <tr><th colspan="3">To be filled by the reporting senior / manager / head</th></tr>
         </thead>
         <tbody>
           <tr>
@@ -314,13 +321,18 @@ export function buildLeaveApplicationHtml(
             <td class="sign-info">
               <div class="k-inline">Signature</div>
               <div class="sign-line">${managerDone ? text(request.managerReviewerName || request.reviewedByName || request.managerName) : ''}</div>
-              <div class="meta">${
-                managerMeta
-                  ? escapeHtml(managerMeta)
-                  : 'ID / designation'
+              <div class="meta autofill">${
+                managerId || managerDesignation
+                  ? escapeHtml(
+                      [managerId, managerDesignation]
+                        .filter(Boolean)
+                        .join(' · '),
+                    )
+                  : managerDone
+                    ? '—'
+                    : 'ID / designation'
               }</div>
             </td>
-            <td class="sign-box" aria-hidden="true"></td>
           </tr>
         </tbody>
       </table>
@@ -345,22 +357,29 @@ export function buildLeaveApplicationHtml(
       </table>
 
       <table class="form approved">
+        <colgroup>
+          <col style="width:28%" />
+          <col style="width:44%" />
+          <col style="width:28%" />
+        </colgroup>
         <thead>
           <tr><th colspan="3">Approved by</th></tr>
         </thead>
         <tbody>
           <tr>
             <td class="k approved-side">Head of HR &amp; Admin</td>
-            <td class="checks approved-mid">
-              <span>${box(request.status === 'approved')} Approved</span>
-              <span>${box(request.status === 'rejected')} Not approved</span>
+            <td class="approved-mid">
+              <div class="approved-mid-inner">
+                <span>${box(request.status === 'approved')} Approved</span>
+                <span>${box(request.status === 'rejected')} Not approved</span>
+              </div>
             </td>
             <td class="sign approved-side">
               <div class="k-inline">Signature</div>
               <div class="sign-line">${hrDecided ? text(request.reviewedByName) : ''}</div>
               ${
                 hrDecided && request.reviewedByEmployeeCode
-                  ? `<div class="meta">${escapeHtml(request.reviewedByEmployeeCode)}</div>`
+                  ? `<div class="meta"><span class="meta-k">ID:</span> ${escapeHtml(request.reviewedByEmployeeCode)}</div>`
                   : ''
               }
             </td>
@@ -431,51 +450,89 @@ export function buildLeaveApplicationHtml(
       font-weight: 700;
       background: #fafafa;
     }
-    /* Compact right-column labels + values (ID, designation, date, relationship). */
     td.kn { width: 12%; }
     td.vn { width: 16%; }
     td.num { text-align: center; width: 14%; }
     .checks { display: flex; flex-wrap: wrap; gap: 3px 12px; }
-    .checks.full {
-      width: 100%;
-      justify-content: space-between;
-      gap: 4px 8px;
-    }
     .k-inline { font-weight: 700; margin-bottom: 4px; }
-    .reason { margin-top: 3px; white-space: pre-wrap; }
-    .gap { margin-top: 4px; }
-    .sign-line { min-height: 18px; margin-top: 8px; font-weight: 700; }
-    .meta { margin-top: 4px; font-size: 10.5px; color: #333; }
-
-    /* Manager section: Reporting | Recommend | Signature info | empty box */
-    table.manager td.role { width: 16%; }
-    table.manager td.recommend { width: 42%; }
-    table.manager td.sign-info { width: 24%; }
-    table.manager td.sign-box {
-      width: 18%;
-      min-height: 72px;
-      background: #fff;
+    .reason-label {
+      margin-top: 6px;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: #444;
     }
+    .reason { margin-top: 2px; white-space: pre-wrap; }
+    .gap { margin-top: 4px; }
+    .sign-line { min-height: 18px; margin-top: 6px; font-weight: 700; }
+    .meta { margin-top: 3px; font-size: 10.5px; color: #333; }
+    .meta-k { font-weight: 700; }
+
+    /* Leave type: full-width row */
+    td.leave-type-cell { padding: 0; }
+    .leave-type-row {
+      display: flex;
+      width: 100%;
+      min-height: 34px;
+      align-items: stretch;
+    }
+    .leave-type-label {
+      flex: 0 0 22%;
+      font-weight: 700;
+      background: #fafafa;
+      padding: 5px 7px;
+      border-right: 1px solid #222;
+      display: flex;
+      align-items: center;
+    }
+    .checks.full {
+      flex: 1 1 auto;
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px 10px;
+      padding: 5px 8px;
+      width: auto;
+    }
+    .checks.full > span {
+      flex: 1 1 0;
+      white-space: nowrap;
+    }
+
+    /* Manager: Reporting | Recommend (wider) | Signature + ID/designation */
+    table.manager col.col-role { width: 16%; }
+    table.manager col.col-recommend { width: 58%; }
+    table.manager col.col-sign-info { width: 26%; }
     table.manager tbody tr > td {
-      height: 78px;
+      height: 88px;
       vertical-align: top;
     }
 
-    /* Approved by: equal height across the three cells */
+    /* Approved by: equal height on all three sides */
     table.approved tbody tr > td {
-      height: 64px;
+      height: 72px;
+      min-height: 72px;
       vertical-align: middle;
     }
     table.approved td.approved-mid {
-      width: 42%;
+      vertical-align: middle;
+      padding: 0;
+    }
+    .approved-mid-inner {
+      height: 72px;
+      min-height: 72px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 8px 18px;
+      padding: 5px 7px;
     }
     table.approved td.sign {
-      width: 28%;
       vertical-align: top;
       padding-top: 8px;
-    }
-    table.approved td.k {
-      width: 30%;
     }
     @media print {
       html, body { width: 210mm; }
