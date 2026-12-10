@@ -249,8 +249,14 @@ export class LeaveService {
     reviewer?: {
       name: string | null;
       employeeCode: string | null;
+      designation?: string | null;
     } | null,
     lwpType?: LeaveTypeRef | null,
+    managerProfile?: {
+      name: string | null;
+      employeeCode: string | null;
+      designation: string | null;
+    } | null,
   ): LeaveRequest {
     const status = row.status as LeaveRequest['status'];
     const frozen = daysByYearFromJson(row.daysByYear);
@@ -315,9 +321,18 @@ export class LeaveService {
           ? row.reportingRole
           : null,
       recommendedDays: row.recommendedDays ?? null,
-      managerReviewerName: row.managerReviewerName ?? null,
-      managerReviewerCode: row.managerReviewerCode ?? null,
-      managerReviewerDesignation: row.managerReviewerDesignation ?? null,
+      managerReviewerName:
+        row.managerReviewerName?.trim() ||
+        managerProfile?.name?.trim() ||
+        null,
+      managerReviewerCode:
+        row.managerReviewerCode?.trim() ||
+        managerProfile?.employeeCode?.trim() ||
+        null,
+      managerReviewerDesignation:
+        row.managerReviewerDesignation?.trim() ||
+        managerProfile?.designation?.trim() ||
+        null,
       withoutPayDays: row.withoutPayDays ?? null,
       paidDays: paidLeaveDays(row.days, row.withoutPayDays),
       allocations,
@@ -338,7 +353,14 @@ export class LeaveService {
     organizationId: string,
     reviewerUserIds: Array<string | null | undefined>,
   ): Promise<
-    Map<string, { name: string | null; employeeCode: string | null }>
+    Map<
+      string,
+      {
+        name: string | null;
+        employeeCode: string | null;
+        designation: string | null;
+      }
+    >
   > {
     const ids = [
       ...new Set(
@@ -349,7 +371,11 @@ export class LeaveService {
     ];
     const map = new Map<
       string,
-      { name: string | null; employeeCode: string | null }
+      {
+        name: string | null;
+        employeeCode: string | null;
+        designation: string | null;
+      }
     >();
     if (!ids.length) return map;
 
@@ -360,18 +386,32 @@ export class LeaveService {
       }),
       this.prisma.attendanceEmployee.findMany({
         where: { organizationId, userId: { in: ids } },
-        select: { userId: true, employeeCode: true },
+        select: {
+          userId: true,
+          employeeCode: true,
+          designation: true,
+          name: true,
+        },
       }),
     ]);
-    const codeByUser = new Map(
+    const empByUser = new Map(
       employees
         .filter((e) => e.userId)
-        .map((e) => [e.userId as string, e.employeeCode ?? null]),
+        .map((e) => [
+          e.userId as string,
+          {
+            employeeCode: e.employeeCode ?? null,
+            designation: e.designation ?? null,
+            name: e.name ?? null,
+          },
+        ]),
     );
     for (const user of users) {
+      const emp = empByUser.get(user.id);
       map.set(user.id, {
-        name: user.name ?? null,
-        employeeCode: codeByUser.get(user.id) ?? null,
+        name: emp?.name?.trim() || user.name || null,
+        employeeCode: emp?.employeeCode ?? null,
+        designation: emp?.designation ?? null,
       });
     }
     return map;
@@ -381,25 +421,42 @@ export class LeaveService {
     organizationId: string,
     rows: Parameters<LeaveService['mapRequest']>[0][],
   ): Promise<LeaveRequest[]> {
-    const [reviewers, lwpType] = await Promise.all([
+    const managerProfileIds = rows.map((row) => {
+      const managerActed =
+        Boolean(row.managerReviewerName) ||
+        Boolean(row.reportingRole) ||
+        row.recommendedDays != null;
+      if (!managerActed) return null;
+      // After LM recommend, reviewedByUserId is still the manager until HR acts.
+      if (row.status === 'pending' && row.reviewedByUserId) {
+        return row.reviewedByUserId;
+      }
+      return row.employee.managerUserId ?? null;
+    });
+    const [reviewers, managerProfiles, lwpType] = await Promise.all([
       this.resolveReviewerSignatures(
         organizationId,
         rows.map((r) => r.reviewedByUserId),
       ),
+      this.resolveReviewerSignatures(organizationId, managerProfileIds),
       this.prisma.leaveType.findFirst({
         where: { organizationId, code: 'lwp' },
         select: { id: true, code: true, name: true, isPaid: true },
       }),
     ]);
-    return rows.map((row) =>
-      this.mapRequest(
+    return rows.map((row, index) => {
+      const managerUserId = managerProfileIds[index];
+      return this.mapRequest(
         row,
         row.reviewedByUserId
           ? reviewers.get(row.reviewedByUserId) ?? null
           : null,
         lwpType,
-      ),
-    );
+        managerUserId
+          ? managerProfiles.get(managerUserId) ?? null
+          : null,
+      );
+    });
   }
 
   private async notifyEmployeeLeaveUpdate(input: {
