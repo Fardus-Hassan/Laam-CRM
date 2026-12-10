@@ -44,6 +44,7 @@ import { downloadCsvText, type TableExportFormat } from '@/lib/export-csv';
 import { InfoHint } from '@/components/ui/info-hint';
 import {
   LeaveBalanceTable,
+  LeaveDetailField,
   LeaveLwpNotice,
   LeaveDigitalSignature,
   LeaveEmptyState,
@@ -1076,57 +1077,86 @@ export function HrLeavePage() {
                                   }}
                                 />
                               ) : null}
-                              <div className="min-w-0 flex-1 space-y-0.5">
-                              <p className="text-sm font-medium">
-                                <EmployeeNameLink
-                                  employeeId={r.employeeId}
-                                  name={r.employeeName}
+                              <div className="min-w-0 flex-1 space-y-2">
+                                <LeaveDetailField
+                                  label="Employee"
+                                  value={
+                                    <EmployeeNameLink
+                                      employeeId={r.employeeId}
+                                      name={r.employeeName}
+                                      className="text-sm font-medium"
+                                    />
+                                  }
                                 />
-                              </p>
-                              <p className="text-xs text-muted-foreground">
-                                {r.leaveTypeName} ·{' '}
-                                {(r.selectedDates?.length ?? 0) > 1
-                                  ? r.selectedDates!.join(', ')
-                                  : `${r.fromDate}${
-                                      r.toDate !== r.fromDate
-                                        ? ` → ${r.toDate}`
+                                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                                  <LeaveDetailField
+                                    label="Leave type"
+                                    value={r.leaveTypeName}
+                                  />
+                                  <LeaveDetailField
+                                    label="Leave dates"
+                                    value={
+                                      (r.selectedDates?.length ?? 0) > 1
+                                        ? r.selectedDates!.join(', ')
+                                        : `${r.fromDate}${
+                                            r.toDate !== r.fromDate
+                                              ? ` → ${r.toDate}`
+                                              : ''
+                                          }`
+                                    }
+                                  />
+                                  <LeaveDetailField
+                                    label="Leave days"
+                                    value={`${r.days}d${
+                                      r.dayPart && r.dayPart !== 'full'
+                                        ? ` · ${r.dayPart.toUpperCase()}`
                                         : ''
-                                    }`}{' '}
-                                ·{' '}
-                                {r.days}d
-                                {r.recommendedDays != null
-                                  ? ` · recommended ${r.recommendedDays}d`
-                                  : ''}
-                                {r.dayPart && r.dayPart !== 'full'
-                                  ? ` · ${r.dayPart.toUpperCase()}`
-                                  : ''}
-                                {leaveChargeSuffix(r.days, r.withoutPayDays)}
-                              </p>
-                              <LeaveRecencyMeta
-                                className="pt-0.5"
-                                lastLeaveTakenDate={r.lastLeaveTakenDate}
-                                appliedAt={r.createdAt}
-                                todayYmd={todayYmd}
-                              />
-                              {r.withoutPayDays != null &&
-                              r.withoutPayDays > 0 ? (
-                                <LeaveLwpNotice
-                                  className="mt-2"
-                                  withoutPayDays={r.withoutPayDays}
+                                    }${leaveChargeSuffix(r.days, r.withoutPayDays)}`}
+                                  />
+                                  <LeaveDetailField
+                                    label="Nature of leave"
+                                    value={
+                                      r.reasonKind === 'unplanned'
+                                        ? 'Unplanned / emergency'
+                                        : 'Planned'
+                                    }
+                                  />
+                                </div>
+                                {r.recommendedDays != null ? (
+                                  <LeaveDetailField
+                                    label="Manager recommended"
+                                    value={`${r.recommendedDays}d`}
+                                  />
+                                ) : null}
+                                <LeaveRecencyMeta
+                                  lastLeaveTakenDate={r.lastLeaveTakenDate}
+                                  appliedAt={r.createdAt}
+                                  todayYmd={todayYmd}
                                 />
-                              ) : null}
-                              <LeaveReasonText text={r.reason} />
-                              {r.attachmentUrls?.length ? (
-                                <AttachmentPreviewList
-                                  className="pt-1.5"
-                                  items={r.attachmentUrls.map((url, index) => ({
-                                    url,
-                                    name:
-                                      r.attachmentNames?.[index] ??
-                                      `File ${index + 1}`,
-                                  }))}
-                                />
-                              ) : null}
+                                {r.withoutPayDays != null &&
+                                r.withoutPayDays > 0 ? (
+                                  <LeaveLwpNotice
+                                    withoutPayDays={r.withoutPayDays}
+                                  />
+                                ) : null}
+                                <LeaveReasonText text={r.reason} />
+                                {r.attachmentUrls?.length ? (
+                                  <LeaveDetailField
+                                    label="Attachments"
+                                    value={
+                                      <AttachmentPreviewList
+                                        items={r.attachmentUrls.map(
+                                          (url, index) => ({
+                                            url,
+                                            name:
+                                              r.attachmentNames?.[index] ??
+                                              `File ${index + 1}`,
+                                          }),
+                                        )}
+                                      />
+                                    }
+                                  />
+                                ) : null}
                               </div>
                             </div>
                             <LeaveStatusBadge status={r.status} />
@@ -1203,44 +1233,60 @@ export function HrLeavePage() {
                                 : 'Stage: awaiting HR final approval (no line manager).'}
                             </p>
                           ) : null}
-                          <div className="mt-2 grid gap-1 text-[11px] text-muted-foreground sm:grid-cols-2">
-                            {r.department || r.designation ? (
-                              <p>
-                                {[r.department, r.designation]
-                                  .filter(Boolean)
-                                  .join(' · ')}
-                              </p>
-                            ) : null}
-                            {r.managerName ? (
-                              <p>Reporting senior: {r.managerName}</p>
-                            ) : null}
-                            {r.reasonKind === 'unplanned' ? (
-                              <p className="text-amber-700 dark:text-amber-300">
-                                Unplanned / emergency
-                              </p>
-                            ) : null}
-                            {r.handoverName ? (
-                              <p>
-                                Handover: {r.handoverName}
-                                {r.handoverMobile ? ` · ${r.handoverMobile}` : ''}
-                              </p>
-                            ) : null}
-                            {r.emergencyName || r.emergencyMobile ? (
-                              <p>
-                                Emergency: {r.emergencyName || '—'}
-                                {r.emergencyRelation
-                                  ? ` (${r.emergencyRelation})`
-                                  : ''}
-                                {r.emergencyMobile
-                                  ? ` · ${r.emergencyMobile}`
-                                  : ''}
-                              </p>
-                            ) : null}
-                            {r.leaveAddress ? (
-                              <p className="sm:col-span-2">
-                                Leave address: {r.leaveAddress}
-                              </p>
-                            ) : null}
+                          <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                            <LeaveDetailField
+                              label="Department"
+                              value={r.department}
+                            />
+                            <LeaveDetailField
+                              label="Designation"
+                              value={r.designation}
+                            />
+                            <LeaveDetailField
+                              label="Employee ID"
+                              value={r.employeeCode || r.devicePin}
+                            />
+                            <LeaveDetailField
+                              label="Reporting senior / manager"
+                              value={r.managerName}
+                            />
+                            <LeaveDetailField
+                              label="Colleague in charge"
+                              value={
+                                r.handoverName
+                                  ? `${r.handoverName}${
+                                      r.handoverDesignation
+                                        ? ` · ${r.handoverDesignation}`
+                                        : ''
+                                    }${
+                                      r.handoverMobile
+                                        ? ` · ${r.handoverMobile}`
+                                        : ''
+                                    }`
+                                  : null
+                              }
+                            />
+                            <LeaveDetailField
+                              label="Emergency contact"
+                              value={
+                                r.emergencyName || r.emergencyMobile
+                                  ? `${r.emergencyName || '—'}${
+                                      r.emergencyRelation
+                                        ? ` (${r.emergencyRelation})`
+                                        : ''
+                                    }${
+                                      r.emergencyMobile
+                                        ? ` · ${r.emergencyMobile}`
+                                        : ''
+                                    }`
+                                  : null
+                              }
+                            />
+                            <LeaveDetailField
+                              label="Address during leave"
+                              value={r.leaveAddress}
+                              className="sm:col-span-2 lg:col-span-3"
+                            />
                           </div>
                           {r.reviewedByUserId || r.managerReviewerName ? (
                             <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -1272,36 +1318,47 @@ export function HrLeavePage() {
                             <div className="mt-2 space-y-2 rounded-md border bg-muted/30 p-2">
                               {isRowLineManager && r.status === 'pending_manager' ? (
                                 <div className="grid gap-2 sm:grid-cols-2">
-                                  <FormSelect
-                                    value={reportingRole}
-                                    onChange={(value) =>
-                                      setReportingRole(
-                                        value === 'senior' ||
-                                          value === 'manager' ||
-                                          value === 'head'
-                                          ? value
-                                          : '',
-                                      )
-                                    }
-                                    options={[
-                                      { value: 'senior', label: 'Senior' },
-                                      { value: 'manager', label: 'Manager' },
-                                      { value: 'head', label: 'Department head' },
-                                    ]}
-                                    placeholder="Your role"
-                                  />
-                                  {reviewTarget.decision === 'approve' ? (
-                                    <Input
-                                      type="number"
-                                      min={0.5}
-                                      max={r.days}
-                                      step={0.5}
-                                      value={recommendedDays}
-                                      onChange={(e) =>
-                                        setRecommendedDays(e.target.value)
+                                  <FormField label="Your role" required>
+                                    <FormSelect
+                                      value={reportingRole}
+                                      onChange={(value) =>
+                                        setReportingRole(
+                                          value === 'senior' ||
+                                            value === 'manager' ||
+                                            value === 'head'
+                                            ? value
+                                            : '',
+                                        )
                                       }
-                                      placeholder="Days you recommend"
+                                      options={[
+                                        { value: 'senior', label: 'Senior' },
+                                        { value: 'manager', label: 'Manager' },
+                                        {
+                                          value: 'head',
+                                          label: 'Department head',
+                                        },
+                                      ]}
+                                      placeholder="Select Senior / Manager / Head"
                                     />
+                                  </FormField>
+                                  {reviewTarget.decision === 'approve' ? (
+                                    <FormField
+                                      label="Days you recommend"
+                                      required
+                                    >
+                                      <Input
+                                        type="number"
+                                        min={0.5}
+                                        max={r.days}
+                                        step={0.5}
+                                        value={recommendedDays}
+                                        onChange={(e) =>
+                                          setRecommendedDays(e.target.value)
+                                        }
+                                        placeholder={`Up to ${r.days}`}
+                                        aria-label="Days you recommend"
+                                      />
+                                    </FormField>
                                   ) : null}
                                   <p className="sm:col-span-2 text-[11px] text-muted-foreground">
                                     HR sets any leave-without-pay after your
@@ -1309,15 +1366,26 @@ export function HrLeavePage() {
                                   </p>
                                 </div>
                               ) : null}
-                              <Input
-                                value={reviewNote}
-                                onChange={(e) => setReviewNote(e.target.value)}
-                                placeholder={
+                              <FormField
+                                label={
                                   reviewTarget.decision === 'reject'
-                                    ? 'Why you do not recommend this leave'
-                                    : 'Optional note for the employee'
+                                    ? 'Rejection reason'
+                                    : 'Note for employee'
                                 }
-                              />
+                                required={reviewTarget.decision === 'reject'}
+                              >
+                                <Input
+                                  value={reviewNote}
+                                  onChange={(e) =>
+                                    setReviewNote(e.target.value)
+                                  }
+                                  placeholder={
+                                    reviewTarget.decision === 'reject'
+                                      ? 'Why you do not recommend this leave'
+                                      : 'Optional note for the employee'
+                                  }
+                                />
+                              </FormField>
                               {reviewTarget.decision === 'approve' &&
                               !(
                                 isRowLineManager &&
@@ -1446,33 +1514,49 @@ export function HrLeavePage() {
                           key={r.id}
                           className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2.5"
                         >
-                          <div className="min-w-0">
-                            <p className="text-sm font-medium">
-                              <EmployeeNameLink
-                                employeeId={r.employeeId}
-                                name={r.employeeName}
+                          <div className="min-w-0 space-y-2">
+                            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                              <LeaveDetailField
+                                label="Employee"
+                                value={
+                                  <EmployeeNameLink
+                                    employeeId={r.employeeId}
+                                    name={r.employeeName}
+                                    className="text-sm font-medium"
+                                  />
+                                }
                               />
-                              <span className="font-normal text-muted-foreground">
-                                {' '}
-                                · {r.leaveTypeName}
-                              </span>
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              {(r.selectedDates?.length ?? 0) > 1
-                                ? r.selectedDates!.join(', ')
-                                : `${r.fromDate}${
-                                    r.toDate !== r.fromDate ? ` → ${r.toDate}` : ''
-                                  }`}{' '}
-                              ·{' '}
-                              {r.days}d
-                              {r.allocations && r.allocations.length > 1
-                                ? ` · ${r.allocations
-                                    .map((a) => `${a.days}d ${a.leaveTypeName}`)
-                                    .join(' + ')}`
-                                : leaveChargeSuffix(r.days, r.withoutPayDays)}
-                            </p>
+                              <LeaveDetailField
+                                label="Leave type"
+                                value={r.leaveTypeName}
+                              />
+                              <LeaveDetailField
+                                label="Leave dates"
+                                value={
+                                  (r.selectedDates?.length ?? 0) > 1
+                                    ? r.selectedDates!.join(', ')
+                                    : `${r.fromDate}${
+                                        r.toDate !== r.fromDate
+                                          ? ` → ${r.toDate}`
+                                          : ''
+                                      }`
+                                }
+                              />
+                              <LeaveDetailField
+                                label="Leave days"
+                                value={
+                                  r.allocations && r.allocations.length > 1
+                                    ? `${r.days}d · ${r.allocations
+                                        .map(
+                                          (a) =>
+                                            `${a.days}d ${a.leaveTypeName}`,
+                                        )
+                                        .join(' + ')}`
+                                    : `${r.days}d${leaveChargeSuffix(r.days, r.withoutPayDays)}`
+                                }
+                              />
+                            </div>
                             <LeaveRecencyMeta
-                              className="mt-0.5"
                               lastLeaveTakenDate={r.lastLeaveTakenDate}
                               appliedAt={r.createdAt}
                               todayYmd={todayYmd}
