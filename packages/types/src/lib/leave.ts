@@ -159,7 +159,7 @@ export const createPublicLeaveRequestPayloadSchema = z.object({
   fromDate: ymd,
   toDate: ymd,
   dayPart: leaveDayPartSchema.optional(),
-  reason: z.string().trim().min(3).max(2000),
+  reason: z.string().trim().min(3).max(250),
 });
 export type CreatePublicLeaveRequestPayload = z.infer<
   typeof createPublicLeaveRequestPayloadSchema
@@ -206,6 +206,7 @@ export const leaveRequestSchema = z.object({
   recommendedDays: z.number().nonnegative().nullable().optional(),
   managerReviewerName: z.string().nullable().optional(),
   managerReviewerCode: z.string().nullable().optional(),
+  managerReviewerDesignation: z.string().nullable().optional(),
   /**
    * Leave-without-pay (LWP) portion set on manager/HR review.
    * Only (days − withoutPayDays) is deducted from the leave-type balance.
@@ -378,7 +379,7 @@ const leaveRequestCoreFields = {
   /** Individual dates. When set, only these days count — not the days in between. */
   selectedDates: z.array(ymd).max(40).optional(),
   dayPart: leaveDayPartSchema.optional(),
-  reason: z.string().trim().min(3).max(300),
+  reason: z.string().trim().min(3).max(250),
   /**
    * Expected LWP at apply time. Pending balance reserves only (days − LWP).
    * Manager/HR may change this on review; final approve charges paid days only.

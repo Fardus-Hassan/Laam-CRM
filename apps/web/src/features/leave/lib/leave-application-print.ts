@@ -1,10 +1,5 @@
 import type { LeaveBalance, LeaveRequest } from '@laam/types';
 
-import {
-  LEAVE_POLICY_RULES,
-  LEAVE_POLICY_TITLE,
-} from '@/features/leave/lib/leave-info-copy';
-
 export type LeavePrintOrg = {
   brandName: string;
   logoUrl?: string | null;
@@ -52,12 +47,14 @@ function ymd(iso: string | null | undefined) {
 function nextDay(iso: string) {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
   if (!match) return '';
-  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  const date = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+  );
   date.setUTCDate(date.getUTCDate() + 1);
   return date.toISOString().slice(0, 10);
 }
 
-function clip(value: string | null | undefined, max = 300) {
+function clip(value: string | null | undefined, max = 250) {
   const t = value?.trim() ?? '';
   if (!t) return '';
   return escapeHtml(t.length > max ? t.slice(0, max).trimEnd() : t);
@@ -72,7 +69,11 @@ function num(value: number | null | undefined) {
   return escapeHtml(String(value));
 }
 
-function matchesType(code: string, name: string, kind: 'casual' | 'sick' | 'earned') {
+function matchesType(
+  code: string,
+  name: string,
+  kind: 'casual' | 'sick' | 'earned',
+) {
   const blob = `${code} ${name}`.toLowerCase();
   if (kind === 'casual') return /\b(casual|cl)\b/.test(blob);
   if (kind === 'sick') return /\b(sick|sl)\b/.test(blob);
@@ -90,9 +91,21 @@ export function buildLeaveApplicationHtml(
     .filter(Boolean)
     .join(', ');
 
-  const isCasual = matchesType(request.leaveTypeCode, request.leaveTypeName, 'casual');
-  const isSick = matchesType(request.leaveTypeCode, request.leaveTypeName, 'sick');
-  const isEarned = matchesType(request.leaveTypeCode, request.leaveTypeName, 'earned');
+  const isCasual = matchesType(
+    request.leaveTypeCode,
+    request.leaveTypeName,
+    'casual',
+  );
+  const isSick = matchesType(
+    request.leaveTypeCode,
+    request.leaveTypeName,
+    'sick',
+  );
+  const isEarned = matchesType(
+    request.leaveTypeCode,
+    request.leaveTypeName,
+    'earned',
+  );
   const isOther = !isCasual && !isSick && !isEarned;
   const planned = request.reasonKind !== 'unplanned';
   const lastLeave = request.lastLeaveTakenDate?.trim()
@@ -104,6 +117,7 @@ export function buildLeaveApplicationHtml(
     request.status === 'pending' ||
     request.status === 'approved' ||
     request.status === 'rejected' ||
+    Boolean(request.managerReviewerName) ||
     Boolean(request.reviewedByUserId);
   const recommends =
     request.recommendedDays != null &&
@@ -111,7 +125,13 @@ export function buildLeaveApplicationHtml(
     request.status !== 'cancelled';
   const declines = request.status === 'rejected';
   const hrDecided = request.status === 'approved' || request.status === 'rejected';
-  const reason = clip(request.reason, 300);
+  const reason = clip(request.reason, 250);
+  const managerMeta = [
+    request.managerReviewerCode?.trim(),
+    request.managerReviewerDesignation?.trim(),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   const balanceFor = (kind: 'casual' | 'sick' | 'earned') =>
     balances.find((row) =>
@@ -131,7 +151,6 @@ export function buildLeaveApplicationHtml(
     label: string,
     kind: 'casual' | 'sick' | 'earned',
     selected: boolean,
-    signature: string,
   ) => {
     const balance = balanceFor(kind);
     const allotted = balance?.entitledDays;
@@ -150,7 +169,6 @@ export function buildLeaveApplicationHtml(
       <td class="num">${num(left)}</td>
       <td class="num">${num(applied)}</td>
       <td class="num">${num(due)}</td>
-      ${signature}
     </tr>`;
   };
 
@@ -176,20 +194,20 @@ export function buildLeaveApplicationHtml(
           <tr>
             <td class="k">Employee name</td>
             <td>${text(request.employeeName)}</td>
-            <td class="k">ID no.</td>
-            <td>${text(request.employeeCode?.trim() || request.devicePin)}</td>
+            <td class="k kn">ID no.</td>
+            <td class="vn">${text(request.employeeCode?.trim() || request.devicePin)}</td>
           </tr>
           <tr>
             <td class="k">Department</td>
             <td>${text(request.department)}</td>
-            <td class="k">Designation</td>
-            <td>${text(request.designation)}</td>
+            <td class="k kn">Designation</td>
+            <td class="vn">${text(request.designation)}</td>
           </tr>
           <tr>
             <td class="k">Reporting senior / manager / head</td>
             <td>${text(request.managerName)}</td>
-            <td class="k">Date</td>
-            <td>${ymd(request.createdAt)}</td>
+            <td class="k kn">Date</td>
+            <td class="vn">${ymd(request.createdAt)}</td>
           </tr>
           <tr>
             <td class="k">Leave type</td>
@@ -237,14 +255,6 @@ export function buildLeaveApplicationHtml(
             <td class="k">Rejoining date</td>
             <td>${escapeHtml(nextDay(request.toDate))}</td>
           </tr>
-          <tr>
-            <td class="k">Applicant signature</td>
-            <td colspan="3">${text(request.employeeName)}${
-              request.employeeCode?.trim() || request.devicePin
-                ? ` · ${text(request.employeeCode?.trim() || request.devicePin)}`
-                : ''
-            }</td>
-          </tr>
         </tbody>
       </table>
 
@@ -256,8 +266,8 @@ export function buildLeaveApplicationHtml(
           <tr>
             <td class="k">Colleague in charge</td>
             <td>${text(request.handoverName)}</td>
-            <td class="k">Designation</td>
-            <td>${text(request.handoverDesignation)}</td>
+            <td class="k kn">Designation</td>
+            <td class="vn">${text(request.handoverDesignation)}</td>
           </tr>
           <tr>
             <td class="k">Mobile</td>
@@ -270,8 +280,8 @@ export function buildLeaveApplicationHtml(
           <tr>
             <td class="k">Emergency contact</td>
             <td>${text(request.emergencyName)}</td>
-            <td class="k">Relationship</td>
-            <td>${text(request.emergencyRelation)}</td>
+            <td class="k kn">Relationship</td>
+            <td class="vn">${text(request.emergencyRelation)}</td>
           </tr>
           <tr>
             <td class="k">Emergency mobile</td>
@@ -287,19 +297,10 @@ export function buildLeaveApplicationHtml(
         <tbody>
           <tr>
             <td class="role">
-              <div class="k">Reporting</div>
+              <div class="k-inline">Reporting</div>
               <div>${box(request.reportingRole === 'senior')} Senior</div>
               <div>${box(request.reportingRole === 'manager')} Manager</div>
               <div>${box(request.reportingRole === 'head')} Head</div>
-              ${
-                request.managerReviewerName
-                  ? `<div class="gap">${escapeHtml(request.managerReviewerName)}${
-                      request.managerReviewerCode
-                        ? ` · ${escapeHtml(request.managerReviewerCode)}`
-                        : ''
-                    }</div>`
-                  : ''
-              }
             </td>
             <td>
               <div>${box(recommends)} I recommend <strong>${
@@ -311,8 +312,15 @@ export function buildLeaveApplicationHtml(
               <div class="gap">${box(unpaid > 0)} Can be given without pay <strong>${unpaid > 0 ? escapeHtml(String(unpaid)) : '____'}</strong> day(s)</div>
             </td>
             <td class="sign">
-              <div class="k">Signature</div>
+              <div class="k-inline">Signature</div>
               <div class="sign-line">${managerDone ? text(request.managerReviewerName || request.reviewedByName || request.managerName) : ''}</div>
+              ${
+                managerMeta
+                  ? `<div class="meta">${escapeHtml(managerMeta)}</div>`
+                  : managerDone
+                    ? `<div class="meta">ID / designation</div>`
+                    : `<div class="meta">ID · designation</div>`
+              }
             </td>
           </tr>
         </tbody>
@@ -320,7 +328,7 @@ export function buildLeaveApplicationHtml(
 
       <table class="form hr">
         <thead>
-          <tr><th colspan="7">To be filled by the HR department</th></tr>
+          <tr><th colspan="6">To be filled by the HR department</th></tr>
           <tr>
             <th>Leave type</th>
             <th>Leave allotted</th>
@@ -328,18 +336,12 @@ export function buildLeaveApplicationHtml(
             <th>Leave balance</th>
             <th>Leave applied for</th>
             <th>Due leave</th>
-            <th>HR signature</th>
           </tr>
         </thead>
         <tbody>
-          ${hrRow(
-            'Casual leave (CL)',
-            'casual',
-            isCasual,
-            `<td class="sign" rowspan="3">${hrDecided ? text(request.reviewedByName) : ''}</td>`,
-          )}
-          ${hrRow('Sick leave (SL)', 'sick', isSick, '')}
-          ${hrRow('Earned leave (EL)', 'earned', isEarned, '')}
+          ${hrRow('Casual leave (CL)', 'casual', isCasual)}
+          ${hrRow('Sick leave (SL)', 'sick', isSick)}
+          ${hrRow('Earned leave (EL)', 'earned', isEarned)}
         </tbody>
       </table>
 
@@ -355,19 +357,17 @@ export function buildLeaveApplicationHtml(
               <span>${box(request.status === 'rejected')} Not approved</span>
             </td>
             <td class="sign">
-              <div class="k">Signature</div>
+              <div class="k-inline">Signature</div>
               <div class="sign-line">${hrDecided ? text(request.reviewedByName) : ''}</div>
+              ${
+                hrDecided && request.reviewedByEmployeeCode
+                  ? `<div class="meta">${escapeHtml(request.reviewedByEmployeeCode)}</div>`
+                  : ''
+              }
             </td>
           </tr>
         </tbody>
       </table>
-
-      <section class="rules" lang="bn">
-        <h2>${escapeHtml(LEAVE_POLICY_TITLE)}</h2>
-        <ul>
-          ${LEAVE_POLICY_RULES.map((rule) => `<li>${escapeHtml(rule)}</li>`).join('')}
-        </ul>
-      </section>
     </div>
   </div>`;
 
@@ -405,6 +405,7 @@ export function buildLeaveApplicationHtml(
       width: 100%;
       border-collapse: collapse;
       margin-top: 8px;
+      table-layout: fixed;
     }
     table.form th, table.form td {
       border: 1px solid #222;
@@ -412,6 +413,7 @@ export function buildLeaveApplicationHtml(
       vertical-align: top;
       font-size: 12px;
       line-height: 1.4;
+      word-break: break-word;
     }
     table.form thead th {
       background: #ececec;
@@ -426,21 +428,22 @@ export function buildLeaveApplicationHtml(
       text-align: center;
     }
     td.k {
-      width: 24%;
+      width: 22%;
       font-weight: 700;
       background: #fafafa;
     }
-    td.num { text-align: center; min-width: 14mm; }
-    td.role { width: 28mm; }
-    td.sign { width: 38mm; }
+    /* Compact right-column labels + values (ID, designation, date, relationship). */
+    td.kn { width: 12%; }
+    td.vn { width: 16%; }
+    td.num { text-align: center; width: 14%; }
+    td.role { width: 26%; }
+    td.sign { width: 24%; }
+    .k-inline { font-weight: 700; margin-bottom: 4px; }
     .checks { display: flex; flex-wrap: wrap; gap: 3px 10px; }
     .reason { margin-top: 3px; white-space: pre-wrap; }
     .gap { margin-top: 4px; }
-    .sign-line { min-height: 22px; margin-top: 10px; font-weight: 700; }
-    .rules { margin-top: 10px; }
-    .rules h2 { margin: 0 0 4px; font-size: 13px; }
-    .rules ul { margin: 0; padding-left: 18px; }
-    .rules li { font-size: 12px; line-height: 1.45; margin: 3px 0; }
+    .sign-line { min-height: 18px; margin-top: 8px; font-weight: 700; }
+    .meta { margin-top: 4px; font-size: 10.5px; color: #333; }
     @media print {
       html, body { width: 210mm; }
       .sheet { box-shadow: none; }

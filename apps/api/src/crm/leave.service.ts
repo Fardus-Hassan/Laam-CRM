@@ -218,6 +218,7 @@ export class LeaveService {
     recommendedDays?: number | null;
     managerReviewerName?: string | null;
     managerReviewerCode?: string | null;
+    managerReviewerDesignation?: string | null;
     withoutPayDays?: number | null;
     attachmentNames?: string[] | null;
     attachmentUrls?: string[] | null;
@@ -316,6 +317,7 @@ export class LeaveService {
       recommendedDays: row.recommendedDays ?? null,
       managerReviewerName: row.managerReviewerName ?? null,
       managerReviewerCode: row.managerReviewerCode ?? null,
+      managerReviewerDesignation: row.managerReviewerDesignation ?? null,
       withoutPayDays: row.withoutPayDays ?? null,
       paidDays: paidLeaveDays(row.days, row.withoutPayDays),
       allocations,
@@ -956,6 +958,7 @@ export class LeaveService {
       recommendedDays?: number | null;
       managerReviewerName?: string | null;
       managerReviewerCode?: string | null;
+      managerReviewerDesignation?: string | null;
     },
     conflictMessage: string,
   ): Promise<void> {
@@ -2478,7 +2481,7 @@ export class LeaveService {
     const mapped = await this.prisma.$transaction(async (tx) => {
       const reviewer = await tx.attendanceEmployee.findFirst({
         where: { organizationId, userId: reviewerUserId, isActive: true },
-        select: { name: true, employeeCode: true },
+        select: { name: true, employeeCode: true, designation: true },
       });
       await this.claimRequestStatus(
         tx,
@@ -2494,6 +2497,7 @@ export class LeaveService {
           recommendedDays,
           managerReviewerName: reviewer?.name?.trim() || null,
           managerReviewerCode: reviewer?.employeeCode?.trim() || null,
+          managerReviewerDesignation: reviewer?.designation?.trim() || null,
         },
         'Leave request was already reviewed',
       );
@@ -2558,7 +2562,7 @@ export class LeaveService {
         fromStatus === 'pending_manager'
           ? await tx.attendanceEmployee.findFirst({
               where: { organizationId, userId: reviewerUserId, isActive: true },
-              select: { name: true, employeeCode: true },
+              select: { name: true, employeeCode: true, designation: true },
             })
           : null;
       await this.claimRequestStatus(
@@ -2579,6 +2583,8 @@ export class LeaveService {
                 recommendedDays: null,
                 managerReviewerName: reviewer?.name?.trim() || null,
                 managerReviewerCode: reviewer?.employeeCode?.trim() || null,
+                managerReviewerDesignation:
+                  reviewer?.designation?.trim() || null,
               }
             : {}),
         },

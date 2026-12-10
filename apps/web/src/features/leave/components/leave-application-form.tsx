@@ -36,12 +36,19 @@ import { cn } from '@/lib/utils';
 function ReadOnlyField({
   label,
   value,
+  className,
 }: {
   label: string;
   value: string | null | undefined;
+  className?: string;
 }) {
   return (
-    <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
+    <div
+      className={cn(
+        'rounded-lg border border-border/60 bg-muted/20 px-3 py-2',
+        className,
+      )}
+    >
       <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
         {label}
       </p>
@@ -336,7 +343,7 @@ export function LeaveApplicationForm({
     Boolean(leaveTypeId) &&
     sortedPicked.length > 0 &&
     reason.trim().length >= 3 &&
-    reason.trim().length <= 300 &&
+    reason.trim().length <= 250 &&
     handoverReady;
 
   return (
@@ -354,8 +361,7 @@ export function LeaveApplicationForm({
                   : 'Leave application'}
               </CardTitle>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Digital LA&apos;AM leave form — profile fields autofill;
-                signature is your name + employee ID.
+                Digital LA&apos;AM leave form — profile fields autofill from HR.
               </p>
             </div>
           </div>
@@ -388,11 +394,32 @@ export function LeaveApplicationForm({
                 title="Applicant details"
                 hint="Auto-filled from your HR profile"
               />
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                <ReadOnlyField label="Name" value={employee.name} />
-                <ReadOnlyField label="ID no." value={employee.employeeCode} />
-                <ReadOnlyField label="Department" value={employee.department} />
-                <ReadOnlyField label="Designation" value={employee.designation} />
+              <div className="grid gap-2 sm:grid-cols-12">
+                <ReadOnlyField
+                  label="Name"
+                  value={employee.name}
+                  className="sm:col-span-5"
+                />
+                <ReadOnlyField
+                  label="ID no."
+                  value={employee.employeeCode}
+                  className="sm:col-span-3"
+                />
+                <ReadOnlyField
+                  label="Joining date"
+                  value={employee.joiningDate}
+                  className="sm:col-span-4"
+                />
+                <ReadOnlyField
+                  label="Department"
+                  value={employee.department}
+                  className="sm:col-span-5"
+                />
+                <ReadOnlyField
+                  label="Designation"
+                  value={employee.designation}
+                  className="sm:col-span-3"
+                />
                 <ReadOnlyField
                   label="Reporting senior / manager / head"
                   value={
@@ -404,8 +431,8 @@ export function LeaveApplicationForm({
                       .filter((part) => part?.trim())
                       .join(' · ') || null
                   }
+                  className="sm:col-span-4"
                 />
-                <ReadOnlyField label="Joining date" value={employee.joiningDate} />
               </div>
             </section>
 
@@ -565,13 +592,13 @@ export function LeaveApplicationForm({
                 >
                   <textarea
                     value={reason}
-                    maxLength={300}
+                    maxLength={250}
                     onChange={(e) => setReason(e.target.value.slice(0, 300))}
                     placeholder="Describe why you need leave (min 3 characters)"
                     className="border-input bg-background ring-offset-background placeholder:text-muted-foreground focus-visible:ring-ring flex min-h-[88px] w-full rounded-md border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                   />
                   <p className="text-[11px] text-muted-foreground">
-                    {reason.trim().length}/300
+                    {reason.trim().length}/250
                   </p>
                 </FormField>
               </div>
@@ -583,22 +610,34 @@ export function LeaveApplicationForm({
                 title="Handover & contact"
                 hint="Who covers your work and how to reach you"
               />
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <FormField label="Colleague in charge — name" required>
+              <div className="grid gap-3 sm:grid-cols-12">
+                <FormField
+                  label="Colleague in charge — name"
+                  required
+                  className="sm:col-span-5"
+                >
                   <Input
                     value={handoverName}
                     onChange={(e) => setHandoverName(e.target.value)}
                     placeholder="Colleague name"
                   />
                 </FormField>
-                <FormField label="Colleague — designation" required>
+                <FormField
+                  label="Colleague — designation"
+                  required
+                  className="sm:col-span-3"
+                >
                   <Input
                     value={handoverDesignation}
                     onChange={(e) => setHandoverDesignation(e.target.value)}
                     placeholder="Designation"
                   />
                 </FormField>
-                <FormField label="Colleague — mobile" required>
+                <FormField
+                  label="Colleague — mobile"
+                  required
+                  className="sm:col-span-4"
+                >
                   <Input
                     value={handoverMobile}
                     onChange={(e) => setHandoverMobile(e.target.value)}
@@ -608,7 +647,7 @@ export function LeaveApplicationForm({
                 <FormField
                   label="Address during leave"
                   required
-                  className="sm:col-span-2 lg:col-span-3"
+                  className="sm:col-span-12"
                 >
                   <textarea
                     value={leaveAddress}
@@ -617,21 +656,33 @@ export function LeaveApplicationForm({
                     className="border-input bg-background ring-offset-background placeholder:text-muted-foreground focus-visible:ring-ring flex min-h-[72px] w-full rounded-md border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
                   />
                 </FormField>
-                <FormField label="Emergency contact — name" required>
+                <FormField
+                  label="Emergency contact — name"
+                  required
+                  className="sm:col-span-5"
+                >
                   <Input
                     value={emergencyName}
                     onChange={(e) => setEmergencyName(e.target.value)}
                     placeholder="Contact name"
                   />
                 </FormField>
-                <FormField label="Relationship" required>
+                <FormField
+                  label="Relationship"
+                  required
+                  className="sm:col-span-3"
+                >
                   <Input
                     value={emergencyRelation}
                     onChange={(e) => setEmergencyRelation(e.target.value)}
                     placeholder="e.g. Spouse, Parent"
                   />
                 </FormField>
-                <FormField label="Emergency mobile" required>
+                <FormField
+                  label="Emergency mobile"
+                  required
+                  className="sm:col-span-4"
+                >
                   <Input
                     value={emergencyMobile}
                     onChange={(e) => setEmergencyMobile(e.target.value)}
@@ -691,25 +742,6 @@ export function LeaveApplicationForm({
                   />
                 </div>
               </FormField>
-            </section>
-
-            <section>
-              <SectionTitle
-                step="5"
-                title="Applicant signature"
-                hint="Submitting records your name and employee ID as the digital signature"
-              />
-              <div className="rounded-xl border border-dashed border-border/80 bg-muted/15 px-4 py-3">
-                <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                  Signed by
-                </p>
-                <p className="mt-1 text-sm font-semibold text-foreground">
-                  {employee.name?.trim() || '—'}
-                </p>
-                <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
-                  Employee ID: {employee.employeeCode?.trim() || '—'}
-                </p>
-              </div>
             </section>
 
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/15 px-4 py-3">

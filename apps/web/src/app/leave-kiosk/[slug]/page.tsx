@@ -212,6 +212,7 @@ export default function LeaveKioskPage() {
                     placeholder="Why do you need leave?"
                     required
                     minLength={3}
+                    maxLength={250}
                   />
                 </FormField>
                 <Button type="submit" className="w-full" disabled={submitting || !leaveTypeId}>

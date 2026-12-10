@@ -850,21 +850,21 @@ export function LeaveEmptyState({
   );
 }
 
-/** Paper-form signature stand-in: actor name + employee ID (no drawn signature). */
+/** Paper-form stand-in: actor name + ID / designation (no drawn signature). */
 export function LeaveDigitalSignature({
-  label = 'Digital signature',
+  label = 'Reviewer',
   name,
   employeeId,
   className,
 }: {
   label?: string;
   name: string | null | undefined;
+  /** Employee code, or "code · designation". */
   employeeId: string | null | undefined;
   className?: string;
 }) {
   const displayName = name?.trim() || '—';
-  const displayId = employeeId?.trim() || '—';
-  // Prefer employeeCode; callers may pass devicePin as fallback.
+  const displayMeta = employeeId?.trim() || '—';
   return (
     <div
       className={cn(
@@ -877,7 +877,7 @@ export function LeaveDigitalSignature({
       </p>
       <p className="mt-1 text-sm font-semibold text-foreground">{displayName}</p>
       <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
-        Employee ID: {displayId}
+        {displayMeta}
       </p>
     </div>
   );
