@@ -322,13 +322,16 @@ export function buildLeaveApplicationHtml(
               <div class="sign-line">${managerDone ? text(request.managerReviewerName) : ''}</div>
               <div class="meta autofill">${
                 managerDone
-                  ? managerId || managerDesignation
-                    ? escapeHtml(
-                        [managerId, managerDesignation]
-                          .filter(Boolean)
-                          .join(' · '),
-                      )
-                    : 'ID / designation missing in manager profile'
+                  ? [
+                      managerId ? `ID: ${managerId}` : null,
+                      managerDesignation
+                        ? `Designation: ${managerDesignation}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .map((line) => escapeHtml(line as string))
+                      .join('<br/>') ||
+                    'ID / designation missing in manager profile'
                   : 'ID / designation'
               }</div>
             </td>
