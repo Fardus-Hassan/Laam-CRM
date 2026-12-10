@@ -211,7 +211,7 @@ export function buildLeaveApplicationHtml(
           </tr>
           <tr>
             <td class="k">Leave type</td>
-            <td colspan="3" class="checks">
+            <td colspan="3" class="checks full">
               <span>${box(isCasual)} Casual leave</span>
               <span>${box(isSick)} Sick leave</span>
               <span>${box(isEarned)} Earned leave</span>
@@ -290,9 +290,9 @@ export function buildLeaveApplicationHtml(
         </tbody>
       </table>
 
-      <table class="form">
+      <table class="form manager">
         <thead>
-          <tr><th colspan="3">To be filled by the reporting senior / manager / head</th></tr>
+          <tr><th colspan="4">To be filled by the reporting senior / manager / head</th></tr>
         </thead>
         <tbody>
           <tr>
@@ -302,7 +302,7 @@ export function buildLeaveApplicationHtml(
               <div>${box(request.reportingRole === 'manager')} Manager</div>
               <div>${box(request.reportingRole === 'head')} Head</div>
             </td>
-            <td>
+            <td class="recommend">
               <div>${box(recommends)} I recommend <strong>${
                 recommends
                   ? escapeHtml(String(request.recommendedDays ?? paid))
@@ -311,17 +311,16 @@ export function buildLeaveApplicationHtml(
               <div class="gap">${box(declines)} I do not recommend. Reason: ${declines ? clip(request.reviewNote, 180) || '—' : '____________________'}</div>
               <div class="gap">${box(unpaid > 0)} Can be given without pay <strong>${unpaid > 0 ? escapeHtml(String(unpaid)) : '____'}</strong> day(s)</div>
             </td>
-            <td class="sign">
+            <td class="sign-info">
               <div class="k-inline">Signature</div>
               <div class="sign-line">${managerDone ? text(request.managerReviewerName || request.reviewedByName || request.managerName) : ''}</div>
-              ${
+              <div class="meta">${
                 managerMeta
-                  ? `<div class="meta">${escapeHtml(managerMeta)}</div>`
-                  : managerDone
-                    ? `<div class="meta">ID / designation</div>`
-                    : `<div class="meta">ID · designation</div>`
-              }
+                  ? escapeHtml(managerMeta)
+                  : 'ID / designation'
+              }</div>
             </td>
+            <td class="sign-box" aria-hidden="true"></td>
           </tr>
         </tbody>
       </table>
@@ -345,18 +344,18 @@ export function buildLeaveApplicationHtml(
         </tbody>
       </table>
 
-      <table class="form">
+      <table class="form approved">
         <thead>
           <tr><th colspan="3">Approved by</th></tr>
         </thead>
         <tbody>
           <tr>
-            <td class="k">Head of HR &amp; Admin</td>
-            <td class="checks">
+            <td class="k approved-side">Head of HR &amp; Admin</td>
+            <td class="checks approved-mid">
               <span>${box(request.status === 'approved')} Approved</span>
               <span>${box(request.status === 'rejected')} Not approved</span>
             </td>
-            <td class="sign">
+            <td class="sign approved-side">
               <div class="k-inline">Signature</div>
               <div class="sign-line">${hrDecided ? text(request.reviewedByName) : ''}</div>
               ${
@@ -436,14 +435,48 @@ export function buildLeaveApplicationHtml(
     td.kn { width: 12%; }
     td.vn { width: 16%; }
     td.num { text-align: center; width: 14%; }
-    td.role { width: 26%; }
-    td.sign { width: 24%; }
+    .checks { display: flex; flex-wrap: wrap; gap: 3px 12px; }
+    .checks.full {
+      width: 100%;
+      justify-content: space-between;
+      gap: 4px 8px;
+    }
     .k-inline { font-weight: 700; margin-bottom: 4px; }
-    .checks { display: flex; flex-wrap: wrap; gap: 3px 10px; }
     .reason { margin-top: 3px; white-space: pre-wrap; }
     .gap { margin-top: 4px; }
     .sign-line { min-height: 18px; margin-top: 8px; font-weight: 700; }
     .meta { margin-top: 4px; font-size: 10.5px; color: #333; }
+
+    /* Manager section: Reporting | Recommend | Signature info | empty box */
+    table.manager td.role { width: 16%; }
+    table.manager td.recommend { width: 42%; }
+    table.manager td.sign-info { width: 24%; }
+    table.manager td.sign-box {
+      width: 18%;
+      min-height: 72px;
+      background: #fff;
+    }
+    table.manager tbody tr > td {
+      height: 78px;
+      vertical-align: top;
+    }
+
+    /* Approved by: equal height across the three cells */
+    table.approved tbody tr > td {
+      height: 64px;
+      vertical-align: middle;
+    }
+    table.approved td.approved-mid {
+      width: 42%;
+    }
+    table.approved td.sign {
+      width: 28%;
+      vertical-align: top;
+      padding-top: 8px;
+    }
+    table.approved td.k {
+      width: 30%;
+    }
     @media print {
       html, body { width: 210mm; }
       .sheet { box-shadow: none; }

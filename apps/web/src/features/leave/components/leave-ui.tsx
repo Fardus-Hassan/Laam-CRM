@@ -785,11 +785,35 @@ export function LeaveMonthCalendar({
   );
 }
 
+/** Small labeled value used on leave request cards. */
+export function LeaveDetailField({
+  label,
+  value,
+  className,
+}: {
+  label: string;
+  value: React.ReactNode;
+  className?: string;
+}) {
+  if (value == null || value === false || value === '') return null;
+  if (typeof value === 'string' && !value.trim()) return null;
+  return (
+    <div className={cn('min-w-0', className)}>
+      <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+        {label}
+      </p>
+      <div className="mt-0.5 text-xs text-foreground/90">{value}</div>
+    </div>
+  );
+}
+
 export function LeaveReasonText({
   text,
+  label = 'Reason',
   className,
 }: {
   text: string | null | undefined;
+  label?: string;
   className?: string;
 }) {
   const ref = React.useRef<HTMLParagraphElement>(null);
@@ -811,10 +835,13 @@ export function LeaveReasonText({
 
   return (
     <div className={cn('text-[11px] text-muted-foreground', className)}>
+      <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+        {label}
+      </p>
       <p
         ref={ref}
         className={cn(
-          'whitespace-pre-wrap break-words',
+          'mt-0.5 whitespace-pre-wrap break-words text-xs text-foreground/90',
           !expanded && 'line-clamp-3',
         )}
       >
