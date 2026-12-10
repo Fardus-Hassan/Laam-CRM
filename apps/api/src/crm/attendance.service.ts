@@ -47,6 +47,7 @@ import type {
 } from '@laam/types';
 import { salaryPaymentMethodSchema } from '@laam/types';
 
+import { PermissionResolverService } from '../common/permission-resolver.service';
 import { databaseIsWritable } from '../prisma/database-role';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -164,8 +165,32 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     private readonly rbac: RbacService,
     private readonly selfService: EmployeeSelfServiceService,
     private readonly payrollActivity: PayrollActivityService,
+    private readonly permissions: PermissionResolverService,
     @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
+
+  private async actorCanManageAttendance(userId: string): Promise<boolean> {
+    const perms = await this.permissions.resolveForUserId(userId);
+    return (
+      perms.includes('attendance.manage') || perms.includes('settings.manage')
+    );
+  }
+
+  /** Active line manager for attendance routing (same rules as leave). */
+  private async resolveAttendanceManagerUserId(
+    organizationId: string,
+    managerUserId: string | null | undefined,
+    actorUserId?: string | null,
+  ): Promise<string | null> {
+    const id = managerUserId?.trim() || null;
+    if (!id) return null;
+    if (actorUserId?.trim() && id === actorUserId.trim()) return null;
+    const manager = await this.prisma.user.findFirst({
+      where: { id, organizationId, status: 'active' },
+      select: { id: true },
+    });
+    return manager?.id ?? null;
+  }
 
   onModuleInit() {
     const runExitSweep = () => {
@@ -2021,6 +2046,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     employee: { name: string; devicePin: string };
   }): AttendanceCorrectionRequest {
     const status =
+      row.status === 'pending_manager' ||
       row.status === 'approved' ||
       row.status === 'rejected' ||
       row.status === 'cancelled'
@@ -2052,6 +2078,11 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
   ): Promise<AttendanceCorrectionRequest> {
     const employee = await this.prisma.attendanceEmployee.findFirst({
       where: { organizationId, userId, isActive: true },
+      select: {
+        id: true,
+        name: true,
+        managerUserId: true,
+      },
     });
     if (!employee) {
       throw new BadRequestException(
@@ -2071,7 +2102,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         organizationId,
         employeeId: employee.id,
         date: payload.date,
-        status: 'pending',
+        status: { in: ['pending_manager', 'pending'] },
       },
     });
     if (pending) {
@@ -2079,6 +2110,13 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         'A pending correction request already exists for this date',
       );
     }
+
+    const managerUserId = await this.resolveAttendanceManagerUserId(
+      organizationId,
+      employee.managerUserId,
+      userId,
+    );
+    const initialStatus = managerUserId ? 'pending_manager' : 'pending';
 
     const row = await this.prisma.attendanceCorrectionRequest.create({
       data: {
@@ -2089,19 +2127,32 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         checkInTime: payload.checkInTime?.trim() || null,
         checkOutTime: payload.checkOutTime?.trim() || null,
         reason: payload.reason.trim(),
-        status: 'pending',
+        status: initialStatus,
       },
       include: { employee: { select: { name: true, devicePin: true } } },
     });
 
-    this.notifications.notifySafe({
-      organizationId,
-      type: 'attendance_alert',
-      title: `Correction request — ${row.employee.name}`,
-      body: `${row.date}: ${row.reason.slice(0, 120)}`,
-      href: '/dashboard/hr/corrections',
-      excludeUserId: userId,
-    });
+    if (initialStatus === 'pending_manager' && managerUserId) {
+      await this.notifications
+        .create({
+          organizationId,
+          userId: managerUserId,
+          type: 'attendance_alert',
+          title: `Correction needs your approval — ${row.employee.name}`,
+          body: `${row.date}: ${row.reason.slice(0, 120)}`,
+          href: '/dashboard/hr/corrections',
+        })
+        .catch(() => undefined);
+    } else {
+      this.notifications.notifySafe({
+        organizationId,
+        type: 'attendance_alert',
+        title: `Correction request — ${row.employee.name}`,
+        body: `${row.date}: ${row.reason.slice(0, 120)}`,
+        href: '/dashboard/hr/corrections',
+        excludeUserId: userId,
+      });
+    }
 
     return this.mapCorrectionRequest(row);
   }
@@ -2125,7 +2176,10 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       include: { employee: { select: { name: true, devicePin: true } } },
     });
     if (!current) throw new NotFoundException('Correction request not found');
-    if (current.status !== 'pending') {
+    if (
+      current.status !== 'pending' &&
+      current.status !== 'pending_manager'
+    ) {
       throw new BadRequestException('Only pending requests can be edited');
     }
 
@@ -2141,7 +2195,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
         organizationId,
         employeeId: employee.id,
         date: payload.date,
-        status: 'pending',
+        status: { in: ['pending_manager', 'pending'] },
         id: { not: current.id },
       },
     });
@@ -2182,7 +2236,10 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       include: { employee: { select: { name: true, devicePin: true } } },
     });
     if (!current) throw new NotFoundException('Correction request not found');
-    if (current.status !== 'pending') {
+    if (
+      current.status !== 'pending' &&
+      current.status !== 'pending_manager'
+    ) {
       throw new BadRequestException('Only pending requests can be withdrawn');
     }
     const row = await this.prisma.attendanceCorrectionRequest.update({
@@ -2193,21 +2250,61 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     return this.mapCorrectionRequest(row);
   }
 
-  async pendingCorrectionCount(organizationId: string): Promise<number> {
-    return this.prisma.attendanceCorrectionRequest.count({
-      where: { organizationId, status: 'pending' },
+  async pendingCorrectionCount(
+    organizationId: string,
+    actorUserId?: string,
+  ): Promise<number> {
+    if (!actorUserId) {
+      return this.prisma.attendanceCorrectionRequest.count({
+        where: { organizationId, status: 'pending' },
+      });
+    }
+    const canManage = await this.actorCanManageAttendance(actorUserId);
+    const managerPending = this.prisma.attendanceCorrectionRequest.count({
+      where: {
+        organizationId,
+        status: 'pending_manager',
+        employee: { managerUserId: actorUserId },
+      },
     });
+    if (!canManage) return managerPending;
+    const [asManager, asHr] = await Promise.all([
+      managerPending,
+      this.prisma.attendanceCorrectionRequest.count({
+        where: { organizationId, status: 'pending' },
+      }),
+    ]);
+    return asManager + asHr;
   }
 
-  /** Compact inbox for dashboard — pending only, oldest first. */
+  /** Compact inbox for dashboard — actionable items only, oldest first. */
   async getCorrectionQueue(
     organizationId: string,
+    actorUserId?: string,
   ): Promise<AttendanceCorrectionQueue> {
     const include = { employee: { select: { name: true, devicePin: true } } };
+    const canManage = actorUserId
+      ? await this.actorCanManageAttendance(actorUserId)
+      : true;
+    const managerWhere = actorUserId
+      ? {
+          organizationId,
+          status: 'pending_manager' as const,
+          employee: { managerUserId: actorUserId },
+        }
+      : null;
+    const hrWhere = { organizationId, status: 'pending' as const };
+    const listWhere =
+      canManage && managerWhere
+        ? { OR: [managerWhere, hrWhere] }
+        : managerWhere
+          ? managerWhere
+          : hrWhere;
+
     const [pendingCount, rows] = await Promise.all([
-      this.pendingCorrectionCount(organizationId),
+      this.pendingCorrectionCount(organizationId, actorUserId),
       this.prisma.attendanceCorrectionRequest.findMany({
-        where: { organizationId, status: 'pending' },
+        where: listWhere,
         include,
         orderBy: { createdAt: 'asc' },
         take: 6,
@@ -2255,6 +2352,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       to: string;
       page?: number;
       pageSize?: number;
+      actorUserId?: string;
     },
   ): Promise<{
     items: AttendanceCorrectionRequest[];
@@ -2268,9 +2366,22 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     const status = options.status?.trim();
     const include = { employee: { select: { name: true, devicePin: true } } };
     const dateFilter = { date: { gte: options.from, lte: options.to } };
+    const canManage = options.actorUserId
+      ? await this.actorCanManageAttendance(options.actorUserId)
+      : true;
+    const managerScope =
+      options.actorUserId &&
+      (!canManage || status === 'pending_manager')
+        ? { employee: { managerUserId: options.actorUserId } }
+        : {};
 
     if (status) {
-      const where = { organizationId, status, ...dateFilter };
+      const where = {
+        organizationId,
+        status,
+        ...dateFilter,
+        ...managerScope,
+      };
       const [total, rows] = await Promise.all([
         this.prisma.attendanceCorrectionRequest.count({ where }),
         this.prisma.attendanceCorrectionRequest.findMany({
@@ -2289,19 +2400,43 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       };
     }
 
-    // Pending first (needs action), then reviewed — newest first within each.
-    const pendingWhere = {
-      organizationId,
-      status: 'pending' as const,
-      ...dateFilter,
-    };
+    // Actionable first (manager + HR queues), then reviewed — newest first.
+    const actionableWhere = canManage
+      ? options.actorUserId
+        ? {
+            organizationId,
+            ...dateFilter,
+            OR: [
+              {
+                status: 'pending_manager' as const,
+                employee: { managerUserId: options.actorUserId },
+              },
+              { status: 'pending' as const },
+            ],
+          }
+        : {
+            organizationId,
+            status: { in: ['pending_manager', 'pending'] },
+            ...dateFilter,
+          }
+      : {
+          organizationId,
+          status: 'pending_manager' as const,
+          ...dateFilter,
+          employee: { managerUserId: options.actorUserId },
+        };
     const reviewedWhere = {
       organizationId,
-      status: { not: 'pending' as const },
+      status: { notIn: ['pending_manager', 'pending'] },
       ...dateFilter,
+      ...(canManage
+        ? {}
+        : { employee: { managerUserId: options.actorUserId } }),
     };
     const [pendingCount, reviewedCount] = await Promise.all([
-      this.prisma.attendanceCorrectionRequest.count({ where: pendingWhere }),
+      this.prisma.attendanceCorrectionRequest.count({
+        where: actionableWhere,
+      }),
       this.prisma.attendanceCorrectionRequest.count({ where: reviewedWhere }),
     ]);
     const total = pendingCount + reviewedCount;
@@ -2311,7 +2446,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       const pendingTake = Math.min(pageSize, pendingCount - skip);
       const pendingRows =
         await this.prisma.attendanceCorrectionRequest.findMany({
-          where: pendingWhere,
+          where: actionableWhere,
           include,
           orderBy: { createdAt: 'desc' },
           skip,
@@ -2357,13 +2492,130 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
   ): Promise<AttendanceCorrectionRequest> {
     const current = await this.prisma.attendanceCorrectionRequest.findFirst({
       where: { id: requestId, organizationId },
-      include: { employee: true },
+      include: {
+        employee: {
+          select: {
+            name: true,
+            devicePin: true,
+            managerUserId: true,
+            userId: true,
+          },
+        },
+      },
     });
     if (!current) throw new NotFoundException('Correction request not found');
-    if (current.status !== 'pending') {
+    if (
+      current.status !== 'pending' &&
+      current.status !== 'pending_manager'
+    ) {
       throw new BadRequestException('Only pending requests can be reviewed');
     }
 
+    const canManage = await this.actorCanManageAttendance(reviewerUserId);
+    const activeManagerId = await this.resolveAttendanceManagerUserId(
+      organizationId,
+      current.employee.managerUserId,
+    );
+    const isLineManager =
+      Boolean(activeManagerId) && activeManagerId === reviewerUserId;
+
+    if (current.status === 'pending_manager') {
+      if (!activeManagerId) {
+        if (!canManage) {
+          throw new BadRequestException(
+            'Only HR can review this request (no active line manager)',
+          );
+        }
+        if (decision === 'rejected') {
+          return this.finalizeCorrectionReview(
+            organizationId,
+            current,
+            reviewerUserId,
+            'rejected',
+            payload,
+          );
+        }
+        return this.finalizeCorrectionReview(
+          organizationId,
+          current,
+          reviewerUserId,
+          'approved',
+          payload,
+        );
+      }
+      if (!isLineManager) {
+        throw new BadRequestException(
+          'Waiting for the line manager — HR sees this after they approve or reject',
+        );
+      }
+      if (decision === 'rejected') {
+        return this.finalizeCorrectionReview(
+          organizationId,
+          current,
+          reviewerUserId,
+          'rejected',
+          payload,
+        );
+      }
+      const row = await this.prisma.attendanceCorrectionRequest.update({
+        where: { id: current.id },
+        data: {
+          status: 'pending',
+          reviewNote: payload.reviewNote?.trim() || null,
+          reviewedByUserId: reviewerUserId,
+          reviewedAt: new Date(),
+        },
+        include: { employee: { select: { name: true, devicePin: true } } },
+      });
+      this.notifications.notifySafe({
+        organizationId,
+        type: 'attendance_alert',
+        title: `Correction awaiting HR — ${current.employee.name}`,
+        body: `${current.date}: ${current.reason.slice(0, 120)}`,
+        href: '/dashboard/hr/corrections',
+        excludeUserId: reviewerUserId,
+      });
+      void this.notifications
+        .create({
+          organizationId,
+          userId: current.requestedByUserId,
+          type: 'system',
+          title: 'Correction sent to HR',
+          body: `Your line manager approved the correction for ${current.date}. HR will finish it.`,
+          href: '/dashboard/hr/my-attendance',
+        })
+        .catch(() => undefined);
+      return this.mapCorrectionRequest(row);
+    }
+
+    if (!canManage) {
+      throw new BadRequestException('Only HR can final-approve corrections');
+    }
+    return this.finalizeCorrectionReview(
+      organizationId,
+      current,
+      reviewerUserId,
+      decision,
+      payload,
+    );
+  }
+
+  private async finalizeCorrectionReview(
+    organizationId: string,
+    current: {
+      id: string;
+      employeeId: string;
+      date: string;
+      checkInTime: string | null;
+      checkOutTime: string | null;
+      reason: string;
+      requestedByUserId: string;
+      employee: { name: string; devicePin: string };
+    },
+    reviewerUserId: string,
+    decision: 'approved' | 'rejected',
+    payload: ReviewAttendanceCorrectionRequestPayload = {},
+  ): Promise<AttendanceCorrectionRequest> {
     const createdPunchIds: string[] = [];
     if (decision === 'approved') {
       try {
@@ -2428,7 +2680,6 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       include: { employee: { select: { name: true, devicePin: true } } },
     });
 
-    // Notify the requesting employee (direct — they may lack attendance notify perm).
     void this.notifications
       .create({
         organizationId,
@@ -2474,7 +2725,9 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     };
   }) {
     const status =
-      row.status === 'approved' || row.status === 'rejected'
+      row.status === 'pending_manager' ||
+      row.status === 'approved' ||
+      row.status === 'rejected'
         ? row.status
         : 'pending';
     return {
@@ -2515,9 +2768,10 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       from: string;
       to: string;
       employeeId?: string;
-      status?: 'pending' | 'approved' | 'rejected';
+      status?: 'pending_manager' | 'pending' | 'approved' | 'rejected';
       page?: number;
       pageSize?: number;
+      actorUserId?: string;
     },
   ) {
     const from = options.from.trim();
@@ -2528,11 +2782,20 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     if (from > to) throw new BadRequestException('from must be <= to');
     const page = Math.max(1, options.page ?? 1);
     const pageSize = Math.min(100, Math.max(1, options.pageSize ?? 10));
+    const canManage = options.actorUserId
+      ? await this.actorCanManageAttendance(options.actorUserId)
+      : true;
+    const managerScope =
+      options.actorUserId &&
+      (!canManage || options.status === 'pending_manager')
+        ? { employee: { managerUserId: options.actorUserId } }
+        : {};
     const where = {
       organizationId,
       date: { gte: from, lte: to },
       ...(options.employeeId ? { employeeId: options.employeeId } : {}),
       ...(options.status ? { status: options.status } : {}),
+      ...managerScope,
     };
     const [total, rows] = await this.prisma.$transaction([
       this.prisma.attendanceLateConsideration.count({ where }),
@@ -2563,15 +2826,17 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       employeeId: string;
       date: string;
       remark: string;
-      status?: 'pending' | 'approved' | 'rejected';
+      status?: 'pending_manager' | 'pending' | 'approved' | 'rejected';
       attachmentNames?: string[];
       attachmentUrls?: string[];
+      /** When true, route pending requests via line manager when one exists. */
+      routeViaManager?: boolean;
     },
   ) {
     const employeeId = payload.employeeId.trim();
     const date = payload.date.trim();
     const remark = payload.remark.trim();
-    const status = payload.status ?? 'approved';
+    let status = payload.status ?? 'approved';
     const attachmentNames = (payload.attachmentNames ?? [])
       .map((n) => n.trim())
       .filter(Boolean)
@@ -2593,9 +2858,22 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     }
     const emp = await this.prisma.attendanceEmployee.findFirst({
       where: { id: employeeId, organizationId },
-      select: { id: true },
+      select: { id: true, managerUserId: true, userId: true },
     });
     if (!emp) throw new NotFoundException('Employee not found');
+
+    let managerUserId: string | null = null;
+    if (
+      payload.routeViaManager &&
+      (status === 'pending' || status === 'pending_manager')
+    ) {
+      managerUserId = await this.resolveAttendanceManagerUserId(
+        organizationId,
+        emp.managerUserId,
+        userId,
+      );
+      status = managerUserId ? 'pending_manager' : 'pending';
+    }
 
     const daily = await this.listDaily(organizationId, {
       from: date,
@@ -2619,7 +2897,11 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     if (existing?.status === 'approved') {
       throw new ConflictException('This late day is already considered');
     }
-    if (existing?.status === 'pending' && status === 'pending') {
+    if (
+      (existing?.status === 'pending' ||
+        existing?.status === 'pending_manager') &&
+      (status === 'pending' || status === 'pending_manager')
+    ) {
       throw new ConflictException('A late-consider request is already pending');
     }
 
@@ -2662,7 +2944,18 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
               },
             },
           });
-      if (status === 'pending') {
+      if (status === 'pending_manager' && managerUserId) {
+        await this.notifications
+          .create({
+            organizationId,
+            userId: managerUserId,
+            type: 'attendance_alert',
+            title: `Late consider needs your approval — ${row.employee.name}`,
+            body: `${row.date}: ${row.remark.slice(0, 120)}`,
+            href: '/dashboard/hr/leave?tab=late',
+          })
+          .catch(() => undefined);
+      } else if (status === 'pending') {
         this.notifications.notifySafe({
           organizationId,
           type: 'attendance_alert',
@@ -2706,6 +2999,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       attachmentNames: payload.attachmentNames,
       attachmentUrls: payload.attachmentUrls,
       status: 'pending',
+      routeViaManager: true,
     });
   }
 
@@ -2744,7 +3038,10 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       where: { id, organizationId, employeeId: me.id },
     });
     if (!existing) throw new NotFoundException('Request not found');
-    if (existing.status !== 'pending') {
+    if (
+      existing.status !== 'pending' &&
+      existing.status !== 'pending_manager'
+    ) {
       throw new ConflictException('Only pending requests can be withdrawn');
     }
     await this.prisma.attendanceLateConsideration.delete({ where: { id } });
@@ -2759,11 +3056,85 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
   ) {
     const existing = await this.prisma.attendanceLateConsideration.findFirst({
       where: { id, organizationId },
+      include: {
+        employee: {
+          select: {
+            name: true,
+            devicePin: true,
+            department: true,
+            managerUserId: true,
+          },
+        },
+      },
     });
     if (!existing) throw new NotFoundException('Late consideration not found');
     if (existing.status === 'approved') {
       throw new ConflictException('Already approved');
     }
+    if (existing.status === 'rejected') {
+      throw new ConflictException('Already rejected');
+    }
+
+    const canManage = await this.actorCanManageAttendance(userId);
+    const activeManagerId = await this.resolveAttendanceManagerUserId(
+      organizationId,
+      existing.employee.managerUserId,
+    );
+    const isLineManager =
+      Boolean(activeManagerId) && activeManagerId === userId;
+
+    if (existing.status === 'pending_manager') {
+      if (!activeManagerId) {
+        if (!canManage) {
+          throw new BadRequestException(
+            'Only HR can review this request (no active line manager)',
+          );
+        }
+      } else if (!isLineManager) {
+        throw new BadRequestException(
+          'Waiting for the line manager — HR sees this after they approve or reject',
+        );
+      } else {
+        const row = await this.prisma.attendanceLateConsideration.update({
+          where: { id },
+          data: {
+            status: 'pending',
+            reviewedByUserId: userId,
+            reviewedAt: new Date(),
+            reviewNote: payload?.reviewNote?.trim() || null,
+          },
+          include: {
+            employee: {
+              select: { name: true, devicePin: true, department: true },
+            },
+          },
+        });
+        this.notifications.notifySafe({
+          organizationId,
+          type: 'attendance_alert',
+          title: `Late consider awaiting HR — ${existing.employee.name}`,
+          body: `${existing.date}: ${existing.remark.slice(0, 120)}`,
+          href: '/dashboard/hr/leave?tab=late',
+          excludeUserId: userId,
+        });
+        void this.notifications
+          .create({
+            organizationId,
+            userId: existing.createdByUserId,
+            type: 'system',
+            title: 'Late consider sent to HR',
+            body: `Your line manager approved the late-consider for ${existing.date}. HR will finish it.`,
+            href: '/dashboard/hr/my-attendance',
+          })
+          .catch(() => undefined);
+        return this.mapLateConsideration(row);
+      }
+    } else if (!canManage) {
+      throw new BadRequestException(
+        'Only HR can final-approve late-consider requests',
+      );
+    }
+
     const row = await this.prisma.attendanceLateConsideration.update({
       where: { id },
       data: {
@@ -2799,6 +3170,9 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
   ) {
     const existing = await this.prisma.attendanceLateConsideration.findFirst({
       where: { id, organizationId },
+      include: {
+        employee: { select: { managerUserId: true } },
+      },
     });
     if (!existing) throw new NotFoundException('Late consideration not found');
     if (existing.status === 'rejected') {
@@ -2807,6 +3181,33 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     if (existing.status === 'approved') {
       throw new ConflictException('Revoke the approval instead of rejecting');
     }
+
+    const canManage = await this.actorCanManageAttendance(userId);
+    const activeManagerId = await this.resolveAttendanceManagerUserId(
+      organizationId,
+      existing.employee.managerUserId,
+    );
+    const isLineManager =
+      Boolean(activeManagerId) && activeManagerId === userId;
+
+    if (existing.status === 'pending_manager') {
+      if (!activeManagerId) {
+        if (!canManage) {
+          throw new BadRequestException(
+            'Only HR can review this request (no active line manager)',
+          );
+        }
+      } else if (!isLineManager) {
+        throw new BadRequestException(
+          'Waiting for the line manager — HR sees this after they approve or reject',
+        );
+      }
+    } else if (!canManage) {
+      throw new BadRequestException(
+        'Only HR can reject late-consider requests at this stage',
+      );
+    }
+
     const row = await this.prisma.attendanceLateConsideration.update({
       where: { id },
       data: {
@@ -3776,10 +4177,16 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           },
         }),
         this.prisma.attendanceLateConsideration.count({
-          where: { organizationId, status: 'pending' },
+          where: {
+            organizationId,
+            status: { in: ['pending', 'pending_manager'] },
+          },
         }),
         this.prisma.attendanceCorrectionRequest.count({
-          where: { organizationId, status: 'pending' },
+          where: {
+            organizationId,
+            status: { in: ['pending', 'pending_manager'] },
+          },
         }),
       ]);
     return { leavePending, lateConsiderPending, correctionPending };

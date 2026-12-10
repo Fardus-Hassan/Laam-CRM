@@ -103,11 +103,13 @@ export function LeaveApplicationForm({
   onUpload,
 }: LeaveApplicationFormProps) {
   const employee = context?.employee;
+  const restWeekdays = context?.restWeekdays?.length
+    ? context.restWeekdays
+    : [5, 6];
   const [leaveTypeId, setLeaveTypeId] = React.useState('');
-  const [fromDate, setFromDate] = React.useState('');
-  const [toDate, setToDate] = React.useState('');
-  const [dateMode, setDateMode] = React.useState<'range' | 'dates'>('range');
   const [pickedDates, setPickedDates] = React.useState<string[]>([]);
+  const [previewDays, setPreviewDays] = React.useState<number | null>(null);
+  const [holidayDates, setHolidayDates] = React.useState<string[]>([]);
   const [pickMonth, setPickMonth] = React.useState(
     () => (context?.today ?? '2026-12-10').slice(0, 7),
   );
@@ -140,23 +142,74 @@ export function LeaveApplicationForm({
   const selectedBalance = balances.find((b) => b.leaveTypeId === leaveTypeId);
   const [lwpCutLabel, setLwpCutLabel] = React.useState<string | null>(null);
 
+  const sortedPicked = React.useMemo(
+    () => [...pickedDates].sort(),
+    [pickedDates],
+  );
+
+  React.useEffect(() => {
+    const from = `${pickMonth}-01`;
+    const to = monthDays(pickMonth).at(-1) ?? from;
+    let cancelled = false;
+    void leaveApi
+      .listHolidays(from, to)
+      .then((rows) => {
+        if (!cancelled) setHolidayDates(rows.map((h) => h.date));
+      })
+      .catch(() => {
+        if (!cancelled) setHolidayDates([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pickMonth]);
+
+  React.useEffect(() => {
+    if (sortedPicked.length === 0) {
+      setPreviewDays(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void leaveApi
+        .previewDays({
+          selectedDates: sortedPicked,
+          dayPart,
+          employeeId: employee?.id,
+        })
+        .then((result) => {
+          if (!cancelled) setPreviewDays(result.days);
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setPreviewDays(
+              dayPart !== 'full'
+                ? 0.5
+                : countWeekdayPreview(sortedPicked, restWeekdays),
+            );
+          }
+        });
+    }, 200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [sortedPicked, dayPart, employee?.id, restWeekdays]);
+
   React.useEffect(() => {
     if (!selectedIsUnpaid || !employee?.id) {
       setLwpCutLabel(null);
       return;
     }
-    // Rough day count for estimate (inclusive calendar span; HR finalizes exact working days).
-    const start = fromDate || context?.today || '';
-    const end =
-      dayPart === 'full' ? toDate || fromDate || start : fromDate || start;
-    let days = dayPart === 'full' ? 1 : 0.5;
-    if (start && end && dayPart === 'full' && end >= start) {
-      const a = new Date(`${start}T00:00:00`);
-      const b = new Date(`${end}T00:00:00`);
-      days = Math.max(
-        0.5,
-        Math.floor((b.getTime() - a.getTime()) / 86_400_000) + 1,
-      );
+    const days =
+      previewDays != null
+        ? previewDays
+        : dayPart !== 'full'
+          ? 0.5
+          : Math.max(1, countWeekdayPreview(sortedPicked, restWeekdays));
+    if (days <= 0) {
+      setLwpCutLabel(null);
+      return;
     }
     let cancelled = false;
     void leaveApi
@@ -176,10 +229,10 @@ export function LeaveApplicationForm({
   }, [
     selectedIsUnpaid,
     employee?.id,
-    fromDate,
-    toDate,
+    sortedPicked,
     dayPart,
-    context?.today,
+    restWeekdays,
+    previewDays,
   ]);
 
   React.useEffect(() => {
@@ -196,16 +249,12 @@ export function LeaveApplicationForm({
   React.useEffect(() => {
     if (!initial) return;
     setLeaveTypeId(initial.leaveTypeId);
-    setFromDate(initial.fromDate);
-    setToDate(initial.toDate);
-    if ((initial.selectedDates?.length ?? 0) > 0) {
-      setDateMode('dates');
-      setPickedDates([...(initial.selectedDates ?? [])].sort());
-      setPickMonth((initial.selectedDates ?? [initial.fromDate])[0]!.slice(0, 7));
-    } else {
-      setDateMode('range');
-      setPickedDates([]);
-    }
+    const dates =
+      (initial.selectedDates?.length ?? 0) > 0
+        ? [...(initial.selectedDates ?? [])].sort()
+        : datesInSpan(initial.fromDate, initial.toDate);
+    setPickedDates(dates);
+    setPickMonth((dates[0] ?? initial.fromDate).slice(0, 7));
     setDayPart(
       initial.dayPart === 'am' || initial.dayPart === 'pm'
         ? initial.dayPart
@@ -229,9 +278,6 @@ export function LeaveApplicationForm({
   }, [initial]);
 
   function resetNew() {
-    setFromDate('');
-    setToDate('');
-    setDateMode('range');
     setPickedDates([]);
     setDayPart('full');
     setReasonKind('planned');
@@ -247,22 +293,18 @@ export function LeaveApplicationForm({
     setPendingPreview(null);
   }
 
-  const sortedPicked = [...pickedDates].sort();
-  const spanFrom =
-    dateMode === 'dates' ? (sortedPicked[0] ?? '') : fromDate;
+  const spanFrom = sortedPicked[0] ?? '';
   const spanTo =
-    dateMode === 'dates'
+    dayPart === 'full'
       ? (sortedPicked[sortedPicked.length - 1] ?? '')
-      : dayPart === 'full'
-        ? toDate || fromDate
-        : fromDate;
+      : spanFrom;
 
   async function handleSubmit() {
     await onSubmit({
       leaveTypeId,
       fromDate: spanFrom,
       toDate: spanTo,
-      ...(dateMode === 'dates' ? { selectedDates: sortedPicked } : {}),
+      selectedDates: sortedPicked,
       dayPart,
       reason: reason.trim(),
       reasonKind,
@@ -292,13 +334,10 @@ export function LeaveApplicationForm({
   ].every((value) => value.trim().length > 0);
   const canSubmit =
     Boolean(leaveTypeId) &&
-    (dateMode === 'dates' ? sortedPicked.length > 0 : Boolean(fromDate)) &&
+    sortedPicked.length > 0 &&
     reason.trim().length >= 3 &&
     reason.trim().length <= 300 &&
-    handoverReady &&
-    (dateMode === 'dates' ||
-      dayPart !== 'full' ||
-      Boolean(toDate || fromDate));
+    handoverReady;
 
   return (
     <Card className={ORDER_CARD_CLASS}>
@@ -417,88 +456,44 @@ export function LeaveApplicationForm({
                     ]}
                   />
                 </FormField>
-                <div className="sm:col-span-2 flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={dateMode === 'range' ? 'default' : 'outline'}
-                    onClick={() => setDateMode('range')}
-                  >
-                    Date range
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={dateMode === 'dates' ? 'default' : 'outline'}
-                    onClick={() => {
-                      setDateMode('dates');
-                      setDayPart('full');
+                <div className="sm:col-span-2">
+                  <LeavePickCalendar
+                    month={pickMonth}
+                    dates={sortedPicked}
+                    restWeekdays={restWeekdays}
+                    holidayDates={holidayDates}
+                    onMonth={setPickMonth}
+                    onToggle={(date) => {
+                      setPickedDates((current) => {
+                        const next = current.includes(date)
+                          ? current.filter((item) => item !== date)
+                          : [...current, date];
+                        if (next.length !== 1) setDayPart('full');
+                        return next;
+                      });
                     }}
-                  >
-                    Pick dates
-                  </Button>
+                  />
                 </div>
-                {dateMode === 'range' ? (
-                  <>
-                    <FormField label="From" required>
-                      <Input
-                        type="date"
-                        value={fromDate}
-                        onChange={(e) => {
-                          setFromDate(e.target.value);
-                          if (dayPart !== 'full') setToDate(e.target.value);
-                        }}
-                      />
-                    </FormField>
-                    <FormField label="To" required>
-                      <Input
-                        type="date"
-                        value={dayPart === 'full' ? toDate : fromDate}
-                        disabled={dayPart !== 'full'}
-                        onChange={(e) => setToDate(e.target.value)}
-                      />
-                    </FormField>
-                  </>
-                ) : (
-                  <div className="sm:col-span-2">
-                    <LeavePickCalendar
-                      month={pickMonth}
-                      dates={sortedPicked}
-                      onMonth={setPickMonth}
-                      onToggle={(date) => {
-                        setPickedDates((current) => {
-                          const next = current.includes(date)
-                            ? current.filter((item) => item !== date)
-                            : [...current, date];
-                          if (next.length !== 1) setDayPart('full');
-                          return next;
-                        });
-                      }}
-                    />
-                  </div>
-                )}
                 <ReadOnlyField
                   label="Leave days"
-                  value={(() => {
-                    if (dayPart !== 'full') return '0.5';
-                    if (dateMode === 'dates') {
-                      if (sortedPicked.length === 0) return null;
-                      return String(countWeekdayPreview(sortedPicked));
-                    }
-                    if (!fromDate) return null;
-                    const end = toDate || fromDate;
-                    if (end < fromDate) return null;
-                    return String(countWeekdayPreview(datesInSpan(fromDate, end)));
-                  })()}
+                  value={
+                    sortedPicked.length === 0
+                      ? null
+                      : previewDays != null
+                        ? String(previewDays)
+                        : dayPart !== 'full'
+                          ? '0.5'
+                          : String(
+                              countWeekdayPreview(sortedPicked, restWeekdays),
+                            )
+                  }
                 />
                 <FormField label="Day part">
                   <FormSelect
                     value={dayPart}
-                    disabled={dateMode === 'dates' && sortedPicked.length > 1}
+                    disabled={sortedPicked.length !== 1}
                     onChange={(v) => {
-                      const next = v as 'full' | 'am' | 'pm';
-                      setDayPart(next);
-                      if (next !== 'full') setToDate(fromDate);
+                      setDayPart(v as 'full' | 'am' | 'pm');
                     }}
                     options={[
                       { value: 'full', label: 'Full day(s)' },
@@ -773,7 +768,7 @@ export function LeaveApplicationForm({
   );
 }
 
-function datesInSpan(from: string, to: string): string[] {
+export function datesInSpan(from: string, to: string): string[] {
   const dates: string[] = [];
   const start = new Date(`${from}T00:00:00`);
   const finish = new Date(`${to}T00:00:00`);
@@ -786,11 +781,16 @@ function datesInSpan(from: string, to: string): string[] {
   return dates;
 }
 
-function countWeekdayPreview(dates: string[]): number {
-  return dates.filter((date) => {
-    const weekday = new Date(`${date}T00:00:00`).getDay();
-    return weekday !== 5 && weekday !== 6;
-  }).length;
+function weekdayInDhaka(date: string): number {
+  return new Date(`${date}T12:00:00+06:00`).getDay();
+}
+
+function countWeekdayPreview(
+  dates: string[],
+  restWeekdays: number[] = [5, 6],
+): number {
+  const rest = new Set(restWeekdays);
+  return dates.filter((date) => !rest.has(weekdayInDhaka(date))).length;
 }
 
 function shiftMonth(yearMonth: string, delta: number): string {
@@ -814,23 +814,29 @@ function monthDays(yearMonth: string): string[] {
 export function LeavePickCalendar({
   month,
   dates,
+  restWeekdays = [5, 6],
+  holidayDates = [],
   onMonth,
   onToggle,
 }: {
   month: string;
   dates: string[];
+  /** Employee weekly offs (roster) or office weekend. */
+  restWeekdays?: number[];
+  /** Org holidays (YYYY-MM-DD) — not selectable as leave days. */
+  holidayDates?: string[];
   onMonth: (month: string) => void;
   onToggle: (date: string) => void;
 }) {
   const days = monthDays(month);
-  const lead = days[0]
-    ? new Date(`${days[0]}T12:00:00+06:00`).getDay()
-    : 0;
+  const lead = days[0] ? weekdayInDhaka(days[0]) : 0;
   const cells: Array<string | null> = [
     ...Array.from({ length: lead }, () => null),
     ...days,
   ];
   const chosen = new Set(dates);
+  const rest = new Set(restWeekdays);
+  const holidays = new Set(holidayDates);
   const label = new Date(`${month}-01T12:00:00+06:00`).toLocaleDateString(
     'en-GB',
     { month: 'long', year: 'numeric', timeZone: 'Asia/Dhaka' },
@@ -855,18 +861,26 @@ export function LeavePickCalendar({
       <div className="grid grid-cols-7 gap-1">
         {cells.map((date, index) => {
           if (!date) return <div key={`empty-${index}`} />;
-          const weekday = new Date(`${date}T12:00:00+06:00`).getDay();
-          const weekend = weekday === 5 || weekday === 6;
+          const off = rest.has(weekdayInDhaka(date));
+          const holiday = holidays.has(date);
+          const blocked = off || holiday;
           const selected = chosen.has(date);
           return (
             <button
               key={date}
               type="button"
-              onClick={() => onToggle(date)}
+              disabled={blocked && !selected}
+              title={
+                holiday ? 'Holiday' : off ? 'Weekly off' : undefined
+              }
+              onClick={() => {
+                if (blocked && !selected) return;
+                onToggle(date);
+              }}
               className={cn(
                 'h-9 rounded-md border text-sm tabular-nums',
                 selected && 'border-primary bg-primary text-primary-foreground',
-                !selected && weekend && 'text-muted-foreground',
+                !selected && blocked && 'cursor-not-allowed opacity-45 text-muted-foreground',
               )}
             >
               {Number(date.slice(8))}
@@ -874,11 +888,9 @@ export function LeavePickCalendar({
           );
         })}
       </div>
-      <p className="text-xs text-muted-foreground">
-        {dates.length === 0
-          ? 'Tap each exam or leave day. Days in between stay working days.'
-          : dates.join(', ')}
-      </p>
+      {dates.length > 0 ? (
+        <p className="text-xs text-muted-foreground">{dates.join(', ')}</p>
+      ) : null}
     </div>
   );
 }

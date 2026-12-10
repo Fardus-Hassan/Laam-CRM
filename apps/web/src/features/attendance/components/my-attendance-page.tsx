@@ -68,7 +68,11 @@ export function MyAttendancePage() {
 
   const canApplyLateConsider = React.useMemo(() => {
     const pending = new Set(
-      lateConsiders.filter((r) => r.status === 'pending').map((r) => r.date),
+      lateConsiders
+        .filter(
+          (r) => r.status === 'pending' || r.status === 'pending_manager',
+        )
+        .map((r) => r.date),
     );
     return rows.some(
       (r) => r.isLate && !r.lateConsidered && !pending.has(r.date),

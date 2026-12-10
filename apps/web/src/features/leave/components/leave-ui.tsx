@@ -7,6 +7,15 @@ import { CalendarDays, Inbox, PlaneTakeoff, Scale } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { InfoHint } from '@/components/ui/info-hint';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { EmployeeNameLink } from '@/features/employees/components/employee-name-link';
 import { quantizeHalfDay } from '@/features/leave/lib/leave-charge';
 import {
   LEAVE_INFO,
@@ -348,6 +357,14 @@ export function LeaveKpiStrip({
   );
 }
 
+/** Phone: two per row. Once the block is wide enough, every balance sits on one row. */
+function balanceGridClass(count: number): string {
+  if (count <= 1) return 'grid-cols-1';
+  if (count === 2) return 'grid-cols-2';
+  if (count === 3) return 'grid-cols-2 @min-[36rem]:grid-cols-3';
+  return 'grid-cols-2 @min-[40rem]:grid-cols-4';
+}
+
 export function LeaveBalanceCards({
   balances,
   editable = false,
@@ -366,15 +383,17 @@ export function LeaveBalanceCards({
   }
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      {balances.map((b) => (
-        <LeaveBalanceCard
-          key={b.id}
-          balance={b}
-          editable={editable}
-          onSaveEntitled={onSaveEntitled}
-        />
-      ))}
+    <div className="@container">
+      <div className={cn('grid gap-2 sm:gap-3', balanceGridClass(balances.length))}>
+        {balances.map((b) => (
+          <LeaveBalanceCard
+            key={b.id}
+            balance={b}
+            editable={editable}
+            onSaveEntitled={onSaveEntitled}
+          />
+        ))}
+      </div>
     </div>
   );
 }
@@ -421,10 +440,10 @@ function LeaveBalanceCard({
   }
 
   return (
-    <div className="rounded-xl border bg-card p-4 shadow-none">
+    <div className="min-w-0 rounded-xl border bg-card p-3 shadow-none sm:p-4">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="text-sm font-medium">{b.leaveTypeName}</p>
+          <p className="text-sm font-medium leading-snug">{b.leaveTypeName}</p>
           <p className="text-[11px] text-muted-foreground">{b.year}</p>
         </div>
         <div className="flex flex-col items-end gap-1">
@@ -438,7 +457,7 @@ function LeaveBalanceCard({
           ) : null}
         </div>
       </div>
-      <p className="mt-3 text-3xl font-semibold tracking-tight tabular-nums">
+      <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums sm:mt-3 sm:text-3xl">
         {b.remainingDays}
         <span className="ml-1 text-sm font-normal text-muted-foreground">
           left
@@ -509,6 +528,143 @@ function LeaveBalanceCard({
         )}
       </div>
     </div>
+  );
+}
+
+export function LeaveBalanceTable({
+  balances,
+  editable = false,
+  onSaveEntitled,
+}: {
+  balances: LeaveBalance[];
+  editable?: boolean;
+  onSaveEntitled?: (id: string, entitledDays: number) => Promise<void> | void;
+}) {
+  if (balances.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">No leave balances yet.</p>
+    );
+  }
+
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead className="h-8 px-2 text-xs">Employee</TableHead>
+          <TableHead className="h-8 px-2 text-xs">Leave</TableHead>
+          <TableHead className="h-8 px-2 text-right text-xs">Left</TableHead>
+          <TableHead className="h-8 px-2 text-right text-xs">Used</TableHead>
+          <TableHead className="h-8 px-2 text-right text-xs">Pending</TableHead>
+          <TableHead className="h-8 px-2 text-right text-xs">Entitled</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {balances.map((b) => (
+          <LeaveBalanceTableRow
+            key={b.id}
+            balance={b}
+            editable={editable}
+            onSaveEntitled={onSaveEntitled}
+          />
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+function LeaveBalanceTableRow({
+  balance: b,
+  editable,
+  onSaveEntitled,
+}: {
+  balance: LeaveBalance;
+  editable?: boolean;
+  onSaveEntitled?: (id: string, entitledDays: number) => Promise<void> | void;
+}) {
+  const [editing, setEditing] = React.useState(false);
+  const [value, setValue] = React.useState(String(b.entitledDays));
+  const [saving, setSaving] = React.useState(false);
+
+  React.useEffect(() => {
+    setValue(String(b.entitledDays));
+  }, [b.entitledDays]);
+
+  async function save() {
+    const next = Number(value);
+    if (!Number.isFinite(next) || next < 0 || !onSaveEntitled) return;
+    setSaving(true);
+    try {
+      await onSaveEntitled(b.id, next);
+      setEditing(false);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <TableRow>
+      <TableCell className="px-2 py-1.5 text-xs">
+        <EmployeeNameLink employeeId={b.employeeId} name={b.employeeName} />
+      </TableCell>
+      <TableCell className="px-2 py-1.5 text-xs">
+        <span className="font-medium">{b.leaveTypeName}</span>
+        <span className="ml-1 text-muted-foreground">{b.year}</span>
+      </TableCell>
+      <TableCell className="px-2 py-1.5 text-right text-xs font-semibold tabular-nums">
+        {b.remainingDays}
+      </TableCell>
+      <TableCell className="px-2 py-1.5 text-right text-xs tabular-nums text-muted-foreground">
+        {b.usedDays}
+      </TableCell>
+      <TableCell className="px-2 py-1.5 text-right text-xs tabular-nums text-muted-foreground">
+        {b.pendingDays}
+      </TableCell>
+      <TableCell className="px-2 py-1.5 text-right text-xs tabular-nums">
+        {editable && editing ? (
+          <span className="inline-flex items-center justify-end gap-1">
+            <input
+              type="number"
+              min={0}
+              step={0.5}
+              className="h-7 w-14 rounded border bg-background px-1.5 text-xs tabular-nums"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+            />
+            <button
+              type="button"
+              className="text-[var(--brand-primary,#127a3b)] underline-offset-2 hover:underline"
+              disabled={saving}
+              onClick={() => void save()}
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              className="hover:underline"
+              onClick={() => {
+                setEditing(false);
+                setValue(String(b.entitledDays));
+              }}
+            >
+              Cancel
+            </button>
+          </span>
+        ) : (
+          <span className="inline-flex items-center justify-end gap-1">
+            {b.entitledDays}
+            {editable ? (
+              <button
+                type="button"
+                className="font-normal text-muted-foreground underline-offset-2 hover:underline"
+                onClick={() => setEditing(true)}
+              >
+                Edit
+              </button>
+            ) : null}
+          </span>
+        )}
+      </TableCell>
+    </TableRow>
   );
 }
 

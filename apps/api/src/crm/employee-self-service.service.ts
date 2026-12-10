@@ -117,6 +117,19 @@ const STATUSES: readonly ProfileChangeRequestStatus[] = [
   'hr_updated',
 ];
 
+function clampPageSize(value: number | undefined, fallback: number): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(50, Math.max(1, Math.floor(n)));
+}
+
+function clampPage(value: number | undefined, total: number, pageSize: number): number {
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const n = Number(value);
+  const requested = Number.isFinite(n) ? Math.floor(n) : 1;
+  return Math.min(pages, Math.max(1, requested));
+}
+
 type UploadedImage = {
   buffer: Buffer;
   mimetype: string;
@@ -1074,22 +1087,68 @@ export class EmployeeSelfServiceService {
     return { applied: ['photo'], pendingApproval: [] };
   }
 
-  async listMyRequests(
+  async getMyPending(
     organizationId: string,
     userId: string,
-  ): Promise<EmployeeProfileChangeRequest[]> {
+  ): Promise<EmployeeProfileChangeRequest | null> {
     const employee = await this.prisma.attendanceEmployee.findFirst({
       where: { organizationId, userId },
       select: { id: true },
     });
-    if (!employee) return [];
-    const rows = await this.prisma.employeeProfileChangeRequest.findMany({
-      where: { organizationId, employeeId: employee.id },
+    if (!employee) return null;
+    const row = await this.prisma.employeeProfileChangeRequest.findFirst({
+      where: {
+        organizationId,
+        employeeId: employee.id,
+        status: 'pending',
+      },
       include: { employee: { select: EMPLOYEE_SNAPSHOT_SELECT } },
       orderBy: { createdAt: 'desc' },
-      take: 30,
     });
-    return this.mapMany(organizationId, rows, null);
+    if (!row) return null;
+    const [mapped] = await this.mapMany(organizationId, [row], null);
+    return mapped ?? null;
+  }
+
+  async listMyRequests(
+    organizationId: string,
+    userId: string,
+    options: { page?: number; pageSize?: number } = {},
+  ): Promise<{
+    items: EmployeeProfileChangeRequest[];
+    total: number;
+    page: number;
+    pageSize: number;
+  }> {
+    const pageSize = clampPageSize(options.pageSize, 10);
+    const employee = await this.prisma.attendanceEmployee.findFirst({
+      where: { organizationId, userId },
+      select: { id: true },
+    });
+    if (!employee) {
+      return { items: [], total: 0, page: 1, pageSize };
+    }
+    const where = { organizationId, employeeId: employee.id };
+    const total = await this.prisma.employeeProfileChangeRequest.count({
+      where,
+    });
+    const page = clampPage(options.page, total, pageSize);
+    const rows =
+      total === 0
+        ? []
+        : await this.prisma.employeeProfileChangeRequest.findMany({
+            where,
+            include: { employee: { select: EMPLOYEE_SNAPSHOT_SELECT } },
+            orderBy: { createdAt: 'desc' },
+            skip: (page - 1) * pageSize,
+            take: pageSize,
+          });
+    return {
+      items: await this.mapMany(organizationId, rows, null),
+      total,
+      page,
+      pageSize,
+    };
   }
 
   async cancelMyRequest(
@@ -1122,26 +1181,57 @@ export class EmployeeSelfServiceService {
 
   async listRequests(
     organizationId: string,
-    options: { status?: string; employeeId?: string } = {},
-  ): Promise<EmployeeProfileChangeRequest[]> {
+    options: {
+      status?: string;
+      employeeId?: string;
+      page?: number;
+      pageSize?: number;
+    } = {},
+  ): Promise<{
+    items: EmployeeProfileChangeRequest[];
+    total: number;
+    page: number;
+    pageSize: number;
+    pendingCount: number;
+  }> {
     const status = options.status?.trim();
     if (status && !STATUSES.includes(status as ProfileChangeRequestStatus)) {
       throw new BadRequestException(`Unknown status "${status}"`);
     }
-    const [rows, settings] = await Promise.all([
-      this.prisma.employeeProfileChangeRequest.findMany({
-        where: {
-          organizationId,
-          ...(status ? { status } : {}),
-          ...(options.employeeId ? { employeeId: options.employeeId } : {}),
-        },
-        include: { employee: { select: EMPLOYEE_SNAPSHOT_SELECT } },
-        orderBy: { createdAt: 'desc' },
-        take: 200,
-      }),
+    const pageSize = clampPageSize(options.pageSize, 10);
+    const where = {
+      organizationId,
+      ...(status ? { status } : {}),
+      ...(options.employeeId ? { employeeId: options.employeeId } : {}),
+    };
+    const pendingWhere = {
+      organizationId,
+      status: 'pending',
+      ...(options.employeeId ? { employeeId: options.employeeId } : {}),
+    };
+    const [total, pendingCount, settings] = await Promise.all([
+      this.prisma.employeeProfileChangeRequest.count({ where }),
+      this.prisma.employeeProfileChangeRequest.count({ where: pendingWhere }),
       this.getSettings(organizationId),
     ]);
-    return this.mapMany(organizationId, rows, settings.fieldModes);
+    const page = clampPage(options.page, total, pageSize);
+    const rows =
+      total === 0
+        ? []
+        : await this.prisma.employeeProfileChangeRequest.findMany({
+            where,
+            include: { employee: { select: EMPLOYEE_SNAPSHOT_SELECT } },
+            orderBy: { createdAt: 'desc' },
+            skip: (page - 1) * pageSize,
+            take: pageSize,
+          });
+    return {
+      items: await this.mapMany(organizationId, rows, settings.fieldModes),
+      total,
+      page,
+      pageSize,
+      pendingCount,
+    };
   }
 
   async pendingCount(organizationId: string): Promise<number> {

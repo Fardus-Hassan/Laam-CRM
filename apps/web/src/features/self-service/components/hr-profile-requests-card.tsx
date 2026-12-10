@@ -9,10 +9,7 @@ import { toast } from 'sonner';
 import { BulkStopError, useBulkProgress } from '@/components/bulk-progress/bulk-progress-provider';
 import { FormField } from '@/components/form/form-field';
 import { FormTextarea } from '@/components/form/form-textarea';
-import {
-  CrmDataTablePagination,
-  useClientPagedRows,
-} from '@/components/data-table';
+import { CrmDataTablePagination } from '@/components/data-table';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -71,7 +68,11 @@ export function HrProfileRequestsCard({
   const canReview = can('attendance.manage') || can('settings.manage');
   const cardRef = React.useRef<HTMLDivElement>(null);
   const [view, setView] = React.useState<View>('all');
-  const [allRequests, setAllRequests] = React.useState<EmployeeProfileChangeRequest[]>([]);
+  const [requests, setRequests] = React.useState<EmployeeProfileChangeRequest[]>([]);
+  const [pendingCount, setPendingCount] = React.useState(0);
+  const [total, setTotal] = React.useState(0);
+  const [page, setPage] = React.useState(1);
+  const [pageSize, setPageSize] = React.useState(10);
   const [loading, setLoading] = React.useState(true);
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = React.useState(false);
@@ -87,10 +88,19 @@ export function HrProfileRequestsCard({
   const load = React.useCallback(async () => {
     setLoading(true);
     try {
-      const rows = await selfServiceApi.listRequests();
-      setAllRequests(rows);
+      const result = await selfServiceApi.listRequests({
+        status: view === 'pending' ? 'pending' : undefined,
+        page,
+        pageSize,
+      });
+      setRequests(result.items);
+      setTotal(result.total);
+      setPendingCount(result.pendingCount);
+      setPage(result.page);
       setSelected((prev) => {
-        const ids = new Set(rows.filter((r) => r.status === 'pending').map((r) => r.id));
+        const ids = new Set(
+          result.items.filter((r) => r.status === 'pending').map((r) => r.id),
+        );
         return new Set([...prev].filter((id) => ids.has(id)));
       });
     } catch (error) {
@@ -98,21 +108,16 @@ export function HrProfileRequestsCard({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [view, page, pageSize]);
 
   React.useEffect(() => {
     void load();
   }, [load]);
 
-  const pendingRequests = React.useMemo(
-    () => allRequests.filter((r) => r.status === 'pending'),
-    [allRequests],
-  );
-  const hasPending = pendingRequests.length > 0;
+  const hasPending = pendingCount > 0;
   React.useEffect(() => {
     if (!hasPending && view === 'pending') setView('all');
   }, [hasPending, view]);
-  const requests = view === 'pending' ? pendingRequests : allRequests;
 
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -121,21 +126,6 @@ export function HrProfileRequestsCard({
       cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }, []);
-
-  const {
-    page,
-    pageSize,
-    pageRows,
-    total,
-    pageSizeOptions,
-    setPage,
-    setPageSize,
-    showPagination,
-  } = useClientPagedRows(requests, {
-    initialPageSize: 5,
-    pageSizeOptions: [5, 10, 25],
-    resetKey: `${view}:${requests.length}`,
-  });
 
   const bulkEligible = React.useMemo(
     () =>
@@ -303,7 +293,10 @@ export function HrProfileRequestsCard({
                 type="button"
                 size="sm"
                 variant={view === 'all' ? 'default' : 'ghost'}
-                onClick={() => setView('all')}
+                onClick={() => {
+                  setPage(1);
+                  setView('all');
+                }}
               >
                 All changes
               </Button>
@@ -311,9 +304,12 @@ export function HrProfileRequestsCard({
                 type="button"
                 size="sm"
                 variant={view === 'pending' ? 'default' : 'ghost'}
-                onClick={() => setView('pending')}
+                onClick={() => {
+                  setPage(1);
+                  setView('pending');
+                }}
               >
-                Older pending ({pendingRequests.length})
+                Older pending ({pendingCount})
               </Button>
             </div>
           ) : null}
@@ -328,7 +324,7 @@ export function HrProfileRequestsCard({
           </p>
         ) : (
           <>
-            {pageRows.map((req) => {
+            {requests.map((req) => {
               const reviewable = canReview && req.status === 'pending';
               const bulkable = reviewable && !req.warnings.length && bulkEligible.length > 1;
               const actor = actorLine(req);
@@ -404,14 +400,17 @@ export function HrProfileRequestsCard({
                 </div>
               );
             })}
-            {showPagination ? (
+            {total > 0 ? (
               <CrmDataTablePagination
                 page={page}
                 pageSize={pageSize}
                 total={total}
-                pageSizeOptions={pageSizeOptions}
+                pageSizeOptions={[5, 10, 25]}
                 onPageChange={setPage}
-                onPageSizeChange={setPageSize}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setPage(1);
+                }}
                 className="rounded-md border border-border/70 px-2"
               />
             ) : null}

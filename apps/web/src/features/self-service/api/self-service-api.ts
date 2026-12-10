@@ -27,9 +27,21 @@ export const selfServiceApi = {
   me: () =>
     apiRequest<{
       settings: EmployeeSelfServiceSettings;
-      requests: EmployeeProfileChangeRequest[];
+      pending: EmployeeProfileChangeRequest | null;
       options: SelfServiceMeOptions;
     }>(`${base}/me`),
+  myRequests: (params?: { page?: number; pageSize?: number }) => {
+    const q = new URLSearchParams();
+    if (params?.page) q.set('page', String(params.page));
+    if (params?.pageSize) q.set('pageSize', String(params.pageSize));
+    const suffix = q.toString() ? `?${q.toString()}` : '';
+    return apiRequest<{
+      items: EmployeeProfileChangeRequest[];
+      total: number;
+      page: number;
+      pageSize: number;
+    }>(`${base}/me/requests${suffix}`);
+  },
   updateMyProfile: (payload: UpdateMyProfilePayload) =>
     apiRequest<MyProfileUpdateResult>(`${base}/me/profile`, {
       method: 'PUT',
@@ -68,14 +80,25 @@ export const selfServiceApi = {
     ),
   profileQueue: (init?: RequestInit) =>
     apiRequest<EmployeeProfileChangeQueue>(`${base}/requests/queue`, init),
-  listRequests: (params?: { status?: string; employeeId?: string }) => {
+  listRequests: (params?: {
+    status?: string;
+    employeeId?: string;
+    page?: number;
+    pageSize?: number;
+  }) => {
     const q = new URLSearchParams();
     if (params?.status) q.set('status', params.status);
     if (params?.employeeId) q.set('employeeId', params.employeeId);
+    if (params?.page) q.set('page', String(params.page));
+    if (params?.pageSize) q.set('pageSize', String(params.pageSize));
     const suffix = q.toString() ? `?${q.toString()}` : '';
-    return apiRequest<EmployeeProfileChangeRequest[]>(
-      `${base}/requests${suffix}`,
-    );
+    return apiRequest<{
+      items: EmployeeProfileChangeRequest[];
+      total: number;
+      page: number;
+      pageSize: number;
+      pendingCount: number;
+    }>(`${base}/requests${suffix}`);
   },
   approve: (id: string, payload?: ReviewProfileChangeRequestPayload) =>
     apiRequest<EmployeeProfileChangeRequest>(`${base}/requests/${id}/approve`, {

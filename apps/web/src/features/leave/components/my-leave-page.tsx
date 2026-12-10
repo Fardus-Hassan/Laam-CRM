@@ -72,31 +72,17 @@ async function fetchMyRequestsByFilter(
     return leaveApi.myRequestsPaged({ page, pageSize });
   }
   if (filter === 'pending') {
-    const [mgr, hr] = await Promise.all([
-      leaveApi.myRequestsPaged({ status: 'pending_manager', page, pageSize }),
-      leaveApi.myRequestsPaged({ status: 'pending', page, pageSize }),
-    ]);
-    return {
-      items: [...mgr.items, ...hr.items]
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .slice(0, pageSize),
-      total: mgr.total + hr.total,
+    return leaveApi.myRequestsPaged({
+      status: 'awaiting',
       page,
       pageSize,
-    };
+    });
   }
-  const [rejected, cancelled] = await Promise.all([
-    leaveApi.myRequestsPaged({ status: 'rejected', page, pageSize }),
-    leaveApi.myRequestsPaged({ status: 'cancelled', page, pageSize }),
-  ]);
-  return {
-    items: [...rejected.items, ...cancelled.items]
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .slice(0, pageSize),
-    total: rejected.total + cancelled.total,
+  return leaveApi.myRequestsPaged({
+    status: 'history',
     page,
     pageSize,
-  };
+  });
 }
 
 export function MyLeavePage() {

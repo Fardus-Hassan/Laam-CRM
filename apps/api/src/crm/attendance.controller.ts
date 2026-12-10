@@ -490,14 +490,27 @@ export class AttendanceController {
   }
 
   @Get('correction-requests/queue')
-  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  @RequirePermissions(
+    'attendance.view',
+    'attendance.manage',
+    'settings.manage',
+    'leave.view',
+  )
   correctionQueue(@CurrentUser() user: AuthUserPayload) {
     this.attendance.requireOrg(user.organizationId);
-    return this.attendance.getCorrectionQueue(user.organizationId!);
+    return this.attendance.getCorrectionQueue(
+      user.organizationId!,
+      user.userId,
+    );
   }
 
   @Get('correction-requests')
-  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  @RequirePermissions(
+    'attendance.view',
+    'attendance.manage',
+    'settings.manage',
+    'leave.view',
+  )
   @ApiOperation({
     summary: 'List punch correction requests (paginated; pending first)',
   })
@@ -517,11 +530,19 @@ export class AttendanceController {
       page: page || undefined,
       pageSize: pageSize || undefined,
     });
-    return this.attendance.listCorrectionRequests(user.organizationId!, query);
+    return this.attendance.listCorrectionRequests(user.organizationId!, {
+      ...query,
+      actorUserId: user.userId,
+    });
   }
 
   @Post('correction-requests/:id/approve')
-  @RequirePermissions('attendance.manage', 'settings.manage')
+  @RequirePermissions(
+    'attendance.manage',
+    'attendance.view',
+    'settings.manage',
+    'leave.view',
+  )
   approveCorrectionRequest(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
@@ -542,7 +563,12 @@ export class AttendanceController {
   }
 
   @Post('correction-requests/:id/reject')
-  @RequirePermissions('attendance.manage', 'settings.manage')
+  @RequirePermissions(
+    'attendance.manage',
+    'attendance.view',
+    'settings.manage',
+    'leave.view',
+  )
   rejectCorrectionRequest(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
@@ -643,10 +669,15 @@ export class AttendanceController {
   }
 
   @Get('late-considerations')
-  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  @RequirePermissions(
+    'attendance.view',
+    'attendance.manage',
+    'settings.manage',
+    'leave.view',
+  )
   @ApiOperation({
     summary:
-      'List late-consider requests (paginated). Pending = employee applications.',
+      'List late-consider requests (paginated). pending_manager = LM; pending = HR.',
   })
   listLateConsiderations(
     @CurrentUser() user: AuthUserPayload,
@@ -666,7 +697,10 @@ export class AttendanceController {
       page: page ? Number(page) : undefined,
       pageSize: pageSize ? Number(pageSize) : undefined,
     });
-    return this.attendance.listLateConsiderations(user.organizationId!, query);
+    return this.attendance.listLateConsiderations(user.organizationId!, {
+      ...query,
+      actorUserId: user.userId,
+    });
   }
 
   @Post('late-considerations')
@@ -730,8 +764,16 @@ export class AttendanceController {
   }
 
   @Post('late-considerations/:id/approve')
-  @RequirePermissions('attendance.manage', 'settings.manage')
-  @ApiOperation({ summary: 'Approve employee late-consider request' })
+  @RequirePermissions(
+    'attendance.manage',
+    'attendance.view',
+    'settings.manage',
+    'leave.view',
+  )
+  @ApiOperation({
+    summary:
+      'Approve late-consider (line manager forwards to HR; HR final-approves)',
+  })
   approveLateConsideration(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
@@ -751,7 +793,12 @@ export class AttendanceController {
   }
 
   @Post('late-considerations/:id/reject')
-  @RequirePermissions('attendance.manage', 'settings.manage')
+  @RequirePermissions(
+    'attendance.manage',
+    'attendance.view',
+    'settings.manage',
+    'leave.view',
+  )
   @ApiOperation({ summary: 'Reject employee late-consider request' })
   rejectLateConsideration(
     @CurrentUser() user: AuthUserPayload,
@@ -890,9 +937,14 @@ export class AttendanceController {
   listCareerEvents(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
   ) {
     this.attendance.requireOrg(user.organizationId);
-    return this.career.listEvents(user.organizationId!, id);
+    return this.career.listEvents(user.organizationId!, id, {
+      page: page ? Number(page) : 1,
+      pageSize: pageSize ? Number(pageSize) : 10,
+    });
   }
 
   @Put('employees/:id/career-track')

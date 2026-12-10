@@ -41,6 +41,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { CrmDataTablePagination } from '@/components/data-table';
 import { FormField } from '@/components/form/form-field';
 import { FormSelect } from '@/components/form/form-select';
 import { FormTextarea } from '@/components/form/form-textarea';
@@ -312,6 +313,14 @@ export function MyProfilePage() {
   const [requests, setRequests] = React.useState<
     EmployeeProfileChangeRequest[]
   >([]);
+  const [pending, setPending] = React.useState<EmployeeProfileChangeRequest | null>(
+    null,
+  );
+  const [historyPage, setHistoryPage] = React.useState(1);
+  const [historyPageSize, setHistoryPageSize] = React.useState(10);
+  const [historyTotal, setHistoryTotal] = React.useState(0);
+  const [historyLoading, setHistoryLoading] = React.useState(false);
+  const [historyReload, setHistoryReload] = React.useState(0);
   const [options, setOptions] = React.useState<SelfServiceMeOptions | null>(
     null,
   );
@@ -351,10 +360,12 @@ export function MyProfilePage() {
       setDraft(toDraft(profileRes.employee));
       setBank(toBankDraft(profileRes.employee));
       setSettings(meRes.settings);
-      setRequests(meRes.requests);
+      setPending(meRes.pending);
       setOptions(meRes.options);
       setJob(toJobDraft(profileRes.employee, meRes.options));
       setJobErrors({});
+      setHistoryPage(1);
+      setHistoryReload((n) => n + 1);
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : 'Failed to load profile',
@@ -368,7 +379,32 @@ export function MyProfilePage() {
     void refresh();
   }, [refresh]);
 
-  const pending = requests.find((r) => r.status === 'pending') ?? null;
+  React.useEffect(() => {
+    if (!hasHrAccess || historyReload === 0) return;
+    let cancelled = false;
+    setHistoryLoading(true);
+    void selfServiceApi
+      .myRequests({ page: historyPage, pageSize: historyPageSize })
+      .then((res) => {
+        if (cancelled) return;
+        setRequests(res.items);
+        setHistoryTotal(res.total);
+        setHistoryPage(res.page);
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          toast.error(
+            error instanceof Error ? error.message : 'Failed to load history',
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setHistoryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasHrAccess, historyPage, historyPageSize, historyReload]);
   const isOpen = Boolean(settings?.isOpenNow);
   const modeOf = (field: SelfServiceProfileField) =>
     settings?.fieldModes[field] ?? 'locked';
@@ -1338,7 +1374,11 @@ export function MyProfilePage() {
                 </Button>
               </CardHeader>
               <CardContent className={ORDER_SECTION_BODY_CLASS}>
-                {!requests.length ? (
+                {historyLoading ? (
+                  <p className="text-sm text-muted-foreground">
+                    Loading history…
+                  </p>
+                ) : !requests.length ? (
                   <p className="text-sm text-muted-foreground">
                     No changes yet.
                   </p>
@@ -1378,6 +1418,20 @@ export function MyProfilePage() {
                     ))}
                   </ol>
                 )}
+                {historyTotal > 0 && !historyLoading ? (
+                  <CrmDataTablePagination
+                    page={historyPage}
+                    pageSize={historyPageSize}
+                    total={historyTotal}
+                    pageSizeOptions={[5, 10, 25]}
+                    onPageChange={setHistoryPage}
+                    onPageSizeChange={(size) => {
+                      setHistoryPageSize(size);
+                      setHistoryPage(1);
+                    }}
+                    className="mt-4 rounded-md border border-border/70 px-2"
+                  />
+                ) : null}
               </CardContent>
             </Card>
           </div>

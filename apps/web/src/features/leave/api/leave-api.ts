@@ -20,6 +20,8 @@ import type {
   ListLeaveRequestsQuery,
   LeaveType,
   OrgHoliday,
+  PreviewLeaveDaysPayload,
+  PreviewLeaveDaysResult,
   ReviewLeaveRequestPayload,
   UpdateLeaveTypePayload,
   UpdateOrgHolidayPayload,
@@ -131,6 +133,11 @@ export const leaveApi = {
   myBalances: () => apiRequest<LeaveBalance[]>(`${base}/me/balances`),
   applicationContext: () =>
     apiRequest<LeaveApplicationContext>(`${base}/me/application-context`),
+  previewDays: (payload: PreviewLeaveDaysPayload) =>
+    apiRequest<PreviewLeaveDaysResult>(`${base}/preview-days`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   inboxQueue: (init?: RequestInit) =>
     apiRequest<LeaveInboxQueue>(`${base}/inbox/queue`, init),
   offToday: (init?: RequestInit) =>

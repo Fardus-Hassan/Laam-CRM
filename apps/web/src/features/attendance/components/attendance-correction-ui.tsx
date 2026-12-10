@@ -58,11 +58,24 @@ function statusBadge(status: AttendanceCorrectionRequest['status']) {
       </Badge>
     );
   }
+  if (status === 'pending_manager') {
+    return (
+      <Badge variant="secondary" className="text-[10px]">
+        Awaiting manager
+      </Badge>
+    );
+  }
   return (
     <Badge variant="secondary" className="text-[10px]">
-      Pending
+      Awaiting HR
     </Badge>
   );
+}
+
+function isEditableCorrectionStatus(
+  status: AttendanceCorrectionRequest['status'],
+) {
+  return status === 'pending' || status === 'pending_manager';
 }
 
 export function CorrectionRequestDialog({
@@ -308,7 +321,7 @@ export function MyCorrectionRequestsCard({
                       </p>
                     ) : null}
                   </div>
-                  {req.status === 'pending' ? (
+                  {isEditableCorrectionStatus(req.status) ? (
                     <div className="flex shrink-0 gap-2">
                       <Button
                         type="button"
@@ -388,7 +401,9 @@ export function HrCorrectionRequestsCard({
   className?: string;
 }) {
   const hide = hiddenColumns ?? new Set<string>();
-  const pending = requests.filter((r) => r.status === 'pending');
+  const pending = requests.filter(
+    (r) => r.status === 'pending' || r.status === 'pending_manager',
+  );
   const [sortMode, setSortMode] = React.useState<
     'name:asc' | 'name:desc' | 'id:asc' | 'id:desc'
   >('name:asc');
@@ -527,7 +542,9 @@ export function HrCorrectionRequestsCard({
                       </p>
                     ) : null}
                   </div>
-                  {canReview && req.status === 'pending' ? (
+                  {canReview &&
+                  (req.status === 'pending' ||
+                    req.status === 'pending_manager') ? (
                     <div className="flex shrink-0 gap-2">
                       <Button
                         type="button"
@@ -544,7 +561,9 @@ export function HrCorrectionRequestsCard({
                         disabled={reviewingId === req.id}
                         onClick={() => void onApprove(req.id)}
                       >
-                        Approve
+                        {req.status === 'pending_manager'
+                          ? 'Send to HR'
+                          : 'Approve'}
                       </Button>
                     </div>
                   ) : null}

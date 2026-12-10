@@ -71,9 +71,9 @@ export class EmployeeSelfServiceController {
   async me(@CurrentUser() user: AuthUserPayload) {
     this.attendance.requireOrg(user.organizationId);
     const orgId = user.organizationId!;
-    const [settings, requests] = await Promise.all([
+    const [settings, pending] = await Promise.all([
       this.selfService.getSettings(orgId),
-      this.selfService.listMyRequests(orgId, user.userId),
+      this.selfService.getMyPending(orgId, user.userId),
     ]);
     const options = await this.selfService.getMeOptions(
       orgId,
@@ -81,7 +81,26 @@ export class EmployeeSelfServiceController {
       settings.fieldModes,
       (employeeId) => this.payroll.getSelfServiceSalary(orgId, employeeId),
     );
-    return { settings, requests, options };
+    return { settings, pending, options };
+  }
+
+  @Get('me/requests')
+  @RequirePermissions('attendance.self')
+  @ApiOperation({ summary: 'My profile change history, one page at a time' })
+  myRequests(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.selfService.listMyRequests(
+      user.organizationId!,
+      user.userId,
+      {
+        page: page ? Number(page) : 1,
+        pageSize: pageSize ? Number(pageSize) : 10,
+      },
+    );
   }
 
   @Put('me/profile')
@@ -209,11 +228,15 @@ export class EmployeeSelfServiceController {
     @CurrentUser() user: AuthUserPayload,
     @Query('status') status?: string,
     @Query('employeeId') employeeId?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
   ) {
     this.attendance.requireOrg(user.organizationId);
     return this.selfService.listRequests(user.organizationId!, {
       status: status || undefined,
       employeeId: employeeId || undefined,
+      page: page ? Number(page) : 1,
+      pageSize: pageSize ? Number(pageSize) : 10,
     });
   }
 

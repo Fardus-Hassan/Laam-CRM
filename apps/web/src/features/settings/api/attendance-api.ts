@@ -480,10 +480,21 @@ export const attendanceApi = {
     const suffix = q.toString() ? `?${q.toString()}` : '';
     return apiRequest<AttendancePunch[]>(`${base}/punches${suffix}`);
   },
-  listCareerEvents: (employeeId: string) =>
-    apiRequest<EmployeeCareerEvent[]>(
-      `${base}/employees/${employeeId}/career-events`,
-    ),
+  listCareerEvents: (
+    employeeId: string,
+    params?: { page?: number; pageSize?: number },
+  ) => {
+    const q = new URLSearchParams();
+    if (params?.page) q.set('page', String(params.page));
+    if (params?.pageSize) q.set('pageSize', String(params.pageSize));
+    const suffix = q.toString() ? `?${q.toString()}` : '';
+    return apiRequest<{
+      items: EmployeeCareerEvent[];
+      total: number;
+      page: number;
+      pageSize: number;
+    }>(`${base}/employees/${employeeId}/career-events${suffix}`);
+  },
   listAssets: (employeeId: string) =>
     apiRequest<EmployeeAsset[]>(`${base}/employees/${employeeId}/assets`),
   createAsset: (employeeId: string, payload: CreateEmployeeAssetPayload) =>

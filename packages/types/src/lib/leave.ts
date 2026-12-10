@@ -265,6 +265,12 @@ export const leaveApplicationContextSchema = z.object({
    * hr_direct = no usable line manager → HR only.
    */
   approvalRoute: z.enum(['manager_then_hr', 'hr_direct']),
+  /**
+   * Weekdays that do not count as leave for this person (0=Sun … 6=Sat).
+   * From their roster off days when set; otherwise the office weekend.
+   * Day-specific HR roster overrides are still applied on the server.
+   */
+  restWeekdays: z.array(z.number().int().min(0).max(6)),
 });
 export type LeaveApplicationContext = z.infer<
   typeof leaveApplicationContextSchema
@@ -272,7 +278,14 @@ export type LeaveApplicationContext = z.infer<
 
 export const listLeaveRequestsQuerySchema = z.object({
   status: z
-    .union([leaveRequestStatusSchema, z.literal('all')])
+    .union([
+      leaveRequestStatusSchema,
+      z.literal('all'),
+      /** pending_manager + pending */
+      z.literal('awaiting'),
+      /** rejected + cancelled */
+      z.literal('history'),
+    ])
     .optional(),
   employeeId: z.string().min(1).optional(),
   /** Employee name / device pin / leave type search (server-side). */
@@ -283,6 +296,27 @@ export const listLeaveRequestsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(1).max(200).optional(),
 });
+
+/** Working-day preview for picked leave dates (roster + holidays). */
+export const previewLeaveDaysPayloadSchema = z.object({
+  selectedDates: z.array(ymd).min(1).max(40),
+  dayPart: z.enum(['full', 'am', 'pm']).optional(),
+  employeeId: z.string().min(1).optional(),
+});
+export type PreviewLeaveDaysPayload = z.infer<
+  typeof previewLeaveDaysPayloadSchema
+>;
+
+export const previewLeaveDaysResultSchema = z.object({
+  days: z.number().nonnegative(),
+  workingDates: z.array(ymd),
+  skippedRestDates: z.array(ymd),
+  skippedHolidayDates: z.array(ymd),
+  restWeekdays: z.array(z.number().int().min(0).max(6)),
+});
+export type PreviewLeaveDaysResult = z.infer<
+  typeof previewLeaveDaysResultSchema
+>;
 export type ListLeaveRequestsQuery = z.infer<
   typeof listLeaveRequestsQuerySchema
 >;
