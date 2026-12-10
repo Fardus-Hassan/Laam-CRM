@@ -47,6 +47,7 @@ import {
   eachDateInclusive,
   formatDateInTimeZone,
 } from './attendance-daily.util';
+import { normalizeSelectedDates } from './leave.util';
 import {
   AttendanceService,
   employedDuringRangeWhere,
@@ -2242,16 +2243,24 @@ export class PayrollService {
         employeeId: true,
         fromDate: true,
         toDate: true,
+        selectedDates: true,
         dayPart: true,
         days: true,
       },
     });
     const map = new Map<string, number>();
     for (const req of requests) {
-      const start = req.fromDate < from ? from : req.fromDate;
-      const end = req.toDate > to ? to : req.toDate;
+      const picked = normalizeSelectedDates(req.selectedDates);
+      const span =
+        picked.length > 0
+          ? picked
+          : eachDateInclusive(
+              req.fromDate < from ? from : req.fromDate,
+              req.toDate > to ? to : req.toDate,
+            );
       let days = 0;
-      for (const d of eachDateInclusive(start, end)) {
+      for (const d of span) {
+        if (d < from || d > to) continue;
         if (holidays.has(d)) continue;
         if (isRestDay(req.employeeId, d)) continue;
         if (req.dayPart === 'am' || req.dayPart === 'pm') days += 0.5;

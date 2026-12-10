@@ -31,6 +31,7 @@ import {
   monthRange,
 } from '@/features/attendance/components/attendance-shared';
 import { leaveApi } from '@/features/leave/api/leave-api';
+import { LeavePickCalendar } from '@/features/leave/components/leave-application-form';
 import { EmployeePicker } from '@/features/employees/components/employee-picker';
 import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
 import { leaveChargeSuffix } from '@/features/leave/lib/leave-charge';
@@ -151,6 +152,9 @@ export function HrLeavePage() {
   const [leaveTypeId, setLeaveTypeId] = React.useState('');
   const [fromDate, setFromDate] = React.useState('');
   const [toDate, setToDate] = React.useState('');
+  const [dateMode, setDateMode] = React.useState<'range' | 'dates'>('range');
+  const [pickedDates, setPickedDates] = React.useState<string[]>([]);
+  const [pickMonth, setPickMonth] = React.useState(() => currentYearMonth());
   const [reason, setReason] = React.useState('');
   const [handoverName, setHandoverName] = React.useState('');
   const [handoverDesignation, setHandoverDesignation] = React.useState('');
@@ -512,6 +516,8 @@ export function HrLeavePage() {
     setEmergencyMobile('');
     setFromDate('');
     setToDate('');
+    setDateMode('range');
+    setPickedDates([]);
     setDayPart('full');
     setShowCreate(false);
   }
@@ -522,6 +528,15 @@ export function HrLeavePage() {
     setLeaveTypeId(r.leaveTypeId);
     setFromDate(r.fromDate);
     setToDate(r.toDate);
+    if ((r.selectedDates?.length ?? 0) > 0) {
+      const dates = [...r.selectedDates!].sort();
+      setDateMode('dates');
+      setPickedDates(dates);
+      setPickMonth(dates[0]!.slice(0, 7));
+    } else {
+      setDateMode('range');
+      setPickedDates([]);
+    }
     setDayPart(r.dayPart === 'am' || r.dayPart === 'pm' ? r.dayPart : 'full');
     setReason(r.reason);
     setHandoverName(r.handoverName ?? '');
@@ -559,11 +574,18 @@ export function HrLeavePage() {
   async function createOnBehalf() {
     setSubmitting(true);
     try {
+      const sortedPicked = [...pickedDates].sort();
       const payload = {
         leaveTypeId,
-        fromDate,
-        toDate: dayPart === 'full' ? toDate || fromDate : fromDate,
-        dayPart,
+        fromDate: dateMode === 'dates' ? sortedPicked[0]! : fromDate,
+        toDate:
+          dateMode === 'dates'
+            ? sortedPicked[sortedPicked.length - 1]!
+            : dayPart === 'full'
+              ? toDate || fromDate
+              : fromDate,
+        dayPart: dateMode === 'dates' && sortedPicked.length > 1 ? 'full' : dayPart,
+        ...(dateMode === 'dates' ? { selectedDates: sortedPicked } : { selectedDates: [] }),
         reason: reason.trim(),
         handoverName: handoverName.trim(),
         handoverDesignation: handoverDesignation.trim(),
@@ -815,21 +837,60 @@ export function HrLeavePage() {
                           placeholder="Select type"
                         />
                       </FormField>
-                      <FormField label="From">
-                        <Input
-                          type="date"
-                          value={fromDate}
-                          onChange={(e) => setFromDate(e.target.value)}
-                        />
-                      </FormField>
-                      <FormField label="To">
-                        <Input
-                          type="date"
-                          value={toDate}
-                          disabled={dayPart !== 'full'}
-                          onChange={(e) => setToDate(e.target.value)}
-                        />
-                      </FormField>
+                      <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={dateMode === 'range' ? 'default' : 'outline'}
+                          onClick={() => setDateMode('range')}
+                        >
+                          Date range
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={dateMode === 'dates' ? 'default' : 'outline'}
+                          onClick={() => setDateMode('dates')}
+                        >
+                          Pick dates
+                        </Button>
+                      </div>
+                      {dateMode === 'range' ? (
+                        <>
+                          <FormField label="From">
+                            <Input
+                              type="date"
+                              value={fromDate}
+                              onChange={(e) => setFromDate(e.target.value)}
+                            />
+                          </FormField>
+                          <FormField label="To">
+                            <Input
+                              type="date"
+                              value={toDate}
+                              disabled={dayPart !== 'full'}
+                              onChange={(e) => setToDate(e.target.value)}
+                            />
+                          </FormField>
+                        </>
+                      ) : (
+                        <div className="sm:col-span-2 lg:col-span-5">
+                          <LeavePickCalendar
+                            month={pickMonth}
+                            dates={pickedDates}
+                            onMonth={setPickMonth}
+                            onToggle={(date) => {
+                              setPickedDates((current) => {
+                                const next = current.includes(date)
+                                  ? current.filter((item) => item !== date)
+                                  : [...current, date].sort();
+                                if (next.length !== 1) setDayPart('full');
+                                return next;
+                              });
+                            }}
+                          />
+                        </div>
+                      )}
                       <FormField label="Day">
                         <FormSelect
                           value={dayPart}
@@ -883,7 +944,7 @@ export function HrLeavePage() {
                           submitting ||
                           !employeeId ||
                           !leaveTypeId ||
-                          !fromDate ||
+                          (dateMode === 'dates' ? pickedDates.length === 0 : !fromDate) ||
                           reason.trim().length < 3 ||
                           reason.trim().length > 300 ||
                           !handoverName.trim() ||
@@ -1065,8 +1126,15 @@ export function HrLeavePage() {
                                 />
                               </p>
                               <p className="text-xs text-muted-foreground">
-                                {r.leaveTypeName} · {r.fromDate}
-                                {r.toDate !== r.fromDate ? ` → ${r.toDate}` : ''} ·{' '}
+                                {r.leaveTypeName} ·{' '}
+                                {(r.selectedDates?.length ?? 0) > 1
+                                  ? r.selectedDates!.join(', ')
+                                  : `${r.fromDate}${
+                                      r.toDate !== r.fromDate
+                                        ? ` → ${r.toDate}`
+                                        : ''
+                                    }`}{' '}
+                                ·{' '}
                                 {r.days}d
                                 {r.recommendedDays != null
                                   ? ` · recommended ${r.recommendedDays}d`
@@ -1418,8 +1486,12 @@ export function HrLeavePage() {
                               </span>
                             </p>
                             <p className="text-xs text-muted-foreground">
-                              {r.fromDate}
-                              {r.toDate !== r.fromDate ? ` → ${r.toDate}` : ''} ·{' '}
+                              {(r.selectedDates?.length ?? 0) > 1
+                                ? r.selectedDates!.join(', ')
+                                : `${r.fromDate}${
+                                    r.toDate !== r.fromDate ? ` → ${r.toDate}` : ''
+                                  }`}{' '}
+                              ·{' '}
                               {r.days}d
                               {r.allocations && r.allocations.length > 1
                                 ? ` · ${r.allocations

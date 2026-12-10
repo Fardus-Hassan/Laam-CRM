@@ -1,12 +1,15 @@
 /** Same wording on the leave portal and the printed application. */
+export const LEAVE_POLICY_TITLE = 'জরুরি তথ্য';
+
 export const LEAVE_POLICY_RULES = [
-  'Casual leave must be applied for at least 3 working days in advance. If it is not approved, it does not count as leave.',
-  'For sick leave, inform the authority as soon as possible and submit a registered doctor’s prescription or medical certificate.',
-  'Urgent or unforeseen leave is at most 1 day. The application still has to be submitted, including during a working day.',
-  'To extend leave, get approval at least 2 days before the approved leave ends.',
-  'If you return to work before the approved leave ends, the remaining days are not counted as leave.',
-  'Leave beyond the allowed limit without prior approval is unauthorized absence, and pay may be cut.',
-  'Leave cancelled without the authority’s approval stays in force, and the employee must report to work.',
+  'নৈমিত্তিক (Casual Leave) ছুটির ক্ষেত্রে অবশ্যই ৩ কার্যদিবস পূর্বে ছুটির আবেদন করতে হবে এবং',
+  'ছুটি অনুমোদিত হয়েছে বলে গণ্য হবে শুধুমাত্র অনুমোদনকারী (মানবসম্পদ বিভাগ) কর্তৃপক্ষের অনুমোদনের পর; আবেদন দাখিল করলেই ছুটি অনুমোদিত হয়েছে বলে গণ্য হবে না।',
+  'অসুস্থতাজনিত (Sick Leave) ছুটির জন্য যথাযথ কর্তৃপক্ষের কাছে বিধি অনুযায়ী রেজিস্টার্ড চিকিৎসকের প্রেসক্রিপশন বা সার্টিফিকেট জমা দিতে হবে।',
+  'জরুরি বা অপ্রত্যাশিত পরিস্থিতিতে ছুটির দিনে কর্মস্থলে ফেরার দিন অথবা সর্বোচ্চ ১ (এক) কর্মদিবসের মধ্যে অবশ্যই আবেদনপত্র জমা দিতে হবে।',
+  'ছুটির মেয়াদ শেষ হওয়ার আগে অতিরিক্ত ছুটির প্রয়োজন হলে অবশ্যই ২ দিন আগে পূর্বানুমোদন নিয়ে ছুটি বর্ধিত করতে হবে।',
+  'অনুমোদিত ছুটির মেয়াদ শেষ হওয়ার পূর্বে কাজে যোগদান করতে হবে অন্যথায় তা বিনা বেতনে ছুটি বা শৃঙ্খলাভঙ্গ হিসেবে গণ্য হবে।',
+  'নির্ধারিত নিয়মের বাইরে বা পূর্বানুমোদন ছাড়া কর্মস্থলে অনুপস্থিত থাকলে অনুপস্থিতি ছুটি বাতিল বলে গণ্য হবে।',
+  'কর্তৃপক্ষের অনুমোদন সাপেক্ষে যেকোনো ছুটি কার্যকর এবং প্রয়োজনে ক্ষেত্রে কর্তনযোগ্য হবে।',
 ] as const;
 
 /** Detailed hover copy for Leave / LWP (i) icons. */

@@ -186,6 +186,8 @@ export const leaveRequestSchema = z.object({
   requestedByUserId: z.string(),
   fromDate: ymd,
   toDate: ymd,
+  /** Set when the employee picked individual dates instead of one continuous block. */
+  selectedDates: z.array(ymd).max(40).optional(),
   dayPart: leaveDayPartSchema,
   days: z.number().positive(),
   /** Frozen year→days map after approve; used on revoke. */
@@ -339,6 +341,8 @@ const leaveRequestCoreFields = {
   leaveTypeId: z.string().min(1),
   fromDate: ymd,
   toDate: ymd,
+  /** Individual dates. When set, only these days count — not the days in between. */
+  selectedDates: z.array(ymd).max(40).optional(),
   dayPart: leaveDayPartSchema.optional(),
   reason: z.string().trim().min(3).max(300),
   /**

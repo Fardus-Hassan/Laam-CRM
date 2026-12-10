@@ -1,5 +1,7 @@
 import {
   countLeaveWorkingDays,
+  countSelectedWorkingDaysByYear,
+  normalizeSelectedDates,
   proratedYearEntitlement,
   countLeaveWorkingDaysByYear,
   daysByYearFromJson,
@@ -146,6 +148,22 @@ describe('paidDaysByYear', () => {
   it('supports half-day LWP', () => {
     const byYear = new Map<number, number>([[2026, 2]]);
     expect(sumDaysByYear(paidDaysByYear(byYear, 0.5))).toBe(1.5);
+  });
+});
+
+describe('countSelectedWorkingDaysByYear', () => {
+  it('counts only the picked dates and skips Friday and Saturday', () => {
+    expect(normalizeSelectedDates(['2026-12-12', '2026-12-10', '2026-12-10'])).toEqual([
+      '2026-12-10',
+      '2026-12-12',
+    ]);
+    const byYear = countSelectedWorkingDaysByYear(
+      ['2026-12-10', '2026-12-11', '2026-12-14'],
+      [5, 6],
+      [],
+    );
+    // Thu 10 and Mon 14; Fri 11 is weekend
+    expect(byYear.get(2026)).toBe(2);
   });
 });
 
