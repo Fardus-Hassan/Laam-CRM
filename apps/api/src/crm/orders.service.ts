@@ -3084,11 +3084,36 @@ export class OrdersService {
         rows.map((r) => r.customerPhone).filter((p) => Boolean(p?.trim())),
       ),
     ];
-    const [courierByPhone, shopByPhone] = await Promise.all([
+    const needsOrderHints = rows.some(
+      (r) =>
+        r.status === INCOMPLETE_ORDER_STATUS ||
+        Boolean((r as { incompleteAt?: Date | null }).incompleteAt),
+    );
+    const incompleteSettings = needsOrderHints
+      ? await readIncompleteSettings(this.prisma, organizationId)
+      : null;
+    const [courierByPhone, shopByPhone, orderHintsByPhone] = await Promise.all([
       this.courierPhoneHistory.loadCachedStatsByPhones(organizationId, phones),
       this.loadShopCourierByPhones(organizationId, phones),
+      needsOrderHints && incompleteSettings
+        ? this.loadCustomerOrderHintsByPhones(
+            organizationId,
+            phones,
+            incompleteSettings.excludeStatusSlugs,
+          )
+        : Promise.resolve(
+            new Map<
+              string,
+              { lastOrderedAt?: string; notConversionStatus?: string }
+            >(),
+          ),
     ]);
     // Cache-only on list — no background BD Courier warm (protects API quota).
+    const notConversionSlugs = new Set(
+      (incompleteSettings?.excludeStatusSlugs ?? []).map((s) =>
+        s.trim().toLowerCase(),
+      ),
+    );
 
     const orderIds = rows.map((r) => r.id);
     const [followups, followUpActivities] = await Promise.all([
@@ -3152,8 +3177,13 @@ export class OrdersService {
       this.resolveTeamNameById(organizationId, listTeamIds),
     ]);
 
-    const items: OrderListItem[] = rows.map((row) =>
-      this.toListItem(
+    const items: OrderListItem[] = rows.map((row) => {
+      const hint = orderHintsByPhone.get(row.customerPhone);
+      const statusSlug = row.status.trim().toLowerCase();
+      const incompleteAt = (row as { incompleteAt?: Date | null }).incompleteAt;
+      const isNotConversion =
+        Boolean(incompleteAt) && notConversionSlugs.has(statusSlug);
+      return this.toListItem(
         row,
         imageByProductId,
         courierByPhone.get(row.customerPhone),
@@ -3164,8 +3194,15 @@ export class OrdersService {
         shopByPhone.get(row.customerPhone),
         teamByUserId,
         teamNameById,
-      ),
-    );
+        {
+          lastOrderedAt: hint?.lastOrderedAt,
+          notConversionStatus: isNotConversion
+            ? statusSlug
+            : hint?.notConversionStatus,
+          isNotConversion: isNotConversion || undefined,
+        },
+      );
+    });
     const totalAmount = moneyAgg._sum.amount ?? 0;
 
     return {
@@ -7497,6 +7534,146 @@ export class OrdersService {
     return String(seq).padStart(6, '0');
   }
 
+  /** BD phone formats that may appear on Order.customerPhone for one identity. */
+  private bdPhoneVariants(raw: string): string[] {
+    const key = normalizeBdPhone(raw);
+    if (!key) return raw.trim() ? [raw.trim()] : [];
+    const out = new Set<string>([key, raw.trim()]);
+    if (key.length === 11 && key.startsWith('01')) {
+      out.add(`880${key.slice(1)}`);
+      out.add(`+880${key.slice(1)}`);
+    }
+    return [...out].filter(Boolean);
+  }
+
+  /**
+   * Per-phone hints for Incomplete agents: last real order + any “not
+   * conversion” (exclude) status order. Matched by normalized mobile.
+   */
+  private async loadCustomerOrderHintsByPhones(
+    organizationId: string,
+    phones: string[],
+    excludeStatusSlugs: string[],
+  ): Promise<
+    Map<
+      string,
+      {
+        lastOrderedAt?: string;
+        notConversionStatus?: string;
+      }
+    >
+  > {
+    const result = new Map<
+      string,
+      { lastOrderedAt?: string; notConversionStatus?: string }
+    >();
+    if (phones.length === 0) return result;
+
+    const keyToRaws = new Map<string, string[]>();
+    const allVariants = new Set<string>();
+    for (const phone of phones) {
+      const key = normalizeBdPhone(phone);
+      if (!key) continue;
+      const list = keyToRaws.get(key) ?? [];
+      list.push(phone);
+      keyToRaws.set(key, list);
+      for (const v of this.bdPhoneVariants(phone)) allVariants.add(v);
+    }
+    const keys = [...keyToRaws.keys()];
+    if (keys.length === 0) return result;
+
+    const customers = await this.prisma.customer.findMany({
+      where: { organizationId, phoneNormalized: { in: keys } },
+      select: { id: true, phoneNormalized: true },
+    });
+    const customerIds = customers.map((c) => c.id);
+    const customerKeyById = new Map(
+      customers.map((c) => [c.id, c.phoneNormalized]),
+    );
+
+    const exclude = [
+      ...new Set(
+        excludeStatusSlugs
+          .map((s) => s.trim().toLowerCase())
+          .filter((s) => s && s !== INCOMPLETE_ORDER_STATUS),
+      ),
+    ];
+
+    const related = await this.prisma.order.findMany({
+      where: {
+        organizationId,
+        deletedAt: null,
+        OR: [
+          ...(customerIds.length
+            ? [{ customerId: { in: customerIds } }]
+            : []),
+          ...(allVariants.size
+            ? [{ customerPhone: { in: [...allVariants] } }]
+            : []),
+        ],
+      },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        status: true,
+        customerPhone: true,
+        customerId: true,
+        createdAt: true,
+        incompleteResolvedAt: true,
+      },
+      take: Math.min(2000, Math.max(200, keys.length * 40)),
+    });
+
+    type Acc = {
+      lastOrderedAt?: Date;
+      notConversionStatus?: string;
+      notConversionAt?: Date;
+    };
+    const byKey = new Map<string, Acc>();
+
+    const resolveKey = (row: {
+      customerPhone: string;
+      customerId: string | null;
+    }): string | null => {
+      if (row.customerId) {
+        const fromCustomer = customerKeyById.get(row.customerId);
+        if (fromCustomer) return fromCustomer;
+      }
+      return normalizeBdPhone(row.customerPhone) || null;
+    };
+
+    for (const row of related) {
+      const key = resolveKey(row);
+      if (!key || !keyToRaws.has(key)) continue;
+      const status = row.status.trim().toLowerCase();
+      const acc = byKey.get(key) ?? {};
+      const isExclude = exclude.includes(status);
+      const isIncomplete = status === INCOMPLETE_ORDER_STATUS;
+
+      if (!isIncomplete && !isExclude && !acc.lastOrderedAt) {
+        // Prefer convert/submit time when the row left Incomplete.
+        acc.lastOrderedAt = row.incompleteResolvedAt ?? row.createdAt;
+      }
+      if (isExclude && !acc.notConversionStatus) {
+        acc.notConversionStatus = status;
+        acc.notConversionAt = row.createdAt;
+      }
+      byKey.set(key, acc);
+    }
+
+    for (const [key, raws] of keyToRaws) {
+      const acc = byKey.get(key);
+      if (!acc) continue;
+      const hint = {
+        lastOrderedAt: acc.lastOrderedAt?.toISOString(),
+        notConversionStatus: acc.notConversionStatus,
+      };
+      for (const raw of raws) result.set(raw, hint);
+    }
+
+    return result;
+  }
+
   private async loadShopCourierByPhones(
     organizationId: string,
     phones: string[],
@@ -7653,7 +7830,13 @@ export class OrdersService {
       { teamId: string | null; teamName: string | null }
     >,
     teamNameById?: Map<string, string>,
+    customerOrderHint?: {
+      lastOrderedAt?: string;
+      notConversionStatus?: string;
+      isNotConversion?: boolean;
+    },
   ): OrderListItem {
+    const incompleteAt = (row as { incompleteAt?: Date | null }).incompleteAt;
     return {
       id: row.id,
       orderNumber: row.orderNumber,
@@ -7681,6 +7864,10 @@ export class OrdersService {
           : undefined,
       externalStatus:
         (row as { externalStatus?: string | null }).externalStatus ?? undefined,
+      incompleteAt: incompleteAt ? incompleteAt.toISOString() : undefined,
+      customerLastOrderedAt: customerOrderHint?.lastOrderedAt,
+      customerNotConversionStatus: customerOrderHint?.notConversionStatus,
+      isNotConversion: customerOrderHint?.isNotConversion,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
       followUpDueAt: dates?.followUpDueAt,

@@ -123,6 +123,20 @@ export const orderListItemSchema = z.object({
   incompleteReason: z.string().optional(),
   /** Raw status slug from the source shop (e.g. Woo). */
   externalStatus: z.string().optional(),
+  /** First time this order entered Incomplete (list hint / not-conversion). */
+  incompleteAt: z.string().optional(),
+  /**
+   * Same phone’s latest real order (not Incomplete, not a “not conversion”
+   * exclude status). Used on Incomplete rows so agents see prior history.
+   */
+  customerLastOrderedAt: z.string().optional(),
+  /**
+   * Same phone’s latest order currently in an Incomplete “not conversion”
+   * exclude status (e.g. cancelled). Agents should not treat as a fresh lead.
+   */
+  customerNotConversionStatus: z.string().optional(),
+  /** True when this row itself sits in a configured not-conversion status. */
+  isNotConversion: z.boolean().optional(),
   /** This shop (CRM): Total orders / Completed — top row. */
   courierShop: courierShopStatsSchema.optional(),
   /** Network lifetime To/Su/Fa + % — bottom row + bar. */
