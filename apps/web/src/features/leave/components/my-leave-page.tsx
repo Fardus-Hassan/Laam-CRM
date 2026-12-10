@@ -383,10 +383,14 @@ export function MyLeavePage() {
                                     <LeaveStatusBadge status={r.status} />
                                   </div>
                                   <p className="text-[11px] text-muted-foreground">
-                                    {r.fromDate}
-                                    {r.toDate !== r.fromDate
-                                      ? ` → ${r.toDate}`
-                                      : ''}{' '}
+                                    {(r.selectedDates?.length ?? 0) > 1
+                                      ? r.selectedDates!.join(', ')
+                                      : r.fromDate}
+                                    {(r.selectedDates?.length ?? 0) > 1
+                                      ? ''
+                                      : r.toDate !== r.fromDate
+                                        ? ` → ${r.toDate}`
+                                        : ''}{' '}
                                     · {r.days}d
                                     {r.dayPart && r.dayPart !== 'full'
                                       ? ` · ${r.dayPart.toUpperCase()}`

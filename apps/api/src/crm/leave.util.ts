@@ -172,6 +172,39 @@ export function paidDaysByYear(
  * Working dates in range (excludes rest + holidays), chronological.
  * Half-day leave still returns the single date.
  */
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Unique sorted YYYY-MM-DD values. Empty means “the whole from–to range”. */
+export function normalizeSelectedDates(
+  raw: string[] | null | undefined,
+): string[] {
+  if (!raw?.length) return [];
+  const unique = new Set<string>();
+  for (const value of raw) {
+    const date = value.trim();
+    if (YMD.test(date)) unique.add(date);
+  }
+  return [...unique].sort();
+}
+
+/** Working-day counts for an explicit date list (weekends and holidays skipped). */
+export function countSelectedWorkingDaysByYear(
+  dates: string[],
+  weekendDays: RestDays,
+  holidayDates: Set<string> | string[],
+): Map<number, number> {
+  const holidays =
+    holidayDates instanceof Set ? holidayDates : new Set(holidayDates);
+  const isRest = restDayCheck(weekendDays);
+  const byYear = new Map<number, number>();
+  for (const date of dates) {
+    if (!YMD.test(date) || holidays.has(date) || isRest(date)) continue;
+    const year = Number(date.slice(0, 4));
+    byYear.set(year, (byYear.get(year) ?? 0) + 1);
+  }
+  return byYear;
+}
+
 export function listLeaveWorkingDates(
   fromDate: string,
   toDate: string,

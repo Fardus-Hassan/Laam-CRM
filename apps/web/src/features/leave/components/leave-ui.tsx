@@ -8,7 +8,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { InfoHint } from '@/components/ui/info-hint';
 import { quantizeHalfDay } from '@/features/leave/lib/leave-charge';
-import { LEAVE_INFO, LEAVE_POLICY_RULES } from '@/features/leave/lib/leave-info-copy';
+import {
+  LEAVE_INFO,
+  LEAVE_POLICY_RULES,
+  LEAVE_POLICY_TITLE,
+} from '@/features/leave/lib/leave-info-copy';
 import { cn } from '@/lib/utils';
 
 /** Calendar-day gap between two YYYY-MM-DD (or ISO) values. */
@@ -109,9 +113,12 @@ export function LeaveRecencyMeta({
 
 export function LeavePolicyNotes({ className }: { className?: string }) {
   return (
-    <section className={cn('rounded-xl border border-border/70 bg-muted/20 px-4 py-3', className)}>
-      <h2 className="text-sm font-semibold">Leave rules</h2>
-      <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-relaxed text-muted-foreground">
+    <section
+      lang="bn"
+      className={cn('rounded-xl border border-border/70 bg-muted/20 px-4 py-3', className)}
+    >
+      <h2 className="text-sm font-semibold">{LEAVE_POLICY_TITLE}</h2>
+      <ul className="mt-2 list-disc space-y-1.5 pl-4 text-sm leading-relaxed text-muted-foreground">
         {LEAVE_POLICY_RULES.map((rule) => (
           <li key={rule}>{rule}</li>
         ))}

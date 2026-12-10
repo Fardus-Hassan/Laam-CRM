@@ -106,6 +106,11 @@ export function LeaveApplicationForm({
   const [leaveTypeId, setLeaveTypeId] = React.useState('');
   const [fromDate, setFromDate] = React.useState('');
   const [toDate, setToDate] = React.useState('');
+  const [dateMode, setDateMode] = React.useState<'range' | 'dates'>('range');
+  const [pickedDates, setPickedDates] = React.useState<string[]>([]);
+  const [pickMonth, setPickMonth] = React.useState(
+    () => (context?.today ?? '2026-12-10').slice(0, 7),
+  );
   const [dayPart, setDayPart] = React.useState<'full' | 'am' | 'pm'>('full');
   const [reasonKind, setReasonKind] = React.useState<'planned' | 'unplanned'>(
     'planned',
@@ -193,6 +198,14 @@ export function LeaveApplicationForm({
     setLeaveTypeId(initial.leaveTypeId);
     setFromDate(initial.fromDate);
     setToDate(initial.toDate);
+    if ((initial.selectedDates?.length ?? 0) > 0) {
+      setDateMode('dates');
+      setPickedDates([...(initial.selectedDates ?? [])].sort());
+      setPickMonth((initial.selectedDates ?? [initial.fromDate])[0]!.slice(0, 7));
+    } else {
+      setDateMode('range');
+      setPickedDates([]);
+    }
     setDayPart(
       initial.dayPart === 'am' || initial.dayPart === 'pm'
         ? initial.dayPart
@@ -218,6 +231,8 @@ export function LeaveApplicationForm({
   function resetNew() {
     setFromDate('');
     setToDate('');
+    setDateMode('range');
+    setPickedDates([]);
     setDayPart('full');
     setReasonKind('planned');
     setReason('');
@@ -232,11 +247,22 @@ export function LeaveApplicationForm({
     setPendingPreview(null);
   }
 
+  const sortedPicked = [...pickedDates].sort();
+  const spanFrom =
+    dateMode === 'dates' ? (sortedPicked[0] ?? '') : fromDate;
+  const spanTo =
+    dateMode === 'dates'
+      ? (sortedPicked[sortedPicked.length - 1] ?? '')
+      : dayPart === 'full'
+        ? toDate || fromDate
+        : fromDate;
+
   async function handleSubmit() {
     await onSubmit({
       leaveTypeId,
-      fromDate,
-      toDate: dayPart === 'full' ? toDate || fromDate : fromDate,
+      fromDate: spanFrom,
+      toDate: spanTo,
+      ...(dateMode === 'dates' ? { selectedDates: sortedPicked } : {}),
       dayPart,
       reason: reason.trim(),
       reasonKind,
@@ -266,11 +292,13 @@ export function LeaveApplicationForm({
   ].every((value) => value.trim().length > 0);
   const canSubmit =
     Boolean(leaveTypeId) &&
-    Boolean(fromDate) &&
+    (dateMode === 'dates' ? sortedPicked.length > 0 : Boolean(fromDate)) &&
     reason.trim().length >= 3 &&
     reason.trim().length <= 300 &&
     handoverReady &&
-    (dayPart !== 'full' || Boolean(toDate || fromDate));
+    (dateMode === 'dates' ||
+      dayPart !== 'full' ||
+      Boolean(toDate || fromDate));
 
   return (
     <Card className={ORDER_CARD_CLASS}>
@@ -389,49 +417,84 @@ export function LeaveApplicationForm({
                     ]}
                   />
                 </FormField>
-                <FormField label="From" required>
-                  <Input
-                    type="date"
-                    value={fromDate}
-                    onChange={(e) => {
-                      setFromDate(e.target.value);
-                      if (dayPart !== 'full') setToDate(e.target.value);
+                <div className="sm:col-span-2 flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={dateMode === 'range' ? 'default' : 'outline'}
+                    onClick={() => setDateMode('range')}
+                  >
+                    Date range
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={dateMode === 'dates' ? 'default' : 'outline'}
+                    onClick={() => {
+                      setDateMode('dates');
+                      setDayPart('full');
                     }}
-                  />
-                </FormField>
-                <FormField label="To" required>
-                  <Input
-                    type="date"
-                    value={dayPart === 'full' ? toDate : fromDate}
-                    disabled={dayPart !== 'full'}
-                    onChange={(e) => setToDate(e.target.value)}
-                  />
-                </FormField>
+                  >
+                    Pick dates
+                  </Button>
+                </div>
+                {dateMode === 'range' ? (
+                  <>
+                    <FormField label="From" required>
+                      <Input
+                        type="date"
+                        value={fromDate}
+                        onChange={(e) => {
+                          setFromDate(e.target.value);
+                          if (dayPart !== 'full') setToDate(e.target.value);
+                        }}
+                      />
+                    </FormField>
+                    <FormField label="To" required>
+                      <Input
+                        type="date"
+                        value={dayPart === 'full' ? toDate : fromDate}
+                        disabled={dayPart !== 'full'}
+                        onChange={(e) => setToDate(e.target.value)}
+                      />
+                    </FormField>
+                  </>
+                ) : (
+                  <div className="sm:col-span-2">
+                    <LeavePickCalendar
+                      month={pickMonth}
+                      dates={sortedPicked}
+                      onMonth={setPickMonth}
+                      onToggle={(date) => {
+                        setPickedDates((current) => {
+                          const next = current.includes(date)
+                            ? current.filter((item) => item !== date)
+                            : [...current, date];
+                          if (next.length !== 1) setDayPart('full');
+                          return next;
+                        });
+                      }}
+                    />
+                  </div>
+                )}
                 <ReadOnlyField
                   label="Leave days"
                   value={(() => {
-                    if (!fromDate) return null;
                     if (dayPart !== 'full') return '0.5';
+                    if (dateMode === 'dates') {
+                      if (sortedPicked.length === 0) return null;
+                      return String(countWeekdayPreview(sortedPicked));
+                    }
+                    if (!fromDate) return null;
                     const end = toDate || fromDate;
                     if (end < fromDate) return null;
-                    const start = new Date(`${fromDate}T00:00:00`);
-                    const finish = new Date(`${end}T00:00:00`);
-                    let count = 0;
-                    for (
-                      const day = new Date(start);
-                      day <= finish;
-                      day.setDate(day.getDate() + 1)
-                    ) {
-                      const weekday = day.getDay();
-                      if (weekday === 5 || weekday === 6) continue;
-                      count += 1;
-                    }
-                    return String(count);
+                    return String(countWeekdayPreview(datesInSpan(fromDate, end)));
                   })()}
                 />
                 <FormField label="Day part">
                   <FormSelect
                     value={dayPart}
+                    disabled={dateMode === 'dates' && sortedPicked.length > 1}
                     onChange={(v) => {
                       const next = v as 'full' | 'am' | 'pm';
                       setDayPart(next);
@@ -707,5 +770,115 @@ export function LeaveApplicationForm({
         )}
       </CardContent>
     </Card>
+  );
+}
+
+function datesInSpan(from: string, to: string): string[] {
+  const dates: string[] = [];
+  const start = new Date(`${from}T00:00:00`);
+  const finish = new Date(`${to}T00:00:00`);
+  for (const day = new Date(start); day <= finish; day.setDate(day.getDate() + 1)) {
+    const y = day.getFullYear();
+    const m = String(day.getMonth() + 1).padStart(2, '0');
+    const d = String(day.getDate()).padStart(2, '0');
+    dates.push(`${y}-${m}-${d}`);
+  }
+  return dates;
+}
+
+function countWeekdayPreview(dates: string[]): number {
+  return dates.filter((date) => {
+    const weekday = new Date(`${date}T00:00:00`).getDay();
+    return weekday !== 5 && weekday !== 6;
+  }).length;
+}
+
+function shiftMonth(yearMonth: string, delta: number): string {
+  const [year, month] = yearMonth.split('-').map(Number);
+  const next = new Date(Date.UTC(year, month - 1 + delta, 1));
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function monthDays(yearMonth: string): string[] {
+  const [year, month] = yearMonth.split('-').map(Number);
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const days: string[] = [];
+  for (let day = 1; day <= last; day += 1) {
+    days.push(
+      `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+    );
+  }
+  return days;
+}
+
+export function LeavePickCalendar({
+  month,
+  dates,
+  onMonth,
+  onToggle,
+}: {
+  month: string;
+  dates: string[];
+  onMonth: (month: string) => void;
+  onToggle: (date: string) => void;
+}) {
+  const days = monthDays(month);
+  const lead = days[0]
+    ? new Date(`${days[0]}T12:00:00+06:00`).getDay()
+    : 0;
+  const cells: Array<string | null> = [
+    ...Array.from({ length: lead }, () => null),
+    ...days,
+  ];
+  const chosen = new Set(dates);
+  const label = new Date(`${month}-01T12:00:00+06:00`).toLocaleDateString(
+    'en-GB',
+    { month: 'long', year: 'numeric', timeZone: 'Asia/Dhaka' },
+  );
+
+  return (
+    <div className="space-y-2 rounded-lg border p-3">
+      <div className="flex items-center justify-between gap-2">
+        <Button type="button" size="sm" variant="outline" onClick={() => onMonth(shiftMonth(month, -1))}>
+          Previous
+        </Button>
+        <p className="text-sm font-medium">{label}</p>
+        <Button type="button" size="sm" variant="outline" onClick={() => onMonth(shiftMonth(month, 1))}>
+          Next
+        </Button>
+      </div>
+      <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-medium uppercase text-muted-foreground">
+        {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
+          <div key={day}>{day}</div>
+        ))}
+      </div>
+      <div className="grid grid-cols-7 gap-1">
+        {cells.map((date, index) => {
+          if (!date) return <div key={`empty-${index}`} />;
+          const weekday = new Date(`${date}T12:00:00+06:00`).getDay();
+          const weekend = weekday === 5 || weekday === 6;
+          const selected = chosen.has(date);
+          return (
+            <button
+              key={date}
+              type="button"
+              onClick={() => onToggle(date)}
+              className={cn(
+                'h-9 rounded-md border text-sm tabular-nums',
+                selected && 'border-primary bg-primary text-primary-foreground',
+                !selected && weekend && 'text-muted-foreground',
+              )}
+            >
+              {Number(date.slice(8))}
+            </button>
+          );
+        })}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {dates.length === 0
+          ? 'Tap each exam or leave day. Days in between stay working days.'
+          : dates.join(', ')}
+      </p>
+    </div>
   );
 }

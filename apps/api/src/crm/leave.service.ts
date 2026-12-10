@@ -45,11 +45,13 @@ import {
 import {
   applyLeaveDayPart,
   countLeaveWorkingDaysByYear,
+  countSelectedWorkingDaysByYear,
   daysByYearFromJson,
   daysByYearToJson,
   leaveDayPartsConflict,
   listLeaveWorkingDates,
   lwpDateSet,
+  normalizeSelectedDates,
   normalizeWithoutPayDays,
   paidDaysByYear,
   paidLeaveDays,
@@ -198,6 +200,7 @@ export class LeaveService {
     requestedByUserId: string;
     fromDate: string;
     toDate: string;
+    selectedDates?: string[] | null;
     dayPart?: string | null;
     days: number;
     daysByYear?: unknown;
@@ -290,6 +293,7 @@ export class LeaveService {
       requestedByUserId: row.requestedByUserId,
       fromDate: row.fromDate,
       toDate: row.toDate,
+      selectedDates: normalizeSelectedDates(row.selectedDates),
       dayPart: this.normalizeDayPart(row.dayPart),
       days: row.days,
       daysByYear: frozen ? daysByYearToJson(frozen) : null,
@@ -724,6 +728,58 @@ export class LeaveService {
       this.holidaySet(organizationId, fromDate, toDate),
     ]);
     return countLeaveWorkingDaysByYear(fromDate, toDate, restDays, holidays);
+  }
+
+  /** Dates this request actually covers. Empty selectedDates means the full from–to span. */
+  private coveredDates(row: {
+    fromDate: string;
+    toDate: string;
+    selectedDates?: string[] | null;
+  }): string[] {
+    const picked = normalizeSelectedDates(row.selectedDates);
+    if (picked.length > 0) return picked;
+    return [...eachDateInclusive(row.fromDate, row.toDate)];
+  }
+
+  private async workingDaysForRequest(
+    organizationId: string,
+    employeeId: string,
+    fromDate: string,
+    toDate: string,
+    selectedDates: string[],
+  ): Promise<Map<number, number>> {
+    if (selectedDates.length === 0) {
+      return this.workingDaysByYear(
+        organizationId,
+        employeeId,
+        fromDate,
+        toDate,
+      );
+    }
+    const [restDays, holidays] = await Promise.all([
+      this.employeeRestDays(
+        organizationId,
+        employeeId,
+        selectedDates[0]!,
+        selectedDates[selectedDates.length - 1]!,
+      ),
+      this.holidaySet(
+        organizationId,
+        selectedDates[0]!,
+        selectedDates[selectedDates.length - 1]!,
+      ),
+    ]);
+    return countSelectedWorkingDaysByYear(selectedDates, restDays, holidays);
+  }
+
+  private limitToSelected(
+    dates: string[],
+    selectedDates?: string[] | null,
+  ): string[] {
+    const picked = normalizeSelectedDates(selectedDates);
+    if (picked.length === 0) return dates;
+    const chosen = new Set(picked);
+    return dates.filter((date) => chosen.has(date));
   }
 
   private async assertEnoughBalance(
@@ -1418,6 +1474,7 @@ export class LeaveService {
       leaveTypeId: string;
       fromDate: string;
       toDate: string;
+      selectedDates?: string[];
       dayPart?: LeaveDayPart;
       reason: string;
       reasonKind?: 'planned' | 'unplanned';
@@ -1456,32 +1513,39 @@ export class LeaveService {
     }
 
     const today = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
-    if (payload.fromDate > payload.toDate) {
+    const selectedDates = normalizeSelectedDates(payload.selectedDates);
+    if (selectedDates.length > 40) {
+      throw new BadRequestException('Pick at most 40 dates on one application');
+    }
+    const fromDate = selectedDates[0] ?? payload.fromDate;
+    const toDate = selectedDates[selectedDates.length - 1] ?? payload.toDate;
+    if (fromDate > toDate) {
       throw new BadRequestException('fromDate must be on or before toDate');
     }
     // Allow past dates (backfill) but block far-future spam beyond 1 year
     const maxDate = `${Number(today.slice(0, 4)) + 1}${today.slice(4)}`;
-    if (payload.fromDate > maxDate) {
+    if (fromDate > maxDate) {
       throw new BadRequestException(
         'Leave start date is too far in the future',
       );
     }
 
     const dayPart = payload.dayPart ?? 'full';
-    if (dayPart !== 'full' && payload.fromDate !== payload.toDate) {
+    if (dayPart !== 'full' && (selectedDates.length > 1 || fromDate !== toDate)) {
       throw new BadRequestException('Half-day leave must be a single date');
     }
-    let byYear = await this.workingDaysByYear(
+    let byYear = await this.workingDaysForRequest(
       organizationId,
       employee.id,
-      payload.fromDate,
-      payload.toDate,
+      fromDate,
+      toDate,
+      selectedDates,
     );
     byYear = applyLeaveDayPart(byYear, dayPart);
     const days = quantizeLeaveDays(sumDaysByYear(byYear));
     if (days <= 0) {
       throw new BadRequestException(
-        'Selected range has no working days for this employee (off day / weekend / holiday only)',
+        'Selected dates have no working days for this employee (off day / weekend / holiday only)',
       );
     }
 
@@ -1534,14 +1598,31 @@ export class LeaveService {
           organizationId,
           employeeId,
           status: { in: [...OPEN_LEAVE_STATUSES] },
-          fromDate: { lte: payload.toDate },
-          toDate: { gte: payload.fromDate },
+          fromDate: { lte: toDate },
+          toDate: { gte: fromDate },
         },
-        select: { id: true, dayPart: true },
+        select: {
+          id: true,
+          dayPart: true,
+          fromDate: true,
+          toDate: true,
+          selectedDates: true,
+        },
       });
-      const overlap = candidates.find((c) =>
-        leaveDayPartsConflict(dayPart, this.normalizeDayPart(c.dayPart)),
-      );
+      const incomingDates = this.coveredDates({
+        fromDate,
+        toDate,
+        selectedDates,
+      });
+      const overlap = candidates.find((c) => {
+        const shares = this.coveredDates(c).some((date) =>
+          incomingDates.includes(date),
+        );
+        return (
+          shares &&
+          leaveDayPartsConflict(dayPart, this.normalizeDayPart(c.dayPart))
+        );
+      });
       if (overlap) {
         throw new ConflictException(
           'Overlapping pending or approved leave already exists for these dates',
@@ -1567,8 +1648,9 @@ export class LeaveService {
           employeeId,
           leaveTypeId: leaveType.id,
           requestedByUserId: actorUserId,
-          fromDate: payload.fromDate,
-          toDate: payload.toDate,
+          fromDate,
+          toDate,
+          selectedDates,
           dayPart,
           days,
           daysByYear: daysByYearToJson(byYear),
@@ -1681,31 +1763,38 @@ export class LeaveService {
     if (!leaveType) throw new NotFoundException('Leave type not found');
 
     const today = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
-    if (payload.fromDate > payload.toDate) {
+    const selectedDates = normalizeSelectedDates(payload.selectedDates);
+    if (selectedDates.length > 40) {
+      throw new BadRequestException('Pick at most 40 dates on one application');
+    }
+    const fromDate = selectedDates[0] ?? payload.fromDate;
+    const toDate = selectedDates[selectedDates.length - 1] ?? payload.toDate;
+    if (fromDate > toDate) {
       throw new BadRequestException('fromDate must be on or before toDate');
     }
     const maxDate = `${Number(today.slice(0, 4)) + 1}${today.slice(4)}`;
-    if (payload.fromDate > maxDate) {
+    if (fromDate > maxDate) {
       throw new BadRequestException(
         'Leave start date is too far in the future',
       );
     }
 
     const dayPart = payload.dayPart ?? 'full';
-    if (dayPart !== 'full' && payload.fromDate !== payload.toDate) {
+    if (dayPart !== 'full' && (selectedDates.length > 1 || fromDate !== toDate)) {
       throw new BadRequestException('Half-day leave must be a single date');
     }
-    let byYear = await this.workingDaysByYear(
+    let byYear = await this.workingDaysForRequest(
       organizationId,
       current.employeeId,
-      payload.fromDate,
-      payload.toDate,
+      fromDate,
+      toDate,
+      selectedDates,
     );
     byYear = applyLeaveDayPart(byYear, dayPart);
     const days = quantizeLeaveDays(sumDaysByYear(byYear));
     if (days <= 0) {
       throw new BadRequestException(
-        'Selected range has no working days for this employee (off day / weekend / holiday only)',
+        'Selected dates have no working days for this employee (off day / weekend / holiday only)',
       );
     }
 
@@ -1741,14 +1830,31 @@ export class LeaveService {
           employeeId: current.employeeId,
           id: { not: current.id },
           status: { in: [...OPEN_LEAVE_STATUSES] },
-          fromDate: { lte: payload.toDate },
-          toDate: { gte: payload.fromDate },
+          fromDate: { lte: toDate },
+          toDate: { gte: fromDate },
         },
-        select: { id: true, dayPart: true },
+        select: {
+          id: true,
+          dayPart: true,
+          fromDate: true,
+          toDate: true,
+          selectedDates: true,
+        },
       });
-      const overlap = candidates.find((c) =>
-        leaveDayPartsConflict(dayPart, this.normalizeDayPart(c.dayPart)),
-      );
+      const incomingDates = this.coveredDates({
+        fromDate,
+        toDate,
+        selectedDates,
+      });
+      const overlap = candidates.find((c) => {
+        const shares = this.coveredDates(c).some((date) =>
+          incomingDates.includes(date),
+        );
+        return (
+          shares &&
+          leaveDayPartsConflict(dayPart, this.normalizeDayPart(c.dayPart))
+        );
+      });
       if (overlap) {
         throw new ConflictException(
           'Overlapping pending or approved leave already exists for these dates',
@@ -1783,8 +1889,9 @@ export class LeaveService {
         where: { id: current.id },
         data: {
           leaveTypeId: leaveType.id,
-          fromDate: payload.fromDate,
-          toDate: payload.toDate,
+          fromDate,
+          toDate,
+          selectedDates,
           dayPart,
           days,
           daysByYear: daysByYearToJson(byYear),
@@ -2485,6 +2592,7 @@ export class LeaveService {
       leaveTypeId: string;
       fromDate: string;
       toDate: string;
+      selectedDates?: string[] | null;
       daysByYear?: unknown;
       dayPart?: string | null;
       withoutPayDays?: number | null;
@@ -2529,11 +2637,14 @@ export class LeaveService {
       current.toDate,
       [current.employeeId],
     );
-    const workingDates = listLeaveWorkingDates(
-      current.fromDate,
-      current.toDate,
-      (date) => isRest(current.employeeId, date),
-      holidays,
+    const workingDates = this.limitToSelected(
+      listLeaveWorkingDates(
+        current.fromDate,
+        current.toDate,
+        (date) => isRest(current.employeeId, date),
+        holidays,
+      ),
+      current.selectedDates,
     );
     const dayPart = this.normalizeDayPart(current.dayPart);
     const { paidByTypeYear } = allocationDaysByTypeYear({
@@ -3085,10 +3196,8 @@ export class LeaveService {
     });
 
     for (const leave of leaves) {
-      for (const date of eachDateInclusive(
-        leave.fromDate < from ? from : leave.fromDate,
-        leave.toDate > to ? to : leave.toDate,
-      )) {
+      for (const date of this.coveredDates(leave)) {
+        if (date < from || date > to) continue;
         items.push({
           date,
           kind: 'leave',
@@ -3280,11 +3389,14 @@ export class LeaveService {
       current.toDate,
       [current.employeeId],
     );
-    const workingDates = listLeaveWorkingDates(
-      current.fromDate,
-      current.toDate,
-      (date) => isRest(current.employeeId, date),
-      holidays,
+    const workingDates = this.limitToSelected(
+      listLeaveWorkingDates(
+        current.fromDate,
+        current.toDate,
+        (date) => isRest(current.employeeId, date),
+        holidays,
+      ),
+      current.selectedDates,
     );
     const dayPart = this.normalizeDayPart(current.dayPart);
     const oldCharge = allocationDaysByTypeYear({
@@ -3616,6 +3728,7 @@ export class LeaveService {
         employeeId: true,
         fromDate: true,
         toDate: true,
+        selectedDates: true,
         dayPart: true,
         days: true,
         withoutPayDays: true,
@@ -3649,11 +3762,14 @@ export class LeaveService {
       const lwpDates =
         !typeUnpaid && (leave.withoutPayDays ?? 0) > 0
           ? lwpDateSet(
-              listLeaveWorkingDates(
-                leave.fromDate,
-                leave.toDate,
-                restForEmp,
-                holidays,
+              this.limitToSelected(
+                listLeaveWorkingDates(
+                  leave.fromDate,
+                  leave.toDate,
+                  restForEmp,
+                  holidays,
+                ),
+                leave.selectedDates,
               ),
               leave.withoutPayDays ?? 0,
               part,
@@ -3661,10 +3777,8 @@ export class LeaveService {
           : new Set<string>();
       const byDate = leaveByEmployee.get(leave.employeeId) ?? new Map();
       const metaByDate = leaveMetaByEmployee.get(leave.employeeId) ?? new Map();
-      for (const date of eachDateInclusive(
-        leave.fromDate < from ? from : leave.fromDate,
-        leave.toDate > to ? to : leave.toDate,
-      )) {
+      for (const date of this.coveredDates(leave)) {
+        if (date < from || date > to) continue;
         const meta: AttendanceLeaveDayMeta = {
           dayPart: part,
           leaveTypeName: leave.leaveType.name,

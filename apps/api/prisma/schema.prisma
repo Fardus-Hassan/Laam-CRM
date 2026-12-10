@@ -3052,9 +3052,11 @@ model LeaveRequest {
   leaveTypeId       String
   leaveType         LeaveType          @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
   requestedByUserId String
-  /// Bangladesh local YYYY-MM-DD
+  /// Bangladesh local YYYY-MM-DD. Span of the request (min/max when dates are picked).
   fromDate          String
   toDate            String
+  /// Individual dates when leave is not one continuous block. Empty = every day from fromDate to toDate.
+  selectedDates     String[]           @default([])
   /// full | am | pm — half-day only when fromDate === toDate
   dayPart           String             @default("full")
   /// Working days counted (excludes weekend + org holidays); 0.5 for half-day

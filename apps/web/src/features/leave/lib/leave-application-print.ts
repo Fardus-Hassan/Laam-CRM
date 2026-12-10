@@ -1,6 +1,9 @@
 import type { LeaveBalance, LeaveRequest } from '@laam/types';
 
-import { LEAVE_POLICY_RULES } from '@/features/leave/lib/leave-info-copy';
+import {
+  LEAVE_POLICY_RULES,
+  LEAVE_POLICY_TITLE,
+} from '@/features/leave/lib/leave-info-copy';
 
 export type LeavePrintOrg = {
   brandName: string;
@@ -217,6 +220,13 @@ export function buildLeaveApplicationHtml(
             <td class="k">To</td>
             <td>${ymd(request.toDate)}</td>
           </tr>
+          ${
+            (request.selectedDates?.length ?? 0) > 1
+              ? `<tr><td class="k">Selected dates</td><td colspan="3">${request
+                  .selectedDates!.map((date) => escapeHtml(date))
+                  .join(', ')}</td></tr>`
+              : ''
+          }
           <tr>
             <td class="k">Leave days</td>
             <td>${escapeHtml(String(request.days))}${
@@ -352,8 +362,8 @@ export function buildLeaveApplicationHtml(
         </tbody>
       </table>
 
-      <section class="rules">
-        <h2>Important information</h2>
+      <section class="rules" lang="bn">
+        <h2>${escapeHtml(LEAVE_POLICY_TITLE)}</h2>
         <ul>
           ${LEAVE_POLICY_RULES.map((rule) => `<li>${escapeHtml(rule)}</li>`).join('')}
         </ul>
@@ -373,7 +383,7 @@ export function buildLeaveApplicationHtml(
       padding: 0;
       background: #fff;
       color: #111;
-      font-family: "Segoe UI", system-ui, sans-serif;
+      font-family: "Nirmala UI", "Segoe UI", system-ui, sans-serif;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
@@ -381,45 +391,44 @@ export function buildLeaveApplicationHtml(
     .sheet {
       width: 210mm;
       min-height: 297mm;
-      padding: 8mm 9mm 7mm;
+      padding: 7mm 8mm 6mm;
       margin: 0 auto;
       background: #fff;
     }
     .page { transform-origin: top center; }
-    .head { text-align: center; margin-bottom: 6px; }
-    .logo { height: 42px; width: auto; max-width: 120px; object-fit: contain; }
-    .addr { margin-top: 2px; font-size: 9px; font-weight: 600; }
-    h1 { margin: 4px 0 0; font-size: 15px; letter-spacing: 0.01em; }
-    .hint { margin: 1px 0 0; font-size: 9px; }
+    .head { text-align: center; margin-bottom: 8px; }
+    .logo { height: 54px; width: auto; max-width: 150px; object-fit: contain; }
+    .addr { margin-top: 3px; font-size: 11px; font-weight: 600; }
+    h1 { margin: 6px 0 0; font-size: 18px; letter-spacing: 0.01em; }
+    .hint { margin: 2px 0 0; font-size: 11px; }
     table.form {
       width: 100%;
       border-collapse: collapse;
-      margin-top: 6px;
+      margin-top: 8px;
     }
     table.form th, table.form td {
       border: 1px solid #222;
-      padding: 3px 5px;
+      padding: 5px 7px;
       vertical-align: top;
-      font-size: 9.5px;
-      line-height: 1.3;
+      font-size: 12px;
+      line-height: 1.4;
     }
     table.form thead th {
       background: #ececec;
       text-align: center;
-      font-size: 10px;
+      font-size: 12.5px;
       font-weight: 700;
     }
     table.hr thead tr:last-child th {
       background: #f7f7f7;
-      font-size: 8px;
+      font-size: 10.5px;
       font-weight: 700;
       text-align: center;
     }
     td.k {
-      width: 28%;
+      width: 24%;
       font-weight: 700;
       background: #fafafa;
-      white-space: nowrap;
     }
     td.num { text-align: center; min-width: 14mm; }
     td.role { width: 28mm; }
@@ -427,11 +436,11 @@ export function buildLeaveApplicationHtml(
     .checks { display: flex; flex-wrap: wrap; gap: 3px 10px; }
     .reason { margin-top: 3px; white-space: pre-wrap; }
     .gap { margin-top: 4px; }
-    .sign-line { min-height: 16px; margin-top: 8px; font-weight: 700; }
-    .rules { margin-top: 6px; }
-    .rules h2 { margin: 0 0 2px; font-size: 10px; }
-    .rules ul { margin: 0; padding-left: 14px; }
-    .rules li { font-size: 8px; line-height: 1.3; margin: 0; }
+    .sign-line { min-height: 22px; margin-top: 10px; font-weight: 700; }
+    .rules { margin-top: 10px; }
+    .rules h2 { margin: 0 0 4px; font-size: 13px; }
+    .rules ul { margin: 0; padding-left: 18px; }
+    .rules li { font-size: 12px; line-height: 1.45; margin: 3px 0; }
     @media print {
       html, body { width: 210mm; }
       .sheet { box-shadow: none; }
