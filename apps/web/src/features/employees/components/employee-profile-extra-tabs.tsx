@@ -6,7 +6,6 @@ import type {
   AttendanceEmployee,
   EmployeeAsset,
   EmployeeAssetCategory,
-  EmployeeCareerEvent,
   EmployeeSalaryProfile,
   LeaveBalance,
   LeaveRequest,
@@ -18,6 +17,7 @@ import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Can } from '@/components/auth/can';
+import { CrmDataTablePagination } from '@/components/data-table';
 import { FormField } from '@/components/form/form-field';
 import { FormSelect } from '@/components/form/form-select';
 import { Badge } from '@/components/ui/badge';
@@ -852,6 +852,8 @@ export function EmployeeTimelineTab({
     Array<{ at: string; title: string; detail?: string }>
   >([]);
   const [loading, setLoading] = React.useState(true);
+  const [page, setPage] = React.useState(1);
+  const [pageSize, setPageSize] = React.useState(10);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -859,7 +861,10 @@ export function EmployeeTimelineTab({
       setLoading(true);
       try {
         const [events, requests, purchases] = await Promise.all([
-          attendanceApi.listCareerEvents(employeeId),
+          attendanceApi.listCareerEvents(employeeId, {
+            page: 1,
+            pageSize: 20,
+          }),
           leaveApi.listRequestsPaged({
             employeeId,
             page: 1,
@@ -873,7 +878,7 @@ export function EmployeeTimelineTab({
         ]);
         if (cancelled) return;
         const feed: Array<{ at: string; title: string; detail?: string }> = [];
-        for (const e of events as EmployeeCareerEvent[]) {
+        for (const e of events.items) {
           feed.push({
             at: e.effectiveDate || e.createdAt.slice(0, 10),
             title: `Career · ${e.kind}`,
@@ -911,6 +916,10 @@ export function EmployeeTimelineTab({
     };
   }, [employeeId, employeeName]);
 
+  const pageCount = Math.max(1, Math.ceil(items.length / pageSize));
+  const safePage = Math.min(page, pageCount);
+  const pageItems = items.slice((safePage - 1) * pageSize, safePage * pageSize);
+
   if (loading) return <LoadingHint>Loading timeline…</LoadingHint>;
 
   return (
@@ -918,7 +927,7 @@ export function EmployeeTimelineTab({
       {items.length === 0 ? (
         <EmptyHint>No events yet.</EmptyHint>
       ) : (
-        items.map((it, i) => (
+        pageItems.map((it, i) => (
           <DenseRow
             key={`${it.at}-${i}`}
             title={it.title}
@@ -931,6 +940,20 @@ export function EmployeeTimelineTab({
           />
         ))
       )}
+      {items.length > 0 ? (
+        <CrmDataTablePagination
+          page={safePage}
+          pageSize={pageSize}
+          total={items.length}
+          pageSizeOptions={[5, 10, 25]}
+          onPageChange={setPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
+          className="mt-2 rounded-md border border-border/70 px-2"
+        />
+      ) : null}
     </DensePanel>
   );
 }

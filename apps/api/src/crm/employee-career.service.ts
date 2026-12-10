@@ -32,6 +32,23 @@ function parseTrack(value: string | null | undefined): EmployeeCareerTrack | nul
     : null;
 }
 
+function clampCareerPageSize(value: number | undefined): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 10;
+  return Math.min(50, Math.max(1, Math.floor(n)));
+}
+
+function clampCareerPage(
+  value: number | undefined,
+  total: number,
+  pageSize: number,
+): number {
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const n = Number(value);
+  const requested = Number.isFinite(n) ? Math.floor(n) : 1;
+  return Math.min(pages, Math.max(1, requested));
+}
+
 function daysBetween(fromYmd: string, toYmd: string): number {
   const a = Date.parse(`${fromYmd}T00:00:00+06:00`);
   const b = Date.parse(`${toYmd}T00:00:00+06:00`);
@@ -109,13 +126,27 @@ export class EmployeeCareerService {
   async listEvents(
     organizationId: string,
     employeeId: string,
-  ): Promise<EmployeeCareerEvent[]> {
+    options: { page?: number; pageSize?: number } = {},
+  ): Promise<{
+    items: EmployeeCareerEvent[];
+    total: number;
+    page: number;
+    pageSize: number;
+  }> {
     await this.getEmployeeOrThrow(organizationId, employeeId);
-    const rows = await this.events().findMany({
-      where: { organizationId, employeeId },
-      orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }],
-      take: 200,
-    });
+    const pageSize = clampCareerPageSize(options.pageSize);
+    const where = { organizationId, employeeId };
+    const total = await this.events().count({ where });
+    const page = clampCareerPage(options.page, total, pageSize);
+    const rows =
+      total === 0
+        ? []
+        : await this.events().findMany({
+            where,
+            orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }],
+            skip: (page - 1) * pageSize,
+            take: pageSize,
+          });
     const creatorIds = [
       ...new Set(
         rows.map((r) => r.createdByUserId).filter((id): id is string => Boolean(id)),
@@ -129,12 +160,19 @@ export class EmployeeCareerService {
             select: { id: true, name: true },
           });
     const byId = new Map(creators.map((c) => [c.id, c]));
-    return rows.map((r) =>
-      this.mapEvent({
-        ...r,
-        createdBy: r.createdByUserId ? byId.get(r.createdByUserId) ?? null : null,
-      }),
-    );
+    return {
+      items: rows.map((r) =>
+        this.mapEvent({
+          ...r,
+          createdBy: r.createdByUserId
+            ? (byId.get(r.createdByUserId) ?? null)
+            : null,
+        }),
+      ),
+      total,
+      page,
+      pageSize,
+    };
   }
 
   private async writeEvent(

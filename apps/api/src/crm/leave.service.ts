@@ -60,7 +60,7 @@ import {
   sumDaysByYear,
 } from './leave.util';
 import { NotificationsService } from './notifications.service';
-import { loadRestDayCheck } from './roster-schedule';
+import { loadOfficeWeekend, loadRestDayCheck } from './roster-schedule';
 
 type LeaveTx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
 
@@ -1356,8 +1356,10 @@ export class LeaveService {
     lastLeaveTakenDate: string | null;
     lastLeaveAppliedAt: string | null;
     approvalRoute: 'manager_then_hr' | 'hr_direct';
+    restWeekdays: number[];
   }> {
     const today = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
+    const officeWeekend = await loadOfficeWeekend(this.prisma, organizationId);
     const employee = await this.prisma.attendanceEmployee.findFirst({
       where: { organizationId, userId, isActive: true },
       select: {
@@ -1382,6 +1384,7 @@ export class LeaveService {
         lastLeaveTakenDate: null,
         lastLeaveAppliedAt: null,
         approvalRoute: 'hr_direct',
+        restWeekdays: officeWeekend,
       };
     }
     const activeManagerId = await this.resolveLeaveManagerUserId(
@@ -1399,7 +1402,7 @@ export class LeaveService {
           select: { name: true, designation: true, employeeCode: true },
         })
       : null;
-    const [lastApproved, lastApplied] = await Promise.all([
+    const [lastApproved, lastApplied, preference] = await Promise.all([
       this.prisma.leaveRequest.findFirst({
         where: {
           organizationId,
@@ -1418,7 +1421,18 @@ export class LeaveService {
         orderBy: { createdAt: 'desc' },
         select: { createdAt: true },
       }),
+      this.prisma.employeeRosterPreference.findFirst({
+        where: {
+          organizationId,
+          employeeId: employee.id,
+          effectiveFrom: { lte: today },
+        },
+        orderBy: { effectiveFrom: 'desc' },
+        select: { offDays: true },
+      }),
     ]);
+    const restWeekdays =
+      preference?.offDays?.length ? [...preference.offDays].sort() : officeWeekend;
     return {
       linked: true,
       today,
@@ -1444,6 +1458,121 @@ export class LeaveService {
       lastLeaveTakenDate: lastApproved?.toDate ?? null,
       lastLeaveAppliedAt: lastApplied?.createdAt.toISOString() ?? null,
       approvalRoute: activeManagerId ? 'manager_then_hr' : 'hr_direct',
+      restWeekdays,
+    };
+  }
+
+  /** Working-day count for picked dates (roster offs + org holidays). */
+  async previewLeaveDays(
+    organizationId: string,
+    actorUserId: string,
+    payload: {
+      selectedDates: string[];
+      dayPart?: 'full' | 'am' | 'pm';
+      employeeId?: string;
+    },
+  ): Promise<{
+    days: number;
+    workingDates: string[];
+    skippedRestDates: string[];
+    skippedHolidayDates: string[];
+    restWeekdays: number[];
+  }> {
+    const selectedDates = normalizeSelectedDates(payload.selectedDates);
+    if (selectedDates.length === 0) {
+      throw new BadRequestException('Pick at least one date');
+    }
+    if (selectedDates.length > 40) {
+      throw new BadRequestException('Too many dates (max 40)');
+    }
+
+    let employeeId = payload.employeeId?.trim() || '';
+    if (!employeeId) {
+      const me = await this.prisma.attendanceEmployee.findFirst({
+        where: { organizationId, userId: actorUserId, isActive: true },
+        select: { id: true },
+      });
+      if (!me) {
+        throw new BadRequestException(
+          'Your CRM login is not linked to an attendance employee',
+        );
+      }
+      employeeId = me.id;
+    } else {
+      const scope = await this.resolveLeaveEmployeeScope(
+        organizationId,
+        actorUserId,
+      );
+      if (
+        !scope.unrestricted &&
+        !scope.employeeIds.includes(employeeId)
+      ) {
+        throw new BadRequestException('Employee is outside your leave scope');
+      }
+      const emp = await this.prisma.attendanceEmployee.findFirst({
+        where: { id: employeeId, organizationId },
+        select: { id: true },
+      });
+      if (!emp) throw new NotFoundException('Employee not found');
+    }
+
+    const fromDate = selectedDates[0]!;
+    const toDate = selectedDates[selectedDates.length - 1]!;
+    const today = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
+    const [restDays, holidays, preference, officeWeekend] = await Promise.all([
+      this.employeeRestDays(organizationId, employeeId, fromDate, toDate),
+      this.holidaySet(organizationId, fromDate, toDate),
+      this.prisma.employeeRosterPreference.findFirst({
+        where: {
+          organizationId,
+          employeeId,
+          effectiveFrom: { lte: today },
+        },
+        orderBy: { effectiveFrom: 'desc' },
+        select: { offDays: true },
+      }),
+      loadOfficeWeekend(this.prisma, organizationId),
+    ]);
+
+    const skippedRestDates: string[] = [];
+    const skippedHolidayDates: string[] = [];
+    const workingDates: string[] = [];
+    for (const date of selectedDates) {
+      if (holidays.has(date)) {
+        skippedHolidayDates.push(date);
+        continue;
+      }
+      if (restDays(date)) {
+        skippedRestDates.push(date);
+        continue;
+      }
+      workingDates.push(date);
+    }
+
+    const dayPart = payload.dayPart ?? 'full';
+    if (dayPart !== 'full' && workingDates.length > 1) {
+      throw new BadRequestException(
+        'Half-day leave can only cover one working day',
+      );
+    }
+    const days =
+      dayPart !== 'full'
+        ? workingDates.length > 0
+          ? 0.5
+          : 0
+        : workingDates.length;
+
+    const restWeekdays =
+      preference?.offDays?.length
+        ? [...preference.offDays].sort()
+        : officeWeekend;
+
+    return {
+      days: quantizeLeaveDays(days),
+      workingDates,
+      skippedRestDates,
+      skippedHolidayDates,
+      restWeekdays,
     };
   }
 
@@ -1986,15 +2115,27 @@ export class LeaveService {
       if (!report) return emptyResult();
     }
 
+    const statusFilter =
+      options.status === 'awaiting'
+        ? { status: { in: ['pending_manager', 'pending'] } }
+        : options.status === 'history'
+          ? { status: { in: ['rejected', 'cancelled'] } }
+          : options.status && options.status !== 'all'
+            ? { status: options.status }
+            : {};
+    // HR sees org-wide "pending" (after manager). pending_manager only for
+    // their own reports — never the whole org queue before the line manager acts.
+    const managerScope =
+      !options.asSelf && options.actorUserId
+        ? !canManage || options.status === 'pending_manager'
+          ? { employee: { managerUserId: options.actorUserId } }
+          : {}
+        : {};
     const where = {
       organizationId,
-      ...(options.status && options.status !== 'all'
-        ? { status: options.status }
-        : {}),
+      ...statusFilter,
       ...(options.employeeId ? { employeeId: options.employeeId } : {}),
-      ...(!canManage && !options.asSelf && options.actorUserId
-        ? { employee: { managerUserId: options.actorUserId } }
-        : {}),
+      ...managerScope,
       ...(options.from && options.to
         ? {
             AND: [
@@ -2118,22 +2259,21 @@ export class LeaveService {
   ): Promise<number> {
     if (!actorUserId) return 0;
     const canManage = await this.actorCanManageLeave(actorUserId);
-    if (!canManage) {
-      // Managers only need action on first-stage requests for their reports.
-      return this.prisma.leaveRequest.count({
-        where: {
-          organizationId,
-          status: 'pending_manager',
-          employee: { managerUserId: actorUserId },
-        },
-      });
-    }
-    return this.prisma.leaveRequest.count({
+    const managerPending = this.prisma.leaveRequest.count({
       where: {
         organizationId,
-        status: { in: ['pending', 'pending_manager'] },
+        status: 'pending_manager',
+        employee: { managerUserId: actorUserId },
       },
     });
+    if (!canManage) return managerPending;
+    const [asManager, asHr] = await Promise.all([
+      managerPending,
+      this.prisma.leaveRequest.count({
+        where: { organizationId, status: 'pending' },
+      }),
+    ]);
+    return asManager + asHr;
   }
 
   /** Compact inbox for dashboard — same ACL as pendingCount / listRequests. */
@@ -2145,17 +2285,14 @@ export class LeaveService {
     const managerWhere: Prisma.LeaveRequestWhereInput = {
       organizationId,
       status: 'pending_manager',
-      ...(canManage ? {} : { employee: { managerUserId: actorUserId } }),
+      employee: { managerUserId: actorUserId },
     };
     const hrWhere: Prisma.LeaveRequestWhereInput = {
       organizationId,
       status: 'pending',
     };
     const listWhere: Prisma.LeaveRequestWhereInput = canManage
-      ? {
-          organizationId,
-          status: { in: ['pending_manager', 'pending'] },
-        }
+      ? { OR: [managerWhere, hrWhere] }
       : managerWhere;
 
     const [pendingManagerCount, pendingHrCount, rows] = await Promise.all([
@@ -2231,9 +2368,35 @@ export class LeaveService {
     }
 
     if (current.status === 'pending_manager') {
-      if (!isLineManager && !canManageLeave) {
+      const activeManagerId = await this.resolveLeaveManagerUserId(
+        organizationId,
+        current.employee.managerUserId,
+      );
+      // Manager left / inactive — HR may finish the request.
+      if (!activeManagerId) {
+        if (!canManageLeave) {
+          throw new BadRequestException(
+            'Only HR can review this request (no active line manager)',
+          );
+        }
+        if (decision === 'rejected') {
+          return this.finalizeReject(
+            organizationId,
+            current,
+            reviewerUserId,
+            payload,
+          );
+        }
+        return this.finalizeApprove(
+          organizationId,
+          current,
+          reviewerUserId,
+          payload,
+        );
+      }
+      if (!isLineManager) {
         throw new BadRequestException(
-          'Only the line manager or HR can review this request',
+          'Waiting for the line manager — HR sees this after they recommend or reject',
         );
       }
       if (decision === 'rejected') {
@@ -2245,16 +2408,7 @@ export class LeaveService {
         );
       }
       // Line manager always forwards to HR — even if they also have leave.manage.
-      // HR who is not the line manager may final-approve as an override.
-      if (isLineManager) {
-        return this.advanceManagerToHr(
-          organizationId,
-          current,
-          reviewerUserId,
-          payload,
-        );
-      }
-      return this.finalizeApprove(
+      return this.advanceManagerToHr(
         organizationId,
         current,
         reviewerUserId,
@@ -2307,44 +2461,21 @@ export class LeaveService {
       current,
     );
     const daysTotal = quantizeLeaveDays(sumDaysByYear(byYear));
-    const typesById = await this.loadTypesById(organizationId);
-    const oldUnpaid = this.parseWithoutPayOrThrow(
-      current.withoutPayDays,
-      daysTotal,
-    );
-    const hasAllocationEdit =
-      Boolean(payload.allocations?.length) ||
-      payload.leaveTypeId != null ||
-      payload.withoutPayDays != null;
-    const plan = hasAllocationEdit
-      ? this.resolveReviewAllocationsOrThrow(
-          daysTotal,
-          current.leaveTypeId,
-          typesById,
-          payload,
-        )
-      : null;
-    const unpaid = plan?.withoutPayDays ?? oldUnpaid;
-    const nextTypeId = plan?.primaryLeaveTypeId ?? current.leaveTypeId;
+    // Line managers recommend days only — HR decides LWP / type splits later.
+    const recommendedDays =
+      payload.recommendedDays != null
+        ? quantizeLeaveDays(Number(payload.recommendedDays))
+        : null;
+    if (
+      recommendedDays != null &&
+      (recommendedDays <= 0 || recommendedDays > daysTotal)
+    ) {
+      throw new BadRequestException(
+        `Recommended days must be between 0.5 and ${daysTotal}`,
+      );
+    }
 
     const mapped = await this.prisma.$transaction(async (tx) => {
-      if (unpaid !== oldUnpaid || nextTypeId !== current.leaveTypeId) {
-        await this.adjustPendingDays(
-          tx,
-          organizationId,
-          current.employeeId,
-          current.leaveTypeId,
-          paidDaysByYear(byYear, oldUnpaid),
-          -1,
-        );
-        await this.reservePendingDays(
-          tx,
-          organizationId,
-          current.employeeId,
-          nextTypeId,
-          paidDaysByYear(byYear, unpaid),
-        );
-      }
       const reviewer = await tx.attendanceEmployee.findFirst({
         where: { organizationId, userId: reviewerUserId, isActive: true },
         select: { name: true, employeeCode: true },
@@ -2356,21 +2487,16 @@ export class LeaveService {
         'pending_manager',
         {
           status: 'pending',
-          leaveTypeId: nextTypeId,
           reviewNote: payload.reviewNote?.trim() || null,
-          withoutPayDays: unpaid,
           reviewedByUserId: reviewerUserId,
           reviewedAt: new Date(),
           reportingRole: payload.reportingRole ?? null,
-          recommendedDays: payload.recommendedDays ?? null,
+          recommendedDays,
           managerReviewerName: reviewer?.name?.trim() || null,
           managerReviewerCode: reviewer?.employeeCode?.trim() || null,
         },
         'Leave request was already reviewed',
       );
-      if (plan) {
-        await this.replaceRequestAllocations(tx, current.id, plan.allocations);
-      }
       return this.loadRequestMapped(tx, organizationId, current.id);
     });
 
@@ -2384,7 +2510,9 @@ export class LeaveService {
     });
 
     const lwpNote =
-      unpaid != null && unpaid > 0 ? ` · ${unpaid}d LWP recommended` : '';
+      recommendedDays != null && recommendedDays < daysTotal
+        ? ` · recommends ${recommendedDays}d`
+        : '';
     await this.notifyEmployeeLeaveUpdate({
       organizationId,
       userId: current.employee.userId,

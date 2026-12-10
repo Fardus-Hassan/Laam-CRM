@@ -79,14 +79,28 @@ function statusBadge(status: AttendanceLateConsideration['status']) {
       </Badge>
     );
   }
+  if (status === 'pending_manager') {
+    return (
+      <Badge
+        variant="secondary"
+        className="bg-amber-500/15 text-amber-900 dark:text-amber-300"
+      >
+        Awaiting manager
+      </Badge>
+    );
+  }
   return (
     <Badge
       variant="secondary"
       className="bg-amber-500/15 text-amber-900 dark:text-amber-300"
     >
-      Pending
+      Awaiting HR
     </Badge>
   );
+}
+
+function isOpenLateStatus(status: AttendanceLateConsideration['status']) {
+  return status === 'pending' || status === 'pending_manager';
 }
 
 export function MyLateConsiderCard({
@@ -124,7 +138,7 @@ export function MyLateConsiderCard({
   const pendingDates = React.useMemo(
     () =>
       new Set(
-        requests.filter((r) => r.status === 'pending').map((r) => r.date),
+        requests.filter((r) => isOpenLateStatus(r.status)).map((r) => r.date),
       ),
     [requests],
   );
@@ -302,7 +316,7 @@ export function MyLateConsiderCard({
                         />
                       ) : null}
                     </div>
-                    {row.status === 'pending' ? (
+                    {isOpenLateStatus(row.status) ? (
                       <Button
                         type="button"
                         size="sm"

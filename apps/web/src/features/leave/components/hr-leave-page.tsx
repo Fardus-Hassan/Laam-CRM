@@ -31,15 +31,19 @@ import {
   monthRange,
 } from '@/features/attendance/components/attendance-shared';
 import { leaveApi } from '@/features/leave/api/leave-api';
-import { LeavePickCalendar } from '@/features/leave/components/leave-application-form';
+import {
+  datesInSpan,
+  LeavePickCalendar,
+} from '@/features/leave/components/leave-application-form';
 import { EmployeePicker } from '@/features/employees/components/employee-picker';
+import { selfServiceApi } from '@/features/self-service/api/self-service-api';
 import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
 import { leaveChargeSuffix } from '@/features/leave/lib/leave-charge';
 import { LEAVE_INFO } from '@/features/leave/lib/leave-info-copy';
 import { downloadCsvText, type TableExportFormat } from '@/lib/export-csv';
 import { InfoHint } from '@/components/ui/info-hint';
 import {
-  LeaveBalanceCards,
+  LeaveBalanceTable,
   LeaveLwpNotice,
   LeaveDigitalSignature,
   LeaveEmptyState,
@@ -81,7 +85,6 @@ export function HrLeavePage() {
   const leaveBrand = useReportBrand('Leave requests');
   const printOrg = useLeavePrintOrg();
   const canManageLeave = can('leave.manage');
-  const canReviewAsManager = can('leave.view') || canManageLeave;
   const canLateConsider =
     can('attendance.view') ||
     can('attendance.manage') ||
@@ -150,11 +153,9 @@ export function HrLeavePage() {
   );
   const [employeeId, setEmployeeId] = React.useState('');
   const [leaveTypeId, setLeaveTypeId] = React.useState('');
-  const [fromDate, setFromDate] = React.useState('');
-  const [toDate, setToDate] = React.useState('');
-  const [dateMode, setDateMode] = React.useState<'range' | 'dates'>('range');
   const [pickedDates, setPickedDates] = React.useState<string[]>([]);
   const [pickMonth, setPickMonth] = React.useState(() => currentYearMonth());
+  const [restWeekdays, setRestWeekdays] = React.useState<number[]>([5, 6]);
   const [reason, setReason] = React.useState('');
   const [handoverName, setHandoverName] = React.useState('');
   const [handoverDesignation, setHandoverDesignation] = React.useState('');
@@ -450,7 +451,6 @@ export function HrLeavePage() {
           ...payload,
           reportingRole,
           recommendedDays: days,
-          withoutPayDays: Math.max(0, row.days - days),
           leaveTypeId: row.leaveTypeId,
         };
       } else if (decision === 'approve') {
@@ -514,29 +514,49 @@ export function HrLeavePage() {
     setEmergencyName('');
     setEmergencyRelation('');
     setEmergencyMobile('');
-    setFromDate('');
-    setToDate('');
-    setDateMode('range');
     setPickedDates([]);
+    setRestWeekdays([5, 6]);
     setDayPart('full');
     setShowCreate(false);
   }
+
+  React.useEffect(() => {
+    if (!employeeId) {
+      setRestWeekdays([5, 6]);
+      return;
+    }
+    let cancelled = false;
+    void selfServiceApi
+      .employeeRoster(employeeId)
+      .then((roster) => {
+        if (cancelled) return;
+        const pref = roster.upcoming ?? roster.current;
+        setRestWeekdays(
+          pref?.offDays?.length
+            ? [...pref.offDays].sort()
+            : roster.officeWeekendDays?.length
+              ? [...roster.officeWeekendDays]
+              : [5, 6],
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setRestWeekdays([5, 6]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [employeeId]);
 
   function startEdit(r: LeaveRequest) {
     setEditingRequestId(r.id);
     setEmployeeId(r.employeeId);
     setLeaveTypeId(r.leaveTypeId);
-    setFromDate(r.fromDate);
-    setToDate(r.toDate);
-    if ((r.selectedDates?.length ?? 0) > 0) {
-      const dates = [...r.selectedDates!].sort();
-      setDateMode('dates');
-      setPickedDates(dates);
-      setPickMonth(dates[0]!.slice(0, 7));
-    } else {
-      setDateMode('range');
-      setPickedDates([]);
-    }
+    const dates =
+      (r.selectedDates?.length ?? 0) > 0
+        ? [...r.selectedDates!].sort()
+        : datesInSpan(r.fromDate, r.toDate);
+    setPickedDates(dates);
+    setPickMonth((dates[0] ?? r.fromDate).slice(0, 7));
     setDayPart(r.dayPart === 'am' || r.dayPart === 'pm' ? r.dayPart : 'full');
     setReason(r.reason);
     setHandoverName(r.handoverName ?? '');
@@ -577,15 +597,13 @@ export function HrLeavePage() {
       const sortedPicked = [...pickedDates].sort();
       const payload = {
         leaveTypeId,
-        fromDate: dateMode === 'dates' ? sortedPicked[0]! : fromDate,
+        fromDate: sortedPicked[0]!,
         toDate:
-          dateMode === 'dates'
+          dayPart === 'full'
             ? sortedPicked[sortedPicked.length - 1]!
-            : dayPart === 'full'
-              ? toDate || fromDate
-              : fromDate,
-        dayPart: dateMode === 'dates' && sortedPicked.length > 1 ? 'full' : dayPart,
-        ...(dateMode === 'dates' ? { selectedDates: sortedPicked } : { selectedDates: [] }),
+            : sortedPicked[0]!,
+        dayPart: sortedPicked.length > 1 ? 'full' : dayPart,
+        selectedDates: sortedPicked,
         reason: reason.trim(),
         handoverName: handoverName.trim(),
         handoverDesignation: handoverDesignation.trim(),
@@ -719,29 +737,6 @@ export function HrLeavePage() {
     }
   }
 
-  const balanceGroups = React.useMemo(() => {
-    const grouped = balances.reduce<
-      Record<string, { employeeId: string; employeeName: string; rows: LeaveBalance[] }>
-    >((acc, b) => {
-      const key = b.employeeId || b.employeeName;
-      const existing = acc[key];
-      if (existing) existing.rows.push(b);
-      else
-        acc[key] = {
-          employeeId: b.employeeId,
-          employeeName: b.employeeName,
-          rows: [b],
-        };
-      return acc;
-    }, {});
-    return Object.values(grouped).sort((a, b) =>
-      a.employeeName.localeCompare(b.employeeName, undefined, {
-        sensitivity: 'base',
-        numeric: true,
-      }),
-    );
-  }, [balances]);
-
   return (
     <PageShell
       title="Leave & late"
@@ -837,67 +832,29 @@ export function HrLeavePage() {
                           placeholder="Select type"
                         />
                       </FormField>
-                      <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={dateMode === 'range' ? 'default' : 'outline'}
-                          onClick={() => setDateMode('range')}
-                        >
-                          Date range
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={dateMode === 'dates' ? 'default' : 'outline'}
-                          onClick={() => setDateMode('dates')}
-                        >
-                          Pick dates
-                        </Button>
+                      <div className="sm:col-span-2 lg:col-span-5">
+                        <LeavePickCalendar
+                          month={pickMonth}
+                          dates={pickedDates}
+                          restWeekdays={restWeekdays}
+                          onMonth={setPickMonth}
+                          onToggle={(date) => {
+                            setPickedDates((current) => {
+                              const next = current.includes(date)
+                                ? current.filter((item) => item !== date)
+                                : [...current, date].sort();
+                              if (next.length !== 1) setDayPart('full');
+                              return next;
+                            });
+                          }}
+                        />
                       </div>
-                      {dateMode === 'range' ? (
-                        <>
-                          <FormField label="From">
-                            <Input
-                              type="date"
-                              value={fromDate}
-                              onChange={(e) => setFromDate(e.target.value)}
-                            />
-                          </FormField>
-                          <FormField label="To">
-                            <Input
-                              type="date"
-                              value={toDate}
-                              disabled={dayPart !== 'full'}
-                              onChange={(e) => setToDate(e.target.value)}
-                            />
-                          </FormField>
-                        </>
-                      ) : (
-                        <div className="sm:col-span-2 lg:col-span-5">
-                          <LeavePickCalendar
-                            month={pickMonth}
-                            dates={pickedDates}
-                            onMonth={setPickMonth}
-                            onToggle={(date) => {
-                              setPickedDates((current) => {
-                                const next = current.includes(date)
-                                  ? current.filter((item) => item !== date)
-                                  : [...current, date].sort();
-                                if (next.length !== 1) setDayPart('full');
-                                return next;
-                              });
-                            }}
-                          />
-                        </div>
-                      )}
                       <FormField label="Day">
                         <FormSelect
                           value={dayPart}
+                          disabled={pickedDates.length !== 1}
                           onChange={(v) => {
-                            const next = v as 'full' | 'am' | 'pm';
-                            setDayPart(next);
-                            if (next !== 'full') setToDate(fromDate);
+                            setDayPart(v as 'full' | 'am' | 'pm');
                           }}
                           options={[
                             { value: 'full', label: 'Full day(s)' },
@@ -944,7 +901,7 @@ export function HrLeavePage() {
                           submitting ||
                           !employeeId ||
                           !leaveTypeId ||
-                          (dateMode === 'dates' ? pickedDates.length === 0 : !fromDate) ||
+                          pickedDates.length === 0 ||
                           reason.trim().length < 3 ||
                           reason.trim().length > 300 ||
                           !handoverName.trim() ||
@@ -1085,11 +1042,12 @@ export function HrLeavePage() {
                           Boolean(user?.id) &&
                           r.managerUserId != null &&
                           r.managerUserId === user?.id;
+                        // HR only acts after LM (or when there is no active manager).
                         const canActOnRow =
-                          canManageLeave ||
-                          (canReviewAsManager &&
-                            r.status === 'pending_manager' &&
-                            isRowLineManager);
+                          r.status === 'pending_manager'
+                            ? isRowLineManager ||
+                              (canManageLeave && !r.managerUserId)
+                            : canManageLeave;
                         const approveLabel =
                           r.status === 'pending_manager'
                             ? isRowLineManager
@@ -1236,9 +1194,7 @@ export function HrLeavePage() {
                             <p className="mt-1 text-[11px] text-muted-foreground">
                               {isRowLineManager
                                 ? 'Stage: your approval sends this to HR for final approval.'
-                                : canManageLeave
-                                  ? 'Stage: awaiting line manager — HR can final-approve as override.'
-                                  : 'Stage: awaiting line manager.'}
+                                : 'Stage: awaiting line manager — HR sees this after they recommend or reject.'}
                             </p>
                           ) : r.status === 'pending' ? (
                             <p className="mt-1 text-[11px] text-muted-foreground">
@@ -1335,6 +1291,10 @@ export function HrLeavePage() {
                                       placeholder="Days you recommend"
                                     />
                                   ) : null}
+                                  <p className="sm:col-span-2 text-[11px] text-muted-foreground">
+                                    HR sets any leave-without-pay after your
+                                    recommendation.
+                                  </p>
                                 </div>
                               ) : null}
                               <Input
@@ -1677,44 +1637,32 @@ export function HrLeavePage() {
                       title="No balances"
                       description="Employees get balances when leave types are active."
                     />
-                  ) : balanceGroups.length === 0 ? (
+                  ) : balances.length === 0 ? (
                     <LeaveEmptyState
                       title="No matches"
                       description="Try another employee or leave type name."
                     />
                   ) : (
-                    <div className="space-y-4">
-                      {balanceGroups.map((group) => (
-                        <div key={group.employeeId || group.employeeName} className="space-y-2">
-                          <p className="text-sm font-medium">
-                            <EmployeeNameLink
-                              employeeId={group.employeeId}
-                              name={group.employeeName}
-                            />
-                          </p>
-                          <LeaveBalanceCards
-                            balances={group.rows}
-                            editable={canManageLeave}
-                            onSaveEntitled={async (id, entitledDays) => {
-                              try {
-                                await leaveApi.updateBalanceEntitlement(id, {
-                                  entitledDays,
-                                });
-                                toast.success('Entitlement updated');
-                                await refresh();
-                              } catch (error) {
-                                toast.error(
-                                  error instanceof Error
-                                    ? error.message
-                                    : 'Update failed',
-                                );
-                                throw error;
-                              }
-                            }}
-                          />
-                        </div>
-                      ))}
-                    </div>
+                    <LeaveBalanceTable
+                      balances={balances}
+                      editable={canManageLeave}
+                      onSaveEntitled={async (id, entitledDays) => {
+                        try {
+                          await leaveApi.updateBalanceEntitlement(id, {
+                            entitledDays,
+                          });
+                          toast.success('Entitlement updated');
+                          await refresh();
+                        } catch (error) {
+                          toast.error(
+                            error instanceof Error
+                              ? error.message
+                              : 'Update failed',
+                          );
+                          throw error;
+                        }
+                      }}
+                    />
                   )}
                   {balancesTotal > balancePageSize ? (
                     <div className="flex items-center justify-between gap-2 pt-2">

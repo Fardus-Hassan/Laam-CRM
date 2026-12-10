@@ -70,13 +70,22 @@ const CORRECTION_EXPORT_COLUMNS: ExportColumnDef<AttendanceCorrectionRequest>[] 
 
 export function HrCorrectionsPage() {
   const { can } = usePermissions();
-  const canReview = can('attendance.manage') || can('settings.manage');
+  const canReview =
+    can('attendance.manage') ||
+    can('settings.manage') ||
+    can('attendance.view') ||
+    can('leave.view');
   const CORRECTIONS_PAGE_SIZE = 50;
   const defaults = React.useMemo(() => recentDateRange(14), []);
   const [from, setFrom] = React.useState(defaults.from);
   const [to, setTo] = React.useState(defaults.to);
   const [status, setStatus] = React.useState<
-    '' | 'pending' | 'approved' | 'rejected' | 'cancelled'
+    | ''
+    | 'pending_manager'
+    | 'pending'
+    | 'approved'
+    | 'rejected'
+    | 'cancelled'
   >('');
   const [requests, setRequests] = React.useState<AttendanceCorrectionRequest[]>(
     [],
@@ -241,13 +250,20 @@ export function HrCorrectionsPage() {
               value={status}
               onChange={(value) =>
                 setStatus(
-                  value as '' | 'pending' | 'approved' | 'rejected' | 'cancelled',
+                  value as
+                    | ''
+                    | 'pending_manager'
+                    | 'pending'
+                    | 'approved'
+                    | 'rejected'
+                    | 'cancelled',
                 )
               }
               placeholder="All"
               options={[
                 { value: '', label: 'All' },
-                { value: 'pending', label: 'Pending' },
+                { value: 'pending_manager', label: 'Awaiting manager' },
+                { value: 'pending', label: 'Awaiting HR' },
                 { value: 'approved', label: 'Approved' },
                 { value: 'rejected', label: 'Rejected' },
                 { value: 'cancelled', label: 'Cancelled' },

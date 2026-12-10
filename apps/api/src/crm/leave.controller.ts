@@ -22,6 +22,7 @@ import {
   createLeaveRequestPayloadSchema,
   createLeaveTypePayloadSchema,
   createOrgHolidayPayloadSchema,
+  previewLeaveDaysPayloadSchema,
   updateLeaveLwpSettingsPayloadSchema,
   updateLeaveRequestPayloadSchema,
   updateOrgHolidayPayloadSchema,
@@ -210,6 +211,24 @@ export class LeaveController {
     return this.leave.getApplicationContext(
       user.organizationId!,
       user.userId,
+    );
+  }
+
+  @Post('preview-days')
+  @RequirePermissions('leave.self', 'leave.view', 'leave.manage')
+  @ApiOperation({
+    summary:
+      'Preview working leave days for picked dates (roster offs + holidays)',
+  })
+  previewLeaveDays(
+    @CurrentUser() user: AuthUserPayload,
+    @Body() body: unknown,
+  ) {
+    this.leave.requireOrg(user.organizationId);
+    return this.leave.previewLeaveDays(
+      user.organizationId!,
+      user.userId,
+      parseBody(previewLeaveDaysPayloadSchema, body),
     );
   }
 

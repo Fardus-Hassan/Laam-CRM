@@ -2949,7 +2949,7 @@ model AttendanceCorrectionRequest {
   /// Optional HH:mm Bangladesh local
   checkOutTime      String?
   reason            String
-  /// pending | approved | rejected
+  /// pending_manager | pending | approved | rejected | cancelled
   status            String              @default("pending")
   reviewNote        String?
   reviewedByUserId  String?
@@ -2973,7 +2973,7 @@ model AttendanceLateConsideration {
   date             String
   /// Employee reason (and/or HR note when approved)
   remark           String
-  /// pending | approved | rejected
+  /// pending_manager | pending | approved | rejected
   status           String             @default("pending")
   createdByUserId  String
   reviewedByUserId String?

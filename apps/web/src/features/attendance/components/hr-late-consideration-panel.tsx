@@ -109,7 +109,14 @@ export function HrLateConsiderationPanel() {
   const refresh = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [pend, appr] = await Promise.all([
+      const [mgr, hr, appr] = await Promise.all([
+        attendanceApi.listLateConsiderations({
+          from,
+          to,
+          status: 'pending_manager',
+          page: pendingPage,
+          pageSize: PAGE_SIZE,
+        }),
         attendanceApi.listLateConsiderations({
           from,
           to,
@@ -125,8 +132,11 @@ export function HrLateConsiderationPanel() {
           pageSize: PAGE_SIZE,
         }),
       ]);
-      setPending(pend.items);
-      setPendingTotal(pend.total);
+      const merged = [...mgr.items, ...hr.items].sort((a, b) =>
+        b.createdAt.localeCompare(a.createdAt),
+      );
+      setPending(merged.slice(0, PAGE_SIZE));
+      setPendingTotal(mgr.total + hr.total);
       setApproved(appr.items);
       setApprovedTotal(appr.total);
     } catch (error) {
@@ -192,7 +202,9 @@ export function HrLateConsiderationPanel() {
     setExporting(true);
     const toastId = toast.loading('Preparing late-consider export…');
     try {
-      const collect = async (status: 'pending' | 'approved' | 'rejected') => {
+      const collect = async (
+        status: 'pending_manager' | 'pending' | 'approved' | 'rejected',
+      ) => {
         const items: AttendanceLateConsideration[] = [];
         let page = 1;
         let total = Number.POSITIVE_INFINITY;
@@ -212,12 +224,13 @@ export function HrLateConsiderationPanel() {
         }
         return items;
       };
-      const [p, a, r] = await Promise.all([
+      const [pm, p, a, r] = await Promise.all([
+        collect('pending_manager'),
         collect('pending'),
         collect('approved'),
         collect('rejected'),
       ]);
-      const source: ExportRow[] = [...p, ...a, ...r].map((row) => ({
+      const source: ExportRow[] = [...pm, ...p, ...a, ...r].map((row) => ({
         date: row.date,
         employeeName: row.employeeName,
         devicePin: row.devicePin,
@@ -312,8 +325,8 @@ export function HrLateConsiderationPanel() {
           onExport={(format, brand) => void handleExport(format, brand)}
         />
         <p className="text-xs text-muted-foreground">
-          Employees apply from My attendance with a reason. Approve to waive
-          salary late cut (check-in stays the same).
+          Line manager reviews first, then HR final-approves to waive the late
+          salary cut (check-in stays the same). No manager → goes straight to HR.
         </p>
       </div>
 
@@ -364,7 +377,14 @@ export function HrLateConsiderationPanel() {
                         />
                       ) : null}
                     </div>
-                    <Can permission={['attendance.manage', 'settings.manage']}>
+                    <Can
+                      permission={[
+                        'attendance.manage',
+                        'attendance.view',
+                        'settings.manage',
+                        'leave.view',
+                      ]}
+                    >
                       <div className="flex flex-wrap gap-1">
                         <Button
                           type="button"
@@ -372,7 +392,9 @@ export function HrLateConsiderationPanel() {
                           disabled={busyId === row.id}
                           onClick={() => void handleApprove(row.id)}
                         >
-                          Approve
+                          {row.status === 'pending_manager'
+                            ? 'Send to HR'
+                            : 'Approve'}
                         </Button>
                         <Button
                           type="button"

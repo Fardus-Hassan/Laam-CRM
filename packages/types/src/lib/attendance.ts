@@ -425,7 +425,13 @@ export const attendanceCorrectionRequestSchema = z.object({
   checkInTime: z.string().nullable(),
   checkOutTime: z.string().nullable(),
   reason: z.string(),
-  status: z.enum(['pending', 'approved', 'rejected', 'cancelled']),
+  status: z.enum([
+    'pending_manager',
+    'pending',
+    'approved',
+    'rejected',
+    'cancelled',
+  ]),
   reviewNote: z.string().nullable().optional(),
   reviewedByUserId: z.string().nullable().optional(),
   reviewedAt: z.string().nullable().optional(),
@@ -437,7 +443,15 @@ export type AttendanceCorrectionRequest = z.infer<
 >;
 
 export const listAttendanceCorrectionRequestsQuerySchema = z.object({
-  status: z.enum(['pending', 'approved', 'rejected', 'cancelled']).optional(),
+  status: z
+    .enum([
+      'pending_manager',
+      'pending',
+      'approved',
+      'rejected',
+      'cancelled',
+    ])
+    .optional(),
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   page: z.coerce.number().int().min(1).optional(),
@@ -479,6 +493,7 @@ export type AttendanceCorrectionQueue = z.infer<
 >;
 
 export const attendanceLateConsiderationStatusSchema = z.enum([
+  'pending_manager',
   'pending',
   'approved',
   'rejected',

@@ -32,7 +32,10 @@ import {
 import { toast } from 'sonner';
 
 import { Can } from '@/components/auth/can';
-import { clampCrmPageSize } from '@/components/data-table';
+import {
+  clampCrmPageSize,
+  CrmDataTablePagination,
+} from '@/components/data-table';
 import { FormField } from '@/components/form/form-field';
 import { FormSelect } from '@/components/form/form-select';
 import { PageShell } from '@/components/layout/page-shell';
@@ -230,6 +233,11 @@ export function EmployeeProfilePage({ employeeId }: Props) {
     null,
   );
   const [events, setEvents] = React.useState<EmployeeCareerEvent[]>([]);
+  const [eventPage, setEventPage] = React.useState(1);
+  const [eventPageSize, setEventPageSize] = React.useState(10);
+  const [eventTotal, setEventTotal] = React.useState(0);
+  const [eventsLoading, setEventsLoading] = React.useState(false);
+  const [careerTick, setCareerTick] = React.useState(0);
   const [users, setUsers] = React.useState<TenantUser[]>([]);
   const [departments, setDepartments] = React.useState<HrOrgOption[]>([]);
   const [designations, setDesignations] = React.useState<HrOrgOption[]>([]);
@@ -285,12 +293,6 @@ export function EmployeeProfilePage({ employeeId }: Props) {
       setPromoOn(emp.nextPromotionOn ?? '');
       setPromoRemind(String(emp.promotionRemindDaysBefore ?? 30));
       setNewDesignation(emp.designation ?? '');
-      try {
-        const ev = await attendanceApi.listCareerEvents(employeeId);
-        setEvents(ev);
-      } catch {
-        setEvents([]);
-      }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to load employee');
     } finally {
@@ -301,6 +303,35 @@ export function EmployeeProfilePage({ employeeId }: Props) {
   React.useEffect(() => {
     void load();
   }, [load]);
+
+  React.useEffect(() => {
+    if (tab !== 'career') return;
+    let cancelled = false;
+    setEventsLoading(true);
+    void attendanceApi
+      .listCareerEvents(employeeId, {
+        page: eventPage,
+        pageSize: eventPageSize,
+      })
+      .then((res) => {
+        if (cancelled) return;
+        setEvents(res.items);
+        setEventTotal(res.total);
+        setEventPage(res.page);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setEvents([]);
+          setEventTotal(0);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setEventsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, employeeId, eventPage, eventPageSize, careerTick]);
 
   React.useEffect(() => {
     setAttPage(1);
@@ -521,6 +552,8 @@ export function EmployeeProfilePage({ employeeId }: Props) {
       });
       toast.success('Career track saved');
       setNotes('');
+      setEventPage(1);
+      setCareerTick((n) => n + 1);
       await load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not save track');
@@ -544,6 +577,8 @@ export function EmployeeProfilePage({ employeeId }: Props) {
       toast.success('Track extended');
       setExtendTo('');
       setNotes('');
+      setEventPage(1);
+      setCareerTick((n) => n + 1);
       await load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not extend');
@@ -558,6 +593,8 @@ export function EmployeeProfilePage({ employeeId }: Props) {
       await attendanceApi.makePermanent(employeeId, { notes: notes || null });
       toast.success('Marked permanent');
       setNotes('');
+      setEventPage(1);
+      setCareerTick((n) => n + 1);
       await load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not update');
@@ -576,6 +613,8 @@ export function EmployeeProfilePage({ employeeId }: Props) {
       });
       toast.success('Promotion review saved');
       setNotes('');
+      setEventPage(1);
+      setCareerTick((n) => n + 1);
       await load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not save');
@@ -600,6 +639,8 @@ export function EmployeeProfilePage({ employeeId }: Props) {
       });
       toast.success('Promotion recorded');
       setNotes('');
+      setEventPage(1);
+      setCareerTick((n) => n + 1);
       await load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not complete');
@@ -1518,7 +1559,11 @@ export function EmployeeProfilePage({ employeeId }: Props) {
             </FormField>
 
             <DensePanel title="Career timeline">
-              {events.length === 0 ? (
+              {eventsLoading ? (
+                <p className="text-[12px] text-muted-foreground">
+                  Loading timeline…
+                </p>
+              ) : events.length === 0 ? (
                 <p className="text-[12px] text-muted-foreground">
                   No career events yet.
                 </p>
@@ -1550,6 +1595,20 @@ export function EmployeeProfilePage({ employeeId }: Props) {
                   />
                 ))
               )}
+              {eventTotal > 0 && !eventsLoading ? (
+                <CrmDataTablePagination
+                  page={eventPage}
+                  pageSize={eventPageSize}
+                  total={eventTotal}
+                  pageSizeOptions={[5, 10, 25]}
+                  onPageChange={setEventPage}
+                  onPageSizeChange={(size) => {
+                    setEventPageSize(size);
+                    setEventPage(1);
+                  }}
+                  className="mt-2 rounded-md border border-border/70 px-2"
+                />
+              ) : null}
             </DensePanel>
           </div>
         ) : null}
