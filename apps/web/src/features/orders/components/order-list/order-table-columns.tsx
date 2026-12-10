@@ -13,6 +13,7 @@ import {
   TruncatedText,
 } from '@/components/data-table/cells';
 import { StatusBadge } from '@/components/dashboard/status-badge';
+import { CustomerOrderContextBadges } from '@/features/orders/components/order-list/customer-order-context-badges';
 import { IncompleteReasonBadge } from '@/features/orders/components/order-list/incomplete-reason-badge';
 import { OrderEmployeeTouchesCell } from '@/features/orders/components/order-list/order-employee-touches-cell';
 import { RecoveredBadge } from '@/features/orders/components/order-list/recovered-badge';
@@ -46,13 +47,13 @@ export function buildOrderTableColumns(options?: {
       id: 'status',
       header: 'Status',
       enableSorting: true,
-      size: 128,
-      minSize: 112,
+      size: 148,
+      minSize: 128,
       meta: {
         label: 'Status',
         priority: 'primary',
-        headerClassName: 'min-w-[112px] text-center',
-        cellClassName: 'min-w-[112px]',
+        headerClassName: 'min-w-[128px] text-center',
+        cellClassName: 'min-w-[128px]',
         align: 'center',
       },
       cell: ({ row }) => (
@@ -65,6 +66,7 @@ export function buildOrderTableColumns(options?: {
           ) : (
             <StatusBadge status={row.original.status} kind="order" />
           )}
+          <CustomerOrderContextBadges row={row.original} />
           {row.original.recoveredFromIncomplete ? <RecoveredBadge /> : null}
           {row.original.courierSubmitFailed ? (
             <TooltipProvider delayDuration={150}>

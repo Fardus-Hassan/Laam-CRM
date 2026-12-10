@@ -39,6 +39,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import { ORDER_SOURCE_LABELS } from '@/features/orders/config/order-status';
 import { CourierConsignmentInline } from '@/features/orders/components/order-list/courier-consignment-inline';
+import { CustomerOrderContextBadges } from '@/features/orders/components/order-list/customer-order-context-badges';
 import { IncompleteReasonBadge } from '@/features/orders/components/order-list/incomplete-reason-badge';
 import { useOrderViewers } from '@/features/orders/hooks/use-order-presence-map';
 import { RecoveredBadge } from '@/features/orders/components/order-list/recovered-badge';
@@ -122,6 +123,7 @@ export function OrderTableMobileCard({
             ) : (
               <StatusBadge status={row.status} kind="order" />
             )}
+            <CustomerOrderContextBadges row={row} className="w-auto items-start" />
             {row.recoveredFromIncomplete ? <RecoveredBadge /> : null}
             <OrderAgeBadge createdAt={row.createdAt} status={row.status} />
             <Link
