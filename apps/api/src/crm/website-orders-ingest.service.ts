@@ -633,19 +633,27 @@ export class WebsiteOrdersIngestService {
   }
 
   /**
-   * Team already took the Incomplete lead (confirm / cancel / not-conversion /
-   * hold / …). Shopper later submitted the same Woo order → park it back in
-   * Incomplete as `customer_again_submitted` so agents see the re-submit.
-   * Fulfilled / courier-booked rows stay owned by the team.
+   * Team already took the Incomplete lead (confirm / cancel / hold / …).
+   * Shopper later submitted the same Woo order (Woo status actually changed) →
+   * park it back in Incomplete as `customer_again_submitted`.
+   *
+   * Do NOT reopen website-owned `pending` on every auto-sync of a stable
+   * processing order — that flip-flopped Pending ↔ Incomplete and restamped
+   * createdAt onto "today". Fulfilled / courier-booked rows stay with the team.
    */
   private shouldReopenAsCustomerAgainSubmitted(
     existing: ExistingOrder,
     intake: Intake,
+    externalChanged: boolean,
   ): boolean {
+    if (!externalChanged) return false;
     if (existing.status === INCOMPLETE_ORDER_STATUS) return false;
     if (intake.status === INCOMPLETE_ORDER_STATUS) return false;
     if (!existing.incompleteAt) return false;
     if (existing.courierConsignmentId?.trim()) return false;
+    const status = existing.status.trim().toLowerCase();
+    // Website ingest converts Incomplete → pending; that is not a team takeover.
+    if (status === 'pending' || status === 'pendings') return false;
     const locked = new Set([
       'delivered',
       'completed',
@@ -654,7 +662,7 @@ export class WebsiteOrdersIngestService {
       'in_courier',
       'courier_hold',
     ]);
-    return !locked.has(existing.status.trim().toLowerCase());
+    return !locked.has(status);
   }
 
   /**
@@ -754,7 +762,7 @@ export class WebsiteOrdersIngestService {
         }
         publishedStatus = INCOMPLETE_ORDER_STATUS;
       }
-    } else if (this.shouldReopenAsCustomerAgainSubmitted(existing, intake)) {
+    } else if (this.shouldReopenAsCustomerAgainSubmitted(existing, intake, externalChanged)) {
       await this.orders.updateStatus(
         organizationId,
         existing.id,
