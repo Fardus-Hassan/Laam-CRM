@@ -132,7 +132,12 @@ describe('shopper submit time', () => {
     const patch = (
       OrdersService.prototype as unknown as {
         incompleteTrackingPatch: (
-          existing: { incompleteAt: Date; incompleteResolvedAt: null; incompleteReason: null },
+          existing: {
+            incompleteAt: Date;
+            incompleteResolvedAt: null;
+            incompleteReason: null;
+            createdAt?: Date;
+          },
           status: string,
           reason?: string,
           via?: string,
@@ -158,5 +163,20 @@ describe('shopper submit time', () => {
 
     const team = patch(lead, 'confirmed');
     expect(Date.now() - (team.createdAt?.getTime() ?? 0)).toBeLessThan(5_000);
+
+    // Prior conversion already dated the row — reopen cleared resolvedAt; do not restamp.
+    const alreadyDated = patch(
+      {
+        ...lead,
+        createdAt: new Date('2026-09-30T15:00:00Z'),
+      },
+      'pending',
+      undefined,
+      'customer',
+      new Date('2026-10-01T12:00:00Z'),
+    );
+    expect(alreadyDated.createdAt).toBeUndefined();
+    expect(alreadyDated.orderDate).toBeUndefined();
+    expect(alreadyDated.incompleteResolvedAt?.toISOString()).toBe('2026-10-01T12:00:00.000Z');
   });
 });

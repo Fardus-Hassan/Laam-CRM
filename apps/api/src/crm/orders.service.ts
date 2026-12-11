@@ -4818,6 +4818,7 @@ export class OrdersService {
       incompleteAt: Date | null;
       incompleteResolvedAt: Date | null;
       incompleteReason: string | null;
+      createdAt?: Date;
     },
     status: string,
     reason?: string,
@@ -4856,11 +4857,16 @@ export class OrdersService {
         resolvedAt,
         new Date(),
       );
+      // First conversion only moves the list date. If createdAt was already
+      // moved past the lead (prior convert → reopen → convert again), keep it
+      // so daily counts are not restamped onto "today" by Woo auto-sync.
+      const createdMs = existing.createdAt?.getTime() ?? existing.incompleteAt.getTime();
+      const alreadyDated =
+        createdMs > existing.incompleteAt.getTime() + INCOMPLETE_SUBMIT_MATCHES_LEAD_MS;
       return {
         incompleteResolvedAt: at,
         incompleteResolvedVia: resolvedVia,
-        createdAt: at,
-        orderDate: at,
+        ...(alreadyDated ? {} : { createdAt: at, orderDate: at }),
       };
     }
     return {};
