@@ -12,9 +12,14 @@ import { useBrand } from '@/features/brand/providers/brand-provider';
 
 const BRAND_ICON_ATTR = 'data-laam-brand-icon';
 const TITLE_STORAGE_PREFIX = 'laam_doc_title:';
+const FAVICON_STORAGE_PREFIX = 'laam_doc_favicon:';
 
 export function brandTitleStorageKey(hostname = window.location.hostname) {
   return `${TITLE_STORAGE_PREFIX}${hostname}`;
+}
+
+export function brandFaviconStorageKey(hostname = window.location.hostname) {
+  return `${FAVICON_STORAGE_PREFIX}${hostname}`;
 }
 
 /** Cache title so the next full reload can paint the right tab name before React boots. */
@@ -24,6 +29,18 @@ export function cacheBrandDocumentTitle(name: string) {
   }
   try {
     sessionStorage.setItem(brandTitleStorageKey(), name.trim());
+  } catch {
+    // Private mode / blocked storage — ignore.
+  }
+}
+
+/** Cache favicon URL so reload does not flash the static leaf for a few ms. */
+export function cacheBrandDocumentFavicon(href: string) {
+  if (typeof window === 'undefined' || !href.trim()) {
+    return;
+  }
+  try {
+    sessionStorage.setItem(brandFaviconStorageKey(), href.trim());
   } catch {
     // Private mode / blocked storage — ignore.
   }
@@ -130,7 +147,9 @@ function applyBrandDocumentMeta(
   }
   cacheBrandDocumentTitle(tabTitle);
 
-  applyBrandFavicon(resolveFaviconHref(brand));
+  const faviconHref = resolveIconHrefForDocument(resolveFaviconHref(brand));
+  cacheBrandDocumentFavicon(faviconHref);
+  applyBrandFavicon(faviconHref);
 }
 
 /**
