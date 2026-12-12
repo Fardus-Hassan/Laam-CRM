@@ -946,6 +946,7 @@ export function orderDetailToListRow(order: OrderDetail, serialNumber?: number):
       imageUrl: MOCK_PRODUCTS[idx % MOCK_PRODUCTS.length]?.imageUrl,
     })),
     shippingAddress: order.shippingAddress,
+    landingUrl: order.landingUrl,
     subtotal: order.subtotal,
     discount: order.discount,
     paid,
@@ -996,22 +997,33 @@ function sortMockOrderRows(
   rows: OrderDetail[],
   sortBy?: string,
   sortDir?: 'asc' | 'desc',
+  incompleteQueue = false,
 ): OrderDetail[] {
-  if (!sortBy) {
-    return rows;
-  }
-
   const direction = sortDir === 'asc' ? 1 : -1;
+  const key =
+    sortBy === 'date'
+      ? incompleteQueue
+        ? 'updatedAt'
+        : 'createdAt'
+      : sortBy || (incompleteQueue ? 'updatedAt' : 'createdAt');
+
   return [...rows].sort((a, b) => {
     const getValue = (order: OrderDetail): string | number => {
-      switch (sortBy) {
+      switch (key) {
         case 'status':
           return order.status;
         case 'customer':
+        case 'customerName':
           return order.customerName;
+        case 'updatedAt':
+          return new Date(order.updatedAt ?? order.createdAt).getTime();
+        case 'createdAt':
         case 'date':
           return new Date(order.createdAt).getTime();
+        case 'amount':
+          return order.amount ?? 0;
         case 'products':
+        case 'orderNumber':
           return order.orderNumber;
         default:
           return order.orderNumber;
@@ -1031,7 +1043,13 @@ export function filterMockOrderRows(query: OrderListQuery): OrderListRowResponse
   const allRows = getOrderStore().filter((order) => orderMatchesFilters(order, query));
 
   const total = allRows.length;
-  const sortedRows = sortMockOrderRows(allRows, query.sortBy, query.sortDir);
+  const incompleteQueue = query.status === 'incomplete' && !query.excludeStatus;
+  const sortedRows = sortMockOrderRows(
+    allRows,
+    query.sortBy,
+    query.sortDir ?? (incompleteQueue ? 'desc' : undefined),
+    incompleteQueue,
+  );
   const start = (query.page - 1) * query.pageSize;
   const pageRows = sortedRows.slice(start, start + query.pageSize);
 

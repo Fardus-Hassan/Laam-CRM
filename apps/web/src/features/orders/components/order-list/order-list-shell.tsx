@@ -118,6 +118,11 @@ export function OrderListShell({ queue }: OrderListShellProps) {
     can('orders.cancel') &&
     queue.bulkActions.includes('delete');
 
+  // Incomplete: newest Woo/CRM activity first. Other queues keep createdAt default.
+  React.useEffect(() => {
+    setSort(isIncompleteQueue ? { id: 'date', desc: true } : null);
+  }, [isIncompleteQueue]);
+
   const debouncedSearch = useDebouncedValue(search, 300);
   const searchParamsKey = searchParams.toString();
 
@@ -232,8 +237,14 @@ export function OrderListShell({ queue }: OrderListShellProps) {
       ...listFilters,
       page,
       pageSize,
-      sortBy: sort?.id,
-      sortDir: sort?.desc ? 'desc' : sort ? 'asc' : undefined,
+      sortBy: sort?.id ?? (isIncompleteQueue ? 'updatedAt' : undefined),
+      sortDir: sort
+        ? sort.desc
+          ? 'desc'
+          : 'asc'
+        : isIncompleteQueue
+          ? 'desc'
+          : undefined,
     },
     listVersion,
     liveVersion,
@@ -551,6 +562,7 @@ export function OrderListShell({ queue }: OrderListShellProps) {
                 onPageChange={setPage}
                 onPageSizeChange={handlePageSizeChange}
                 showPagination={Boolean(data)}
+                showLandingUrl={isIncompleteQueue}
                 sort={sort}
                 onSortChange={setSort}
                 search={search}

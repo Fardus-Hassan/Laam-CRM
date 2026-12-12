@@ -33,6 +33,8 @@ type OrderDataTableProps = {
   onNoteClick?: (row: OrderListRow) => void;
   onFollowUpSaved?: (orderId: string, followUpDueAt: string) => void;
   title?: string;
+  /** Incomplete queue — show website landing URL column. */
+  showLandingUrl?: boolean;
 };
 
 export function OrderDataTable({
@@ -56,6 +58,7 @@ export function OrderDataTable({
   onNoteClick,
   onFollowUpSaved,
   title = 'Orders',
+  showLandingUrl = false,
 }: OrderDataTableProps) {
   const [smsOrder, setSmsOrder] = React.useState<OrderListRow | null>(null);
 
@@ -65,8 +68,9 @@ export function OrderDataTable({
         onNoteClick,
         onFollowUpSaved,
         onSmsClick: setSmsOrder,
+        showLandingUrl,
       }),
-    [onNoteClick, onFollowUpSaved],
+    [onNoteClick, onFollowUpSaved, showLandingUrl],
   );
 
   const mobileCard = React.useCallback(

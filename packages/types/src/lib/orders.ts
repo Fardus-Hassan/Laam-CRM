@@ -121,6 +121,8 @@ export const orderListItemSchema = z.object({
   clientIp: z.string().optional(),
   /** Why the order sits in Incomplete (checkout in progress, blocked, …). */
   incompleteReason: z.string().optional(),
+  /** Full landing page URL from the website (Incomplete list column). */
+  landingUrl: z.string().optional(),
   /** Raw status slug from the source shop (e.g. Woo). */
   externalStatus: z.string().optional(),
   /** First time this order entered Incomplete (list hint / not-conversion). */
