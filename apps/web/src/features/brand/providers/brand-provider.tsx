@@ -102,17 +102,18 @@ export function BrandProvider({ children, brand: brandProp }: BrandProviderProps
     if (authStatus !== 'authenticated' || !organization) {
       return;
     }
-    if (organization.branding) {
+    const sessionBranding = organization.branding;
+    if (sessionBranding) {
       setBrand((prev) => {
         const next = mergeBrandFromPublic(
           {
             name: organization.name,
             slug: organization.slug,
-            colors: resolveBrandColors(organization.branding.colors, organization.branding.colors),
+            colors: resolveBrandColors(sessionBranding.colors, sessionBranding.colors),
             logos: {
-              light: organization.branding.logos?.light,
-              dark: organization.branding.logos?.dark,
-              favicon: organization.branding.logos?.favicon,
+              light: sessionBranding.logos?.light,
+              dark: sessionBranding.logos?.dark,
+              favicon: sessionBranding.logos?.favicon,
             },
           },
           env.apiUrl,
