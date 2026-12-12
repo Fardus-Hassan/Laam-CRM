@@ -153,7 +153,8 @@ export type OrderListItem = z.infer<typeof orderListItemSchema>;
 export const orderStatusTransitionShortcutSchema = z.object({
   status: z.string().min(1),
   label: z.string().min(1),
-  count: z.number().int().positive(),
+  /** 0 = configured next status with no personal history yet. */
+  count: z.number().int().nonnegative(),
 });
 export type OrderStatusTransitionShortcut = z.infer<
   typeof orderStatusTransitionShortcutSchema

@@ -2,7 +2,13 @@
 
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
-import type { BulkActionId, OrderListRow, TenantUser } from '@laam/types';
+import type {
+  BulkActionId,
+  OrderListRow,
+  OrderStatusTransitionShortcut,
+  OrderStatusTransitionShortcutsResponse,
+  TenantUser,
+} from '@laam/types';
 import { toast } from 'sonner';
 
 import { FormField } from '@/components/form/form-field';
@@ -28,6 +34,8 @@ import { stashBulkPrintIds } from '@/features/orders/lib/bulk-print-selection';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { rbacApi } from '@/features/rbac/api/rbac-api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { apiRequest } from '@/lib/api/client';
+import { crmEndpoints } from '@/lib/api/endpoints';
 import { cn } from '@/lib/utils';
 
 type OrderBulkActionsProps = {
@@ -103,6 +111,51 @@ export function OrderBulkActions({
 
   const shortcutFromStatus =
     sharedSelectedStatus || fromStatusHint?.trim().toLowerCase() || '';
+  const [shortcutItems, setShortcutItems] = React.useState<
+    OrderStatusTransitionShortcut[]
+  >([]);
+  const [shortcutsLoading, setShortcutsLoading] = React.useState(false);
+
+  const canShowStatusShortcuts = actionIds.includes('status_change');
+
+  // Fetch here (not only inside StatusTransitionShortcuts) so list selection
+  // bar always loads chips even if the child effect tree defers.
+  React.useEffect(() => {
+    const from = shortcutFromStatus;
+    if (
+      !from ||
+      !canShowStatusShortcuts ||
+      process.env.NEXT_PUBLIC_USE_API !== 'true'
+    ) {
+      setShortcutItems([]);
+      setShortcutsLoading(false);
+      return;
+    }
+    let alive = true;
+    setShortcutsLoading(true);
+    const params = new URLSearchParams({ fromStatus: from, limit: '8' });
+    void apiRequest<OrderStatusTransitionShortcutsResponse>(
+      `${crmEndpoints.orders}/meta/status-transition-shortcuts?${params}`,
+      { timeoutMs: 12_000 },
+    )
+      .then((res) => {
+        if (!alive) return;
+        setShortcutItems(
+          (res.items ?? []).filter((item) => item.status !== from),
+        );
+      })
+      .catch(() => {
+        if (!alive) return;
+        setShortcutItems([]);
+      })
+      .finally(() => {
+        // Always clear loading — Strict Mode cleanup must not leave the bar stuck.
+        setShortcutsLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [shortcutFromStatus, canShowStatusShortcuts]);
 
   async function handleShortcutPick(
     status: string,
@@ -236,9 +289,14 @@ export function OrderBulkActions({
   }));
 
   const shortcutBar =
-    shortcutFromStatus && actionIds.includes('status_change') ? (
+    shortcutFromStatus &&
+    canShowStatusShortcuts &&
+    !shortcutsLoading &&
+    shortcutItems.length > 0 ? (
       <StatusTransitionShortcuts
+        key={`freq-${shortcutFromStatus}-${selectedCount}`}
         fromStatus={shortcutFromStatus}
+        items={shortcutItems}
         disabled={isLoading}
         onPick={handleShortcutPick}
       />

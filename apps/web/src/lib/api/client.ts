@@ -111,11 +111,25 @@ export async function apiRequest<T>(
       : null;
 
   try {
+    // Cross-origin (e.g. laam.localhost:3000 → localhost:3333): credentialed
+    // fetches can hang in Chromium. Auth is Bearer JWT in headers, so omit cookies.
+    let credentials: RequestCredentials = 'include';
+    if (typeof window !== 'undefined') {
+      try {
+        const apiOrigin = new URL(url, window.location.href).origin;
+        if (apiOrigin !== window.location.origin) {
+          credentials = 'omit';
+        }
+      } catch {
+        credentials = 'omit';
+      }
+    }
+
     const response = await fetch(url, {
       ...fetchOptions,
       signal: controller.signal,
       headers: await buildHeaders(options),
-      credentials: 'include',
+      credentials,
     });
 
     if (!response.ok) {
