@@ -103,8 +103,8 @@ export function BrandProvider({ children, brand: brandProp }: BrandProviderProps
       return;
     }
     if (organization.branding) {
-      setBrand(
-        mergeBrandFromPublic(
+      setBrand((prev) => {
+        const next = mergeBrandFromPublic(
           {
             name: organization.name,
             slug: organization.slug,
@@ -116,8 +116,22 @@ export function BrandProvider({ children, brand: brandProp }: BrandProviderProps
             },
           },
           env.apiUrl,
-        ),
-      );
+        );
+        // Session can lag right after favicon upload — keep the live upload URL.
+        const liveFavicon = prev.logos.favicon?.trim() || '';
+        const sessionFavicon = next.logos.favicon?.trim() || '';
+        if (
+          !sessionFavicon &&
+          liveFavicon &&
+          (liveFavicon.includes('/uploads/') || liveFavicon.startsWith('http'))
+        ) {
+          return {
+            ...next,
+            logos: { ...next.logos, favicon: liveFavicon },
+          };
+        }
+        return next;
+      });
       setBootStatus('ready');
       setFetchFailed(false);
       return;
