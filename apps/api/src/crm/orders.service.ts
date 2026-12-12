@@ -1988,7 +1988,7 @@ export class OrdersService {
         .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
         .join(' ');
 
-    // Over-fetch then rank by personal history; only allowedTransitions targets.
+    // Over-fetch then rank by personal history (any valid status this user used).
     const fetchLimit = Math.min(limit * 4, 48);
     const rows = await this.prisma.$queryRaw<
       Array<{ toStatus: string; count: number }>
@@ -2018,12 +2018,13 @@ export class OrdersService {
         .toLowerCase();
       const count = Number(row.count) || 0;
       if (!status || count < 1) continue;
+      // Keep custom / any known slug the user actually moved to — do not require
+      // allowedTransitions (status change itself allows any valid status).
       if (!knownSlugs.has(status)) continue;
-      if (!allowed.has(status)) continue;
       countByStatus.set(status, count);
     }
 
-    // Only statuses this user has actually moved to (no default / allowed-only chips).
+    // Only statuses this user has actually moved to (no default chips).
     const items: OrderStatusTransitionShortcut[] = [];
     for (const [status, count] of countByStatus) {
       if (items.length >= limit) break;
