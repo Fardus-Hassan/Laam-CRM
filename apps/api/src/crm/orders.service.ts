@@ -1965,13 +1965,9 @@ export class OrdersService {
     const fromConfig = statuses.find(
       (s) => s.slug.trim().toLowerCase() === from,
     );
-    const allowed = new Set(
-      (fromConfig?.allowedTransitions ?? []).map((slug) =>
-        slug.trim().toLowerCase(),
-      ),
-    );
-    // Terminal / no next steps configured → no shortcuts (avoids dead clicks).
-    if (!fromConfig || allowed.size === 0) {
+    // Unknown from-status → nothing. Custom statuses often have empty
+    // allowedTransitions; still show real history (custom → custom included).
+    if (!fromConfig) {
       return { fromStatus: from, items: [] };
     }
 
