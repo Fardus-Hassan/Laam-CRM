@@ -35,6 +35,7 @@ export function CrmDataTable<T>({
   showPagination = false,
   showMeta = true,
   entityLabel = 'entries',
+  metaTrailingSlot,
   pinnedColumns,
   density: densityProp = 'comfortable',
   minTableWidth,
@@ -86,6 +87,7 @@ export function CrmDataTable<T>({
           showPagination && onPageSizeChange ? onPageSizeChange : undefined
         }
         pageSizeOptions={pageSizeOptions}
+        trailingSlot={metaTrailingSlot}
       />
     ) : null;
 

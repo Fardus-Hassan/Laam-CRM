@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import type { OrderListRow } from '@laam/types';
+// React namespace already covers ReactNode via * as React
 
 import { CrmDataTable } from '@/components/data-table';
 import {
@@ -35,6 +36,8 @@ type OrderDataTableProps = {
   title?: string;
   /** Incomplete queue — show website landing URL column. */
   showLandingUrl?: boolean;
+  /** Right side of the Showing… meta bar (Frequent chips). */
+  metaTrailingSlot?: React.ReactNode;
 };
 
 export function OrderDataTable({
@@ -59,6 +62,7 @@ export function OrderDataTable({
   onFollowUpSaved,
   title = 'Orders',
   showLandingUrl = false,
+  metaTrailingSlot,
 }: OrderDataTableProps) {
   const [smsOrder, setSmsOrder] = React.useState<OrderListRow | null>(null);
 
@@ -119,6 +123,7 @@ export function OrderDataTable({
       search={search}
       onSearchChange={onSearchChange}
       searchPlaceholder="Search orders…"
+      metaTrailingSlot={metaTrailingSlot}
       getRowClassName={(row) =>
         row.courierSubmitFailed
           ? [

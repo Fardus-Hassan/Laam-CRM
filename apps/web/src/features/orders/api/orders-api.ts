@@ -540,7 +540,7 @@ export function createHttpOrdersApi(): OrdersApi {
       });
       return response.items;
     },
-    async getStatusTransitionShortcuts(fromStatus, limit = 8) {
+    async getStatusTransitionShortcuts(fromStatus, limit = 6) {
       const { apiRequest } = await import('@/lib/api/client');
       const { crmEndpoints } = await import('@/lib/api/endpoints');
       const params = new URLSearchParams({

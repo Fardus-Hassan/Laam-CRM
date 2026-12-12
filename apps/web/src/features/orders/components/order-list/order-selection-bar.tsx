@@ -19,8 +19,9 @@ type OrderSelectionBarProps = {
   /** Queue-specific actions shown beside "Clear selection". */
   extraActions?: React.ReactNode;
   hiddenActionIds?: ReadonlySet<BulkActionId>;
-  /** Status queue slug — drives frequent status shortcuts. */
-  fromStatusHint?: string;
+  /** Frequent chip pick from the table meta bar — opens status confirm. */
+  openStatusShortcut?: string | null;
+  onOpenStatusShortcutConsumed?: () => void;
   className?: string;
 };
 
@@ -33,7 +34,8 @@ export function OrderSelectionBar({
   onSuccess,
   extraActions,
   hiddenActionIds,
-  fromStatusHint,
+  openStatusShortcut,
+  onOpenStatusShortcutConsumed,
   className,
 }: OrderSelectionBarProps) {
   // Only mount when something is selected — avoids empty Frequent strip / blank gap
@@ -76,7 +78,8 @@ export function OrderSelectionBar({
           selectedRows={selectedRows}
           onSuccess={onSuccess}
           hiddenActionIds={hiddenActionIds}
-          fromStatusHint={fromStatusHint}
+          openStatusShortcut={openStatusShortcut}
+          onOpenStatusShortcutConsumed={onOpenStatusShortcutConsumed}
         />
       </div>
       <div className="mt-3">
