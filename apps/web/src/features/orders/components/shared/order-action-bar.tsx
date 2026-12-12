@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/dialog';
 import { OrderSmsDialog } from '@/features/orders/components/shared/order-sms-dialog';
 import { ORDER_STICKY_ACTION_CLASS } from '@/features/orders/components/create-order/section-layout';
+import { StatusTransitionShortcuts } from '@/features/orders/components/shared/status-transition-shortcuts';
 import { pathaoCourierApi } from '@/features/orders/api/pathao-courier-api';
 import { carrybeeCourierApi } from '@/features/orders/api/carrybee-courier-api';
 import { ordersApi } from '@/features/orders/api/orders-api';
@@ -41,6 +42,8 @@ type OrderActionBarProps = {
   onDelete?: () => void;
   onAssign?: () => void;
   onStatusClick?: () => void;
+  /** Prefer this when a Frequent chip is clicked (opens status dialog prefilled). */
+  onStatusShortcut?: (status: string) => void | Promise<void>;
   onPrint?: (type: Extract<OrderPrintType, 'invoice' | 'packing' | 'barcode'>) => void;
   onCourierBooked?: (order: OrderDetail) => void;
   backHref?: string;
@@ -58,6 +61,7 @@ export function OrderActionBar({
   onDelete,
   onAssign,
   onStatusClick,
+  onStatusShortcut,
   onPrint,
   onCourierBooked,
   backHref = '/dashboard/orders',
@@ -282,12 +286,12 @@ export function OrderActionBar({
 
   return (
     <div className={cn(ORDER_STICKY_ACTION_CLASS, className)}>
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
+      <div className="flex flex-wrap items-center gap-2.5">
         <Button
           type="button"
           variant="ghost"
           size="sm"
-          className="h-8 px-2 text-muted-foreground"
+          className="h-8 shrink-0 px-2 text-muted-foreground"
           asChild
         >
           <Link href={backHref}>
@@ -296,7 +300,17 @@ export function OrderActionBar({
           </Link>
         </Button>
 
-        <div className="hidden flex-wrap items-center justify-end gap-1.5">
+        {onStatusShortcut ? (
+          <StatusTransitionShortcuts
+            className="min-w-0 flex-1 border-0 bg-transparent px-0 py-0"
+            fromStatus={order.status}
+            onPick={async (status) => {
+              await onStatusShortcut(status);
+            }}
+          />
+        ) : null}
+
+        <div className="ml-auto hidden flex-wrap items-center justify-end gap-1.5">
           <Can permission="orders.confirm">
             <Button
               type="button"

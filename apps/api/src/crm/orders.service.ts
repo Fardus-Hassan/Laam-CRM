@@ -1969,7 +1969,7 @@ export class OrdersService {
         slug.trim().toLowerCase(),
       ),
     );
-    // No configured transitions from this status → no shortcuts (avoids dead clicks).
+    // Terminal / no next steps configured → no shortcuts (avoids dead clicks).
     if (!fromConfig || allowed.size === 0) {
       return { fromStatus: from, items: [] };
     }
@@ -1977,8 +1977,17 @@ export class OrdersService {
     const labelBySlug = new Map(
       statuses.map((s) => [s.slug.trim().toLowerCase(), s.label]),
     );
+    const knownSlugs = new Set(labelBySlug.keys());
 
-    // Over-fetch then filter by allowedTransitions so history cannot surface illegal targets.
+    const formatLabel = (status: string) =>
+      labelBySlug.get(status) ||
+      status
+        .split('_')
+        .filter(Boolean)
+        .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+        .join(' ');
+
+    // Over-fetch then rank by personal history; only allowedTransitions targets.
     const fetchLimit = Math.min(limit * 4, 48);
     const rows = await this.prisma.$queryRaw<
       Array<{ toStatus: string; count: number }>
@@ -2001,24 +2010,31 @@ export class OrdersService {
       LIMIT ${fetchLimit}
     `;
 
-    const items: OrderStatusTransitionShortcut[] = [];
+    const countByStatus = new Map<string, number>();
     for (const row of rows) {
-      if (items.length >= limit) break;
       const status = String(row.toStatus ?? '')
         .trim()
         .toLowerCase();
       const count = Number(row.count) || 0;
       if (!status || count < 1) continue;
+      if (!knownSlugs.has(status)) continue;
       if (!allowed.has(status)) continue;
-      if (!labelBySlug.has(status)) continue;
-      const label =
-        labelBySlug.get(status) ||
-        status
-          .split('_')
-          .filter(Boolean)
-          .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-          .join(' ');
-      items.push({ status, label, count });
+      countByStatus.set(status, count);
+    }
+
+    const items: OrderStatusTransitionShortcut[] = [];
+    for (const [status, count] of countByStatus) {
+      if (items.length >= limit) break;
+      items.push({ status, label: formatLabel(status), count });
+    }
+
+    // No personal history yet → still show configured next statuses so chips appear.
+    if (items.length === 0 && allowed.size > 0) {
+      for (const status of allowed) {
+        if (items.length >= limit) break;
+        if (!status || status === from || !knownSlugs.has(status)) continue;
+        items.push({ status, label: formatLabel(status), count: 0 });
+      }
     }
 
     return { fromStatus: from, items };
