@@ -267,7 +267,7 @@ export function BrandSettingsPanel({
             <div className="flex h-20 w-20 items-center justify-center rounded-xl border bg-muted/30 p-3">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={logos.favicon || logos.light || '/images/brand/logo.png'}
+                src={logos.favicon || '/images/brand/favicon.png'}
                 alt="Favicon preview"
                 className="size-10 object-contain"
               />
