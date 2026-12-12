@@ -59,7 +59,8 @@ export function StatusTransitionShortcuts({
     };
   }, [from]);
 
-  if (!from || (!loading && items.length === 0)) return null;
+  // No loading chrome — only show once chips exist (avoids empty strip / "Loading…").
+  if (!from || loading || items.length === 0) return null;
 
   return (
     <div
@@ -71,43 +72,39 @@ export function StatusTransitionShortcuts({
       <span className="mr-1 shrink-0 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
         Frequent
       </span>
-      {loading ? (
-        <span className="text-xs text-muted-foreground">Loading…</span>
-      ) : (
-        items.map((item) => (
-          <Button
-            key={item.status}
-            type="button"
-            size="sm"
-            variant="outline"
-            className="h-7 max-w-[11rem] truncate px-2 text-xs"
-            disabled={disabled || busySlug !== null}
-            title={`${item.label} · used ${item.count}× from here`}
-            onClick={() => {
-              void (async () => {
-                setBusySlug(item.status);
-                try {
-                  // Always confirm via status dialog (prefilled target).
-                  await onPick(item.status, { needsDialog: true });
-                } catch (error) {
-                  toast.error(
-                    error instanceof Error
-                      ? error.message
-                      : 'Could not change status',
-                  );
-                } finally {
-                  setBusySlug(null);
-                }
-              })();
-            }}
-          >
-            <span className="truncate">{item.label}</span>
-            <span className="ml-1 tabular-nums text-muted-foreground">
-              {item.count}
-            </span>
-          </Button>
-        ))
-      )}
+      {items.map((item) => (
+        <Button
+          key={item.status}
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-7 max-w-[11rem] truncate px-2 text-xs"
+          disabled={disabled || busySlug !== null}
+          title={`${item.label} · used ${item.count}× from here`}
+          onClick={() => {
+            void (async () => {
+              setBusySlug(item.status);
+              try {
+                // Always confirm via status dialog (prefilled target).
+                await onPick(item.status, { needsDialog: true });
+              } catch (error) {
+                toast.error(
+                  error instanceof Error
+                    ? error.message
+                    : 'Could not change status',
+                );
+              } finally {
+                setBusySlug(null);
+              }
+            })();
+          }}
+        >
+          <span className="truncate">{item.label}</span>
+          <span className="ml-1 tabular-nums text-muted-foreground">
+            {item.count}
+          </span>
+        </Button>
+      ))}
     </div>
   );
 }

@@ -36,45 +36,38 @@ export function OrderSelectionBar({
   fromStatusHint,
   className,
 }: OrderSelectionBarProps) {
-  const showShortcutsOnly =
-    selectedCount === 0 &&
-    Boolean(fromStatusHint) &&
-    actionIds.includes('status_change');
-
-  if (selectedCount === 0 && !showShortcutsOnly) {
+  // Only mount when something is selected — avoids empty Frequent strip / blank gap
+  // on queues with 0 orders or while shortcuts are still fetching.
+  if (selectedCount === 0) {
     return null;
   }
 
   return (
     <div
       className={cn(
-        selectedCount > 0
-          ? 'border-b border-primary/25 border-l-4 border-l-primary bg-primary/5 px-4 py-3'
-          : 'border-b border-border/70 bg-muted/20 px-4 py-2.5',
+        'border-b border-primary/25 border-l-4 border-l-primary bg-primary/5 px-4 py-3',
         className,
       )}
     >
-      {selectedCount > 0 ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-md border border-primary/30 bg-background/80 px-2 py-1 text-xs font-semibold text-primary">
-            <CheckSquare className="size-3.5" />
-            <span className="tabular-nums">{selectedCount}</span>
-            order{selectedCount === 1 ? '' : 's'} selected
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 px-2 text-xs text-muted-foreground"
-            onClick={onClearSelection}
-          >
-            <X className="size-3.5" />
-            Clear selection
-          </Button>
-          {extraActions}
-        </div>
-      ) : null}
-      <div className={selectedCount > 0 ? 'mt-2.5' : undefined}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="inline-flex items-center gap-1.5 rounded-md border border-primary/30 bg-background/80 px-2 py-1 text-xs font-semibold text-primary">
+          <CheckSquare className="size-3.5" />
+          <span className="tabular-nums">{selectedCount}</span>
+          order{selectedCount === 1 ? '' : 's'} selected
+        </span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-7 px-2 text-xs text-muted-foreground"
+          onClick={onClearSelection}
+        >
+          <X className="size-3.5" />
+          Clear selection
+        </Button>
+        {extraActions}
+      </div>
+      <div className="mt-2.5">
         <OrderBulkActions
           variant="compact"
           actionIds={actionIds}
@@ -86,11 +79,9 @@ export function OrderSelectionBar({
           fromStatusHint={fromStatusHint}
         />
       </div>
-      {selectedCount > 0 ? (
-        <div className="mt-3">
-          <OrderSelectionSummary rows={selectedRows} variant="inline" />
-        </div>
-      ) : null}
+      <div className="mt-3">
+        <OrderSelectionSummary rows={selectedRows} variant="inline" />
+      </div>
     </div>
   );
 }
