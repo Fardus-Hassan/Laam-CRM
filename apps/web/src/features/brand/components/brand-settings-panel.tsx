@@ -18,6 +18,7 @@ import {
 } from '@/features/brand/api/branding-api';
 import { SidebarNavLayoutEditor } from '@/features/brand/components/sidebar-nav-layout-editor';
 import { useBrandControls } from '@/features/brand/providers/brand-provider';
+import { useAuthContext } from '@/features/auth/providers/auth-provider';
 import { setLiveSidebarNavLayout } from '@/features/navigation/data/sidebar-nav-order-store';
 import { parseApiErrorMessage } from '@/lib/api/parse-api-error';
 
@@ -38,7 +39,7 @@ function toPublicBrand(
   name: string,
   slug: string,
   colors: BrandColors,
-  logos: { light?: string; dark?: string },
+  logos: { light?: string; dark?: string; favicon?: string },
 ): PublicTenantBrand {
   return { name, slug, colors, logos };
 }
@@ -60,6 +61,7 @@ export function BrandSettingsPanel({
   syncLiveBrand = true,
 }: BrandSettingsPanelProps) {
   const { brand, setBrand } = useBrandControls();
+  const { refreshSession } = useAuthContext();
   const [colors, setColors] = React.useState<BrandColors>(brand.colors);
   const [logos, setLogos] = React.useState(brand.logos);
   const [sidebarNavLayout, setSidebarNavLayout] =
@@ -115,6 +117,7 @@ export function BrandSettingsPanel({
       if (syncLiveBrand) {
         setBrand(merged);
         setLiveSidebarNavLayout(saved.sidebarNavLayout ?? null);
+        void refreshSession({ silent: true });
       }
       toast.success('Brand updated');
     } catch (error) {
@@ -164,6 +167,9 @@ export function BrandSettingsPanel({
       setOrgMeta({ name: saved.name, slug: saved.slug });
       if (syncLiveBrand) {
         setBrand(merged);
+        // Keep session org.branding in sync so a later auth refresh does not
+        // wipe the uploaded favicon and fall back to the static leaf icon.
+        void refreshSession({ silent: true });
       }
       const label =
         variant === 'favicon' ? 'Favicon' : variant === 'light' ? 'Light logo' : 'Dark logo';

@@ -34,7 +34,7 @@ export const DEFAULT_BRAND_COLORS: BrandColors = {
 const DEFAULT_LOGOS = {
   light: '/images/brand/white-mode-logo.png',
   dark: '/images/brand/logo.png',
-  favicon: '/images/brand/logo.png',
+  favicon: '/images/brand/favicon.png',
 };
 
 type UploadedLogo = {

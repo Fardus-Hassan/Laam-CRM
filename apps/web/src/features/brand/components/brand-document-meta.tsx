@@ -32,8 +32,69 @@ export function cacheBrandDocumentTitle(name: string) {
 function resolveFaviconHref(brand: {
   logos: { favicon?: string; light?: string };
 }): string {
-  // Brand settings favicon wins. Never fall back to the wide wordmark for the tab.
+  // Brand settings upload wins. Never fall back to the wide wordmark for the tab.
   return brand.logos.favicon?.trim() || DEFAULT_BRAND.logos.favicon;
+}
+
+function resolveIconHrefForDocument(href: string): string {
+  const raw = href.trim();
+  if (!raw) return raw;
+  if (
+    raw.startsWith('http://') ||
+    raw.startsWith('https://') ||
+    raw.startsWith('data:') ||
+    raw.startsWith('blob:')
+  ) {
+    return raw;
+  }
+  try {
+    return new URL(raw, window.location.origin).href;
+  } catch {
+    return raw;
+  }
+}
+
+function isIconRel(rel: string): boolean {
+  const parts = rel.toLowerCase().split(/\s+/).filter(Boolean);
+  return (
+    parts.includes('icon') ||
+    parts.includes('shortcut') ||
+    parts.includes('apple-touch-icon')
+  );
+}
+
+/** Point every favicon / apple-touch link at the brand mark (Next app/icon.png must not win). */
+function applyBrandFavicon(href: string) {
+  const finalHref = resolveIconHrefForDocument(href);
+  if (!finalHref) return;
+
+  const existing = [
+    ...document.querySelectorAll<HTMLLinkElement>('link[rel]'),
+  ].filter((link) => isIconRel(link.getAttribute('rel') || ''));
+
+  if (existing.length === 0) {
+    for (const rel of ['icon', 'shortcut icon', 'apple-touch-icon'] as const) {
+      upsertBrandIconLink(rel, finalHref);
+    }
+    return;
+  }
+
+  for (const link of existing) {
+    if (link.getAttribute('href') !== finalHref) {
+      link.setAttribute('href', finalHref);
+    }
+    link.removeAttribute('sizes');
+    link.removeAttribute('media');
+    link.setAttribute(BRAND_ICON_ATTR, '1');
+  }
+
+  // Ensure shortcut + apple exist even if Next only injected rel="icon".
+  for (const rel of ['icon', 'shortcut icon', 'apple-touch-icon'] as const) {
+    const has = existing.some(
+      (link) => (link.getAttribute('rel') || '').toLowerCase() === rel,
+    );
+    if (!has) upsertBrandIconLink(rel, finalHref);
+  }
 }
 
 /** Upsert a single branded icon link without deleting Next’s other head nodes mid-nav. */
@@ -50,6 +111,7 @@ function upsertBrandIconLink(rel: string, href: string) {
   if (link.getAttribute('href') !== href) {
     link.setAttribute('href', href);
   }
+  link.removeAttribute('sizes');
 }
 
 function applyBrandDocumentMeta(
@@ -68,10 +130,7 @@ function applyBrandDocumentMeta(
   }
   cacheBrandDocumentTitle(tabTitle);
 
-  const href = resolveFaviconHref(brand);
-  upsertBrandIconLink('icon', href);
-  upsertBrandIconLink('shortcut icon', href);
-  upsertBrandIconLink('apple-touch-icon', href);
+  applyBrandFavicon(resolveFaviconHref(brand));
 }
 
 /**
@@ -101,6 +160,15 @@ export function BrandDocumentMeta() {
       pathname,
       new URLSearchParams(searchKey),
     );
+    // Soft-nav can re-inject Next icon links after layout — re-apply once more.
+    const t = window.setTimeout(() => {
+      applyBrandDocumentMeta(
+        brand,
+        pathname,
+        new URLSearchParams(searchKey),
+      );
+    }, 0);
+    return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- pathname/query + brand
   }, [pathname, searchKey, name, favicon]);
 
