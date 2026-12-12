@@ -29,6 +29,7 @@ import { ORDER_SOURCE_LABELS } from '@/features/orders/config/order-status';
 import { CourierConsignmentInline } from '@/features/orders/components/order-list/courier-consignment-inline';
 import { OrderDateStack } from '@/features/orders/components/order-list/order-date-stack';
 import { OrderIdProductsCell } from '@/features/orders/components/order-list/order-id-products-cell';
+import { LandingUrlCell } from '@/features/orders/components/order-list/landing-url-cell';
 import { OrderFollowUpControl } from '@/features/orders/components/shared/order-follow-up-control';
 import { placeClickToCall } from '@/features/orders/lib/place-click-to-call';
 
@@ -38,11 +39,14 @@ export function buildOrderTableColumns(options?: {
   onNoteClick?: (row: OrderListRow) => void;
   onFollowUpSaved?: (orderId: string, followUpDueAt: string) => void;
   onSmsClick?: (row: OrderListRow) => void;
+  /** Incomplete queue only — landing / order-source URL with See more. */
+  showLandingUrl?: boolean;
 }): CrmColumnDef<OrderListRow>[] {
   const onNoteClick = options?.onNoteClick;
   const onFollowUpSaved = options?.onFollowUpSaved;
   const onSmsClick = options?.onSmsClick;
-  return [
+  const showLandingUrl = Boolean(options?.showLandingUrl);
+  const columns: CrmColumnDef<OrderListRow>[] = [
     {
       id: 'status',
       header: 'Status',
@@ -269,6 +273,26 @@ export function buildOrderTableColumns(options?: {
         </DataTableCopyableText>
       ),
     },
+    ...(showLandingUrl
+      ? ([
+          {
+            id: 'landingUrl',
+            header: 'Landing URL',
+            size: 220,
+            minSize: 180,
+            meta: {
+              label: 'Landing URL',
+              priority: 'secondary',
+              headerClassName: 'min-w-[180px]',
+              cellClassName: 'min-w-[180px] overflow-hidden',
+              align: 'top',
+            },
+            cell: ({ row }) => (
+              <LandingUrlCell landingUrl={row.original.landingUrl} />
+            ),
+          },
+        ] as CrmColumnDef<OrderListRow>[])
+      : []),
     {
       id: 'employee',
       header: 'Employee',
@@ -352,6 +376,7 @@ export function buildOrderTableColumns(options?: {
       },
     },
   ];
+  return columns;
 }
 
 export const ORDER_TABLE_COLUMNS = buildOrderTableColumns();

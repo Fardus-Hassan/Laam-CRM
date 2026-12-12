@@ -2987,7 +2987,13 @@ export class OrdersService {
   ): Promise<OrderListResponse> {
     const page = query.page ?? 1;
     const pageSize = clampPageSize(query.pageSize, 20);
-    const orderBy = resolveOrderListSort(query.sortBy, query.sortDir);
+    // Incomplete queue: newest activity (updatedAt) first so a lead that page-visits
+    // again rises to the top. Pending/confirm and other queues keep createdAt.
+    const incompleteQueue =
+      query.status === INCOMPLETE_ORDER_STATUS && !query.excludeStatus;
+    const orderBy = resolveOrderListSort(query.sortBy, query.sortDir, {
+      incompleteQueue,
+    });
     const part = query.part;
 
     if (part === 'summary') {
@@ -7868,6 +7874,8 @@ export class OrdersService {
           ? ((row as { incompleteReason?: string | null }).incompleteReason ??
             'other')
           : undefined,
+      landingUrl:
+        (row as { landingUrl?: string | null }).landingUrl?.trim() || undefined,
       externalStatus:
         (row as { externalStatus?: string | null }).externalStatus ?? undefined,
       incompleteAt: incompleteAt ? incompleteAt.toISOString() : undefined,
@@ -8592,8 +8600,10 @@ function parseIdList(raw: string | undefined, max = 50): string[] {
 function resolveOrderListSort(
   sortBy?: string,
   sortDir?: 'asc' | 'desc',
+  opts?: { incompleteQueue?: boolean },
 ): Record<string, 'asc' | 'desc'> {
   const dir = sortDir === 'asc' ? 'asc' : 'desc';
+  const incompleteQueue = Boolean(opts?.incompleteQueue);
   const allowed = new Set([
     'createdAt',
     'updatedAt',
@@ -8603,8 +8613,13 @@ function resolveOrderListSort(
     'status',
     'paymentStatus',
   ]);
-  if (sortBy && allowed.has(sortBy)) {
-    return { [sortBy]: dir };
+  // UI Date column id is `date` — Incomplete sorts by last activity, others by created.
+  let key = sortBy?.trim();
+  if (key === 'date') {
+    key = incompleteQueue ? 'updatedAt' : 'createdAt';
   }
-  return { createdAt: 'desc' };
+  if (key && allowed.has(key)) {
+    return { [key]: dir };
+  }
+  return incompleteQueue ? { updatedAt: 'desc' } : { createdAt: 'desc' };
 }
