@@ -20,6 +20,15 @@ import { getTenantSlugFromHost } from '@/lib/tenant';
 
 type BrandBootStatus = 'loading' | 'ready' | 'unknown_tenant' | 'suspended_tenant';
 
+/** useSearchParams needs a Suspense boundary in the App Router. */
+function BrandDocumentMetaHost() {
+  return (
+    <React.Suspense fallback={null}>
+      <BrandDocumentMeta />
+    </React.Suspense>
+  );
+}
+
 function readErrorCode(payload: unknown): string | undefined {
   if (!payload || typeof payload !== 'object') {
     return undefined;
@@ -295,7 +304,7 @@ export function BrandProvider({ children, brand: brandProp }: BrandProviderProps
   if (bootStatus === 'unknown_tenant' && tenantSlug) {
     return (
       <BrandContext.Provider value={value}>
-        <BrandDocumentMeta />
+        <BrandDocumentMetaHost />
         <UnknownTenantScreen slug={tenantSlug} />
       </BrandContext.Provider>
     );
@@ -304,7 +313,7 @@ export function BrandProvider({ children, brand: brandProp }: BrandProviderProps
   if (bootStatus === 'suspended_tenant' && tenantSlug) {
     return (
       <BrandContext.Provider value={value}>
-        <BrandDocumentMeta />
+        <BrandDocumentMetaHost />
         <SuspendedTenantScreen slug={tenantSlug} />
       </BrandContext.Provider>
     );
@@ -313,7 +322,7 @@ export function BrandProvider({ children, brand: brandProp }: BrandProviderProps
   if (bootStatus === 'loading') {
     return (
       <BrandContext.Provider value={value}>
-        <BrandDocumentMeta />
+        <BrandDocumentMetaHost />
         <SessionBootScreen
           message={
             fetchFailed
@@ -336,7 +345,7 @@ export function BrandProvider({ children, brand: brandProp }: BrandProviderProps
 
   return (
     <BrandContext.Provider value={value}>
-      <BrandDocumentMeta />
+      <BrandDocumentMetaHost />
       {children}
     </BrandContext.Provider>
   );

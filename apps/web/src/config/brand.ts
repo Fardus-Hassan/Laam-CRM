@@ -16,8 +16,8 @@ export const DEFAULT_BRAND: BrandConfig = {
   logos: {
     light: '/images/brand/white-mode-logo.png',
     dark: '/images/brand/logo.png',
-    // Never use Next’s default /favicon.ico (black “N”) as a fallback.
-    favicon: '/images/brand/logo.png',
+    // Square brand mark (leaf) — readable in browser tabs; never Next’s default “N”.
+    favicon: '/images/brand/favicon.png',
   },
   colors: {
     primary: '#127A3B',

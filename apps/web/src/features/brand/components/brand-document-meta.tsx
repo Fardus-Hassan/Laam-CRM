@@ -1,9 +1,13 @@
 'use client';
 
 import * as React from 'react';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 
 import { DEFAULT_BRAND } from '@/config/brand';
+import {
+  formatDocumentTabTitle,
+  resolveDocumentPageTitle,
+} from '@/features/brand/lib/resolve-document-page-title';
 import { useBrand } from '@/features/brand/providers/brand-provider';
 
 const BRAND_ICON_ATTR = 'data-laam-brand-icon';
@@ -28,11 +32,8 @@ export function cacheBrandDocumentTitle(name: string) {
 function resolveFaviconHref(brand: {
   logos: { favicon?: string; light?: string };
 }): string {
-  return (
-    brand.logos.favicon?.trim() ||
-    brand.logos.light?.trim() ||
-    DEFAULT_BRAND.logos.favicon
-  );
+  // Brand settings favicon wins. Never fall back to the wide wordmark for the tab.
+  return brand.logos.favicon?.trim() || DEFAULT_BRAND.logos.favicon;
 }
 
 /** Upsert a single branded icon link without deleting Next’s other head nodes mid-nav. */
@@ -51,17 +52,21 @@ function upsertBrandIconLink(rel: string, href: string) {
   }
 }
 
-function applyBrandDocumentMeta(brand: {
-  name: string;
-  logos: { favicon?: string; light?: string };
-}) {
-  const name = brand.name?.trim();
-  if (name) {
-    if (document.title !== name) {
-      document.title = name;
-    }
-    cacheBrandDocumentTitle(name);
+function applyBrandDocumentMeta(
+  brand: {
+    name: string;
+    logos: { favicon?: string; light?: string };
+  },
+  pathname: string,
+  searchParams: URLSearchParams,
+) {
+  const brandName = brand.name?.trim() || DEFAULT_BRAND.name;
+  const pageTitle = resolveDocumentPageTitle(pathname, searchParams);
+  const tabTitle = formatDocumentTabTitle(pageTitle, brandName);
+  if (document.title !== tabTitle) {
+    document.title = tabTitle;
   }
+  cacheBrandDocumentTitle(tabTitle);
 
   const href = resolveFaviconHref(brand);
   upsertBrandIconLink('icon', href);
@@ -70,28 +75,34 @@ function applyBrandDocumentMeta(brand: {
 }
 
 /**
- * Keeps tab title + favicon in sync with the active brand.
- * Intentionally does NOT MutationObserver-fight Next soft-nav head updates —
- * that used to abort client transitions (double-click / hard reload).
+ * Tab title = short page name · brand. Favicon = Brand settings upload (or default mark).
+ * Intentionally does NOT MutationObserver-fight Next soft-nav head updates.
  */
 export function BrandDocumentMeta() {
   const brand = useBrand();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const name = brand.name;
   const favicon = brand.logos.favicon;
-  const light = brand.logos.light;
+  const searchKey = searchParams.toString();
 
-  // Before paint when brand identity changes.
   React.useLayoutEffect(() => {
-    applyBrandDocumentMeta(brand);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- depend on stable brand fields + route
-  }, [name, favicon, light]);
+    applyBrandDocumentMeta(
+      brand,
+      pathname,
+      new URLSearchParams(searchKey),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- stable brand fields + route
+  }, [name, favicon, pathname, searchKey]);
 
-  // After soft nav completes, restore company title once (Next may have set metadata default).
   React.useEffect(() => {
-    applyBrandDocumentMeta(brand);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- pathname + brand fields
-  }, [pathname, name, favicon, light]);
+    applyBrandDocumentMeta(
+      brand,
+      pathname,
+      new URLSearchParams(searchKey),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- pathname/query + brand
+  }, [pathname, searchKey, name, favicon]);
 
   return null;
 }
