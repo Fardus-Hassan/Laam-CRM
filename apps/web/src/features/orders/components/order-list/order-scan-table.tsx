@@ -10,9 +10,12 @@ import { ordersApi } from '@/features/orders/api/orders-api';
 import { ORDER_CARD_CLASS, ORDER_SECTION_BODY_CLASS } from '@/features/orders/components/create-order/section-layout';
 import { OrderDataTable } from '@/features/orders/components/order-list/order-data-table';
 import { OrderSelectionBar } from '@/features/orders/components/order-list/order-selection-bar';
+import { StatusTransitionShortcuts } from '@/features/orders/components/shared/status-transition-shortcuts';
 import { admitScan } from '@/features/orders/lib/scan-move-decision';
 import { useOrderStatusConfig } from '@/features/orders/hooks/use-order-status-config';
+import { useStatusTransitionShortcuts } from '@/features/orders/hooks/use-status-transition-shortcuts';
 import { cn } from '@/lib/utils';
+import { toast } from 'sonner';
 
 type OrderScanTableProps = {
   sourceStatus: string;
@@ -34,6 +37,16 @@ export function OrderScanTable({
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [notice, setNotice] = React.useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [openStatusShortcut, setOpenStatusShortcut] = React.useState<
+    string | null
+  >(null);
+  const clearOpenStatusShortcut = React.useCallback(() => {
+    setOpenStatusShortcut(null);
+  }, []);
+  const canShowStatusShortcuts = actionIds.includes('status_change');
+  const frequentShortcuts = useStatusTransitionShortcuts(
+    canShowStatusShortcuts ? sourceStatus : '',
+  );
   const inputRef = React.useRef<HTMLInputElement>(null);
   const rowsRef = React.useRef(rows);
   const queueRef = React.useRef<string[]>([]);
@@ -162,7 +175,8 @@ export function OrderScanTable({
         selectedRows={selectedRows}
         actionIds={actionIds}
         hiddenActionIds={hiddenActionIds}
-        fromStatusHint={sourceStatus}
+        openStatusShortcut={openStatusShortcut}
+        onOpenStatusShortcutConsumed={clearOpenStatusShortcut}
         onClearSelection={() => setSelectedIds(new Set())}
         onSuccess={() => {
           const done = new Set(selectedIds);
@@ -180,6 +194,25 @@ export function OrderScanTable({
           emptyMessage="Scan a sticker. The order will appear here."
           showPagination={false}
           total={rows.length}
+          metaTrailingSlot={
+            canShowStatusShortcuts &&
+            sourceStatus &&
+            !frequentShortcuts.loading &&
+            frequentShortcuts.items.length > 0 ? (
+              <StatusTransitionShortcuts
+                fromStatus={sourceStatus}
+                items={frequentShortcuts.items}
+                className="border-0 bg-transparent px-0 py-0"
+                onPick={(status) => {
+                  if (selectedIds.size === 0) {
+                    toast.error('Select at least one order');
+                    return;
+                  }
+                  setOpenStatusShortcut(status);
+                }}
+              />
+            ) : null
+          }
         />
       </CardContent>
     </Card>

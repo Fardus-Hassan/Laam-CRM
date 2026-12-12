@@ -1,5 +1,6 @@
 'use client';
 
+import type * as React from 'react';
 import { X } from 'lucide-react';
 
 import { CrmPageSizeControl } from '@/components/data-table/crm-page-size-control';
@@ -18,6 +19,8 @@ type CrmDataTableMetaProps = {
   /** Show rows control at the top of the table (synced with footer). */
   onPageSizeChange?: (size: number) => void;
   pageSizeOptions?: number[];
+  /** Right-side slot (e.g. Frequent status chips). */
+  trailingSlot?: React.ReactNode;
   className?: string;
 };
 
@@ -38,6 +41,7 @@ export function CrmDataTableMeta({
   onClearSelection,
   onPageSizeChange,
   pageSizeOptions = [...CRM_PAGE_SIZE_OPTIONS],
+  trailingSlot,
   className,
 }: CrmDataTableMetaProps) {
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
@@ -94,6 +98,12 @@ export function CrmDataTableMeta({
               Clear
             </Button>
           ) : null}
+        </div>
+      ) : null}
+
+      {trailingSlot ? (
+        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
+          {trailingSlot}
         </div>
       ) : null}
     </div>

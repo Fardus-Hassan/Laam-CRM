@@ -1,22 +1,21 @@
 'use client';
 
 import * as React from 'react';
-import type {
-  OrderStatusTransitionShortcut,
-  OrderStatusTransitionShortcutsResponse,
-} from '@laam/types';
+import type { OrderStatusTransitionShortcut } from '@laam/types';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
-import { apiRequest } from '@/lib/api/client';
-import { crmEndpoints } from '@/lib/api/endpoints';
+import {
+  FREQUENT_STATUS_LIMIT,
+  useStatusTransitionShortcuts,
+} from '@/features/orders/hooks/use-status-transition-shortcuts';
 import { cn } from '@/lib/utils';
 
 type StatusTransitionShortcutsProps = {
   fromStatus: string;
   className?: string;
   /**
-   * Controlled items from parent (e.g. list bulk bar). When set, skips
+   * Controlled items from parent (e.g. list meta bar). When set, skips
    * internal fetch so the parent owns loading.
    */
   items?: OrderStatusTransitionShortcut[];
@@ -32,18 +31,6 @@ type StatusTransitionShortcutsProps = {
   disabled?: boolean;
 };
 
-async function fetchShortcuts(
-  fromStatus: string,
-): Promise<OrderStatusTransitionShortcut[]> {
-  const from = fromStatus.trim().toLowerCase();
-  const params = new URLSearchParams({ fromStatus: from, limit: '8' });
-  const res = await apiRequest<OrderStatusTransitionShortcutsResponse>(
-    `${crmEndpoints.orders}/meta/status-transition-shortcuts?${params}`,
-    { timeoutMs: 12_000 },
-  );
-  return (res.items ?? []).filter((i) => i.status !== from);
-}
-
 export function StatusTransitionShortcuts({
   fromStatus,
   className,
@@ -52,52 +39,17 @@ export function StatusTransitionShortcuts({
   disabled,
 }: StatusTransitionShortcutsProps) {
   const from = fromStatus.trim().toLowerCase();
-  const useApi = process.env.NEXT_PUBLIC_USE_API === 'true';
   const isControlled = controlledItems !== undefined;
-  const [fetchedItems, setFetchedItems] = React.useState<
-    OrderStatusTransitionShortcut[]
-  >([]);
-  const [loading, setLoading] = React.useState(
-    () => !isControlled && Boolean(from && useApi),
-  );
+  const fetched = useStatusTransitionShortcuts(isControlled ? '' : from);
   const [busySlug, setBusySlug] = React.useState<string | null>(null);
 
-  React.useEffect(() => {
-    if (isControlled) {
-      setLoading(false);
-      return;
-    }
-    if (!from || !useApi) {
-      setFetchedItems([]);
-      setLoading(false);
-      return;
-    }
+  const items = (controlledItems ?? fetched.items)
+    .filter((item) => item.status !== from && item.count > 0)
+    .slice(0, FREQUENT_STATUS_LIMIT);
 
-    let alive = true;
-    setLoading(true);
-    void fetchShortcuts(from)
-      .then((next) => {
-        if (!alive) return;
-        setFetchedItems(next);
-      })
-      .catch(() => {
-        if (!alive) return;
-        setFetchedItems([]);
-      })
-      .finally(() => {
-        setLoading(false);
-      });
+  const loading = !isControlled && fetched.loading;
 
-    return () => {
-      alive = false;
-    };
-  }, [from, useApi, isControlled]);
-
-  const items = (controlledItems ?? fetchedItems).filter(
-    (item) => item.status !== from,
-  );
-
-  if (!from || (!isControlled && loading) || items.length === 0) return null;
+  if (!from || loading || items.length === 0) return null;
 
   return (
     <div
@@ -107,7 +59,7 @@ export function StatusTransitionShortcuts({
       )}
     >
       <span className="mr-1 shrink-0 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-        Frequent
+        Recent
       </span>
       {items.map((item) => (
         <Button

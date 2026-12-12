@@ -2,13 +2,7 @@
 
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
-import type {
-  BulkActionId,
-  OrderListRow,
-  OrderStatusTransitionShortcut,
-  OrderStatusTransitionShortcutsResponse,
-  TenantUser,
-} from '@laam/types';
+import type { BulkActionId, OrderListRow, TenantUser } from '@laam/types';
 import { toast } from 'sonner';
 
 import { FormField } from '@/components/form/form-field';
@@ -28,14 +22,11 @@ import {
   bulkActionToModal,
   OrderBulkModals,
 } from '@/features/orders/components/order-list/modals/order-bulk-modals';
-import { StatusTransitionShortcuts } from '@/features/orders/components/shared/status-transition-shortcuts';
 import { useOrderMutations } from '@/features/orders/hooks/use-order-mutations';
 import { stashBulkPrintIds } from '@/features/orders/lib/bulk-print-selection';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { rbacApi } from '@/features/rbac/api/rbac-api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { apiRequest } from '@/lib/api/client';
-import { crmEndpoints } from '@/lib/api/endpoints';
 import { cn } from '@/lib/utils';
 
 type OrderBulkActionsProps = {
@@ -49,10 +40,11 @@ type OrderBulkActionsProps = {
   /** Always hidden, even when a connected courier would add them. */
   hiddenActionIds?: ReadonlySet<BulkActionId>;
   /**
-   * Queue page from-status (e.g. Pending). Used for frequent shortcuts when
-   * selected rows are mixed or empty of a shared status.
+   * Parent Frequent chip pick — opens the status confirm modal prefilled.
+   * Cleared via onOpenStatusShortcutConsumed after handling.
    */
-  fromStatusHint?: string;
+  openStatusShortcut?: string | null;
+  onOpenStatusShortcutConsumed?: () => void;
 };
 
 const PRINT_TYPE_BY_ACTION: Partial<Record<BulkActionId, 'invoice' | 'packing' | 'label' | 'barcode'>> = {
@@ -71,7 +63,8 @@ export function OrderBulkActions({
   onSuccess,
   variant = 'card',
   hiddenActionIds,
-  fromStatusHint,
+  openStatusShortcut,
+  onOpenStatusShortcutConsumed,
 }: OrderBulkActionsProps) {
   const router = useRouter();
   const { can } = usePermissions();
@@ -100,86 +93,26 @@ export function OrderBulkActions({
   const [teamUsers, setTeamUsers] = React.useState<TenantUser[]>([]);
   const { confirm, confirmDialog } = useConfirmDialog();
 
-  const sharedSelectedStatus = React.useMemo(() => {
-    if (selectedRows.length === 0) return '';
-    const statuses = new Set(
-      selectedRows.map((row) => String(row.status ?? '').trim().toLowerCase()).filter(Boolean),
-    );
-    if (statuses.size !== 1) return '';
-    return [...statuses][0] ?? '';
-  }, [selectedRows]);
-
-  const shortcutFromStatus =
-    sharedSelectedStatus || fromStatusHint?.trim().toLowerCase() || '';
-  const [shortcutItems, setShortcutItems] = React.useState<
-    OrderStatusTransitionShortcut[]
-  >([]);
-  const [shortcutsLoading, setShortcutsLoading] = React.useState(false);
-
-  const canShowStatusShortcuts = actionIds.includes('status_change');
-
-  // Fetch here (not only inside StatusTransitionShortcuts) so list selection
-  // bar always loads chips even if the child effect tree defers.
+  // Parent Frequent chips (meta bar) open the same confirm modal as Change Status.
   React.useEffect(() => {
-    const from = shortcutFromStatus;
-    if (
-      !from ||
-      !canShowStatusShortcuts ||
-      process.env.NEXT_PUBLIC_USE_API !== 'true'
-    ) {
-      setShortcutItems([]);
-      setShortcutsLoading(false);
-      return;
-    }
-    let alive = true;
-    setShortcutsLoading(true);
-    const params = new URLSearchParams({ fromStatus: from, limit: '8' });
-    void apiRequest<OrderStatusTransitionShortcutsResponse>(
-      `${crmEndpoints.orders}/meta/status-transition-shortcuts?${params}`,
-      { timeoutMs: 12_000 },
-    )
-      .then((res) => {
-        if (!alive) return;
-        setShortcutItems(
-          (res.items ?? []).filter((item) => item.status !== from),
-        );
-      })
-      .catch(() => {
-        if (!alive) return;
-        setShortcutItems([]);
-      })
-      .finally(() => {
-        // Always clear loading — Strict Mode cleanup must not leave the bar stuck.
-        setShortcutsLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [shortcutFromStatus, canShowStatusShortcuts]);
-
-  async function handleShortcutPick(
-    status: string,
-    meta?: { needsDialog: boolean },
-  ) {
+    const status = openStatusShortcut?.trim();
+    if (!status) return;
     if (selectedCount === 0) {
-      toast.error('Select at least one order');
+      onOpenStatusShortcutConsumed?.();
       return;
     }
-    if (meta?.needsDialog) {
-      setBulkModal({
-        type: 'status',
-        orderIds: selectedOrderIds,
-        preferredStatus: status,
-      });
-      return;
-    }
-    await bulkAction({
-      action: 'status_change',
+    setBulkModal({
+      type: 'status',
       orderIds: selectedOrderIds,
-      status,
+      preferredStatus: status,
     });
-    onSuccess?.();
-  }
+    onOpenStatusShortcutConsumed?.();
+  }, [
+    openStatusShortcut,
+    selectedCount,
+    selectedOrderIds,
+    onOpenStatusShortcutConsumed,
+  ]);
 
   React.useEffect(() => {
     if (variant !== 'card' || selectedCount === 0) return;
@@ -288,20 +221,6 @@ export function OrderBulkActions({
     label: u.email ? `${u.name} · ${u.email}` : u.name,
   }));
 
-  const shortcutBar =
-    shortcutFromStatus &&
-    canShowStatusShortcuts &&
-    !shortcutsLoading &&
-    shortcutItems.length > 0 ? (
-      <StatusTransitionShortcuts
-        key={`freq-${shortcutFromStatus}-${selectedCount}`}
-        fromStatus={shortcutFromStatus}
-        items={shortcutItems}
-        disabled={isLoading}
-        onPick={handleShortcutPick}
-      />
-    ) : null;
-
   const actionButtons = (
     <div className="flex flex-wrap gap-2">
       {visibleActions.map((action) => (
@@ -328,15 +247,22 @@ export function OrderBulkActions({
   );
 
   if (variant === 'compact') {
-    if (!shortcutBar && visibleActions.length === 0) {
-      return null;
+    if (visibleActions.length === 0) {
+      return (
+        <>
+          <OrderBulkModals
+            state={bulkModal}
+            selectedRows={selectedRows}
+            onClose={() => setBulkModal(null)}
+            onSuccess={onSuccess}
+          />
+          {confirmDialog}
+        </>
+      );
     }
     return (
       <>
-        <div className="space-y-2">
-          {shortcutBar}
-          {selectedCount > 0 || !shortcutBar ? actionButtons : null}
-        </div>
+        <div className="space-y-2">{actionButtons}</div>
         <OrderBulkModals
           state={bulkModal}
           selectedRows={selectedRows}
@@ -362,7 +288,6 @@ export function OrderBulkActions({
           </CardTitle>
         </CardHeader>
         <CardContent className={cn('space-y-3', ORDER_SECTION_BODY_CLASS)}>
-          {shortcutBar}
           {actionButtons}
           {selectedCount > 0 ? (
             <div className="grid gap-3 sm:grid-cols-2">

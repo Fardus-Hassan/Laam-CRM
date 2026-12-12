@@ -1943,8 +1943,8 @@ export class OrdersService {
 
   /** Minimal row for per-order ACL checks (status + assignees). */
   /**
-   * Statuses this user most often moves *to* from `fromStatus` (Activity history).
-   * Used as clickable shortcuts on list + detail pages.
+   * Statuses this user recently moved *to* from `fromStatus` (Activity history only).
+   * No default chips — empty until the user has made at least one such change.
    */
   async getStatusTransitionShortcuts(
     organizationId: string,
@@ -1956,7 +1956,8 @@ export class OrdersService {
     if (!from) {
       throw new BadRequestException('fromStatus is required');
     }
-    const limit = Math.min(Math.max(opts?.limit ?? 8, 1), 12);
+    // Top-N frequent chips for quick access (product: show at most 6).
+    const limit = Math.min(Math.max(opts?.limit ?? 6, 1), 6);
     const days = Math.min(Math.max(opts?.days ?? 90, 7), 365);
     const since = new Date(Date.now() - days * 86_400_000);
 
@@ -2022,19 +2023,11 @@ export class OrdersService {
       countByStatus.set(status, count);
     }
 
+    // Only statuses this user has actually moved to (no default / allowed-only chips).
     const items: OrderStatusTransitionShortcut[] = [];
     for (const [status, count] of countByStatus) {
       if (items.length >= limit) break;
       items.push({ status, label: formatLabel(status), count });
-    }
-
-    // No personal history yet → still show configured next statuses so chips appear.
-    if (items.length === 0 && allowed.size > 0) {
-      for (const status of allowed) {
-        if (items.length >= limit) break;
-        if (!status || status === from || !knownSlugs.has(status)) continue;
-        items.push({ status, label: formatLabel(status), count: 0 });
-      }
     }
 
     return { fromStatus: from, items };

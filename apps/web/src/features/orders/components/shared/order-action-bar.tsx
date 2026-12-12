@@ -300,16 +300,6 @@ export function OrderActionBar({
           </Link>
         </Button>
 
-        {onStatusShortcut ? (
-          <StatusTransitionShortcuts
-            className="min-w-0 flex-1 border-0 bg-transparent px-0 py-0"
-            fromStatus={order.status}
-            onPick={async (status) => {
-              await onStatusShortcut(status);
-            }}
-          />
-        ) : null}
-
         <div className="ml-auto hidden flex-wrap items-center justify-end gap-1.5">
           <Can permission="orders.confirm">
             <Button
@@ -466,6 +456,16 @@ export function OrderActionBar({
             </>
           ) : null}
         </div>
+
+        {onStatusShortcut ? (
+          <StatusTransitionShortcuts
+            className="ml-auto min-w-0 border-0 bg-transparent px-0 py-0"
+            fromStatus={order.status}
+            onPick={async (status) => {
+              await onStatusShortcut(status);
+            }}
+          />
+        ) : null}
       </div>
 
       <OrderSmsDialog

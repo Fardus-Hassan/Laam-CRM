@@ -74,6 +74,8 @@ export type CrmDataTableProps<T> = {
   entityLabel?: string;
   /** When false, hides the top range/selection meta bar. Default true. */
   showMeta?: boolean;
+  /** Right side of the top meta bar (e.g. Frequent status chips). */
+  metaTrailingSlot?: ReactNode;
   /** Extra classes for a data row (e.g. highlight failed courier submit). */
   getRowClassName?: (row: T) => string | undefined;
   /** Optional native title tooltip for the data row. */

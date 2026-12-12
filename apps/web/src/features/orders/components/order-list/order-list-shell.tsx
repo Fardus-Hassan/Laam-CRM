@@ -37,8 +37,10 @@ import { OrderNoteModal } from '@/features/orders/components/order-list/modals/o
 import { OrderQueueTabs } from '@/features/orders/components/order-list/order-queue-tabs';
 import { OrderSalesSummaryPanel } from '@/features/orders/components/order-list/order-sales-summary-panel';
 import { OrderSelectionBar } from '@/features/orders/components/order-list/order-selection-bar';
+import { StatusTransitionShortcuts } from '@/features/orders/components/shared/status-transition-shortcuts';
 import { useOrderMutations } from '@/features/orders/hooks/use-order-mutations';
 import { useOrderRowsList } from '@/features/orders/hooks/use-order-rows-list';
+import { useStatusTransitionShortcuts } from '@/features/orders/hooks/use-status-transition-shortcuts';
 import { ORDERS_REALTIME_CHANGED } from '@/features/orders/data/order-realtime-store';
 import { createOrdersListBreadcrumbs } from '@/features/orders/lib/order-breadcrumbs';
 import { shouldRefreshOrderListForRealtime } from '@/features/orders/lib/order-realtime-relevance';
@@ -110,6 +112,12 @@ export function OrderListShell({ queue }: OrderListShellProps) {
   const [deleting, setDeleting] = React.useState(false);
   const [agentSummaryOpen, setAgentSummaryOpen] = React.useState(false);
   const [scanOpen, setScanOpen] = React.useState(false);
+  const [openStatusShortcut, setOpenStatusShortcut] = React.useState<
+    string | null
+  >(null);
+  const clearOpenStatusShortcut = React.useCallback(() => {
+    setOpenStatusShortcut(null);
+  }, []);
   const { updateNote } = useOrderMutations();
   const isIncompleteQueue = queue.statusFilter === INCOMPLETE_ORDER_STATUS;
   const { can } = usePermissions();
@@ -270,6 +278,26 @@ export function OrderListShell({ queue }: OrderListShellProps) {
   const selectedRows = React.useMemo(
     () => (data?.items ?? []).filter((row) => selectedIds.has(row.id)),
     [data?.items, selectedIds],
+  );
+
+  const canShowStatusShortcuts = queue.bulkActions.includes('status_change');
+
+  const shortcutFromStatus = React.useMemo(() => {
+    if (selectedRows.length > 0) {
+      const statuses = new Set(
+        selectedRows
+          .map((row) => String(row.status ?? '').trim().toLowerCase())
+          .filter(Boolean),
+      );
+      if (statuses.size === 1) {
+        return [...statuses][0] ?? '';
+      }
+    }
+    return queue.statusFilter?.trim().toLowerCase() ?? '';
+  }, [selectedRows, queue.statusFilter]);
+
+  const frequentShortcuts = useStatusTransitionShortcuts(
+    canShowStatusShortcuts ? shortcutFromStatus : '',
   );
 
   const salesSummary = React.useMemo(() => {
@@ -506,7 +534,8 @@ export function OrderListShell({ queue }: OrderListShellProps) {
             hiddenActionIds={
               isIncompleteQueue ? INCOMPLETE_HIDDEN_BULK_ACTIONS : undefined
             }
-            fromStatusHint={queue.statusFilter}
+            openStatusShortcut={openStatusShortcut}
+            onOpenStatusShortcutConsumed={clearOpenStatusShortcut}
             onClearSelection={() => setSelectedIds(new Set())}
             onSuccess={() => {
               setSelectedIds(new Set());
@@ -573,6 +602,25 @@ export function OrderListShell({ queue }: OrderListShellProps) {
                 }}
                 onNoteClick={setNoteRow}
                 onFollowUpSaved={handleFollowUpSaved}
+                metaTrailingSlot={
+                  canShowStatusShortcuts &&
+                  shortcutFromStatus &&
+                  !frequentShortcuts.loading &&
+                  frequentShortcuts.items.length > 0 ? (
+                    <StatusTransitionShortcuts
+                      fromStatus={shortcutFromStatus}
+                      items={frequentShortcuts.items}
+                      className="border-0 bg-transparent px-0 py-0"
+                      onPick={(status) => {
+                        if (selectedIds.size === 0) {
+                          toast.error('Select at least one order');
+                          return;
+                        }
+                        setOpenStatusShortcut(status);
+                      }}
+                    />
+                  ) : null
+                }
               />
             )}
           </CardContent>
