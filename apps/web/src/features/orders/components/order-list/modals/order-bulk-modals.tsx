@@ -29,7 +29,7 @@ import { ordersApi } from '@/features/orders/api/orders-api';
 
 type BulkModalState =
   | { type: 'sms'; orderIds: string[] }
-  | { type: 'status'; orderIds: string[] }
+  | { type: 'status'; orderIds: string[]; preferredStatus?: string }
   | { type: 'courier'; orderIds: string[]; courier: string }
   | { type: 'transfer'; orderIds: string[] }
   | { type: 'export'; orderIds: string[] }
@@ -414,6 +414,9 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
         }}
         currentStatus=""
         allowSameStatus
+        preferredStatus={
+          state.type === 'status' ? state.preferredStatus : undefined
+        }
         title={
           state.type === 'status'
             ? `Change status for ${state.orderIds.length} order${state.orderIds.length === 1 ? '' : 's'}`

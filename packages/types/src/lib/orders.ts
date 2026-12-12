@@ -149,6 +149,24 @@ export const orderListItemSchema = z.object({
 
 export type OrderListItem = z.infer<typeof orderListItemSchema>;
 
+/** Per-user frequent status moves from a given from-status (shortcuts bar). */
+export const orderStatusTransitionShortcutSchema = z.object({
+  status: z.string().min(1),
+  label: z.string().min(1),
+  count: z.number().int().positive(),
+});
+export type OrderStatusTransitionShortcut = z.infer<
+  typeof orderStatusTransitionShortcutSchema
+>;
+
+export const orderStatusTransitionShortcutsResponseSchema = z.object({
+  fromStatus: z.string(),
+  items: z.array(orderStatusTransitionShortcutSchema),
+});
+export type OrderStatusTransitionShortcutsResponse = z.infer<
+  typeof orderStatusTransitionShortcutsResponseSchema
+>;
+
 export const orderLineItemSchema = z.object({
   id: z.string(),
   productName: z.string(),

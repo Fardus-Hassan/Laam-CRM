@@ -25,6 +25,8 @@ import type {
   OrderListQuery,
   OrderListResponse,
   OrderSource,
+  OrderStatusTransitionShortcut,
+  OrderStatusTransitionShortcutsResponse,
   OrderStatusType,
   PaymentStatus,
 } from '@laam/types';
@@ -1940,6 +1942,88 @@ export class OrdersService {
   }
 
   /** Minimal row for per-order ACL checks (status + assignees). */
+  /**
+   * Statuses this user most often moves *to* from `fromStatus` (Activity history).
+   * Used as clickable shortcuts on list + detail pages.
+   */
+  async getStatusTransitionShortcuts(
+    organizationId: string,
+    actorUserId: string,
+    fromStatus: string,
+    opts?: { limit?: number; days?: number },
+  ): Promise<OrderStatusTransitionShortcutsResponse> {
+    const from = fromStatus.trim().toLowerCase();
+    if (!from) {
+      throw new BadRequestException('fromStatus is required');
+    }
+    const limit = Math.min(Math.max(opts?.limit ?? 8, 1), 12);
+    const days = Math.min(Math.max(opts?.days ?? 90, 7), 365);
+    const since = new Date(Date.now() - days * 86_400_000);
+
+    const statuses = await this.orgOrderStatuses.listAll(organizationId);
+    const fromConfig = statuses.find(
+      (s) => s.slug.trim().toLowerCase() === from,
+    );
+    const allowed = new Set(
+      (fromConfig?.allowedTransitions ?? []).map((slug) =>
+        slug.trim().toLowerCase(),
+      ),
+    );
+    // No configured transitions from this status → no shortcuts (avoids dead clicks).
+    if (!fromConfig || allowed.size === 0) {
+      return { fromStatus: from, items: [] };
+    }
+
+    const labelBySlug = new Map(
+      statuses.map((s) => [s.slug.trim().toLowerCase(), s.label]),
+    );
+
+    // Over-fetch then filter by allowedTransitions so history cannot surface illegal targets.
+    const fetchLimit = Math.min(limit * 4, 48);
+    const rows = await this.prisma.$queryRaw<
+      Array<{ toStatus: string; count: number }>
+    >`
+      SELECT
+        lower(trim(split_part(split_part(a."description", ' · ', 1), ' → ', 2))) AS "toStatus",
+        COUNT(*)::int AS count
+      FROM "OrderActivity" a
+      WHERE a."organizationId" = ${organizationId}
+        AND a."actorUserId" = ${actorUserId}
+        AND a."createdAt" >= ${since}
+        AND a."label" LIKE 'Status changed to %'
+        AND a."description" IS NOT NULL
+        AND a."description" LIKE ${'%→%'}
+        AND lower(trim(split_part(split_part(a."description", ' · ', 1), ' → ', 1))) = ${from}
+        AND lower(trim(split_part(split_part(a."description", ' · ', 1), ' → ', 2))) <> ${from}
+        AND lower(trim(split_part(split_part(a."description", ' · ', 1), ' → ', 2))) <> ''
+      GROUP BY 1
+      ORDER BY COUNT(*) DESC, 1 ASC
+      LIMIT ${fetchLimit}
+    `;
+
+    const items: OrderStatusTransitionShortcut[] = [];
+    for (const row of rows) {
+      if (items.length >= limit) break;
+      const status = String(row.toStatus ?? '')
+        .trim()
+        .toLowerCase();
+      const count = Number(row.count) || 0;
+      if (!status || count < 1) continue;
+      if (!allowed.has(status)) continue;
+      if (!labelBySlug.has(status)) continue;
+      const label =
+        labelBySlug.get(status) ||
+        status
+          .split('_')
+          .filter(Boolean)
+          .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+          .join(' ');
+      items.push({ status, label, count });
+    }
+
+    return { fromStatus: from, items };
+  }
+
   async findOrderAccessFacts(
     organizationId: string,
     idOrNumber: string,

@@ -162,6 +162,7 @@ export function OrderScanTable({
         selectedRows={selectedRows}
         actionIds={actionIds}
         hiddenActionIds={hiddenActionIds}
+        fromStatusHint={sourceStatus}
         onClearSelection={() => setSelectedIds(new Set())}
         onSuccess={() => {
           const done = new Set(selectedIds);

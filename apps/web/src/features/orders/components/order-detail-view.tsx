@@ -28,6 +28,7 @@ import { FulfillmentWarehouseSelect } from '@/features/orders/components/shared/
 import { OrderRelatedLinks } from '@/features/orders/components/shared/order-related-links';
 import { OrderReturnItemsButton } from '@/features/orders/components/shared/order-line-items-card';
 import { OrderStatusDialog } from '@/features/orders/components/shared/order-status-dialog';
+import { StatusTransitionShortcuts } from '@/features/orders/components/shared/status-transition-shortcuts';
 import { OrderTimeline } from '@/features/orders/components/shared/order-timeline';
 import { PrintPreviewDialog } from '@/features/orders/components/shared/print-preview-dialog';
 import { OrderIncentiveLiveBanner } from '@/features/orders/components/shared/order-incentive-live-banner';
@@ -62,6 +63,7 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
   );
   const [assignOpen, setAssignOpen] = React.useState(false);
   const [statusOpen, setStatusOpen] = React.useState(false);
+  const [preferredStatus, setPreferredStatus] = React.useState<string | undefined>();
   const [saving, setSaving] = React.useState(false);
 
   useOrderPresenceHeartbeat(order.id, {
@@ -274,9 +276,24 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
             }
           }}
           onAssign={() => setAssignOpen(true)}
-          onStatusClick={() => setStatusOpen(true)}
+          onStatusClick={() => {
+            setPreferredStatus(undefined);
+            setStatusOpen(true);
+          }}
           onPrint={(type) => setPrintType(type)}
           onCourierBooked={applyOrderUpdate}
+        />
+
+        <StatusTransitionShortcuts
+          fromStatus={order.status}
+          onPick={async (status, meta) => {
+            if (meta?.needsDialog) {
+              setPreferredStatus(status);
+              setStatusOpen(true);
+              return;
+            }
+            await changeStatus(status);
+          }}
         />
 
         {order.stockDeducted ? (
@@ -483,8 +500,12 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
 
       <OrderStatusDialog
         open={statusOpen}
-        onOpenChange={setStatusOpen}
+        onOpenChange={(open) => {
+          setStatusOpen(open);
+          if (!open) setPreferredStatus(undefined);
+        }}
         currentStatus={order.status}
+        preferredStatus={preferredStatus}
         fulfillmentWarehouseId={order.fulfillmentWarehouseId}
         onSelect={async (status, meta) => {
           await changeStatus(status, meta?.fulfillmentWarehouseId, meta?.followUpDate);

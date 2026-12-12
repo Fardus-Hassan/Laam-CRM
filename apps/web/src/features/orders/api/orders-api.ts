@@ -17,6 +17,7 @@ import type {
   OrderListResponse,
   OrderListRow,
   OrderListRowResponse,
+  OrderStatusTransitionShortcutsResponse,
   OrderTimelinePage,
   RecordOrderActivityPayload,
   ReturnOrderLinesPayload,
@@ -78,6 +79,11 @@ export type OrdersApi = {
     excludeOrderId?: string,
   ) => Promise<OrderDetail[]>;
   quickSearchOrders: (query: string, limit?: number) => Promise<OrderListRow[]>;
+  /** Personal frequent to-statuses from a given from-status (Activity history). */
+  getStatusTransitionShortcuts: (
+    fromStatus: string,
+    limit?: number,
+  ) => Promise<OrderStatusTransitionShortcutsResponse>;
   getFormOptions: () => Promise<OrderFormOptionsResponse>;
   setCustomerCreateSource: (
     value: string,
@@ -185,6 +191,10 @@ export function createMockOrdersApi(): OrdersApi {
       return quickSearchMockOrders(query, limit).map((order, index) =>
         orderDetailToListRow(order, index + 1),
       );
+    },
+    async getStatusTransitionShortcuts(fromStatus) {
+      await delay(40);
+      return { fromStatus: fromStatus.trim().toLowerCase(), items: [] };
     },
     async getFormOptions() {
       await delay(50);
@@ -529,6 +539,18 @@ export function createHttpOrdersApi(): OrdersApi {
         pageSize: limit,
       });
       return response.items;
+    },
+    async getStatusTransitionShortcuts(fromStatus, limit = 8) {
+      const { apiRequest } = await import('@/lib/api/client');
+      const { crmEndpoints } = await import('@/lib/api/endpoints');
+      const params = new URLSearchParams({
+        fromStatus: fromStatus.trim().toLowerCase(),
+      });
+      if (limit) params.set('limit', String(limit));
+      return apiRequest<OrderStatusTransitionShortcutsResponse>(
+        `${crmEndpoints.orders}/meta/status-transition-shortcuts?${params}`,
+        { timeoutMs: 12_000 },
+      );
     },
     async getFormOptions() {
       const { apiRequest } = await import('@/lib/api/client');

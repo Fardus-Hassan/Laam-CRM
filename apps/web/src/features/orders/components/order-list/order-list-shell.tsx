@@ -506,6 +506,7 @@ export function OrderListShell({ queue }: OrderListShellProps) {
             hiddenActionIds={
               isIncompleteQueue ? INCOMPLETE_HIDDEN_BULK_ACTIONS : undefined
             }
+            fromStatusHint={queue.statusFilter}
             onClearSelection={() => setSelectedIds(new Set())}
             onSuccess={() => {
               setSelectedIds(new Set());
