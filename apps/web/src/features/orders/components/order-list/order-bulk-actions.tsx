@@ -22,6 +22,7 @@ import {
   bulkActionToModal,
   OrderBulkModals,
 } from '@/features/orders/components/order-list/modals/order-bulk-modals';
+import { StatusTransitionShortcuts } from '@/features/orders/components/shared/status-transition-shortcuts';
 import { useOrderMutations } from '@/features/orders/hooks/use-order-mutations';
 import { stashBulkPrintIds } from '@/features/orders/lib/bulk-print-selection';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
@@ -39,6 +40,11 @@ type OrderBulkActionsProps = {
   variant?: 'card' | 'compact';
   /** Always hidden, even when a connected courier would add them. */
   hiddenActionIds?: ReadonlySet<BulkActionId>;
+  /**
+   * Queue page from-status (e.g. Pending). Used for frequent shortcuts when
+   * selected rows are mixed or empty of a shared status.
+   */
+  fromStatusHint?: string;
 };
 
 const PRINT_TYPE_BY_ACTION: Partial<Record<BulkActionId, 'invoice' | 'packing' | 'label' | 'barcode'>> = {
@@ -57,6 +63,7 @@ export function OrderBulkActions({
   onSuccess,
   variant = 'card',
   hiddenActionIds,
+  fromStatusHint,
 }: OrderBulkActionsProps) {
   const router = useRouter();
   const { can } = usePermissions();
@@ -85,6 +92,42 @@ export function OrderBulkActions({
   const [teamUsers, setTeamUsers] = React.useState<TenantUser[]>([]);
   const { confirm, confirmDialog } = useConfirmDialog();
 
+  const sharedSelectedStatus = React.useMemo(() => {
+    if (selectedRows.length === 0) return '';
+    const statuses = new Set(
+      selectedRows.map((row) => String(row.status ?? '').trim().toLowerCase()).filter(Boolean),
+    );
+    if (statuses.size !== 1) return '';
+    return [...statuses][0] ?? '';
+  }, [selectedRows]);
+
+  const shortcutFromStatus =
+    sharedSelectedStatus || fromStatusHint?.trim().toLowerCase() || '';
+
+  async function handleShortcutPick(
+    status: string,
+    meta?: { needsDialog: boolean },
+  ) {
+    if (selectedCount === 0) {
+      toast.error('Select at least one order');
+      return;
+    }
+    if (meta?.needsDialog) {
+      setBulkModal({
+        type: 'status',
+        orderIds: selectedOrderIds,
+        preferredStatus: status,
+      });
+      return;
+    }
+    await bulkAction({
+      action: 'status_change',
+      orderIds: selectedOrderIds,
+      status,
+    });
+    onSuccess?.();
+  }
+
   React.useEffect(() => {
     if (variant !== 'card' || selectedCount === 0) return;
     let cancelled = false;
@@ -100,10 +143,6 @@ export function OrderBulkActions({
       cancelled = true;
     };
   }, [variant, selectedCount]);
-
-  if (visibleActions.length === 0 && variant === 'compact') {
-    return null;
-  }
 
   async function handleAction(actionId: BulkActionId, label: string) {
     if (selectedCount === 0 && BULK_ACTIONS_REGISTRY[actionId]?.requiresSelection) {
@@ -196,6 +235,15 @@ export function OrderBulkActions({
     label: u.email ? `${u.name} · ${u.email}` : u.name,
   }));
 
+  const shortcutBar =
+    shortcutFromStatus && actionIds.includes('status_change') ? (
+      <StatusTransitionShortcuts
+        fromStatus={shortcutFromStatus}
+        disabled={isLoading}
+        onPick={handleShortcutPick}
+      />
+    ) : null;
+
   const actionButtons = (
     <div className="flex flex-wrap gap-2">
       {visibleActions.map((action) => (
@@ -222,9 +270,15 @@ export function OrderBulkActions({
   );
 
   if (variant === 'compact') {
+    if (!shortcutBar && visibleActions.length === 0) {
+      return null;
+    }
     return (
       <>
-        {actionButtons}
+        <div className="space-y-2">
+          {shortcutBar}
+          {selectedCount > 0 || !shortcutBar ? actionButtons : null}
+        </div>
         <OrderBulkModals
           state={bulkModal}
           selectedRows={selectedRows}
@@ -250,6 +304,7 @@ export function OrderBulkActions({
           </CardTitle>
         </CardHeader>
         <CardContent className={cn('space-y-3', ORDER_SECTION_BODY_CLASS)}>
+          {shortcutBar}
           {actionButtons}
           {selectedCount > 0 ? (
             <div className="grid gap-3 sm:grid-cols-2">

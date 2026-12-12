@@ -756,6 +756,27 @@ export class OrdersController {
     return this.orders.getFormOptions(user.organizationId!, user.userId);
   }
 
+  @Get('meta/status-transition-shortcuts')
+  @RequirePermissions('orders.view')
+  @ApiOperation({
+    summary:
+      'Statuses this user most often moves to from a given status (personal shortcuts)',
+  })
+  statusTransitionShortcuts(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('fromStatus') fromStatus?: string,
+    @Query('limit') limitRaw?: string,
+  ) {
+    this.orders.requireOrg(user.organizationId);
+    const limit = limitRaw ? Number(limitRaw) : undefined;
+    return this.orders.getStatusTransitionShortcuts(
+      user.organizationId!,
+      user.userId,
+      String(fromStatus ?? ''),
+      { limit: Number.isFinite(limit) ? limit : undefined },
+    );
+  }
+
   @Get('meta/status-counts')
   @RequirePermissions('orders.view')
   @ApiOperation({ summary: 'Order counts by status for sidebar nav badges' })

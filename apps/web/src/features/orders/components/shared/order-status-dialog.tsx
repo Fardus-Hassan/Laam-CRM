@@ -59,6 +59,8 @@ type OrderStatusDialogProps = {
   requireWarehouseForStockCut?: boolean;
   /** When false, Hold does not prompt for a follow-up date (default: required everywhere). */
   enableHoldFollowUpDate?: boolean;
+  /** Prefill target status (e.g. shortcut click into Hold / stock-cut). */
+  preferredStatus?: string;
 };
 
 export function OrderStatusDialog({
@@ -71,6 +73,7 @@ export function OrderStatusDialog({
   fulfillmentWarehouseId,
   requireWarehouseForStockCut = true,
   enableHoldFollowUpDate = true,
+  preferredStatus,
 }: OrderStatusDialogProps) {
   const [status, setStatus] = React.useState(currentStatus);
   const [warehouseId, setWarehouseId] = React.useState(fulfillmentWarehouseId ?? '');
@@ -87,7 +90,9 @@ export function OrderStatusDialog({
 
   React.useEffect(() => {
     if (!open) return;
-    setStatus(currentStatus);
+    const initial =
+      preferredStatus?.trim() || currentStatus;
+    setStatus(initial);
     setWarehouseId(fulfillmentWarehouseId ?? '');
     setHoldFollowUpDate(null);
     let cancelled = false;
@@ -99,16 +104,22 @@ export function OrderStatusDialog({
         const next = mergeStatusSelectOptions(
           options.statuses.map((s) => ({ value: s.value, label: s.label })),
         );
-        if (currentStatus && !next.some((s) => s.value === currentStatus)) {
-          next.unshift({ value: currentStatus, label: currentStatus });
-        }
+        const ensure = (slug: string | undefined) => {
+          const value = slug?.trim();
+          if (value && !next.some((s) => s.value === value)) {
+            next.unshift({ value, label: value });
+          }
+        };
+        ensure(currentStatus);
+        ensure(preferredStatus);
         setStatusOptions(next);
       })
       .catch(() => {
         if (!cancelled) {
           toast.error('Failed to load statuses');
+          const fallback = preferredStatus?.trim() || currentStatus;
           setStatusOptions(
-            currentStatus ? [{ value: currentStatus, label: currentStatus }] : [],
+            fallback ? [{ value: fallback, label: fallback }] : [],
           );
         }
       })
@@ -118,7 +129,7 @@ export function OrderStatusDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, currentStatus, fulfillmentWarehouseId]);
+  }, [open, currentStatus, fulfillmentWarehouseId, preferredStatus]);
 
   React.useEffect(() => {
     if (isHold) {
