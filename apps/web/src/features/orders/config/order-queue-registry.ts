@@ -6,6 +6,14 @@ import {
 /** @deprecated Use OrderQueuePage from order-status-config — kept for backward compatibility. */
 export type OrderQueueId = string;
 
+/** Avoid "Incomplete Orders Orders" when the status label already ends with Orders. */
+export function formatStatusQueueTitle(label: string): string {
+  const trimmed = label.trim();
+  if (!trimmed) return 'Orders';
+  if (/\borders\s*$/i.test(trimmed)) return trimmed;
+  return `${trimmed} Orders`;
+}
+
 export type OrderQueueKind = 'form' | 'list' | 'failed' | 'tool' | 'payments';
 
 export type OrderQueueDefinition = {
@@ -46,7 +54,7 @@ export const ORDER_QUEUE_REGISTRY: OrderQueueDefinition[] = [
     href: `/dashboard/orders?status=${status.slug}`,
     kind: 'list' as const,
     filterStatus: status.slug,
-    title: `${status.label} Orders`,
+    title: formatStatusQueueTitle(status.label),
     description: `Orders in ${status.label} status.`,
     showInNav: status.displayMode === 'sidebar',
   })),
