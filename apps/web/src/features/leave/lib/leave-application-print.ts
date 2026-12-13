@@ -183,32 +183,32 @@ export function buildLeaveApplicationHtml(
         <h1>Leave Application Form</h1>
       </header>
 
-      <table class="form">
+      <table class="form form-6">
         <thead>
-          <tr><th colspan="4">To be filled by the applicant</th></tr>
+          <tr><th colspan="6">To be filled by the applicant</th></tr>
         </thead>
         <tbody>
           <tr>
             <td class="k">Employee name</td>
-            <td>${text(request.employeeName)}</td>
-            <td class="k kn">ID no.</td>
-            <td class="vn">${text(request.employeeCode?.trim() || request.devicePin)}</td>
+            <td colspan="2">${text(request.employeeName)}</td>
+            <td class="k">ID no.</td>
+            <td colspan="2">${text(request.employeeCode?.trim() || request.devicePin)}</td>
           </tr>
           <tr>
             <td class="k">Department</td>
-            <td>${text(request.department)}</td>
-            <td class="k kn">Designation</td>
-            <td class="vn">${text(request.designation)}</td>
+            <td colspan="2">${text(request.department)}</td>
+            <td class="k">Designation</td>
+            <td colspan="2">${text(request.designation)}</td>
           </tr>
           <tr>
             <td class="k">Reporting senior / manager / head</td>
-            <td>${text(request.managerName)}</td>
-            <td class="k kn">Date</td>
-            <td class="vn">${ymd(request.createdAt)}</td>
+            <td colspan="2">${text(request.managerName)}</td>
+            <td class="k">Date</td>
+            <td colspan="2">${ymd(request.createdAt)}</td>
           </tr>
           <tr>
             <td class="k">Leave type</td>
-            <td colspan="3">
+            <td colspan="5">
               <div class="checks full">
                 <span>${box(isCasual)} Casual leave</span>
                 <span>${box(isSick)} Sick leave</span>
@@ -219,7 +219,7 @@ export function buildLeaveApplicationHtml(
           </tr>
           <tr>
             <td class="k">Reason for leave</td>
-            <td colspan="3">
+            <td colspan="5">
               <div class="checks">
                 <span>${box(planned)} Planned</span>
                 <span>${box(!planned)} Unplanned (sudden need)</span>
@@ -230,9 +230,7 @@ export function buildLeaveApplicationHtml(
           </tr>
           <tr>
             <td class="k">Last leave taken</td>
-            <td colspan="3">${lastLeave}</td>
-          </tr>
-          <tr>
+            <td>${lastLeave}</td>
             <td class="k">From</td>
             <td>${ymd(request.fromDate)}</td>
             <td class="k">To</td>
@@ -240,52 +238,48 @@ export function buildLeaveApplicationHtml(
           </tr>
           ${
             (request.selectedDates?.length ?? 0) > 1
-              ? `<tr><td class="k">Selected dates</td><td colspan="3">${request
+              ? `<tr><td class="k">Selected dates</td><td colspan="5">${request
                   .selectedDates!.map((date) => escapeHtml(date))
                   .join(', ')}</td></tr>`
               : ''
           }
           <tr>
             <td class="k">Leave days</td>
-            <td>${escapeHtml(String(request.days))}${
+            <td colspan="2">${escapeHtml(String(request.days))}${
               request.dayPart && request.dayPart !== 'full'
                 ? ` · ${escapeHtml(request.dayPart.toUpperCase())}`
                 : ''
             }</td>
             <td class="k">Rejoining date</td>
-            <td>${escapeHtml(nextDay(request.toDate))}</td>
+            <td colspan="2">${escapeHtml(nextDay(request.toDate))}</td>
           </tr>
         </tbody>
       </table>
 
-      <table class="form">
+      <table class="form form-6">
         <thead>
-          <tr><th colspan="4">Handover and contact</th></tr>
+          <tr><th colspan="6">Handover and contact</th></tr>
         </thead>
         <tbody>
           <tr>
             <td class="k">Colleague in charge</td>
             <td>${text(request.handoverName)}</td>
-            <td class="k kn">Designation</td>
-            <td class="vn">${text(request.handoverDesignation)}</td>
-          </tr>
-          <tr>
+            <td class="k">Designation</td>
+            <td>${text(request.handoverDesignation)}</td>
             <td class="k">Mobile</td>
-            <td colspan="3">${text(request.handoverMobile)}</td>
+            <td>${text(request.handoverMobile)}</td>
           </tr>
           <tr>
             <td class="k">Address during leave</td>
-            <td colspan="3">${text(request.leaveAddress)}</td>
+            <td colspan="5">${text(request.leaveAddress)}</td>
           </tr>
           <tr>
             <td class="k">Emergency contact</td>
             <td>${text(request.emergencyName)}</td>
-            <td class="k kn">Relationship</td>
-            <td class="vn">${text(request.emergencyRelation)}</td>
-          </tr>
-          <tr>
+            <td class="k">Relationship</td>
+            <td>${text(request.emergencyRelation)}</td>
             <td class="k">Emergency mobile</td>
-            <td colspan="3">${text(request.emergencyMobile)}</td>
+            <td>${text(request.emergencyMobile)}</td>
           </tr>
         </tbody>
       </table>
@@ -450,6 +444,7 @@ export function buildLeaveApplicationHtml(
       font-weight: 700;
       background: #fafafa;
     }
+    table.form-6 td.k { width: 12%; }
     td.kn { width: 12%; }
     td.vn { width: 16%; }
     td.num { text-align: center; width: 14%; }
