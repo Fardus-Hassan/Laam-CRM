@@ -181,7 +181,6 @@ export function buildLeaveApplicationHtml(
         }
         ${addressLine ? `<div class="addr">${escapeHtml(addressLine)}</div>` : ''}
         <h1>Leave Application Form</h1>
-        <p class="hint">Fill this form correctly to apply for leave.</p>
       </header>
 
       <table class="form">
@@ -420,7 +419,6 @@ export function buildLeaveApplicationHtml(
     .logo { height: 54px; width: auto; max-width: 150px; object-fit: contain; }
     .addr { margin-top: 3px; font-size: 11px; font-weight: 600; }
     h1 { margin: 6px 0 0; font-size: 18px; letter-spacing: 0.01em; }
-    .hint { margin: 2px 0 0; font-size: 11px; }
     table.form {
       width: 100%;
       border-collapse: collapse;
