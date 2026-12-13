@@ -1,5 +1,5 @@
-import { PurchaseReturnsListShell } from '@/features/inventory/components/inventory-submodule-shells';
+import { PurchaseReturnsPage } from '@/features/inventory/components/purchase-returns-page';
 
-export default function PurchaseReturnsPage() {
-  return <PurchaseReturnsListShell />;
+export default function PurchaseReturnsRoutePage() {
+  return <PurchaseReturnsPage />;
 }

@@ -28,6 +28,8 @@ const TYPE_PERMISSION: Record<NotificationType, Permission> = {
   leave_update: 'leave.view',
   hr_career_due: 'attendance.manage',
   hr_profile_request: 'attendance.manage',
+  purchase_approval: 'inventory.approve',
+  purchase_approved: 'inventory.approve',
 };
 
 const RETENTION_DAYS = 30;
@@ -414,10 +416,12 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     let created = 0;
     for (const user of users) {
       const permissions = await this.permissions.resolveFromUserRow(user);
-      if (
-        !permissions.includes('notifications.view') ||
-        !permissions.includes(TYPE_PERMISSION[input.type])
-      ) {
+      const typePerm = TYPE_PERMISSION[input.type];
+      const hasTypePerm =
+        permissions.includes(typePerm) ||
+        ((input.type === 'purchase_approval' || input.type === 'purchase_approved') &&
+          permissions.includes('inventory.purchase'));
+      if (!permissions.includes('notifications.view') || !hasTypePerm) {
         continue;
       }
       await this.create({

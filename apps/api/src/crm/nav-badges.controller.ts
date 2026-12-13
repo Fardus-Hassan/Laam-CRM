@@ -14,6 +14,7 @@ import { PermissionResolverService } from '../common/permission-resolver.service
 import { CourierHubService } from './courier-hub.service';
 import { FollowupsService } from './followups.service';
 import { InventoryCatalogService } from './inventory-catalog.service';
+import { InventoryOperationsService } from './inventory-operations.service';
 import { SecurityBlocksService } from './security-blocks.service';
 import { SupportService } from './support.service';
 import { TasksService } from './tasks.service';
@@ -27,6 +28,7 @@ export class NavBadgesController {
     private readonly tasks: TasksService,
     private readonly accounting: AccountingService,
     private readonly inventory: InventoryCatalogService,
+    private readonly inventoryOps: InventoryOperationsService,
     private readonly support: SupportService,
     private readonly securityBlocks: SecurityBlocksService,
     private readonly attendance: AttendanceService,
@@ -61,6 +63,7 @@ export class NavBadgesController {
         corrections: 0,
         leave: 0,
         profileRequests: 0,
+        purchaseApprovals: 0,
       };
     }
 
@@ -76,6 +79,7 @@ export class NavBadgesController {
       corrections,
       leave,
       profileRequests,
+      purchaseApprovals,
     ] = await Promise.all([
       this.followups.todayDueCount(orgId).catch(() => 0),
       this.tasks.todayOpenCount(orgId).catch(() => 0),
@@ -88,6 +92,7 @@ export class NavBadgesController {
       this.attendance.pendingCorrectionCount(orgId).catch(() => 0),
       this.leave.pendingCount(orgId, user.userId).catch(() => 0),
       this.profileRequestsCount(orgId, user.userId).catch(() => 0),
+      this.inventoryOps.pendingPurchaseApprovalsCount(orgId).catch(() => 0),
     ]);
 
     return {
@@ -102,6 +107,7 @@ export class NavBadgesController {
       corrections,
       leave,
       profileRequests,
+      purchaseApprovals,
     };
   }
 }

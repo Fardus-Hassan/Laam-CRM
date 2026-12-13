@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { useSearchParams } from 'next/navigation';
-import type { StockMovement, StockMovementListQuery, Warehouse } from '@laam/types';
+import type { StockMovement, StockMovementListQuery } from '@laam/types';
 import { RefreshCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -70,11 +70,9 @@ export function StockMovementsPage() {
   const [total, setTotal] = React.useState(0);
   const [page, setPage] = React.useState(Number(queryParam(searchParams, 'page', '1')) || 1);
   const [loading, setLoading] = React.useState(true);
-  const [warehouses, setWarehouses] = React.useState<Warehouse[]>([]);
   const [search, setSearch] = React.useState(queryParam(searchParams, 'q'));
   const [reason, setReason] = React.useState(queryParam(searchParams, 'reason'));
   const [direction, setDirection] = React.useState(queryParam(searchParams, 'direction'));
-  const [warehouseId, setWarehouseId] = React.useState(queryParam(searchParams, 'warehouse'));
   const [dateFrom, setDateFrom] = React.useState(queryParam(searchParams, 'from'));
   const [dateTo, setDateTo] = React.useState(queryParam(searchParams, 'to'));
   usePersistQuery(
@@ -82,7 +80,6 @@ export function StockMovementsPage() {
       { key: 'q', value: search },
       { key: 'reason', value: reason },
       { key: 'direction', value: direction },
-      { key: 'warehouse', value: warehouseId },
       { key: 'from', value: dateFrom },
       { key: 'to', value: dateTo },
       { key: 'page', value: String(page), omit: '1' },
@@ -91,7 +88,6 @@ export function StockMovementsPage() {
       setSearch(next.q || '');
       setReason(next.reason || '');
       setDirection(next.direction || '');
-      setWarehouseId(next.warehouse || '');
       setDateFrom(next.from || '');
       setDateTo(next.to || '');
       setPage(Number(next.page) || 1);
@@ -117,7 +113,6 @@ export function StockMovementsPage() {
       search: search.trim() || undefined,
       reason: reason || undefined,
       direction: direction ? (direction as 'in' | 'out') : undefined,
-      warehouseId: warehouseId || undefined,
       dateFrom: dateFrom || undefined,
       dateTo: dateTo || undefined,
     };
@@ -133,35 +128,22 @@ export function StockMovementsPage() {
         toast.error(error instanceof Error ? error.message : 'Could not load stock movements');
       })
       .finally(() => setLoading(false));
-  }, [page, search, reason, direction, warehouseId, dateFrom, dateTo]);
+  }, [page, search, reason, direction, dateFrom, dateTo]);
 
   React.useEffect(() => {
     load();
   }, [load]);
 
-  React.useEffect(() => {
-    void inventoryApi
-      .listWarehouses()
-      .then((res) => setWarehouses(res.items))
-      .catch(() => setWarehouses([]));
-  }, []);
-
-  const warehouseOptions = [
-    { value: '', label: 'All warehouses' },
-    ...warehouses.map((w) => ({ value: w.id, label: `${w.code} — ${w.name}` })),
-  ];
-
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const movementExport = {
     filename: 'stock-movements',
-    headers: ['Date', 'Product', 'SKU', 'Variant', 'Warehouse', 'Change', 'Before', 'After', 'Reason', 'Note', 'By'],
+    headers: ['Date', 'Product', 'SKU', 'Variant', 'Change', 'Before', 'After', 'Reason', 'Note', 'By'],
     rows: items.map((m) => [
       formatDateTime(m.createdAt),
       m.productName ?? '',
       m.productSku ?? '',
       m.variantLabel ?? '',
-      m.warehouseName ?? '',
       m.delta,
       m.previousStock,
       m.newStock,
@@ -179,7 +161,7 @@ export function StockMovementsPage() {
           <div className="min-w-0">
             <h2 className="text-base font-semibold tracking-tight">Stock ledger</h2>
             <p className="mt-0.5 text-sm text-muted-foreground">
-              Every stock in/out across products and warehouses.
+              Every stock in/out across products — purchase, production, courier, and returns.
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2 self-start">
@@ -238,17 +220,6 @@ export function StockMovementsPage() {
                 searchable={false}
               />
             </FormField>
-            <FormField label="Warehouse">
-              <FormSearchSelect
-                value={warehouseId}
-                onChange={(v) => {
-                  setWarehouseId(v);
-                  setPage(1);
-                }}
-                options={warehouseOptions}
-                searchable={false}
-              />
-            </FormField>
             <FormField label="Period" className="min-w-[16rem]">
               <DateRangePicker
                 align="start"
@@ -265,7 +236,7 @@ export function StockMovementsPage() {
           loading={loading}
           emptyTitle="No stock movements"
           emptyDescription="Movements appear when stock changes — purchases, orders, adjustments, transfers."
-          headers={['Date', 'Product', 'Warehouse', 'Change', 'Before → After', 'Reason', 'Note', 'By']}
+          headers={['Date', 'Product', 'Change', 'Before → After', 'Reason', 'Note', 'By']}
           rows={items.map((m) => ({
             id: m.id,
             cells: [
@@ -279,7 +250,6 @@ export function StockMovementsPage() {
                   {m.variantLabel ? ` · ${m.variantLabel}` : ''}
                 </p>
               </div>,
-              <span key="w" className="whitespace-nowrap text-muted-foreground">{m.warehouseName ?? '—'}</span>,
               <span
                 key="c"
                 className={cn('font-semibold tabular-nums', m.delta > 0 ? 'text-emerald-600' : 'text-red-600')}

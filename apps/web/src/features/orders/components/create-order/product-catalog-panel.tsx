@@ -77,7 +77,7 @@ export function ProductCatalogPanel({ form, className }: ProductCatalogPanelProp
     catalogTotal,
     loadingCatalog,
   } = form;
-  const categoryOptions = useOrgCategoryOptions('product');
+  const categoryOptions = useOrgCategoryOptions('product', 'sellable');
 
   function handleQuickAdd(productId: string) {
     const product = catalogProducts.find((p) => p.id === productId);

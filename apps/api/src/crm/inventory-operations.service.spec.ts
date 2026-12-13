@@ -81,17 +81,22 @@ function createMocks() {
       baseUomCode: 'pcs',
     })),
   };
-  return { prisma, catalog, advanced, uom, tx };
+  const notifications = {
+    notifySafe: jest.fn(),
+    create: jest.fn(async () => undefined),
+  };
+  return { prisma, catalog, advanced, uom, tx, notifications };
 }
 
 describe('InventoryOperationsService', () => {
-  const { prisma, catalog, advanced, uom, tx } = createMocks();
+  const { prisma, catalog, advanced, uom, tx, notifications } = createMocks();
   const service = new InventoryOperationsService(
     prisma as never,
     catalog as never,
     advanced as never,
     uom as never,
     { postPurchasePayment: jest.fn(), postOrderCollection: jest.fn() } as never,
+    notifications as never,
   );
 
   beforeEach(() => jest.clearAllMocks());
@@ -124,13 +129,51 @@ describe('InventoryOperationsService', () => {
     });
   });
 
-  it('delegates stock adjustment to the transactional catalog ledger', async () => {
-    catalog.adjustStock.mockResolvedValue({});
+  it('queues stock adjustment for purchase approval instead of posting immediately', async () => {
+    prisma.product = {
+      findFirst: jest.fn().mockResolvedValue({
+        id: 'product-1',
+        name: 'Honey',
+        sku: 'HNY-1',
+        category: { slug: 'honey', label: 'Honey' },
+      }),
+    };
+    prisma.productVariant = {
+      ...prisma.productVariant,
+      findFirst: jest.fn().mockResolvedValue({ id: 'variant-1', label: '1kg', stock: 10 }),
+    };
+    prisma.stockAdjustmentRequest = {
+      findFirst: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({
+        id: 'req-1',
+        requestNumber: 'ADJ-20260313-AAAAAA',
+        status: 'pending',
+        productId: 'product-1',
+        variantId: 'variant-1',
+        delta: 3,
+        reason: 'count_correction',
+        note: 'Cycle count',
+        createdByName: 'Admin',
+        createdAt: new Date('2026-03-13T00:00:00.000Z'),
+        approvedAt: null,
+        approvedByName: null,
+        rejectedAt: null,
+        rejectedByName: null,
+        product: {
+          id: 'product-1',
+          name: 'Honey',
+          sku: 'HNY-1',
+          category: { slug: 'honey', label: 'Honey' },
+        },
+        variant: { id: 'variant-1', label: '1kg', stock: 10 },
+      }),
+    };
 
-    await service.createAdjustment(
+    const result = await service.createAdjustment(
       ORG,
       {
         productId: 'product-1',
+        variantId: 'variant-1',
         delta: 3,
         reason: 'count_correction',
         note: 'Cycle count',
@@ -138,16 +181,14 @@ describe('InventoryOperationsService', () => {
       { userId: 'user-1', name: 'Admin' },
     );
 
-    expect(catalog.adjustStock).toHaveBeenCalledWith(
-      ORG,
-      'product-1',
-      {
-        delta: 3,
-        reason: 'count_correction',
-        note: 'Cycle count',
-      },
-      { userId: 'user-1', name: 'Admin' },
-    );
+    expect(catalog.adjustStock).not.toHaveBeenCalled();
+    expect(prisma.stockAdjustmentRequest.create).toHaveBeenCalled();
+    expect(notifications.notifySafe).toHaveBeenCalled();
+    expect(result).toMatchObject({
+      status: 'pending',
+      delta: 3,
+      catalogKind: 'fg',
+    });
   });
 
   it('receives a purchase once and writes its stock movement', async () => {

@@ -7,7 +7,6 @@ import type {
   MixerRecipeListItem,
   ProductionBatchResult,
   ProductVariant,
-  Warehouse,
 } from '@laam/types';
 import { Calculator, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -113,8 +112,7 @@ export function ProductionBatchPanel({
 }: ProductionBatchPanelProps) {
   const { unitOptions, defaultCode } = useInventoryUnits();
   const [products, setProducts] = React.useState<InventoryProductListItem[]>([]);
-  const [warehouses, setWarehouses] = React.useState<Warehouse[]>([]);
-  const [warehouseId, setWarehouseId] = React.useState('');
+  const [materialProducts, setMaterialProducts] = React.useState<InventoryProductListItem[]>([]);
   const [recipeId, setRecipeId] = React.useState('');
   const [outputDetail, setOutputDetail] = React.useState<InventoryProductDetail | null>(null);
   const [outputProductId, setOutputProductId] = React.useState('');
@@ -135,13 +133,11 @@ export function ProductionBatchPanel({
 
   React.useEffect(() => {
     void Promise.all([
-      inventoryApi.listProducts({ page: 1, pageSize: 200, filter: 'active' }),
-      inventoryApi.listWarehouses(),
-    ]).then(([productRes, whRes]) => {
-      setProducts(productRes.items);
-      setWarehouses(whRes.items);
-      const def = whRes.items.find((w) => w.isDefault) ?? whRes.items[0];
-      if (def) setWarehouseId((prev) => prev || def.id);
+      inventoryApi.listProducts({ page: 1, pageSize: 200, filter: 'active', catalog: 'sellable' }),
+      inventoryApi.listProducts({ page: 1, pageSize: 200, filter: 'active', catalog: 'materials' }),
+    ]).then(([sellable, materials]) => {
+      setProducts(sellable.items);
+      setMaterialProducts(materials.items);
     });
   }, []);
 
@@ -151,8 +147,8 @@ export function ProductionBatchPanel({
         .filter((input) => input.productId)
         .map((input) => {
           const matched =
-            products.find((p) => p.id === input.productId) ??
-            products.find((p) => p.sku === input.sku);
+            materialProducts.find((p) => p.id === input.productId) ??
+            materialProducts.find((p) => p.sku === input.sku);
           const unit = normalizeGuideUnit(input.unit);
           const qty = Math.round(input.quantity * scale * 1000) / 1000;
           const costPerKg = matched?.costPrice != null ? String(matched.costPrice) : '';
@@ -204,12 +200,12 @@ export function ProductionBatchPanel({
         );
       });
     },
-    [products, defaultCode],
+    [materialProducts, defaultCode],
   );
 
   React.useEffect(() => {
     if (!guideRecipe || !guideNonce) return;
-    if (!products.length) return;
+    if (!products.length && !materialProducts.length) return;
     if (appliedGuideNonce.current === guideNonce) return;
     appliedGuideNonce.current = guideNonce;
 
@@ -220,7 +216,7 @@ export function ProductionBatchPanel({
     pendingGuideUnits.current = guideRecipe.outputQty;
     setOutputProductId(matchedOutput?.id ?? guideRecipe.outputProductId);
     applyRecipeMaterials(guideRecipe, 1);
-  }, [guideRecipe, guideNonce, products, applyRecipeMaterials]);
+  }, [guideRecipe, guideNonce, products, materialProducts, applyRecipeMaterials]);
 
   React.useEffect(() => {
     if (!outputProductId) {
@@ -275,10 +271,9 @@ export function ProductionBatchPanel({
     value: p.id,
     label: `${p.sku} — ${p.name}`,
   }));
-
-  const warehouseOptions = warehouses.map((w) => ({
-    value: w.id,
-    label: `${w.code} — ${w.name}${w.isDefault ? ' (default)' : ''}`,
+  const materialOptions = materialProducts.map((p) => ({
+    value: p.id,
+    label: `${p.sku} — ${p.name}`,
   }));
 
   const recipeOptions = [
@@ -337,7 +332,7 @@ export function ProductionBatchPanel({
   }
 
   function onPickMaterial(key: string, productId: string) {
-    const product = products.find((p) => p.id === productId);
+    const product = materialProducts.find((p) => p.id === productId);
     const unit = defaultCode(product?.primaryBaseUomCode ?? 'kg');
     patchRaw(
       key,
@@ -370,7 +365,10 @@ export function ProductionBatchPanel({
     const rawMaterials = rawRows
       .map((r) => {
         const chosen = r.variants.find((variant) => variant.id === r.variantId);
-        const baseName = r.name.trim() || products.find((p) => p.id === r.productId)?.name || '';
+        const baseName =
+          r.name.trim() ||
+          materialProducts.find((p) => p.id === r.productId)?.name ||
+          '';
         return {
           productId: r.productId,
           variantId: r.variantId || undefined,
@@ -395,12 +393,11 @@ export function ProductionBatchPanel({
     return {
       outputProductId,
       recipeId: recipeId || undefined,
-      warehouseId: warehouseId || undefined,
       rawMaterials,
       outputs,
       note: note || undefined,
     };
-  }, [outputProductId, rawRows, variantPlans, note, products, recipeId, warehouseId]);
+  }, [outputProductId, rawRows, variantPlans, note, materialProducts, recipeId]);
 
   React.useEffect(() => {
     if (!payload) {
@@ -415,7 +412,7 @@ export function ProductionBatchPanel({
 
   async function handleRun() {
     if (!payload || !preview?.ok) {
-      toast.error(preview?.limitedBy || 'Fill materials, warehouse, and pack quantities');
+      toast.error(preview?.limitedBy || 'Fill materials and pack quantities');
       return;
     }
     setRunning(true);
@@ -430,8 +427,22 @@ export function ProductionBatchPanel({
       setRawRows([emptyRawRow(defaultCode('kg'))]);
       setVariantPlans((plans) => plans.map((p) => ({ ...p, units: '' })));
       setNote('');
-      const refreshed = await inventoryApi.listProducts({ page: 1, pageSize: 200, filter: 'active' });
-      setProducts(refreshed.items);
+      const [sellable, materials] = await Promise.all([
+        inventoryApi.listProducts({
+          page: 1,
+          pageSize: 200,
+          filter: 'active',
+          catalog: 'sellable',
+        }),
+        inventoryApi.listProducts({
+          page: 1,
+          pageSize: 200,
+          filter: 'active',
+          catalog: 'materials',
+        }),
+      ]);
+      setProducts(sellable.items);
+      setMaterialProducts(materials.items);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Production failed');
     } finally {
@@ -447,7 +458,7 @@ export function ProductionBatchPanel({
           <div className="min-w-0">
             <CardTitle className="text-sm">Run production</CardTitle>
             <p className="text-[11px] text-muted-foreground">
-              Recipe → warehouse → packs. Materials scale automatically.
+              Recipe → packs. Materials issue from Store automatically.
             </p>
           </div>
         </div>
@@ -460,15 +471,6 @@ export function ProductionBatchPanel({
               onChange={onPickRecipe}
               options={recipeOptions}
               placeholder="Pick recipe or custom…"
-            />
-          </FormField>
-          <FormField label="Warehouse" required>
-            <FormSearchSelect
-              value={warehouseId}
-              onChange={setWarehouseId}
-              options={warehouseOptions}
-              placeholder="Warehouse…"
-              searchable={warehouseOptions.length > 6}
             />
           </FormField>
           <FormField label="Finished product" required>
@@ -532,7 +534,7 @@ export function ProductionBatchPanel({
                       <FormSearchSelect
                         value={row.productId}
                         onChange={(v) => onPickMaterial(row.key, v)}
-                        options={productOptions}
+                        options={materialOptions}
                         placeholder="Material…"
                         disabled={row.locked}
                       />
@@ -692,7 +694,6 @@ export function ProductionBatchPanel({
                 products.find((p) => p.id === outputProductId)?.name ??
                 outputDetail?.name
               }
-              warehouseName={warehouses.find((w) => w.id === warehouseId)?.name}
               recipeName={
                 recipeId ? recipes.find((r) => r.id === recipeId)?.name : undefined
               }

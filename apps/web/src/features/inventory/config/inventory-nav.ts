@@ -3,17 +3,20 @@ import {
   ArrowLeftRight,
   BarChart3,
   Blend,
+  Boxes,
+  ClipboardCheck,
   FolderTree,
   History,
   Package,
+  PackageCheck,
   Ruler,
   RotateCcw,
   Scale,
   ShoppingBag,
   Tag,
   Truck,
-  Warehouse,
   Layers,
+  Warehouse,
 } from 'lucide-react';
 import type { Permission } from '@laam/types';
 
@@ -35,18 +38,25 @@ export const INVENTORY_SUB_NAV: InventorySubNavItem[] = [
     permissions: ['inventory.view'],
   },
   {
+    id: 'store',
+    title: 'RM/PM Store',
+    href: '/dashboard/inventory/store',
+    icon: Boxes,
+    permissions: ['inventory.view'],
+  },
+  {
+    id: 'fg-store',
+    title: 'FG Store',
+    href: '/dashboard/inventory/fg-store',
+    icon: PackageCheck,
+    permissions: ['inventory.view'],
+  },
+  {
     id: 'stock-movements',
     title: 'Stock ledger',
     href: '/dashboard/inventory/stock-movements',
     icon: History,
     permissions: ['inventory.view'],
-  },
-  {
-    id: 'warehouses',
-    title: 'Warehouses',
-    href: '/dashboard/inventory/warehouses',
-    icon: Warehouse,
-    permissions: ['inventory.view', 'inventory.warehouses'],
   },
   {
     id: 'lots',
@@ -91,6 +101,13 @@ export const INVENTORY_SUB_NAV: InventorySubNavItem[] = [
     permissions: ['inventory.view', 'settings.manage', 'inventory.create', 'inventory.edit'],
   },
   {
+    id: 'warehouses',
+    title: 'Warehouses',
+    href: '/dashboard/inventory/warehouses',
+    icon: Warehouse,
+    permissions: ['inventory.view', 'inventory.warehouses'],
+  },
+  {
     id: 'suppliers',
     title: 'Suppliers',
     href: '/dashboard/inventory/suppliers',
@@ -103,6 +120,13 @@ export const INVENTORY_SUB_NAV: InventorySubNavItem[] = [
     href: '/dashboard/inventory/purchase',
     icon: ShoppingBag,
     permissions: ['inventory.purchase'],
+  },
+  {
+    id: 'purchase-approval',
+    title: 'Purchase approval',
+    href: '/dashboard/inventory/purchase-approval',
+    icon: ClipboardCheck,
+    permissions: ['inventory.approve', 'inventory.purchase'],
   },
   {
     id: 'purchase-returns',
@@ -120,7 +144,7 @@ export const INVENTORY_SUB_NAV: InventorySubNavItem[] = [
   },
   {
     id: 'mixer',
-    title: 'Mixer / Production',
+    title: 'Production',
     href: '/dashboard/inventory/mixer',
     icon: Blend,
     permissions: ['inventory.view', 'inventory.mixer'],

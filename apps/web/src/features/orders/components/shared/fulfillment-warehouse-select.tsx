@@ -23,7 +23,10 @@ type FulfillmentWarehouseSelectProps = {
   label?: string;
   hint?: string;
   className?: string;
-  /** Hide the field when the org has only one active warehouse. The sole warehouse is still auto-selected. */
+  /**
+   * Hide the picker (default true). Warehouse UI is retired — stock always uses
+   * org default; this component still auto-selects default for callers that persist the id.
+   */
   hideWhenSingle?: boolean;
 };
 
@@ -35,7 +38,7 @@ export function FulfillmentWarehouseSelect({
   label = 'Fulfillment warehouse',
   hint = 'Stock will be cut from this warehouse on confirm / courier book.',
   className,
-  hideWhenSingle = false,
+  hideWhenSingle = true,
 }: FulfillmentWarehouseSelectProps) {
   const [warehouses, setWarehouses] = React.useState<Warehouse[]>([]);
   const [loading, setLoading] = React.useState(false);
@@ -51,14 +54,13 @@ export function FulfillmentWarehouseSelect({
         if (cancelled) return;
         const items = (res.items ?? []).filter((w) => w.isActive !== false);
         setWarehouses(items);
-        if (
-          !value &&
-          items.length === 1 &&
-          items[0] &&
-          !autoDefaultSent.current
-        ) {
-          autoDefaultSent.current = true;
-          onChange(items[0].id, { autoDefault: true });
+        if (!value && items.length > 0 && !autoDefaultSent.current) {
+          const preferred =
+            items.find((w) => w.isDefault) ?? items[0];
+          if (preferred) {
+            autoDefaultSent.current = true;
+            onChange(preferred.id, { autoDefault: true });
+          }
         }
       })
       .catch(() => {
@@ -76,7 +78,11 @@ export function FulfillmentWarehouseSelect({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once
   }, []);
 
-  if (hideWhenSingle && (!loaded || warehouses.length === 1)) {
+  // Warehouse pickers are hidden — backend falls back to org default if unset.
+  if (hideWhenSingle) {
+    return null;
+  }
+  if (!loaded) {
     return null;
   }
 

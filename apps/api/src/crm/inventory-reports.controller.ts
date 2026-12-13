@@ -1,5 +1,5 @@
 import { Controller, Get, Query } from '@nestjs/common';
-import type { InventoryReportsQuery } from '@laam/types';
+import type { InventoryReportsQuery, StoreLedgerKind } from '@laam/types';
 
 import {
   CurrentUser,
@@ -29,5 +29,21 @@ export class InventoryReportsController {
       ...(dateTo ? { dateTo } : {}),
     };
     return this.reports.getDashboard(user.organizationId!, query);
+  }
+
+  @Get('store-ledger')
+  @RequirePermissions('inventory.view')
+  getStoreLedger(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('date') date?: string,
+    @Query('kind') kind?: string,
+  ) {
+    this.catalog.requireOrg(user.organizationId);
+    const resolvedKind: StoreLedgerKind =
+      kind === 'fg' ? 'fg' : 'rm_pm';
+    return this.reports.getStoreLedger(user.organizationId!, {
+      kind: resolvedKind,
+      ...(date ? { date } : {}),
+    });
   }
 }

@@ -2,7 +2,6 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Package, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -35,12 +34,7 @@ import { useProductMutations } from '@/features/inventory/hooks/use-product-muta
 import { useInventoryUnits } from '@/features/inventory/hooks/use-inventory-units';
 import { ProductImageField } from '@/features/inventory/components/create-product-page';
 import { stripMerchandisingTags } from '@/features/inventory/lib/product-merchandising';
-import {
-  ORDER_CARD_CLASS,
-  ORDER_PAGE_GAP,
-  ORDER_SECTION_BODY_CLASS,
-  ORDER_SECTION_HEADER_CLASS,
-} from '@/features/orders/components/create-order/section-layout';
+import { ORDER_CARD_CLASS } from '@/features/orders/components/create-order/section-layout';
 import { formatCurrency, formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -62,7 +56,6 @@ function emptyVariant(skuBase: string, baseUomCode = 'pcs'): ProductVariant {
     sku: `${skuBase}-STD`,
     baseUomCode,
     salePrice: 0,
-    costPrice: 0,
     stock: 0,
     reorderLevel: 5,
     weightKg: 0.5,
@@ -80,7 +73,7 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
     isLoading,
   } = useProductMutations();
   const { unitOptions, defaultCode } = useInventoryUnits();
-  const categoryOptions = useOrgCategoryOptions('product');
+  const categoryOptions = useOrgCategoryOptions('product', 'sellable');
   const [brandOptions, setBrandOptions] = React.useState<{ value: string; label: string }[]>([]);
   const [product, setProduct] = React.useState<InventoryProductDetail | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -101,8 +94,6 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   const [purgeOpen, setPurgeOpen] = React.useState(false);
   const [pendingFile, setPendingFile] = React.useState<File | null>(null);
-  const [addQty, setAddQty] = React.useState<Record<string, string>>({});
-  const [addingStock, setAddingStock] = React.useState(false);
   const [draft, setDraft] = React.useState({
     name: '',
     sku: '',
@@ -226,48 +217,6 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
     }));
   }
 
-  async function addVariantStock() {
-    if (!product) return;
-    const lines = product.variants
-      .map((variant) => ({
-        variant,
-        qty: Math.trunc(Number(addQty[variant.id])),
-      }))
-      .filter((line) => Number.isFinite(line.qty) && line.qty > 0);
-    if (!lines.length) {
-      toast.error('Enter a quantity for at least one variant');
-      return;
-    }
-    setAddingStock(true);
-    const applied = new Set<string>();
-    try {
-      for (const line of lines) {
-        await inventoryApi.adjustStock(product.id, {
-          variantId: line.variant.id,
-          delta: line.qty,
-          reason: 'Stock added',
-        });
-        applied.add(line.variant.id);
-      }
-      setAddQty({});
-      toast.success(lines.map((line) => `${line.variant.label} +${line.qty}`).join(', '));
-    } catch (error) {
-      setAddQty((current) => {
-        const next = { ...current };
-        for (const id of applied) delete next[id];
-        return next;
-      });
-      toast.error(error instanceof Error ? error.message : 'Could not add stock');
-    } finally {
-      if (applied.size > 0) {
-        const data = await inventoryApi.getProduct(productId, { includeDeleted: true }).catch(() => null);
-        if (data) setProduct(data);
-        await loadMovements(1, 10);
-      }
-      setAddingStock(false);
-    }
-  }
-
   async function changeCategory(categorySlug: string) {
     if (!product || categorySlug === product.category) return;
     const selected = categoryOptions.find((c) => c.value === categorySlug);
@@ -322,11 +271,10 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
           id: v.id,
           label: v.label.trim() || 'Standard',
           sku: v.sku.trim().toUpperCase(),
-          barcode: v.barcode,
           // Send code only — stale baseUomId would otherwise keep the old unit.
           baseUomCode: v.baseUomCode || defaultCode('pcs'),
           salePrice: v.salePrice,
-          costPrice: v.costPrice,
+          // Stock / cost come from FG Store & production — not editable here.
           stock: v.stock,
           reorderLevel: v.reorderLevel,
           weightKg: v.weightKg ?? 0.5,
@@ -378,6 +326,21 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
   }
 
   const isArchived = Boolean(product.deletedAt);
+  const showEditor = editing && !isArchived;
+  const display = showEditor
+    ? draft
+    : {
+        name: product.name,
+        sku: product.sku,
+        description: product.description ?? '',
+        notes: product.notes ?? '',
+        status: product.status,
+        brandId: product.brandId ?? '',
+        category: product.category,
+        reorderLevel: product.reorderLevel,
+        imageUrl: product.imageUrl ?? '',
+        variants: product.variants,
+      };
 
   return (
     <PageShell
@@ -392,317 +355,239 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
         { label: product.name },
       ]}
     >
-      <div className={cn(ORDER_PAGE_GAP, 'min-w-0')}>
+      <div className="flex min-w-0 flex-col gap-4">
         <InventorySubNav />
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" size="sm" asChild>
-            <Link href={isArchived ? '/dashboard/recycle-bin' : '/dashboard/inventory/products'}>
-              <ArrowLeft className="size-4" />
-              Back
-            </Link>
-          </Button>
-          {isArchived ? (
-            <Can permission="inventory.delete">
-              <Button type="button" size="sm" disabled={isLoading} onClick={() => void handleRestore()}>
-                Restore product
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="text-destructive"
-                disabled={isLoading}
-                onClick={() => setPurgeOpen(true)}
-              >
-                <Trash2 className="size-4" />
-                Delete permanently
-              </Button>
-            </Can>
-          ) : !editing ? (
-            <>
-              <Can permission="inventory.edit">
-                <Button type="button" size="sm" onClick={() => setEditing(true)}>
-                  Edit product
-                </Button>
-              </Can>
+
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-xl font-semibold tracking-tight">{product.name}</h2>
+              {isArchived ? <Badge variant="destructive">Archived</Badge> : null}
+              <Badge variant="secondary">{PRODUCT_STATUS_LABELS[product.status]}</Badge>
+              <StockStatusBadge status={product.stockStatus} />
+            </div>
+            <p className="mt-1 max-w-xl text-sm text-muted-foreground">
+              FG stock {product.stock} · sale from {formatCurrency(product.salePriceMin)}
+              {isArchived ? ` · Archived ${formatDateTime(product.deletedAt!)}` : ''}
+            </p>
+          </div>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
+            <Button type="button" variant="outline" className="w-full shrink-0 sm:w-auto" asChild>
+              <Link href={isArchived ? '/dashboard/recycle-bin' : '/dashboard/inventory/products'}>
+                <ArrowLeft className="size-4" />
+                Back
+              </Link>
+            </Button>
+            {isArchived ? (
               <Can permission="inventory.delete">
                 <Button
                   type="button"
-                  size="sm"
-                  variant="outline"
-                  className="text-destructive"
+                  className="w-full sm:w-auto"
                   disabled={isLoading}
-                  onClick={() => setDeleteOpen(true)}
+                  onClick={() => void handleRestore()}
+                >
+                  Restore product
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full text-destructive sm:w-auto"
+                  disabled={isLoading}
+                  onClick={() => setPurgeOpen(true)}
                 >
                   <Trash2 className="size-4" />
-                  Archive
+                  Delete permanently
                 </Button>
               </Can>
-            </>
-          ) : (
-            <>
-              <Button type="button" size="sm" disabled={isLoading} onClick={() => void handleSave()}>
-                Save changes
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setEditing(false);
-                  void load();
-                }}
-              >
-                Cancel
-              </Button>
-            </>
-          )}
-        </div>
-
-        <div className="grid min-w-0 gap-4 lg:grid-cols-3">
-          <Card className={cn(ORDER_CARD_CLASS, 'min-w-0 lg:col-span-2')}>
-            <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-              <CardTitle className="text-sm">Overview</CardTitle>
-            </CardHeader>
-            <CardContent className={ORDER_SECTION_BODY_CLASS}>
-              <div className="flex flex-col gap-4 sm:flex-row">
-                <div className="relative mx-auto size-24 shrink-0 overflow-hidden rounded-lg border bg-muted sm:mx-0">
-                  {product.imageUrl ? (
-                    <Image
-                      src={product.imageUrl}
-                      alt={product.name}
-                      fill
-                      className="object-cover"
-                      sizes="96px"
-                      unoptimized={
-                        product.imageUrl.startsWith('data:') ||
-                        product.imageUrl.startsWith('/api/') ||
-                        product.imageUrl.startsWith('http') ||
-                        product.imageUrl.includes('localhost')
-                      }
-                    />
-                  ) : (
-                    <div className="flex size-full items-center justify-center">
-                      <Package className="size-8 text-muted-foreground" />
-                    </div>
-                  )}
-                </div>
-                <div className="min-w-0 flex-1 space-y-3 text-center sm:text-left">
-                  <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
-                    {isArchived ? <Badge variant="destructive">Archived</Badge> : null}
-                    <Badge variant="secondary">{PRODUCT_STATUS_LABELS[product.status]}</Badge>
-                    <StockStatusBadge status={product.stockStatus} />
-                  </div>
-
-                  {editing && !isArchived ? (
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <FormField label="Name" required>
-                        <FormInput
-                          value={draft.name}
-                          onChange={(e) => setDraft((c) => ({ ...c, name: e.target.value }))}
-                        />
-                      </FormField>
-                      <FormField label="SKU" required>
-                        <FormInput
-                          value={draft.sku}
-                          onChange={(e) =>
-                            setDraft((c) => ({ ...c, sku: e.target.value.toUpperCase() }))
-                          }
-                        />
-                      </FormField>
-                      <FormField label="Brand">
-                        <FormSearchSelect
-                          value={draft.brandId}
-                          onChange={(v) => setDraft((c) => ({ ...c, brandId: v }))}
-                          options={[{ value: '', label: 'No brand' }, ...brandOptions]}
-                          searchable={false}
-                        />
-                      </FormField>
-                      <FormField label="Category">
-                        <FormSearchSelect
-                          value={draft.category}
-                          onChange={(v) => setDraft((c) => ({ ...c, category: v }))}
-                          options={categoryOptions}
-                          searchable={false}
-                        />
-                      </FormField>
-                      <FormField label="Status">
-                        <FormSearchSelect
-                          value={draft.status}
-                          onChange={(v) => setDraft((c) => ({ ...c, status: v as ProductStatus }))}
-                          options={STATUS_OPTIONS}
-                          searchable={false}
-                        />
-                      </FormField>
-                      <FormField label="Reorder level">
-                        <FormInput
-                          type="number"
-                          min={0}
-                          value={draft.reorderLevel}
-                          onChange={(e) =>
-                            setDraft((c) => ({
-                              ...c,
-                              reorderLevel: Number(e.target.value) || 0,
-                            }))
-                          }
-                        />
-                      </FormField>
-                      <FormField label="Description" className="sm:col-span-2">
-                        <FormTextarea
-                          rows={2}
-                          value={draft.description}
-                          onChange={(e) => setDraft((c) => ({ ...c, description: e.target.value }))}
-                        />
-                      </FormField>
-                      <FormField label="Notes" className="sm:col-span-2">
-                        <FormTextarea
-                          rows={2}
-                          value={draft.notes}
-                          onChange={(e) => setDraft((c) => ({ ...c, notes: e.target.value }))}
-                        />
-                      </FormField>
-                      <div className="sm:col-span-2">
-                        <ProductImageField
-                          imageUrl={draft.imageUrl}
-                          onChange={(imageUrl) => setDraft((current) => ({ ...current, imageUrl }))}
-                          onFileChange={setPendingFile}
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <Can permission="inventory.edit">
-                        <div className="mx-auto grid max-w-xs gap-3 sm:mx-0 sm:max-w-md sm:grid-cols-2">
-                          <FormField label="Brand">
-                            <FormSearchSelect
-                              value={product.brandId ?? ''}
-                              onChange={(v) => void changeBrand(v)}
-                              options={[{ value: '', label: 'No brand' }, ...brandOptions]}
-                              searchable={false}
-                            />
-                          </FormField>
-                          <FormField label="Category">
-                            <FormSearchSelect
-                              value={product.category}
-                              onChange={(v) => void changeCategory(v)}
-                              options={categoryOptions}
-                              searchable={false}
-                            />
-                          </FormField>
-                          <FormField label="Status">
-                            <FormSearchSelect
-                              value={product.status}
-                              onChange={(v) => void changeStatus(v as ProductStatus)}
-                              options={STATUS_OPTIONS}
-                              searchable={false}
-                            />
-                          </FormField>
-                        </div>
-                      </Can>
-                      {product.description ? (
-                        <p className="text-sm text-muted-foreground">{product.description}</p>
-                      ) : null}
-                      {product.supplierName ? (
-                        <p className="text-sm">
-                          Supplier: <span className="font-medium">{product.supplierName}</span>
-                        </p>
-                      ) : null}
-                    </>
-                  )}
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className={ORDER_CARD_CLASS}>
-            <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-              <CardTitle className="text-sm">Add stock</CardTitle>
-              <p className="text-xs text-muted-foreground">
-                Adds on top of what is already on hand. Leave a variant blank to skip it.
-              </p>
-            </CardHeader>
-            <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2')}>
-              {product.variants.length === 0 ? (
-                <p className="text-sm text-muted-foreground">This product has no variants yet.</p>
-              ) : null}
-              {product.variants.map((variant) => {
-                const onHand = variant.warehouseStock ?? variant.stock;
-                const adding = Math.max(0, Math.trunc(Number(addQty[variant.id])) || 0);
-                return (
-                  <div
-                    key={variant.id}
-                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-lg border border-border/70 bg-muted/20 px-3 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto_5.5rem]"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{variant.label}</p>
-                      <p className="truncate font-mono text-[11px] text-muted-foreground">{variant.sku}</p>
-                      {variant.stockByWarehouse && variant.stockByWarehouse.length > 1 ? (
-                        <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
-                          {variant.stockByWarehouse
-                            .map((row) => `${row.warehouseName} ${row.quantity}`)
-                            .join(' · ')}
-                        </p>
-                      ) : null}
-                    </div>
-                    <div className="text-right">
-                      <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                        {variant.stockByWarehouse && variant.stockByWarehouse.length > 1
-                          ? 'Default warehouse'
-                          : 'On hand'}
-                      </p>
-                      <p className="text-sm font-semibold tabular-nums">
-                        {onHand}
-                        {adding > 0 ? (
-                          <span className="text-emerald-600"> → {onHand + adding}</span>
-                        ) : null}
-                      </p>
-                    </div>
-                    <FormInput
-                      type="number"
-                      min={0}
-                      inputMode="numeric"
-                      placeholder="Add"
-                      className="col-span-2 h-8 sm:col-span-1"
-                      value={addQty[variant.id] ?? ''}
-                      disabled={isArchived || addingStock}
-                      onChange={(e) =>
-                        setAddQty((current) => ({ ...current, [variant.id]: e.target.value }))
-                      }
-                    />
-                  </div>
-                );
-              })}
-              <Can permission="inventory.adjust">
+            ) : showEditor ? (
+              <>
                 <Button
                   type="button"
-                  className="mt-1 w-full"
-                  disabled={isArchived || addingStock || isLoading}
-                  onClick={() => void addVariantStock()}
+                  variant="ghost"
+                  className="w-full sm:w-auto"
+                  onClick={() => {
+                    setEditing(false);
+                    void load();
+                  }}
                 >
-                  {addingStock ? 'Adding…' : 'Add stock'}
+                  Cancel
                 </Button>
-              </Can>
-              <p className="pt-1 text-center text-xs text-muted-foreground">
-                Total on hand {product.stock} · value ~{' '}
-                {formatCurrency(product.stock * (product.costPrice ?? product.salePriceMin * 0.6))}
-              </p>
-            </CardContent>
-          </Card>
-        </div>
-
-        <Card className={cn(ORDER_CARD_CLASS, 'min-w-0 overflow-hidden')}>
-          <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-            <div className="flex items-center justify-between gap-2">
-              <CardTitle className="text-sm">Variants</CardTitle>
-              {editing ? (
                 <Button
                   type="button"
-                  size="sm"
+                  className="w-full sm:min-w-[10rem] sm:w-auto"
+                  disabled={isLoading}
+                  onClick={() => void handleSave()}
+                >
+                  {isLoading ? 'Saving…' : 'Save changes'}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Can permission="inventory.edit">
+                  <Button
+                    type="button"
+                    className="w-full sm:w-auto"
+                    onClick={() => setEditing(true)}
+                  >
+                    Edit product
+                  </Button>
+                </Can>
+                <Can permission="inventory.delete">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full text-destructive sm:w-auto"
+                    disabled={isLoading}
+                    onClick={() => setDeleteOpen(true)}
+                  >
+                    <Trash2 className="size-4" />
+                    Archive
+                  </Button>
+                </Can>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2">
+          <Card className={cn(ORDER_CARD_CLASS, 'min-w-0 overflow-hidden')}>
+            <CardHeader className="border-b px-4 py-3 sm:px-5">
+              <CardTitle className="text-base font-semibold">Product</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4 p-4 sm:p-5">
+              <FormField label="Image">
+                {showEditor ? (
+                  <ProductImageField
+                    compact
+                    imageUrl={draft.imageUrl}
+                    onChange={(imageUrl) => setDraft((c) => ({ ...c, imageUrl }))}
+                    onFileChange={setPendingFile}
+                  />
+                ) : (
+                  <div className="flex items-center gap-3">
+                    <div className="relative size-24 shrink-0 overflow-hidden rounded-xl border bg-muted sm:size-28">
+                      {display.imageUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- remote / data URLs
+                        <img
+                          src={display.imageUrl}
+                          alt={display.name}
+                          className="size-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex size-full items-center justify-center text-muted-foreground">
+                          <Package className="size-7" />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </FormField>
+
+              <FormField label="Product name" required={showEditor}>
+                <FormInput
+                  value={display.name}
+                  disabled={!showEditor}
+                  onChange={(e) => setDraft((c) => ({ ...c, name: e.target.value }))}
+                  className="h-11 text-base"
+                />
+              </FormField>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField label="SKU" required={showEditor}>
+                  <FormInput
+                    value={display.sku}
+                    disabled={!showEditor}
+                    onChange={(e) =>
+                      setDraft((c) => ({ ...c, sku: e.target.value.toUpperCase() }))
+                    }
+                    className="h-11"
+                  />
+                </FormField>
+                <FormField label="Brand">
+                  <FormSearchSelect
+                    value={display.brandId}
+                    onChange={(v) => {
+                      if (showEditor) setDraft((c) => ({ ...c, brandId: v }));
+                      else void changeBrand(v);
+                    }}
+                    options={[{ value: '', label: 'No brand' }, ...brandOptions]}
+                    searchable={false}
+                    disabled={isArchived}
+                  />
+                </FormField>
+                <FormField label="Category">
+                  <FormSearchSelect
+                    value={display.category}
+                    onChange={(v) => {
+                      if (showEditor) setDraft((c) => ({ ...c, category: v }));
+                      else void changeCategory(v);
+                    }}
+                    options={categoryOptions}
+                    searchable={false}
+                    disabled={isArchived}
+                  />
+                </FormField>
+                <FormField label="Status">
+                  <FormSearchSelect
+                    value={display.status}
+                    onChange={(v) => {
+                      if (showEditor) setDraft((c) => ({ ...c, status: v as ProductStatus }));
+                      else void changeStatus(v as ProductStatus);
+                    }}
+                    options={STATUS_OPTIONS}
+                    searchable={false}
+                    disabled={isArchived}
+                  />
+                </FormField>
+              </div>
+
+              <FormField label="Description">
+                <FormTextarea
+                  rows={2}
+                  value={display.description}
+                  disabled={!showEditor}
+                  onChange={(e) => setDraft((c) => ({ ...c, description: e.target.value }))}
+                  placeholder="Short catalog description…"
+                  className="min-h-[4.5rem] resize-y text-sm"
+                />
+              </FormField>
+              <FormField label="Notes (internal)">
+                <FormTextarea
+                  rows={2}
+                  value={display.notes}
+                  disabled={!showEditor}
+                  onChange={(e) => setDraft((c) => ({ ...c, notes: e.target.value }))}
+                  placeholder="Shelf life, packing tips…"
+                  className="min-h-[4.5rem] resize-y text-sm"
+                />
+              </FormField>
+            </CardContent>
+          </Card>
+
+          <Card className={cn(ORDER_CARD_CLASS, 'min-w-0 overflow-hidden')}>
+            <CardHeader className="flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+              <div className="min-w-0">
+                <CardTitle className="text-base font-semibold">Variants &amp; price</CardTitle>
+                <p className="text-sm text-muted-foreground">
+                  Sale price per pack — stock from FG after production
+                </p>
+              </div>
+              {showEditor ? (
+                <Button
+                  type="button"
                   variant="outline"
+                  className="w-full shrink-0 sm:w-auto"
                   onClick={() =>
                     setDraft((c) => ({
                       ...c,
-                      variants: [...c.variants, emptyVariant(c.sku || product.sku, defaultCode('pcs'))],
+                      variants: [
+                        ...c.variants,
+                        {
+                          ...emptyVariant(c.sku || product.sku, defaultCode('pcs')),
+                          id: `new-${Date.now()}`,
+                          label: `Variant ${c.variants.length + 1}`,
+                        },
+                      ],
                     }))
                   }
                 >
@@ -710,36 +595,50 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
                   Add variant
                 </Button>
               ) : null}
-            </div>
-          </CardHeader>
-          <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'p-0 sm:p-0')}>
-            {editing ? (
-              <div className="space-y-3 p-4">
-                {draft.variants.map((variant, index) => (
-                  <div key={variant.id} className="space-y-1.5">
-                  <div
-                    className="grid gap-2 rounded-lg border border-border/70 p-3 sm:grid-cols-2 lg:grid-cols-4"
-                  >
+            </CardHeader>
+            <CardContent className="space-y-4 p-4 sm:p-5">
+              {display.variants.map((variant, index) => (
+                <div
+                  key={variant.id}
+                  className="rounded-xl border border-border/70 bg-muted/15 p-4"
+                >
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold">Variant {index + 1}</p>
+                    {showEditor && draft.variants.length > 1 ? (
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="size-9 shrink-0 text-destructive"
+                        onClick={() =>
+                          setDraft((c) => ({
+                            ...c,
+                            variants: c.variants.filter((_, i) => i !== index),
+                          }))
+                        }
+                        aria-label={`Remove variant ${index + 1}`}
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    ) : null}
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     <FormField label="Label">
                       <FormInput
                         value={variant.label}
+                        disabled={!showEditor}
                         onChange={(e) => patchVariant(index, { label: e.target.value })}
+                        className="h-11"
                       />
                     </FormField>
-                    <FormField label="SKU">
+                    <FormField label="Variant SKU">
                       <FormInput
                         value={variant.sku}
+                        disabled={!showEditor}
                         onChange={(e) =>
                           patchVariant(index, { sku: e.target.value.toUpperCase() })
                         }
-                      />
-                    </FormField>
-                    <FormField label="Barcode">
-                      <FormInput
-                        value={variant.barcode ?? ''}
-                        onChange={(e) =>
-                          patchVariant(index, { barcode: e.target.value || undefined })
-                        }
+                        className="h-11"
                       />
                     </FormField>
                     <FormField label="Base unit">
@@ -754,39 +653,31 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
                         }
                         options={unitOptions}
                         searchable
+                        disabled={!showEditor}
                       />
                     </FormField>
-                    <FormField label="Sale">
+                    <FormField label="Sale price (৳)" required={showEditor}>
                       <FormInput
                         type="number"
                         min={0}
-                        value={variant.salePrice}
+                        value={variant.salePrice || ''}
+                        disabled={!showEditor}
                         onChange={(e) =>
                           patchVariant(index, { salePrice: Number(e.target.value) || 0 })
                         }
+                        className="h-11 text-base"
                       />
                     </FormField>
-                    <FormField label="Cost (per unit)">
+                    <FormField label="Reorder level">
                       <FormInput
                         type="number"
                         min={0}
-                        value={variant.costPrice ?? 0}
+                        value={variant.reorderLevel}
+                        disabled={!showEditor}
                         onChange={(e) =>
-                          patchVariant(index, { costPrice: Number(e.target.value) || 0 })
+                          patchVariant(index, { reorderLevel: Number(e.target.value) || 0 })
                         }
-                      />
-                    </FormField>
-                    <FormField
-                      label="On hand"
-                      hint="Updates default warehouse (orders/courier use this)"
-                    >
-                      <FormInput
-                        type="number"
-                        min={0}
-                        value={variant.stock}
-                        onChange={(e) =>
-                          patchVariant(index, { stock: Number(e.target.value) || 0 })
-                        }
+                        className="h-11"
                       />
                     </FormField>
                     <FormField label="Weight (kg)">
@@ -795,100 +686,41 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
                         min={0.01}
                         step={0.01}
                         value={variant.weightKg ?? 0.5}
+                        disabled={!showEditor}
                         onChange={(e) =>
                           patchVariant(index, {
                             weightKg: Math.max(0.01, Number(e.target.value) || 0.5),
                           })
                         }
+                        className="h-11"
                       />
                     </FormField>
-                    <div className="flex items-end">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="text-destructive"
-                        disabled={draft.variants.length <= 1}
-                        onClick={() =>
-                          setDraft((c) => ({
-                            ...c,
-                            variants: c.variants.filter((_, i) => i !== index),
-                          }))
-                        }
-                      >
-                        <Trash2 className="size-4" />
-                        Remove
-                      </Button>
-                    </div>
+                    <FormField
+                      label="Stock (FG Store)"
+                      hint="Read-only — from FG Store after production"
+                    >
+                      <FormInput
+                        type="number"
+                        value={variant.warehouseStock ?? variant.stock}
+                        disabled
+                        readOnly
+                        className="h-11"
+                      />
+                    </FormField>
                   </div>
-                  <p className="px-1 text-[11px] text-muted-foreground">
-                    Cost is per 1 base unit. Mixer/production may update it from batch cost.
-                  </p>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <>
-                <div className="divide-y md:hidden">
-                  {product.variants.map((v) => (
-                    <div key={v.id} className="space-y-1 p-4">
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="font-medium">{v.label}</p>
-                        <span className="shrink-0 tabular-nums text-sm">{v.stock} in stock</span>
-                      </div>
-                      <p className="font-mono text-xs text-muted-foreground">{v.sku}</p>
-                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                        <span>Sale {formatCurrency(v.salePrice)}</span>
-                        <span className="text-muted-foreground">
-                          Cost {v.costPrice ? formatCurrency(v.costPrice) : '—'}
-                        </span>
-                        {v.baseUomCode ? (
-                          <span className="text-muted-foreground">Unit {v.baseUomCode}</span>
-                        ) : null}
-                      </div>
-                    </div>
-                  ))}
                 </div>
-                <div className="hidden overflow-x-auto p-4 md:block">
-                  <table className="w-full min-w-[420px] text-sm">
-                    <thead>
-                      <tr className="border-b text-left text-xs text-muted-foreground">
-                        <th className="pb-2 pr-4">Label</th>
-                        <th className="pb-2 pr-4">SKU</th>
-                        <th className="pb-2 pr-4">Sale</th>
-                        <th className="pb-2 pr-4">Cost</th>
-                        <th className="pb-2 pr-4">Unit</th>
-                        <th className="pb-2">Stock</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {product.variants.map((v) => (
-                        <tr key={v.id} className="border-b border-border/50">
-                          <td className="py-2 pr-4 font-medium">{v.label}</td>
-                          <td className="py-2 pr-4 font-mono text-xs">{v.sku}</td>
-                          <td className="py-2 pr-4">{formatCurrency(v.salePrice)}</td>
-                          <td className="py-2 pr-4">
-                            {v.costPrice ? formatCurrency(v.costPrice) : '—'}
-                          </td>
-                          <td className="py-2 pr-4 text-muted-foreground">{v.baseUomCode ?? 'pcs'}</td>
-                          <td className="py-2 tabular-nums">{v.stock}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
+              ))}
+            </CardContent>
+          </Card>
+        </div>
 
-        <div className="grid gap-3 lg:grid-cols-2 lg:items-start">
-          <Card className={cn(ORDER_CARD_CLASS, 'min-w-0')}>
-            <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-              <CardTitle className="text-sm">Stock movements</CardTitle>
+        <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2">
+          <Card className={cn(ORDER_CARD_CLASS, 'min-w-0 overflow-hidden')}>
+            <CardHeader className="border-b px-4 py-3 sm:px-5">
+              <CardTitle className="text-base font-semibold">Stock movements</CardTitle>
             </CardHeader>
-            <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-0 p-0')}>
-              <div className="max-h-[28rem] overflow-y-auto px-3 pt-2 sm:px-4">
+            <CardContent className="space-y-0 p-0">
+              <div className="max-h-[28rem] overflow-y-auto px-4 pt-3 sm:px-5">
                 {movementsError ? (
                   <p className="pb-2 text-sm text-destructive">{movementsError}</p>
                 ) : movementsLoading && movements.length === 0 ? (
@@ -947,12 +779,12 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
             </CardContent>
           </Card>
 
-          <Card className={cn(ORDER_CARD_CLASS, 'min-w-0')}>
-            <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-              <CardTitle className="text-sm">Activity</CardTitle>
+          <Card className={cn(ORDER_CARD_CLASS, 'min-w-0 overflow-hidden')}>
+            <CardHeader className="border-b px-4 py-3 sm:px-5">
+              <CardTitle className="text-base font-semibold">Activity</CardTitle>
             </CardHeader>
-            <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-0 p-0')}>
-              <div className="max-h-[28rem] overflow-y-auto px-3 pt-2 sm:px-4">
+            <CardContent className="space-y-0 p-0">
+              <div className="max-h-[28rem] overflow-y-auto px-4 pt-3 sm:px-5">
                 {activitiesError ? (
                   <p className="pb-2 text-sm text-destructive">{activitiesError}</p>
                 ) : activitiesLoading && activities.length === 0 ? (
@@ -1004,16 +836,6 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
           </Card>
         </div>
 
-        {!editing && product.notes ? (
-          <Card className={ORDER_CARD_CLASS}>
-            <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-              <CardTitle className="text-sm">Notes</CardTitle>
-            </CardHeader>
-            <CardContent className={ORDER_SECTION_BODY_CLASS}>
-              <p className="text-sm">{product.notes}</p>
-            </CardContent>
-          </Card>
-        ) : null}
         <ConfirmDialog
           open={deleteOpen}
           onOpenChange={setDeleteOpen}

@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client';
 import type {
   CreateProductBrandPayload,
   CreateProductPayload,
+  InventoryCatalogKind,
   InventoryProductDetail,
   InventoryProductListItem,
   OrgCategory,
@@ -28,6 +29,7 @@ import type {
   UpdateProductPayload,
   UpsertOrgCategoryPayload,
 } from '@laam/types';
+import { isMaterialCategorySlug } from '@laam/types';
 
 import { PrismaService } from '../prisma/prisma.service';
 import type { InventoryAdvancedService } from './inventory-advanced.service';
@@ -37,6 +39,8 @@ import { NotificationsService } from './notifications.service';
 // ─── Constants ──────────────────────────────────────────────────────────────
 
 export const PRODUCT_CATEGORY_SEEDS: { slug: string; label: string }[] = [
+  { slug: 'raw_material', label: 'Raw material' },
+  { slug: 'packaging', label: 'Packaging' },
   { slug: 'other', label: 'Other' },
 ];
 
@@ -203,9 +207,9 @@ export class InventoryCatalogService {
     private readonly notifications: NotificationsService,
   ) {}
 
-  /** Products at or below reorder level with stock still > 0 (sidebar badge). */
+  /** Sellable products at or below reorder level with stock still > 0 (sidebar badge). */
   async lowStockCount(organizationId: string): Promise<number> {
-    const { summary } = await this.buildSummary(organizationId);
+    const { summary } = await this.buildSummary(organizationId, 'sellable');
     return summary.lowStockCount;
   }
 
@@ -213,6 +217,12 @@ export class InventoryCatalogService {
     if (!organizationId) {
       throw new ForbiddenException('Organization context required');
     }
+  }
+
+  /** Org default warehouse id (creates MAIN if missing). Used when UI hides warehouse pickers. */
+  async ensureDefaultWarehouseId(organizationId: string): Promise<string> {
+    const warehouse = await this.advanced.ensureDefaultWarehouse(organizationId);
+    return warehouse.id;
   }
 
   // ─── Brands ───────────────────────────────────────────────────────────────
@@ -397,11 +407,6 @@ export class InventoryCatalogService {
 
   /** Idempotent — safe to call concurrently thanks to skipDuplicates. */
   async ensureDefaultCategories(organizationId: string): Promise<void> {
-    const existing = await this.prisma.orgCategory.count({
-      where: { organizationId, kind: 'product' },
-    });
-    if (existing >= PRODUCT_CATEGORY_SEEDS.length) return;
-
     await this.prisma.orgCategory.createMany({
       data: PRODUCT_CATEGORY_SEEDS.map((seed, index) => ({
         organizationId,
@@ -664,6 +669,8 @@ export class InventoryCatalogService {
     const page = Math.max(1, query.page ?? 1);
     const pageSize = Math.min(Math.max(1, query.pageSize ?? 20), 1000);
     const search = query.search?.trim();
+    const catalog = query.catalog ?? 'all';
+    const materialCategoryFilter = await this.materialCategoryWhere(organizationId, catalog);
 
     const where: Prisma.ProductWhereInput = {
       organizationId,
@@ -671,7 +678,7 @@ export class InventoryCatalogService {
       ...(query.brandId ? { brandId: query.brandId } : {}),
       ...(query.category
         ? { category: { slug: query.category, organizationId, kind: 'product' } }
-        : {}),
+        : materialCategoryFilter),
       ...(search
         ? {
             OR: [
@@ -689,9 +696,9 @@ export class InventoryCatalogService {
     } else if (query.filter === 'inactive') {
       where.status = { in: ['inactive', 'discontinued'] };
     } else if (query.filter === 'low_stock' || query.filter === 'out_of_stock') {
-      const ids = await this.productIdsByStockStatus(organizationId, query.filter);
+      const ids = await this.productIdsByStockStatus(organizationId, query.filter, catalog);
       if (ids.length === 0) {
-        const summary = await this.buildSummary(organizationId);
+        const summary = await this.buildSummary(organizationId, catalog);
         return {
           items: [],
           total: 0,
@@ -713,11 +720,20 @@ export class InventoryCatalogService {
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
-      this.buildSummary(organizationId),
+      this.buildSummary(organizationId, catalog),
     ]);
 
+    const variantIds = rows.flatMap((row) => row.variants.map((v) => v.id));
+    const mainQty = await this.mainWarehouseQtyByVariant(organizationId, variantIds);
+
     return {
-      items: rows.map((row) => this.toListItem(row)),
+      items: rows.map((row) =>
+        this.toListItem(row, {
+          stockByVariant: Object.fromEntries(
+            row.variants.map((v) => [v.id, mainQty.get(v.id) ?? 0]),
+          ),
+        }),
+      ),
       total,
       page,
       pageSize,
@@ -747,12 +763,12 @@ export class InventoryCatalogService {
   }
 
   /**
-   * Push catalog stock into the default warehouse when warehouse is behind
-   * (legacy catalog_edit left warehouse at 0). Raises catalog when warehouse is ahead.
+   * Keep ProductVariant.stock in sync with MAIN warehouse only.
+   * Never invent MAIN/FG stock from a higher catalog number.
    */
   async repairOrgWarehouseStockGaps(
     organizationId: string,
-    actor?: Actor,
+    _actor?: Actor,
   ): Promise<{ repaired: number }> {
     const variants = await this.prisma.productVariant.findMany({
       where: { organizationId, product: { deletedAt: null } },
@@ -765,7 +781,6 @@ export class InventoryCatalogService {
           productId: variant.productId,
           variantId: variant.id,
           catalogStock: variant.stock,
-          actor,
         }),
       );
       if (changed) repaired += 1;
@@ -776,7 +791,7 @@ export class InventoryCatalogService {
   private async repairProductWarehouseGaps(
     organizationId: string,
     productId: string,
-    actor?: Actor,
+    _actor?: Actor,
   ): Promise<void> {
     const variants = await this.prisma.productVariant.findMany({
       where: { organizationId, productId },
@@ -789,7 +804,6 @@ export class InventoryCatalogService {
           productId: variant.productId,
           variantId: variant.id,
           catalogStock: variant.stock,
-          actor,
         });
       }
     });
@@ -802,7 +816,6 @@ export class InventoryCatalogService {
       productId: string;
       variantId: string;
       catalogStock: number;
-      actor?: Actor;
     },
   ): Promise<boolean> {
     const warehouse = await this.advanced.ensureDefaultWarehouse(organizationId, tx);
@@ -815,21 +828,11 @@ export class InventoryCatalogService {
       },
       select: { quantity: true },
     });
-    const warehouseQty = level?.quantity ?? 0;
+    const warehouseQty = Math.max(0, level?.quantity ?? 0);
     const catalog = Math.max(0, Math.trunc(input.catalogStock));
 
-    if (catalog > warehouseQty) {
-      await this.alignDefaultWarehouseToTarget(tx, organizationId, {
-        productId: input.productId,
-        variantId: input.variantId,
-        targetStock: catalog,
-        actor: input.actor,
-        reason: 'warehouse_sync',
-        note: 'Aligned warehouse to catalog on-hand',
-      });
-      return true;
-    }
-    if (warehouseQty > catalog) {
+    // Source of truth = MAIN (FG Store / RM Store). Catalog follows warehouse.
+    if (warehouseQty !== catalog) {
       await tx.productVariant.update({
         where: { id: input.variantId },
         data: { stock: warehouseQty },
@@ -837,6 +840,28 @@ export class InventoryCatalogService {
       return true;
     }
     return false;
+  }
+
+  /** MAIN warehouse on-hand by variant (FG Store for sellable products). */
+  private async mainWarehouseQtyByVariant(
+    organizationId: string,
+    variantIds: string[],
+  ): Promise<Map<string, number>> {
+    const map = new Map<string, number>();
+    if (!variantIds.length) return map;
+    const warehouse = await this.advanced.ensureDefaultWarehouse(organizationId);
+    const levels = await this.prisma.inventoryStockLevel.findMany({
+      where: {
+        organizationId,
+        warehouseId: warehouse.id,
+        variantId: { in: variantIds },
+      },
+      select: { variantId: true, quantity: true },
+    });
+    for (const level of levels) {
+      map.set(level.variantId, Math.max(0, level.quantity));
+    }
+    return map;
   }
 
   /**
@@ -953,12 +978,29 @@ export class InventoryCatalogService {
           },
         });
 
+        // Sellable FG stock only enters via Production → FG Store (or explicit adjust).
+        // Materials may still open with purchase/receive; never invent sellable from form.
+        const categoryMeta = categoryId
+          ? await tx.orgCategory.findFirst({
+              where: { id: categoryId, organizationId },
+              select: { slug: true, label: true },
+            })
+          : null;
+        const isMaterial = isMaterialCategorySlug(
+          categoryMeta?.slug,
+          categoryMeta?.label,
+        );
+
         for (const v of input.variants) {
           const barcode = v.barcode?.trim() || null;
           const baseUomId = await this.uom.resolveVariantBaseUomId(organizationId, {
             baseUomId: v.baseUomId,
             baseUomCode: v.baseUomCode,
           }, tx);
+          const openingStock = isMaterial
+            ? Math.max(0, Math.trunc(v.stock ?? 0))
+            : 0;
+
           const variant = await tx.productVariant.create({
             data: {
               organizationId,
@@ -970,11 +1012,11 @@ export class InventoryCatalogService {
               salePrice: new Prisma.Decimal(v.salePrice),
               costPrice: v.costPrice != null ? new Prisma.Decimal(v.costPrice) : null,
               weightKg: Number(v.weightKg ?? 0.5) > 0 ? Number(v.weightKg ?? 0.5) : 0.5,
-              stock: v.stock ?? 0,
+              stock: openingStock,
               reorderLevel: v.reorderLevel ?? input.reorderLevel ?? 5,
             },
           });
-          if (variant.stock > 0) {
+          if (openingStock > 0) {
             let warehouse = await tx.warehouse.findFirst({
               where: { organizationId, isDefault: true },
             });
@@ -994,7 +1036,7 @@ export class InventoryCatalogService {
                 organizationId,
                 warehouseId: warehouse.id,
                 variantId: variant.id,
-                quantity: variant.stock,
+                quantity: openingStock,
               },
             });
             await tx.inventoryStockMovement.create({
@@ -1003,16 +1045,16 @@ export class InventoryCatalogService {
                 productId: product.id,
                 variantId: variant.id,
                 warehouseId: warehouse.id,
-                delta: variant.stock,
+                delta: openingStock,
                 previousStock: 0,
-                newStock: variant.stock,
+                newStock: openingStock,
                 unitCost: variant.costPrice,
                 valueDelta:
                   variant.costPrice == null
                     ? null
-                    : new Prisma.Decimal(variant.stock).mul(variant.costPrice),
+                    : new Prisma.Decimal(openingStock).mul(variant.costPrice),
                 reason: 'initial_stock',
-                note: 'Opening stock on product creation',
+                note: 'Opening stock on material creation',
                 actorUserId: actor?.userId ?? null,
                 actorName: actor?.name ?? null,
               },
@@ -1143,25 +1185,13 @@ export class InventoryCatalogService {
                 },
               });
 
-              // Absolute stock from catalog edit → keep default warehouse in sync.
-              if (v.stock != null) {
-                const target = Math.max(0, Math.trunc(v.stock));
-                await this.alignDefaultWarehouseToTarget(tx, organizationId, {
-                  productId: existing.id,
-                  variantId: persistedId,
-                  targetStock: target,
-                  actor,
-                  reason: 'catalog_edit',
-                  note: 'Absolute stock set from product edit',
-                });
-              }
+              // On-hand lives in MAIN warehouse (FG / Store). Catalog edit never invents stock.
             } else {
-              const stock = Math.max(0, Math.trunc(v.stock ?? 0));
               const baseUomId = await this.uom.resolveVariantBaseUomId(organizationId, {
                 baseUomId: v.baseUomId,
                 baseUomCode: v.baseUomCode,
               }, tx);
-              const created = await tx.productVariant.create({
+              await tx.productVariant.create({
                 data: {
                   organizationId,
                   productId: existing.id,
@@ -1176,16 +1206,6 @@ export class InventoryCatalogService {
                   reorderLevel: v.reorderLevel ?? existing.reorderLevel,
                 },
               });
-              if (stock > 0) {
-                await this.alignDefaultWarehouseToTarget(tx, organizationId, {
-                  productId: existing.id,
-                  variantId: created.id,
-                  targetStock: stock,
-                  actor,
-                  reason: 'initial_stock',
-                  note: 'Variant added via product edit',
-                });
-              }
             }
           }
         }
@@ -2142,39 +2162,104 @@ export class InventoryCatalogService {
     }
   }
 
+  // ─── Internal: catalog split (sellable vs RM/PM) ──────────────────────────
+
+  private async materialCategoryIds(organizationId: string): Promise<string[]> {
+    const cats = await this.prisma.orgCategory.findMany({
+      where: { organizationId, kind: 'product', deletedAt: null },
+      select: { id: true, slug: true, label: true },
+    });
+    return cats
+      .filter((c) => isMaterialCategorySlug(c.slug, c.label))
+      .map((c) => c.id);
+  }
+
+  private async materialCategoryWhere(
+    organizationId: string,
+    catalog: InventoryCatalogKind,
+  ): Promise<Prisma.ProductWhereInput | Record<string, never>> {
+    if (catalog === 'all') return {};
+    const materialIds = await this.materialCategoryIds(organizationId);
+    if (catalog === 'materials') {
+      return materialIds.length
+        ? { categoryId: { in: materialIds } }
+        : { id: { in: [] } };
+    }
+    // sellable — everything that is not RM/PM
+    if (!materialIds.length) return {};
+    return {
+      OR: [{ categoryId: null }, { categoryId: { notIn: materialIds } }],
+    };
+  }
+
+  private catalogSqlFilter(
+    catalog: InventoryCatalogKind,
+    materialIds: string[],
+  ): Prisma.Sql {
+    if (catalog === 'all' || (catalog === 'sellable' && materialIds.length === 0)) {
+      return Prisma.empty;
+    }
+    if (catalog === 'materials') {
+      if (!materialIds.length) return Prisma.sql`AND FALSE`;
+      return Prisma.sql`AND p."categoryId" IN (${Prisma.join(materialIds)})`;
+    }
+    // sellable
+    return Prisma.sql`AND (p."categoryId" IS NULL OR p."categoryId" NOT IN (${Prisma.join(materialIds)}))`;
+  }
+
   // ─── Internal: stock-status raw queries ───────────────────────────────────
 
   private async productIdsByStockStatus(
     organizationId: string,
     status: 'low_stock' | 'out_of_stock',
+    catalog: InventoryCatalogKind = 'all',
   ): Promise<string[]> {
+    const materialIds = await this.materialCategoryIds(organizationId);
+    const catalogFilter = this.catalogSqlFilter(catalog, materialIds);
+    // Stock status from MAIN warehouse (FG Store for sellable).
     const sql =
       status === 'out_of_stock'
         ? Prisma.sql`
             SELECT p."id"
             FROM "Product" p
             LEFT JOIN "ProductVariant" v ON v."productId" = p."id"
+            LEFT JOIN "Warehouse" w
+              ON w."organizationId" = p."organizationId" AND w."isDefault" = true
+            LEFT JOIN "InventoryStockLevel" sl
+              ON sl."variantId" = v."id" AND sl."warehouseId" = w."id"
             WHERE p."organizationId" = ${organizationId} AND p."deletedAt" IS NULL
+            ${catalogFilter}
             GROUP BY p."id"
-            HAVING COALESCE(SUM(v."stock"), 0) <= 0
+            HAVING COALESCE(SUM(sl."quantity"), 0) <= 0
           `
         : Prisma.sql`
             SELECT p."id"
             FROM "Product" p
             LEFT JOIN "ProductVariant" v ON v."productId" = p."id"
+            LEFT JOIN "Warehouse" w
+              ON w."organizationId" = p."organizationId" AND w."isDefault" = true
+            LEFT JOIN "InventoryStockLevel" sl
+              ON sl."variantId" = v."id" AND sl."warehouseId" = w."id"
             WHERE p."organizationId" = ${organizationId} AND p."deletedAt" IS NULL
+            ${catalogFilter}
             GROUP BY p."id", p."reorderLevel"
-            HAVING COALESCE(SUM(v."stock"), 0) > 0
-               AND COALESCE(SUM(v."stock"), 0) <= p."reorderLevel"
+            HAVING COALESCE(SUM(sl."quantity"), 0) > 0
+               AND COALESCE(SUM(sl."quantity"), 0) <= p."reorderLevel"
           `;
     const rows = await this.prisma.$queryRaw<Array<{ id: string }>>(sql);
     return rows.map((row) => row.id);
   }
 
-  private async buildSummary(organizationId: string): Promise<{
+  private async buildSummary(
+    organizationId: string,
+    catalog: InventoryCatalogKind = 'all',
+  ): Promise<{
     summary: ProductListResponse['summary'];
     filters: ProductListResponse['filters'];
   }> {
+    await this.advanced.ensureDefaultWarehouse(organizationId);
+    const materialIds = await this.materialCategoryIds(organizationId);
+    const catalogFilter = this.catalogSqlFilter(catalog, materialIds);
     const rows = await this.prisma.$queryRaw<
       Array<{
         count: number;
@@ -2195,11 +2280,16 @@ export class InventoryCatalogService {
           p."id",
           p."status",
           p."reorderLevel",
-          COALESCE(SUM(v."stock"), 0)::int AS "stock",
-          COALESCE(SUM(v."stock" * COALESCE(v."costPrice", v."salePrice")), 0)::float AS "stockValue"
+          COALESCE(SUM(sl."quantity"), 0)::int AS "stock",
+          COALESCE(SUM(COALESCE(sl."quantity", 0) * COALESCE(v."costPrice", v."salePrice")), 0)::float AS "stockValue"
         FROM "Product" p
         LEFT JOIN "ProductVariant" v ON v."productId" = p."id"
+        LEFT JOIN "Warehouse" w
+          ON w."organizationId" = p."organizationId" AND w."isDefault" = true
+        LEFT JOIN "InventoryStockLevel" sl
+          ON sl."variantId" = v."id" AND sl."warehouseId" = w."id"
         WHERE p."organizationId" = ${organizationId} AND p."deletedAt" IS NULL
+        ${catalogFilter}
         GROUP BY p."id"
       ) s
     `);
@@ -2316,8 +2406,17 @@ export class InventoryCatalogService {
     };
   }
 
-  private toListItem(row: ProductRow): InventoryProductListItem {
-    const stock = row.variants.reduce((sum, v) => sum + v.stock, 0);
+  private toListItem(
+    row: ProductRow,
+    opts?: { stockByVariant?: Record<string, number> },
+  ): InventoryProductListItem {
+    const stock = row.variants.reduce((sum, v) => {
+      const qty =
+        opts?.stockByVariant && v.id in opts.stockByVariant
+          ? opts.stockByVariant[v.id]!
+          : v.stock;
+      return sum + qty;
+    }, 0);
     const prices = row.variants.map((v) => toNumber(v.salePrice));
     const costs = row.variants
       .map((v) => toNullableNumber(v.costPrice))
@@ -2341,6 +2440,15 @@ export class InventoryCatalogService {
       reorderLevel: row.reorderLevel,
       stockStatus: stockStatusFor(stock, row.reorderLevel),
       variantCount: row.variants.length,
+      variantStocks: row.variants.map((v) => ({
+        id: v.id,
+        label: v.label,
+        sku: v.sku,
+        stock:
+          opts?.stockByVariant && v.id in opts.stockByVariant
+            ? opts.stockByVariant[v.id]!
+            : v.stock,
+      })),
       primaryVariantId: row.variants[0]?.id,
       primaryBaseUomCode: row.variants[0]?.baseUom?.code ?? undefined,
       salePriceMin,

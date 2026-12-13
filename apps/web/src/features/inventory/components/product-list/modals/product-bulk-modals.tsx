@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import { toast } from 'sonner';
 
 import { FormField } from '@/components/form/form-field';
 import { FormSearchSelect } from '@/components/form/form-search-select';
@@ -25,7 +24,6 @@ import type { ProductStatus } from '@laam/types';
 type ProductBulkModalState =
   | { type: 'set_status'; productIds: string[] }
   | { type: 'set_category'; productIds: string[] }
-  | { type: 'adjust_stock'; productIds: string[] }
   | null;
 
 export function bulkActionToModal(
@@ -34,7 +32,6 @@ export function bulkActionToModal(
 ): ProductBulkModalState {
   if (actionId === 'set_status') return { type: 'set_status', productIds };
   if (actionId === 'set_category') return { type: 'set_category', productIds };
-  if (actionId === 'adjust_stock') return { type: 'adjust_stock', productIds };
   return null;
 }
 
@@ -53,10 +50,9 @@ export function ProductBulkModals({
   onSuccess?: () => void;
 }) {
   const { bulkAction, isLoading } = useProductMutations();
-  const categoryOptions = useOrgCategoryOptions('product');
+  const categoryOptions = useOrgCategoryOptions('product', 'sellable');
   const [status, setStatus] = React.useState<ProductStatus>('active');
   const [category, setCategory] = React.useState('other');
-  const [stockDelta, setStockDelta] = React.useState('5');
 
   if (!state) return null;
 
@@ -70,18 +66,6 @@ export function ProductBulkModals({
   async function handleCategory() {
     if (state?.type !== 'set_category') return;
     await bulkAction({ productIds: state.productIds, category });
-    onSuccess?.();
-    onClose();
-  }
-
-  async function handleStock() {
-    if (state?.type !== 'adjust_stock') return;
-    const delta = Number(stockDelta);
-    if (!Number.isFinite(delta) || delta === 0) {
-      toast.error('Enter a valid stock change');
-      return;
-    }
-    await bulkAction({ productIds: state.productIds, stockDelta: delta });
     onSuccess?.();
     onClose();
   }
@@ -134,27 +118,7 @@ export function ProductBulkModals({
     );
   }
 
-  return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Adjust stock ({state.productIds.length})</DialogTitle>
-        </DialogHeader>
-        <FormField label="Change (+ or −)">
-          <input
-            type="number"
-            className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
-            value={stockDelta}
-            onChange={(e) => setStockDelta(e.target.value)}
-          />
-        </FormField>
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-          <Button type="button" disabled={isLoading} onClick={() => void handleStock()}>Apply</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
+  return null;
 }
 
 export function runProductBulkAction(

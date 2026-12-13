@@ -3,10 +3,9 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import type { InventoryProductListItem, ProductStatus } from '@laam/types';
-import { Minus, Package, Plus } from 'lucide-react';
+import { Package } from 'lucide-react';
 
 import type { CrmRowContext } from '@/components/data-table';
-import { Can } from '@/components/auth/can';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
@@ -22,7 +21,6 @@ type ProductTableMobileCardProps = {
   row: InventoryProductListItem;
   ctx: CrmRowContext<InventoryProductListItem>;
   onStatusChange?: (row: InventoryProductListItem, status: ProductStatus) => void;
-  onStockAdjust?: (row: InventoryProductListItem, delta: number) => void;
   onDetailsClick?: (row: InventoryProductListItem) => void;
 };
 
@@ -35,7 +33,6 @@ export function ProductTableMobileCard({
   row,
   ctx,
   onStatusChange,
-  onStockAdjust,
 }: ProductTableMobileCardProps) {
   return (
     <div className="divide-y divide-border/60">
@@ -90,43 +87,27 @@ export function ProductTableMobileCard({
       </header>
 
       <div className="space-y-3 px-4 py-3">
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-xs text-muted-foreground">Stock</p>
-            <div className="mt-1 flex items-center gap-2">
-              <Can permission="inventory.adjust">
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="outline"
-                  className="size-7"
-                  disabled={row.variantCount !== 1 || !row.primaryVariantId}
-                  title={row.variantCount !== 1 ? 'Open product to adjust multi-variant stock' : undefined}
-                  onClick={() => onStockAdjust?.(row, -1)}
-                >
-                  <Minus className="size-3.5" />
-                </Button>
-              </Can>
-              <span className="text-lg font-semibold tabular-nums">{row.stock}</span>
-              <Can permission="inventory.adjust">
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="outline"
-                  className="size-7"
-                  disabled={row.variantCount !== 1 || !row.primaryVariantId}
-                  title={row.variantCount !== 1 ? 'Open product to adjust multi-variant stock' : undefined}
-                  onClick={() => onStockAdjust?.(row, 1)}
-                >
-                  <Plus className="size-3.5" />
-                </Button>
-              </Can>
-            </div>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">Stock (FG)</p>
+            <p className="text-right text-xs text-muted-foreground">
+              Sale {formatCurrency(row.salePriceMin)}
+            </p>
           </div>
-          <div className="text-right">
-            <p className="text-xs text-muted-foreground">Sale price</p>
-            <p className="font-medium">{formatCurrency(row.salePriceMin)}</p>
-          </div>
+          <ul className="space-y-1">
+            {(row.variantStocks?.length
+              ? row.variantStocks
+              : [{ id: row.id, label: 'Total', sku: row.sku, stock: row.stock }]
+            ).map((variant) => (
+              <li key={variant.id} className="flex items-baseline justify-between gap-3 text-sm">
+                <span className="min-w-0 truncate text-muted-foreground">{variant.label}</span>
+                <span className="shrink-0 font-semibold tabular-nums">{variant.stock}</span>
+              </li>
+            ))}
+          </ul>
+          {row.variantStocks && row.variantStocks.length > 1 ? (
+            <p className="text-[11px] text-muted-foreground">Total {row.stock}</p>
+          ) : null}
         </div>
         <FormSelect
           value={row.status}
@@ -134,9 +115,6 @@ export function ProductTableMobileCard({
           options={STATUS_OPTIONS}
           searchable={false}
         />
-        {row.supplierName ? (
-          <p className="text-xs text-muted-foreground">Supplier: {row.supplierName}</p>
-        ) : null}
       </div>
 
       <footer className="px-4 py-3">

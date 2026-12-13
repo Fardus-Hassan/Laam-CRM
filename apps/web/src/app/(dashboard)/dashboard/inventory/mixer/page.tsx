@@ -1,5 +1,5 @@
-import { MixerListShell } from '@/features/inventory/components/inventory-submodule-shells';
+import { ProductionPage } from '@/features/inventory/components/production-page';
 
 export default function MixerPage() {
-  return <MixerListShell />;
+  return <ProductionPage />;
 }

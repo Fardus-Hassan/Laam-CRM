@@ -6,18 +6,28 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
-import type {
-  AdjustmentReason,
-  CreateAdjustmentPayload,
-  CreateMixerRecipePayload,
-  CreatePurchasePayload,
-  CreatePurchaseReturnPayload,
-  CreateSupplierPayload,
-  MixerRecipeListItem,
-  MixerRecipeListResponse,
-  ProductionBatchListResponse,
-  ProductionBatchResult,
-  ProductionPreviewResult,
+import {
+  isMaterialCategorySlug,
+  isPackagingCategorySlug,
+  isRawMaterialCategorySlug,
+  type AdjustmentReason,
+  type ApprovePurchasePayload,
+  type ApprovePurchaseReturnPayload,
+  type CreateAdjustmentPayload,
+  type CreateMixerRecipePayload,
+  type CreatePurchasePayload,
+  type CreatePurchaseReturnPayload,
+  type CreateSupplierPayload,
+  type IssueStoreMaterialsPayload,
+  type IssueStoreMaterialsResult,
+  type MixerRecipeListItem,
+  type MixerRecipeListResponse,
+  type ProductionBatchListResponse,
+  type ProductionBatchResult,
+  type ProductionFloorResponse,
+  type ProductionPreviewResult,
+  type ProductionOutputLine,
+  PurchaseAttachment,
   PurchaseDetail,
   PurchaseListItem,
   PurchaseListResponse,
@@ -26,16 +36,20 @@ import type {
   PurchaseReturnListItem,
   PurchaseReturnListResponse,
   ReceivePurchasePayload,
-  RunProductionBatchPayload,
-  StockAdjustmentListResponse,
-  SupplierListItem,
-  SupplierListResponse,
-  UpdateMixerRecipePayload,
-  UpdatePurchasePayload,
-  UpdateSupplierPayload,
+  type RunProductionBatchPayload,
+  type StockAdjustmentListResponse,
+  type StockAdjustmentRequest,
+  type StockAdjustmentRequestListResponse,
+  type SubmitProductionRunPayload,
+  type SupplierListItem,
+  type SupplierListResponse,
+  type UpdateMixerRecipePayload,
+  type UpdatePurchasePayload,
+  type UpdateSupplierPayload,
 } from '@laam/types';
 
 import { PrismaService } from '../prisma/prisma.service';
+import { cashAccountForPaymentMethod } from './accounting-coa';
 import { AccountingService } from './accounting.service';
 import { InventoryAdvancedService } from './inventory-advanced.service';
 import { InventoryCatalogService } from './inventory-catalog.service';
@@ -45,6 +59,7 @@ import {
   toNumber,
 } from './inventory-shared';
 import { InventoryUomService } from './inventory-uom.service';
+import { NotificationsService } from './notifications.service';
 
 const ADJUSTMENT_REASONS = [
   'damage',
@@ -56,6 +71,31 @@ const ADJUSTMENT_REASONS = [
   'other',
 ] as const satisfies readonly AdjustmentReason[];
 
+function parsePurchaseAttachments(raw: unknown): PurchaseAttachment[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PurchaseAttachment[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as Record<string, unknown>;
+    const id = typeof row.id === 'string' ? row.id : '';
+    const name = typeof row.name === 'string' ? row.name : '';
+    const url = typeof row.url === 'string' ? row.url : '';
+    if (!id || !name || !url) continue;
+    out.push({
+      id,
+      name,
+      url,
+      key: typeof row.key === 'string' ? row.key : undefined,
+      uploadedAt: typeof row.uploadedAt === 'string' ? row.uploadedAt : undefined,
+    });
+  }
+  return out;
+}
+
+function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
 @Injectable()
 export class InventoryOperationsService {
   constructor(
@@ -64,7 +104,24 @@ export class InventoryOperationsService {
     private readonly advanced: InventoryAdvancedService,
     private readonly uom: InventoryUomService,
     private readonly accounting: AccountingService,
+    private readonly notifications: NotificationsService,
   ) {}
+
+  async pendingPurchaseApprovalsCount(organizationId: string): Promise<number> {
+    const [purchases, adjustments, returns] = await Promise.all([
+      this.prisma.inventoryPurchase.count({
+        where: { organizationId, stockStatus: { in: ['pending', 'partial'] } },
+      }),
+      this.prisma.stockAdjustmentRequest.count({
+        where: { organizationId, status: 'pending' },
+      }),
+      this.prisma.inventoryPurchaseReturn.count({
+        // Legacy `approved` still needs refund + stock complete.
+        where: { organizationId, status: { in: ['pending', 'approved'] } },
+      }),
+    ]);
+    return purchases + adjustments + returns;
+  }
 
   async listSuppliers(
     organizationId: string,
@@ -134,6 +191,7 @@ export class InventoryOperationsService {
           address: input.address?.trim() || null,
           status: input.status ?? 'active',
           tags: input.tags?.map((tag) => tag.trim()).filter(Boolean) ?? [],
+          suppliedProductIds: input.suppliedProductIds?.filter(Boolean) ?? [],
         },
         include: {
           purchases: {
@@ -182,6 +240,9 @@ export class InventoryOperationsService {
           ...(input.tags !== undefined
             ? { tags: input.tags.map((tag) => tag.trim()).filter(Boolean) }
             : {}),
+          ...(input.suppliedProductIds !== undefined
+            ? { suppliedProductIds: input.suppliedProductIds.filter(Boolean) }
+            : {}),
         },
         include: {
           purchases: {
@@ -212,7 +273,7 @@ export class InventoryOperationsService {
     if (!existing) throw new NotFoundException('Supplier not found');
     if (existing._count.purchases > 0) {
       throw new ConflictException(
-        'Supplier has purchase history — mark inactive instead of deleting',
+        'This supplier has been used in purchases and cannot be deleted. Mark inactive instead.',
       );
     }
     await this.prisma.inventorySupplier.delete({ where: { id: supplierId } });
@@ -384,6 +445,7 @@ export class InventoryOperationsService {
   async createPurchase(
     organizationId: string,
     input: CreatePurchasePayload,
+    actor?: Actor,
   ): Promise<PurchaseListItem> {
     const purchaseNumber = input.purchaseNumber.trim().toUpperCase();
     const purchaseDate = this.parseDate(input.purchaseDate, 'purchaseDate');
@@ -430,6 +492,14 @@ export class InventoryOperationsService {
         }),
       );
 
+      const attachments: PurchaseAttachment[] = (input.attachments ?? []).map((file) => ({
+        id: randomUUID(),
+        name: file.name.trim(),
+        url: file.url,
+        key: file.key,
+        uploadedAt: new Date().toISOString(),
+      }));
+
       const created = await this.prisma.inventoryPurchase.create({
         data: {
           organizationId,
@@ -440,6 +510,9 @@ export class InventoryOperationsService {
           purchaseDate,
           dueDate,
           notes: input.notes?.trim() || null,
+          attachments: attachments as unknown as Prisma.InputJsonValue,
+          createdByUserId: actor?.userId ?? null,
+          createdByName: actor?.name?.trim() || null,
           lines: {
             create: normalizedLines,
           },
@@ -449,13 +522,180 @@ export class InventoryOperationsService {
           lines: { select: { quantity: true, unitCost: true } },
         },
       });
-      return this.toPurchaseListItem(created);
+
+      const item = this.toPurchaseListItem(created);
+      this.notifications.notifySafe({
+        organizationId,
+        type: 'purchase_approval',
+        title: `Purchase approval: ${item.purchaseNumber}`,
+        body: `${item.supplierName} · ${item.itemCount} item${item.itemCount === 1 ? '' : 's'} waiting for approval.`,
+        href: `/dashboard/inventory/purchase-approval?id=${item.id}`,
+        excludeUserId: actor?.userId,
+      });
+      return item;
     } catch (error) {
       if (isUniqueConstraintError(error)) {
         throw new ConflictException('A purchase with this number already exists');
       }
       throw error;
     }
+  }
+
+  /**
+   * Set line costs (full bill or per-unit), payment status, optional attachments,
+   * then post remaining qty into Store.
+   */
+  async approvePurchase(
+    organizationId: string,
+    purchaseId: string,
+    input: ApprovePurchasePayload,
+    actor?: Actor,
+  ): Promise<PurchaseListItem> {
+    const purchase = await this.prisma.inventoryPurchase.findFirst({
+      where: { id: purchaseId, organizationId },
+      include: {
+        lines: true,
+        supplier: { select: { name: true } },
+      },
+    });
+    if (!purchase) throw new NotFoundException('Purchase order not found');
+    if (purchase.stockStatus !== 'pending' && purchase.stockStatus !== 'partial') {
+      throw new ConflictException(
+        `Only pending/partial purchases can be approved (${purchase.purchaseNumber} is ${purchase.stockStatus})`,
+      );
+    }
+
+    const lineById = new Map(purchase.lines.map((line) => [line.id, line]));
+    const costUpdates: Array<{ id: string; unitCost: number }> = [];
+
+    if (input.paymentMode === 'full') {
+      if (input.billTotal == null || !Number.isFinite(input.billTotal) || input.billTotal < 0) {
+        throw new BadRequestException('Enter the full bill amount');
+      }
+      const billable = purchase.lines.map((line) => {
+        const qty = Math.max(0, line.quantity - (line.receivedQuantity ?? 0)) || line.quantity;
+        return { id: line.id, qty: Math.max(0, qty), prevCost: toNumber(line.unitCost) };
+      });
+      const totalQty = billable.reduce((sum, row) => sum + row.qty, 0);
+      if (totalQty <= 0) {
+        throw new BadRequestException('No quantity left to approve on this purchase');
+      }
+
+      // Allocate one supplier bill across lines by qty; last line absorbs rounding remainder.
+      let allocated = 0;
+      billable.forEach((row, index) => {
+        if (row.qty <= 0) {
+          costUpdates.push({ id: row.id, unitCost: row.prevCost });
+          return;
+        }
+        const isLast = index === billable.length - 1;
+        const lineTotal = isLast
+          ? roundMoney(input.billTotal! - allocated)
+          : roundMoney((input.billTotal! * row.qty) / totalQty);
+        if (!isLast) allocated = roundMoney(allocated + lineTotal);
+        costUpdates.push({ id: row.id, unitCost: roundMoney(lineTotal / row.qty) });
+      });
+    } else {
+      const drafts = input.lines ?? [];
+      if (drafts.length !== purchase.lines.length) {
+        throw new BadRequestException('Provide a per-unit cost for every purchase line');
+      }
+      for (const draft of drafts) {
+        const line = lineById.get(draft.lineId);
+        if (!line) throw new BadRequestException(`Unknown purchase line ${draft.lineId}`);
+        const qty = Math.max(0, line.quantity - (line.receivedQuantity ?? 0)) || line.quantity;
+        if (qty <= 0) {
+          costUpdates.push({ id: line.id, unitCost: toNumber(line.unitCost) });
+          continue;
+        }
+        if (draft.unitCost == null || !Number.isFinite(draft.unitCost) || draft.unitCost < 0) {
+          throw new BadRequestException(`Enter per-unit cost for line ${line.id}`);
+        }
+        costUpdates.push({ id: line.id, unitCost: roundMoney(draft.unitCost) });
+      }
+    }
+
+    const existingAttachments = parsePurchaseAttachments(purchase.attachments);
+    const incoming = (input.attachments ?? []).map((file) => ({
+      id: randomUUID(),
+      name: file.name.trim(),
+      url: file.url,
+      key: file.key,
+      uploadedAt: new Date().toISOString(),
+    }));
+    const attachments = [...existingAttachments, ...incoming].slice(0, 20);
+
+    await this.prisma.$transaction(async (tx) => {
+      for (const update of costUpdates) {
+        await tx.inventoryPurchaseLine.update({
+          where: { id: update.id },
+          data: { unitCost: new Prisma.Decimal(update.unitCost) },
+        });
+      }
+      await tx.inventoryPurchase.update({
+        where: { id: purchaseId },
+        data: {
+          paymentStatus: input.paymentStatus,
+          attachments: attachments as unknown as Prisma.InputJsonValue,
+          ...(input.notes !== undefined
+            ? { notes: input.notes.trim() ? input.notes.trim() : null }
+            : {}),
+        },
+      });
+    });
+
+    const result = await this.receivePurchase(organizationId, purchaseId, {}, actor);
+
+    if (input.paymentStatus === 'paid') {
+      await this.accounting.postPurchasePayment(organizationId, purchaseId, 'cash');
+    }
+
+    if (purchase.createdByUserId) {
+      const approverLabel = actor?.name?.trim() || 'Approver';
+      void this.notifications
+        .create({
+          organizationId,
+          userId: purchase.createdByUserId,
+          type: 'purchase_approved',
+          title: `Purchase approved: ${purchase.purchaseNumber}`,
+          body: `${purchase.supplier.name} · stock posted to Store by ${approverLabel}.`,
+          href: `/dashboard/inventory/purchase?id=${purchase.id}`,
+        })
+        .catch(() => undefined);
+    }
+
+    return result;
+  }
+
+  async appendPurchaseAttachment(
+    organizationId: string,
+    purchaseId: string,
+    file: { name: string; url: string; key?: string },
+  ): Promise<PurchaseDetail> {
+    const purchase = await this.prisma.inventoryPurchase.findFirst({
+      where: { id: purchaseId, organizationId },
+      select: { id: true, attachments: true },
+    });
+    if (!purchase) throw new NotFoundException('Purchase order not found');
+    const existing = parsePurchaseAttachments(purchase.attachments);
+    if (existing.length >= 20) {
+      throw new BadRequestException('Maximum 20 attachments per purchase');
+    }
+    const next = [
+      ...existing,
+      {
+        id: randomUUID(),
+        name: file.name,
+        url: file.url,
+        key: file.key,
+        uploadedAt: new Date().toISOString(),
+      },
+    ];
+    await this.prisma.inventoryPurchase.update({
+      where: { id: purchaseId },
+      data: { attachments: next as unknown as Prisma.InputJsonValue },
+    });
+    return this.getPurchase(organizationId, purchaseId);
   }
 
   async updatePurchase(
@@ -820,39 +1060,571 @@ export class InventoryOperationsService {
     };
   }
 
+  /**
+   * Submit stock +/- for approval (FG / RM / PM). Stock applies only after approve.
+   */
   async createAdjustment(
     organizationId: string,
     input: CreateAdjustmentPayload,
     actor?: Actor,
-  ): Promise<void> {
+  ): Promise<StockAdjustmentRequest> {
     if (!ADJUSTMENT_REASONS.includes(input.reason)) {
       throw new BadRequestException('Invalid adjustment reason');
     }
 
+    const product = await this.prisma.product.findFirst({
+      where: { id: input.productId, organizationId, deletedAt: null },
+      select: {
+        id: true,
+        name: true,
+        sku: true,
+        category: { select: { slug: true, label: true } },
+      },
+    });
+    if (!product) throw new NotFoundException('Product not found');
+
+    let variantId = input.variantId?.trim() || '';
+    if (!variantId) {
+      const first = await this.prisma.productVariant.findFirst({
+        where: { productId: product.id, organizationId },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true },
+      });
+      if (!first) throw new BadRequestException('Product has no variants');
+      variantId = first.id;
+    }
+
+    const variant = await this.prisma.productVariant.findFirst({
+      where: { id: variantId, productId: product.id, organizationId },
+      select: { id: true, label: true, stock: true },
+    });
+    if (!variant) throw new NotFoundException('Variant not found');
+
     let delta = Math.trunc(input.delta);
-    if ((input.uomId || input.uomCode?.trim()) && input.variantId) {
+    if (!Number.isFinite(delta) || delta === 0) {
+      throw new BadRequestException('Delta must be a non-zero integer');
+    }
+    if (input.uomId || input.uomCode?.trim()) {
       const sign = delta < 0 ? -1 : 1;
-      const magnitude = Math.abs(delta) || Math.abs(input.delta);
+      const magnitude = Math.abs(delta);
       const { baseQuantity } = await this.uom.convertToVariantBase(
         organizationId,
-        input.variantId,
+        variant.id,
         magnitude,
         { uomId: input.uomId, uomCode: input.uomCode },
       );
       delta = sign * baseQuantity;
     }
 
-    await this.catalog.adjustStock(
-      organizationId,
-      input.productId,
-      {
-        variantId: input.variantId,
+    const requestNumber = await this.allocateAdjustmentRequestNumber(organizationId);
+    const created = await this.prisma.stockAdjustmentRequest.create({
+      data: {
+        id: randomUUID(),
+        organizationId,
+        requestNumber,
+        status: 'pending',
+        productId: product.id,
+        variantId: variant.id,
         delta,
         reason: input.reason,
-        note: input.note?.trim() || undefined,
+        note: input.note?.trim() || null,
+        createdByUserId: actor?.userId ?? null,
+        createdByName: actor?.name?.trim() || null,
       },
-      actor,
-    );
+      include: {
+        product: {
+          select: {
+            id: true,
+            name: true,
+            sku: true,
+            category: { select: { slug: true, label: true } },
+          },
+        },
+        variant: { select: { id: true, label: true, stock: true } },
+      },
+    });
+
+    const item = this.mapAdjustmentRequest(created);
+    this.notifications.notifySafe({
+      organizationId,
+      type: 'purchase_approval',
+      title: `Stock adjustment: ${item.requestNumber}`,
+      body: `${item.productName} (${item.catalogKind.toUpperCase()}) ${item.delta > 0 ? '+' : ''}${item.delta} waiting for approval.`,
+      href: `/dashboard/inventory/purchase-approval?tab=adjustments&id=${item.id}`,
+      excludeUserId: actor?.userId,
+    });
+    return item;
+  }
+
+  async listAdjustmentRequests(
+    organizationId: string,
+    opts?: {
+      status?: 'pending' | 'approved' | 'rejected' | 'all';
+      page?: number;
+      pageSize?: number;
+      search?: string;
+    },
+  ): Promise<StockAdjustmentRequestListResponse> {
+    const page = Math.max(1, opts?.page ?? 1);
+    const pageSize = Math.min(1000, Math.max(1, opts?.pageSize ?? 50));
+    const status = opts?.status ?? 'pending';
+    const query = opts?.search?.trim();
+    const where: Prisma.StockAdjustmentRequestWhereInput = {
+      organizationId,
+      ...(status !== 'all' ? { status } : {}),
+      ...(query
+        ? {
+            OR: [
+              { requestNumber: { contains: query, mode: 'insensitive' } },
+              { product: { name: { contains: query, mode: 'insensitive' } } },
+              { product: { sku: { contains: query, mode: 'insensitive' } } },
+              { note: { contains: query, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+    const [total, rows] = await Promise.all([
+      this.prisma.stockAdjustmentRequest.count({ where }),
+      this.prisma.stockAdjustmentRequest.findMany({
+        where,
+        include: {
+          product: {
+            select: {
+              id: true,
+              name: true,
+              sku: true,
+              category: { select: { slug: true, label: true } },
+            },
+          },
+          variant: { select: { id: true, label: true, stock: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+    ]);
+    return {
+      items: rows.map((row) => this.mapAdjustmentRequest(row)),
+      total,
+      page,
+      pageSize,
+    };
+  }
+
+  async approveAdjustmentRequest(
+    organizationId: string,
+    requestId: string,
+    actor?: Actor,
+  ): Promise<StockAdjustmentRequest> {
+    const existing = await this.prisma.stockAdjustmentRequest.findFirst({
+      where: { id: requestId, organizationId },
+    });
+    if (!existing) throw new NotFoundException('Adjustment request not found');
+    if (existing.status !== 'pending') {
+      throw new BadRequestException('Only pending adjustments can be approved');
+    }
+
+    // Claim + stock post in one transaction so a mid-fail cannot leave
+    // status=approved without warehouse movement.
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.stockAdjustmentRequest.updateMany({
+        where: { id: requestId, organizationId, status: 'pending' },
+        data: {
+          status: 'approved',
+          approvedAt: new Date(),
+          approvedByUserId: actor?.userId ?? null,
+          approvedByName: actor?.name?.trim() || null,
+        },
+      });
+      if (claimed.count !== 1) {
+        throw new ConflictException('Adjustment is no longer pending');
+      }
+
+      const qty = Math.abs(existing.delta);
+      const note = existing.note?.trim() || `Approved ${existing.requestNumber}`;
+      const reason = existing.reason as AdjustmentReason;
+      if (existing.delta < 0) {
+        const writeoffReasons = ['damage', 'expiry', 'theft_loss', 'gift_sample'];
+        await this.advanced.consumeStock(tx, organizationId, {
+          productId: existing.productId,
+          variantId: existing.variantId,
+          quantity: qty,
+          preferFefo: true,
+          reason,
+          note,
+          sourceType: 'stock_adjustment',
+          sourceId: existing.id,
+          actor,
+          journalKind: writeoffReasons.includes(reason) ? 'writeoff' : undefined,
+          journalEventKey: `adj-approve:${existing.id}`,
+          journalDescription: `Stock write-off (${reason})`,
+        });
+      } else {
+        await this.advanced.receiveStock(tx, organizationId, {
+          productId: existing.productId,
+          variantId: existing.variantId,
+          quantity: qty,
+          createLot: true,
+          lot: { lotNumber: `ADJ-${existing.requestNumber}` },
+          reason,
+          note,
+          sourceType: 'stock_adjustment',
+          sourceId: existing.id,
+          actor,
+        });
+      }
+    });
+
+    const row = await this.prisma.stockAdjustmentRequest.findFirstOrThrow({
+      where: { id: requestId, organizationId },
+      include: {
+        product: {
+          select: {
+            id: true,
+            name: true,
+            sku: true,
+            category: { select: { slug: true, label: true } },
+          },
+        },
+        variant: { select: { id: true, label: true, stock: true } },
+      },
+    });
+    const item = this.mapAdjustmentRequest(row);
+
+    if (existing.createdByUserId) {
+      const approverLabel = actor?.name?.trim() || 'Approver';
+      void this.notifications
+        .create({
+          organizationId,
+          userId: existing.createdByUserId,
+          type: 'purchase_approved',
+          title: `Stock adjustment approved: ${item.requestNumber}`,
+          body: `${item.productName} ${item.delta > 0 ? '+' : ''}${item.delta} posted by ${approverLabel}.`,
+          href: `/dashboard/inventory/adjustment`,
+        })
+        .catch(() => undefined);
+    }
+
+    return item;
+  }
+
+  async rejectAdjustmentRequest(
+    organizationId: string,
+    requestId: string,
+    actor?: Actor,
+  ): Promise<StockAdjustmentRequest> {
+    const existing = await this.prisma.stockAdjustmentRequest.findFirst({
+      where: { id: requestId, organizationId },
+    });
+    if (!existing) throw new NotFoundException('Adjustment request not found');
+    if (existing.status !== 'pending') {
+      throw new BadRequestException('Only pending adjustments can be rejected');
+    }
+
+    const claimed = await this.prisma.stockAdjustmentRequest.updateMany({
+      where: { id: requestId, organizationId, status: 'pending' },
+      data: {
+        status: 'rejected',
+        rejectedAt: new Date(),
+        rejectedByUserId: actor?.userId ?? null,
+        rejectedByName: actor?.name?.trim() || null,
+      },
+    });
+    if (claimed.count !== 1) {
+      throw new ConflictException('Adjustment is no longer pending');
+    }
+
+    const row = await this.prisma.stockAdjustmentRequest.findFirstOrThrow({
+      where: { id: requestId, organizationId },
+      include: {
+        product: {
+          select: {
+            id: true,
+            name: true,
+            sku: true,
+            category: { select: { slug: true, label: true } },
+          },
+        },
+        variant: { select: { id: true, label: true, stock: true } },
+      },
+    });
+    return this.mapAdjustmentRequest(row);
+  }
+
+  private async allocateAdjustmentRequestNumber(
+    organizationId: string,
+  ): Promise<string> {
+    const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const requestNumber = `ADJ-${date}-${randomUUID().slice(0, 6).toUpperCase()}`;
+      const exists = await this.prisma.stockAdjustmentRequest.findFirst({
+        where: { organizationId, requestNumber },
+        select: { id: true },
+      });
+      if (!exists) return requestNumber;
+    }
+    throw new ConflictException('Could not allocate adjustment request number');
+  }
+
+  private catalogKindForCategory(
+    slug?: string | null,
+    label?: string | null,
+  ): StockAdjustmentRequest['catalogKind'] {
+    if (isPackagingCategorySlug(slug, label)) return 'pm';
+    if (isRawMaterialCategorySlug(slug, label)) return 'rm';
+    if (isMaterialCategorySlug(slug, label)) return 'rm';
+    return 'fg';
+  }
+
+  private mapAdjustmentRequest(row: {
+    id: string;
+    requestNumber: string;
+    status: string;
+    productId: string;
+    variantId: string;
+    delta: number;
+    reason: string;
+    note: string | null;
+    createdByName: string | null;
+    createdAt: Date;
+    approvedAt: Date | null;
+    approvedByName: string | null;
+    rejectedAt: Date | null;
+    rejectedByName: string | null;
+    product: {
+      id: string;
+      name: string;
+      sku: string;
+      category: { slug: string; label: string } | null;
+    };
+    variant: { id: string; label: string; stock: number };
+  }): StockAdjustmentRequest {
+    return {
+      id: row.id,
+      requestNumber: row.requestNumber,
+      status: row.status as StockAdjustmentRequest['status'],
+      productId: row.productId,
+      productName: row.product.name,
+      productSku: row.product.sku,
+      variantId: row.variantId,
+      variantLabel: row.variant.label,
+      catalogKind: this.catalogKindForCategory(
+        row.product.category?.slug,
+        row.product.category?.label,
+      ),
+      currentStock: row.variant.stock,
+      delta: row.delta,
+      reason: row.reason as AdjustmentReason,
+      note: row.note ?? undefined,
+      createdByName: row.createdByName ?? undefined,
+      createdAt: row.createdAt.toISOString(),
+      approvedAt: row.approvedAt?.toISOString(),
+      approvedByName: row.approvedByName ?? undefined,
+      rejectedAt: row.rejectedAt?.toISOString(),
+      rejectedByName: row.rejectedByName ?? undefined,
+    };
+  }
+
+  /**
+   * Issue RM/PM from Store to production floor.
+   * Posts `production_consume` movements so daily Store ledger counts them as issue out.
+   */
+  async issueStoreMaterials(
+    organizationId: string,
+    input: IssueStoreMaterialsPayload,
+    actor?: Actor,
+  ): Promise<IssueStoreMaterialsResult> {
+    if (!input.lines?.length) {
+      throw new BadRequestException('Add at least one material to issue');
+    }
+
+    const mainWh = await this.advanced.ensureDefaultWarehouse(organizationId);
+    const prodWh = await this.advanced.ensureProductionWarehouse(organizationId);
+    const note = input.note?.trim() || undefined;
+    const issueNumber = `ISS-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${randomUUID().slice(0, 6).toUpperCase()}`;
+
+    const productIds = [...new Set(input.lines.map((line) => line.productId))];
+    const products = await this.prisma.product.findMany({
+      where: { id: { in: productIds }, organizationId, deletedAt: null },
+      select: {
+        id: true,
+        name: true,
+        category: { select: { slug: true, label: true } },
+        variants: {
+          select: { id: true, stock: true, baseUom: { select: { code: true } } },
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
+    const productById = new Map(products.map((p) => [p.id, p]));
+
+    type Prepared = {
+      productId: string;
+      productName: string;
+      variantId: string;
+      baseQty: number;
+      unitLabel: string;
+    };
+    const prepared: Prepared[] = [];
+
+    for (const line of input.lines) {
+      const product = productById.get(line.productId);
+      if (!product) {
+        throw new BadRequestException(`Material not found: ${line.productId}`);
+      }
+      if (!isMaterialCategorySlug(product.category?.slug, product.category?.label)) {
+        throw new BadRequestException(
+          `${product.name} is not an RM/PM store material`,
+        );
+      }
+      const variant =
+        (line.variantId
+          ? product.variants.find((v) => v.id === line.variantId)
+          : product.variants[0]) ?? null;
+      if (!variant) {
+        throw new BadRequestException(`No stock unit for ${product.name}`);
+      }
+
+      let baseQty = Math.trunc(line.quantity);
+      let unitLabel = variant.baseUom?.code ?? 'u';
+      if (line.uomId || line.uomCode?.trim()) {
+        const converted = await this.uom.convertToVariantBase(
+          organizationId,
+          variant.id,
+          line.quantity,
+          { uomId: line.uomId, uomCode: line.uomCode },
+        );
+        baseQty = converted.baseQuantity;
+        unitLabel = line.uomCode?.trim() || unitLabel;
+      }
+      if (baseQty <= 0) {
+        throw new BadRequestException(`Enter a positive quantity for ${product.name}`);
+      }
+
+      prepared.push({
+        productId: product.id,
+        productName: product.name,
+        variantId: variant.id,
+        baseQty,
+        unitLabel,
+      });
+    }
+
+    const variantIds = prepared.map((row) => row.variantId);
+    const mainLevels = await this.prisma.inventoryStockLevel.findMany({
+      where: {
+        organizationId,
+        warehouseId: mainWh.id,
+        variantId: { in: variantIds },
+      },
+      select: { variantId: true, quantity: true },
+    });
+    const qtyOnMain = new Map(mainLevels.map((level) => [level.variantId, level.quantity]));
+
+    for (const row of prepared) {
+      const available = qtyOnMain.get(row.variantId) ?? 0;
+      if (available < row.baseQty) {
+        throw new BadRequestException(
+          `Not enough stock in Main warehouse for ${row.productName} (have ${available}, need ${row.baseQty})`,
+        );
+      }
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      for (const row of prepared) {
+        // MAIN out reduces aggregate (Store / catalog); PROD in is warehouse-only.
+        await this.applyVariantDelta(tx, organizationId, {
+          productId: row.productId,
+          variantId: row.variantId,
+          delta: -row.baseQty,
+          reason: 'production_consume',
+          note:
+            note ??
+            `Store issue to production — ${row.baseQty}${row.unitLabel} ${row.productName}`,
+          sourceType: 'store_issue',
+          sourceId: issueNumber,
+          actor,
+          warehouseId: mainWh.id,
+        });
+        await this.applyVariantDelta(tx, organizationId, {
+          productId: row.productId,
+          variantId: row.variantId,
+          delta: row.baseQty,
+          reason: 'production_floor_in',
+          note:
+            note ??
+            `Store issue to production floor — ${row.baseQty}${row.unitLabel} ${row.productName}`,
+          sourceType: 'store_issue',
+          sourceId: issueNumber,
+          actor,
+          warehouseId: prodWh.id,
+          skipAggregate: true,
+        });
+      }
+    });
+
+    return {
+      issueNumber,
+      lineCount: prepared.length,
+      totalQty: prepared.reduce((sum, row) => sum + row.baseQty, 0),
+    };
+  }
+
+  async getProductionFloor(organizationId: string): Promise<ProductionFloorResponse> {
+    const prodWh = await this.advanced.ensureProductionWarehouse(organizationId);
+    const levels = await this.prisma.inventoryStockLevel.findMany({
+      where: {
+        organizationId,
+        warehouseId: prodWh.id,
+        quantity: { gt: 0 },
+      },
+      include: {
+        variant: {
+          select: {
+            id: true,
+            label: true,
+            costPrice: true,
+            product: {
+              select: {
+                id: true,
+                name: true,
+                sku: true,
+                category: { select: { slug: true, label: true } },
+              },
+            },
+            baseUom: { select: { code: true } },
+          },
+        },
+      },
+      orderBy: [{ variant: { product: { name: 'asc' } } }, { variant: { label: 'asc' } }],
+    });
+
+    const items = levels
+      .filter((level) =>
+        isMaterialCategorySlug(
+          level.variant.product.category?.slug,
+          level.variant.product.category?.label,
+        ),
+      )
+      .map((level) => ({
+        productId: level.variant.product.id,
+        productName: level.variant.product.name,
+        sku: level.variant.product.sku,
+        variantId: level.variant.id,
+        variantLabel: level.variant.label,
+        categorySlug: level.variant.product.category?.slug ?? undefined,
+        unit: level.variant.baseUom?.code ?? undefined,
+        quantity: level.quantity,
+        costPrice: level.variant.costPrice
+          ? toNumber(level.variant.costPrice)
+          : undefined,
+      }));
+
+    return {
+      warehouseId: prodWh.id,
+      warehouseName: prodWh.name,
+      items,
+    };
   }
 
   // ─── Purchase returns ─────────────────────────────────────────────────────
@@ -917,6 +1689,7 @@ export class InventoryOperationsService {
   async createPurchaseReturn(
     organizationId: string,
     input: CreatePurchaseReturnPayload,
+    actor?: Actor,
   ): Promise<PurchaseReturnListItem> {
     const returnNumber = input.returnNumber.trim().toUpperCase();
     const purchaseNumber = input.purchaseNumber.trim().toUpperCase();
@@ -965,7 +1738,8 @@ export class InventoryOperationsService {
             productId: line.productId,
             variantId: line.variantId,
             quantity: baseQuantity,
-            unitCost: new Prisma.Decimal(line.unitCost),
+            // Refund / unit cost is set on Purchase Approval.
+            unitCost: new Prisma.Decimal(0),
           };
         }),
       );
@@ -986,7 +1760,16 @@ export class InventoryOperationsService {
         },
         include: { lines: { select: { quantity: true, unitCost: true } } },
       });
-      return this.toPurchaseReturnListItem(created);
+      const item = this.toPurchaseReturnListItem(created);
+      this.notifications.notifySafe({
+        organizationId,
+        type: 'purchase_approval',
+        title: `Return approval: ${item.returnNumber}`,
+        body: `${item.supplierName} · ${item.itemCount} item${item.itemCount === 1 ? '' : 's'} waiting for approval.`,
+        href: `/dashboard/inventory/purchase-approval?tab=returns&id=${item.id}`,
+        excludeUserId: actor?.userId,
+      });
+      return item;
     } catch (error) {
       if (isUniqueConstraintError(error)) {
         throw new ConflictException('A purchase return with this number already exists');
@@ -1026,37 +1809,38 @@ export class InventoryOperationsService {
     return this.toPurchaseReturnListItem({ ...existing, status: 'rejected' });
   }
 
+  /**
+   * Approve pending/legacy-approved return — records refund settlement, deducts stock.
+   */
   async approvePurchaseReturn(
     organizationId: string,
     returnId: string,
+    input: ApprovePurchaseReturnPayload,
+    actor?: Actor,
   ): Promise<PurchaseReturnListItem> {
-    const existing = await this.prisma.inventoryPurchaseReturn.findFirst({
-      where: { id: returnId, organizationId },
-      include: { lines: { select: { quantity: true, unitCost: true } } },
+    const refundAmount = Number(input.refundAmount);
+    if (!Number.isFinite(refundAmount) || refundAmount < 0) {
+      throw new BadRequestException('Enter the amount received for this return');
+    }
+    const settlement = input.settlement ?? 'payable';
+    await this.completePurchaseReturn(organizationId, returnId, actor, {
+      fromApproval: true,
+      refundAmount: roundMoney(refundAmount),
+      settlement,
     });
-    if (!existing) throw new NotFoundException('Purchase return not found');
-    if (existing.status === 'completed') {
-      throw new ConflictException(`${existing.returnNumber} is already completed`);
-    }
-    if (existing.status === 'approved') {
-      throw new ConflictException(`${existing.returnNumber} is already approved`);
-    }
-
-    const claimed = await this.prisma.inventoryPurchaseReturn.updateMany({
-      where: { id: returnId, organizationId, status: 'pending' },
-      data: { status: 'approved' },
-    });
-    if (claimed.count !== 1) {
-      throw new ConflictException(`${existing.returnNumber} could not be approved`);
-    }
-
-    return this.toPurchaseReturnListItem({ ...existing, status: 'approved' });
+    return this.getPurchaseReturn(organizationId, returnId);
   }
 
   async completePurchaseReturn(
     organizationId: string,
     returnId: string,
     actor?: Actor,
+    opts?: {
+      fromApproval?: boolean;
+      requirePending?: boolean;
+      refundAmount?: number;
+      settlement?: 'payable' | 'cash' | 'bank' | 'bkash' | 'nagad';
+    },
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const purchaseReturn = await tx.inventoryPurchaseReturn.findFirst({
@@ -1067,50 +1851,116 @@ export class InventoryOperationsService {
       if (purchaseReturn.status === 'completed') {
         throw new ConflictException(`${purchaseReturn.returnNumber} is already completed`);
       }
-      if (!['pending', 'approved'].includes(purchaseReturn.status)) {
+      const fromApproval = opts?.fromApproval === true || opts?.requirePending === true;
+      if (fromApproval) {
+        if (purchaseReturn.status !== 'pending' && purchaseReturn.status !== 'approved') {
+          throw new ConflictException(
+            `${purchaseReturn.returnNumber} is not waiting for approval`,
+          );
+        }
+      } else if (purchaseReturn.status !== 'approved') {
         throw new ConflictException(
-          `${purchaseReturn.returnNumber} cannot be completed from status ${purchaseReturn.status}`,
+          `${purchaseReturn.returnNumber} must be approved on Purchase Approval first`,
         );
+      }
+
+      const refundAmount =
+        opts?.refundAmount != null
+          ? opts.refundAmount
+          : purchaseReturn.refundAmount != null
+            ? toNumber(purchaseReturn.refundAmount)
+            : purchaseReturn.lines.reduce(
+                (sum, line) => sum + line.quantity * toNumber(line.unitCost),
+                0,
+              );
+
+      const settlement =
+        opts?.settlement ??
+        (purchaseReturn.refundSettlement as
+          | 'payable'
+          | 'cash'
+          | 'bank'
+          | 'bkash'
+          | 'nagad'
+          | null) ??
+        'payable';
+
+      const totalQty = purchaseReturn.lines.reduce((sum, line) => sum + line.quantity, 0);
+      let allocated = 0;
+      const lineMoney = purchaseReturn.lines.map((line, index) => {
+        if (totalQty <= 0 || line.quantity <= 0) {
+          return { id: line.id, unitCost: 0, lineTotal: 0 };
+        }
+        const isLast = index === purchaseReturn.lines.length - 1;
+        const lineTotal = isLast
+          ? roundMoney(refundAmount - allocated)
+          : roundMoney((refundAmount * line.quantity) / totalQty);
+        if (!isLast) allocated = roundMoney(allocated + lineTotal);
+        return {
+          id: line.id,
+          unitCost: roundMoney(lineTotal / line.quantity),
+          lineTotal,
+        };
+      });
+
+      for (const row of lineMoney) {
+        await tx.inventoryPurchaseReturnLine.update({
+          where: { id: row.id },
+          data: { unitCost: new Prisma.Decimal(row.unitCost) },
+        });
       }
 
       const claimed = await tx.inventoryPurchaseReturn.updateMany({
         where: {
           id: returnId,
           organizationId,
-          status: { in: ['pending', 'approved'] },
+          status: fromApproval
+            ? { in: ['pending', 'approved'] }
+            : 'approved',
         },
-        data: { status: 'completed', completedAt: new Date() },
+        data: {
+          status: 'completed',
+          completedAt: new Date(),
+          refundAmount: new Prisma.Decimal(refundAmount),
+          refundSettlement: settlement,
+        },
       });
       if (claimed.count !== 1) {
         throw new ConflictException(`${purchaseReturn.returnNumber} is already completed`);
       }
 
       for (const line of purchaseReturn.lines) {
+        const money = lineMoney.find((row) => row.id === line.id);
         await this.applyVariantDelta(tx, organizationId, {
           productId: line.productId,
           variantId: line.variantId,
           delta: -line.quantity,
           reason: 'purchase_return',
           note: `Returned ${purchaseReturn.returnNumber}`,
-          unitCost: toNumber(line.unitCost),
+          unitCost: money?.unitCost ?? 0,
           sourceType: 'purchase_return',
           sourceId: purchaseReturn.id,
           actor,
         });
       }
 
-      const returnAmount = purchaseReturn.lines.reduce(
-        (sum, line) => sum + line.quantity * toNumber(line.unitCost),
-        0,
-      );
+      const cashDebit =
+        settlement === 'payable'
+          ? undefined
+          : cashAccountForPaymentMethod(settlement === 'cash' ? 'cash' : settlement);
+
       await this.advanced.postInventoryJournal(tx, organizationId, {
         eventKey: `purchase-return:${purchaseReturn.id}`,
         sourceType: 'purchase_return',
         sourceId: purchaseReturn.id,
-        description: `Purchase return ${purchaseReturn.returnNumber}`,
+        description:
+          settlement === 'payable'
+            ? `Purchase return ${purchaseReturn.returnNumber} (reduce payable)`
+            : `Purchase return ${purchaseReturn.returnNumber} (refund via ${settlement})`,
         reference: purchaseReturn.returnNumber,
-        amount: returnAmount,
+        amount: refundAmount,
         kind: 'purchase_return',
+        debitAccount: cashDebit,
       });
     });
   }
@@ -1173,6 +2023,9 @@ export class InventoryOperationsService {
         outputQty: input.outputQty,
         status: input.status ?? 'draft',
         inputs,
+        ...(input.outputs !== undefined
+          ? { outputs: input.outputs as Prisma.InputJsonValue }
+          : {}),
       },
       include: { outputProduct: { select: { name: true, sku: true } } },
     });
@@ -1197,6 +2050,10 @@ export class InventoryOperationsService {
       input.inputs !== undefined
         ? await this.resolveRecipeInputs(organizationId, input.inputs)
         : undefined;
+    const outputs =
+      input.outputs !== undefined
+        ? (input.outputs as ProductionOutputLine[])
+        : undefined;
 
     const updated = await this.prisma.mixerRecipe.update({
       where: { id: recipeId },
@@ -1208,6 +2065,9 @@ export class InventoryOperationsService {
         ...(input.outputQty !== undefined ? { outputQty: input.outputQty } : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
         ...(inputs !== undefined ? { inputs } : {}),
+        ...(outputs !== undefined
+          ? { outputs: outputs.length ? outputs : Prisma.JsonNull }
+          : {}),
       },
       include: { outputProduct: { select: { name: true, sku: true } } },
     });
@@ -1225,11 +2085,15 @@ export class InventoryOperationsService {
 
   async listProductionRuns(
     organizationId: string,
-    opts?: { page?: number; pageSize?: number },
+    opts?: { page?: number; pageSize?: number; status?: string },
   ): Promise<ProductionBatchListResponse> {
     const page = Math.max(1, opts?.page ?? 1);
     const pageSize = Math.min(1000, Math.max(1, opts?.pageSize ?? 25));
-    const where = { organizationId };
+    const status = opts?.status?.trim();
+    const where: Prisma.ProductionBatchWhereInput = {
+      organizationId,
+      ...(status ? { status } : {}),
+    };
 
     const [total, rows] = await Promise.all([
       this.prisma.productionBatch.count({ where }),
@@ -1242,17 +2106,7 @@ export class InventoryOperationsService {
     ]);
 
     return {
-      items: rows.map((row) => {
-        const result = row.result as unknown as ProductionBatchResult;
-        if (row.voidedAt && !result.voidedAt) {
-          return {
-            ...result,
-            voidedAt: row.voidedAt.toISOString(),
-            voidedByName: row.voidedByName ?? undefined,
-          };
-        }
-        return result;
-      }),
+      items: rows.map((row) => this.mapProductionBatchRow(row)),
       total,
       page,
       pageSize,
@@ -1298,48 +2152,17 @@ export class InventoryOperationsService {
       payload.warehouseId,
     );
 
-    const batchCount = await this.prisma.productionBatch.count({ where: { organizationId } });
-    const batchNumber = `PRD-${2400 + batchCount + 1}`;
+    const batchNumber = await this.allocateProductionBatchNumber(organizationId);
 
     const result = await this.prisma.$transaction(async (tx) => {
-      for (const input of preview.inputs) {
-        if (!input.productId || !input.variantId || !input.usedUnits) {
-          throw new BadRequestException(
-            `${input.name} must be a linked product with convertible stock units`,
-          );
-        }
-        await this.applyVariantDelta(tx, organizationId, {
-          productId: input.productId,
-          variantId: input.variantId,
-          delta: -input.usedUnits,
-          reason: 'production_consume',
-          note: `Production — ${input.quantity}${input.unit} ${input.name}`,
-          sourceType: 'production',
-          sourceId: batchNumber,
-          actor,
-          warehouseId,
-        });
-      }
-
-      for (const line of preview.outputs) {
-        await this.applyVariantDelta(tx, organizationId, {
-          productId: output.id,
-          variantId: line.variantId,
-          delta: line.units,
-          reason: 'production_output',
-          note: `Production ${line.variantLabel} ×${line.units}`,
-          unitCost: line.costPerUnit || preview.costPerUnit,
-          lotNumber: `PRD-${batchNumber}-${line.variantId.slice(0, 6)}`,
-          sourceType: 'production',
-          sourceId: batchNumber,
-          actor,
-          warehouseId,
-        });
-        await tx.productVariant.update({
-          where: { id: line.variantId },
-          data: { costPrice: new Prisma.Decimal(line.costPerUnit || preview.costPerUnit) },
-        });
-      }
+      await this.applyProductionStockMoves(tx, organizationId, {
+        preview,
+        output,
+        batchNumber,
+        consumeWarehouseId: warehouseId,
+        receiveWarehouseId: warehouseId,
+        actor,
+      });
 
       const batchResult: ProductionBatchResult = {
         id: randomUUID(),
@@ -1356,6 +2179,7 @@ export class InventoryOperationsService {
         outputs: preview.outputs,
         perUnitRawUsage: preview.perUnitRawUsage,
         note: payload.note?.trim() || undefined,
+        status: 'approved',
         createdAt: new Date().toISOString(),
       };
 
@@ -1366,31 +2190,216 @@ export class InventoryOperationsService {
           batchNumber,
           outputProductId: output.id,
           result: batchResult as unknown as Prisma.InputJsonValue,
+          status: 'approved',
+          note: payload.note?.trim() || null,
+          payload: payload as unknown as Prisma.InputJsonValue,
           actorUserId: actor?.userId ?? null,
           actorName: actor?.name ?? null,
         },
       });
 
-      if (payload.recipeId) {
-        await tx.mixerRecipe.updateMany({
-          where: { id: payload.recipeId, organizationId },
-          data: { lastMixedAt: new Date() },
-        });
-      } else {
-        await tx.mixerRecipe.updateMany({
-          where: {
-            organizationId,
-            outputProductId: output.id,
-            status: 'active',
-          },
-          data: { lastMixedAt: new Date() },
-        });
-      }
+      await this.touchMixerRecipeLastMixed(tx, organizationId, output.id, payload.recipeId);
 
       return batchResult;
     });
 
     return result;
+  }
+
+  async submitProductionRun(
+    organizationId: string,
+    payload: SubmitProductionRunPayload,
+    actor?: Actor,
+  ): Promise<ProductionBatchResult> {
+    const prodWh = await this.advanced.ensureProductionWarehouse(organizationId);
+    const previewPayload: RunProductionBatchPayload = {
+      ...payload,
+      warehouseId: prodWh.id,
+    };
+    const preview = await this.buildProductionPreview(organizationId, previewPayload);
+    if (!preview.ok || preview.unitsProduced <= 0) {
+      throw new BadRequestException(preview.limitedBy || 'Cannot submit production run');
+    }
+
+    const output = await this.prisma.product.findFirst({
+      where: { id: payload.outputProductId, organizationId, deletedAt: null },
+      select: { id: true, name: true, sku: true },
+    });
+    if (!output) throw new NotFoundException('Finished product not found');
+
+    if (payload.recipeId) {
+      const recipe = await this.prisma.mixerRecipe.findFirst({
+        where: { id: payload.recipeId, organizationId },
+        select: { id: true, outputProductId: true },
+      });
+      if (!recipe) throw new BadRequestException('Mixer recipe not found');
+      if (recipe.outputProductId !== payload.outputProductId) {
+        throw new BadRequestException('Recipe output product does not match this run');
+      }
+    }
+
+    const batchNumber = await this.allocateProductionBatchNumber(organizationId);
+    const id = randomUUID();
+    const createdAt = new Date().toISOString();
+    const batchResult: ProductionBatchResult = {
+      id,
+      batchNumber,
+      outputProductId: output.id,
+      outputProductName: output.name,
+      outputSku: output.sku,
+      recipeId: payload.recipeId,
+      warehouseId: prodWh.id,
+      unitsProduced: preview.unitsProduced,
+      materialCost: preview.materialCost,
+      costPerUnit: preview.costPerUnit,
+      inputs: preview.inputs,
+      outputs: preview.outputs,
+      perUnitRawUsage: preview.perUnitRawUsage,
+      note: payload.note?.trim() || undefined,
+      status: 'pending',
+      createdAt,
+    };
+
+    await this.prisma.productionBatch.create({
+      data: {
+        id,
+        organizationId,
+        batchNumber,
+        outputProductId: output.id,
+        result: batchResult as unknown as Prisma.InputJsonValue,
+        status: 'pending',
+        payload: previewPayload as unknown as Prisma.InputJsonValue,
+        note: payload.note?.trim() || null,
+        actorUserId: actor?.userId ?? null,
+        actorName: actor?.name ?? null,
+      },
+    });
+
+    return batchResult;
+  }
+
+  async approveProductionRun(
+    organizationId: string,
+    batchId: string,
+    actor?: Actor,
+  ): Promise<ProductionBatchResult> {
+    const existing = await this.prisma.productionBatch.findFirst({
+      where: { id: batchId, organizationId },
+    });
+    if (!existing) throw new NotFoundException('Production batch not found');
+    if (existing.status !== 'pending') {
+      throw new BadRequestException('Only pending production runs can be approved');
+    }
+    if (!existing.payload || typeof existing.payload !== 'object') {
+      throw new BadRequestException('Production run has no saved payload');
+    }
+
+    const prodWh = await this.advanced.ensureProductionWarehouse(organizationId);
+    const mainWh = await this.advanced.ensureDefaultWarehouse(organizationId);
+    const payload = {
+      ...(existing.payload as RunProductionBatchPayload),
+      warehouseId: prodWh.id,
+    };
+
+    const preview = await this.buildProductionPreview(organizationId, payload);
+    if (!preview.ok || preview.unitsProduced <= 0) {
+      throw new BadRequestException(preview.limitedBy || 'Cannot approve production run');
+    }
+
+    const output = await this.prisma.product.findFirst({
+      where: { id: existing.outputProductId, organizationId, deletedAt: null },
+      select: { id: true, name: true, sku: true },
+    });
+    if (!output) throw new NotFoundException('Finished product not found');
+
+    const approvedAt = new Date();
+    const result = await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.productionBatch.updateMany({
+        where: { id: batchId, organizationId, status: 'pending' },
+        data: { status: 'approved' },
+      });
+      if (claimed.count !== 1) {
+        throw new ConflictException('Production run is no longer pending');
+      }
+
+      await this.applyProductionStockMoves(tx, organizationId, {
+        preview,
+        output,
+        batchNumber: existing.batchNumber,
+        consumeWarehouseId: prodWh.id,
+        receiveWarehouseId: mainWh.id,
+        actor,
+      });
+
+      const batchResult: ProductionBatchResult = {
+        ...(existing.result as unknown as ProductionBatchResult),
+        warehouseId: mainWh.id,
+        unitsProduced: preview.unitsProduced,
+        materialCost: preview.materialCost,
+        costPerUnit: preview.costPerUnit,
+        inputs: preview.inputs,
+        outputs: preview.outputs,
+        perUnitRawUsage: preview.perUnitRawUsage,
+        note: existing.note?.trim() || payload.note?.trim() || undefined,
+        status: 'approved',
+      };
+
+      await tx.productionBatch.update({
+        where: { id: batchId },
+        data: {
+          result: batchResult as unknown as Prisma.InputJsonValue,
+          approvedAt,
+          approvedByUserId: actor?.userId ?? null,
+          approvedByName: actor?.name ?? null,
+        },
+      });
+
+      await this.touchMixerRecipeLastMixed(
+        tx,
+        organizationId,
+        output.id,
+        payload.recipeId,
+      );
+
+      return batchResult;
+    });
+
+    return result;
+  }
+
+  async rejectProductionRun(
+    organizationId: string,
+    batchId: string,
+    _actor?: Actor,
+  ): Promise<ProductionBatchResult> {
+    const existing = await this.prisma.productionBatch.findFirst({
+      where: { id: batchId, organizationId },
+    });
+    if (!existing) throw new NotFoundException('Production batch not found');
+    if (existing.status !== 'pending') {
+      throw new BadRequestException('Only pending production runs can be rejected');
+    }
+
+    const claimed = await this.prisma.productionBatch.updateMany({
+      where: { id: batchId, organizationId, status: 'pending' },
+      data: { status: 'rejected' },
+    });
+    if (claimed.count !== 1) {
+      throw new ConflictException('Production run is no longer pending');
+    }
+
+    const batchResult: ProductionBatchResult = {
+      ...(existing.result as unknown as ProductionBatchResult),
+      status: 'rejected',
+      note: existing.note?.trim() || undefined,
+    };
+
+    await this.prisma.productionBatch.update({
+      where: { id: batchId },
+      data: { result: batchResult as unknown as Prisma.InputJsonValue },
+    });
+
+    return batchResult;
   }
 
   async voidProduction(
@@ -1402,6 +2411,12 @@ export class InventoryOperationsService {
       where: { id: batchId, organizationId },
     });
     if (!existing) throw new NotFoundException('Production batch not found');
+    if (existing.status === 'pending') {
+      throw new BadRequestException('Approve or reject the pending run before voiding');
+    }
+    if (existing.status === 'rejected') {
+      throw new BadRequestException('Rejected production runs cannot be voided');
+    }
     if (existing.voidedAt) {
       throw new ConflictException('Production batch is already voided');
     }
@@ -1502,13 +2517,8 @@ export class InventoryOperationsService {
       if (!wh) throw new BadRequestException('Invalid or inactive warehouse');
       return wh.id;
     }
-    const fallback = await this.prisma.warehouse.findFirst({
-      where: { organizationId, isActive: true },
-      orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
-      select: { id: true },
-    });
-    if (!fallback) throw new BadRequestException('No active warehouse — create one in Inventory');
-    return fallback.id;
+    const ensured = await this.advanced.ensureDefaultWarehouse(organizationId);
+    return ensured.id;
   }
 
   private async pickRawVariantForProduction(
@@ -1782,12 +2792,16 @@ export class InventoryOperationsService {
     outputQty: number;
     status: string;
     inputs: unknown;
+    outputs?: unknown;
     lastMixedAt: Date | null;
     outputProduct: { name: string; sku: string };
   }): MixerRecipeListItem {
     const inputs = Array.isArray(row.inputs)
       ? (row.inputs as MixerRecipeListItem['inputs'])
       : [];
+    const outputs = Array.isArray(row.outputs)
+      ? (row.outputs as ProductionOutputLine[])
+      : undefined;
     return {
       id: row.id,
       name: row.name,
@@ -1797,9 +2811,126 @@ export class InventoryOperationsService {
       outputQty: row.outputQty,
       inputCount: inputs.length,
       inputs,
+      ...(outputs?.length ? { outputs } : {}),
       lastMixedAt: row.lastMixedAt?.toISOString(),
       status: row.status as 'active' | 'draft',
     };
+  }
+
+  private mapProductionBatchRow(row: {
+    result: unknown;
+    status: string;
+    note: string | null;
+    voidedAt: Date | null;
+    voidedByName: string | null;
+  }): ProductionBatchResult {
+    const result = row.result as unknown as ProductionBatchResult;
+    const status = row.status as ProductionBatchResult['status'];
+    const merged: ProductionBatchResult = {
+      ...result,
+      status: status ?? result.status,
+      note: row.note?.trim() || result.note,
+    };
+    if (row.voidedAt && !merged.voidedAt) {
+      merged.voidedAt = row.voidedAt.toISOString();
+      merged.voidedByName = row.voidedByName ?? undefined;
+      merged.status = 'voided';
+    }
+    return merged;
+  }
+
+  private async allocateProductionBatchNumber(organizationId: string): Promise<string> {
+    const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const batchNumber = `PRD-${date}-${randomUUID().slice(0, 6).toUpperCase()}`;
+      const exists = await this.prisma.productionBatch.findFirst({
+        where: { organizationId, batchNumber },
+        select: { id: true },
+      });
+      if (!exists) return batchNumber;
+    }
+    throw new ConflictException('Could not allocate production batch number');
+  }
+
+  private async applyProductionStockMoves(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    params: {
+      preview: ProductionPreviewResult;
+      output: { id: string; name: string; sku: string };
+      batchNumber: string;
+      consumeWarehouseId: string;
+      receiveWarehouseId: string;
+      actor?: Actor;
+    },
+  ): Promise<void> {
+    const { preview, output, batchNumber, consumeWarehouseId, receiveWarehouseId, actor } =
+      params;
+    // Floor consume is warehouse-only when materials were already deducted from MAIN on issue.
+    const floorConsume = consumeWarehouseId !== receiveWarehouseId;
+
+    for (const input of preview.inputs) {
+      if (!input.productId || !input.variantId || !input.usedUnits) {
+        throw new BadRequestException(
+          `${input.name} must be a linked product with convertible stock units`,
+        );
+      }
+      await this.applyVariantDelta(tx, organizationId, {
+        productId: input.productId,
+        variantId: input.variantId,
+        delta: -input.usedUnits,
+        reason: 'production_consume',
+        note: `Production — ${input.quantity}${input.unit} ${input.name}`,
+        sourceType: 'production',
+        sourceId: batchNumber,
+        actor,
+        warehouseId: consumeWarehouseId,
+        skipAggregate: floorConsume,
+      });
+    }
+
+    for (const line of preview.outputs) {
+      await this.applyVariantDelta(tx, organizationId, {
+        productId: output.id,
+        variantId: line.variantId,
+        delta: line.units,
+        reason: 'production_output',
+        note: `Production ${line.variantLabel} ×${line.units}`,
+        unitCost: line.costPerUnit || preview.costPerUnit,
+        lotNumber: `PRD-${batchNumber}-${line.variantId.slice(0, 6)}`,
+        sourceType: 'production',
+        sourceId: batchNumber,
+        actor,
+        warehouseId: receiveWarehouseId,
+      });
+      await tx.productVariant.update({
+        where: { id: line.variantId },
+        data: { costPrice: new Prisma.Decimal(line.costPerUnit || preview.costPerUnit) },
+      });
+    }
+  }
+
+  private async touchMixerRecipeLastMixed(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    outputProductId: string,
+    recipeId?: string,
+  ): Promise<void> {
+    if (recipeId) {
+      await tx.mixerRecipe.updateMany({
+        where: { id: recipeId, organizationId },
+        data: { lastMixedAt: new Date() },
+      });
+      return;
+    }
+    await tx.mixerRecipe.updateMany({
+      where: {
+        organizationId,
+        outputProductId,
+        status: 'active',
+      },
+      data: { lastMixedAt: new Date() },
+    });
   }
 
   private toPurchaseReturnListItem(row: {
@@ -1810,19 +2941,37 @@ export class InventoryOperationsService {
     status: string;
     returnDate: Date;
     reason: string | null;
+    refundAmount?: Prisma.Decimal | number | null;
+    refundSettlement?: string | null;
     lines: { quantity: number; unitCost: Prisma.Decimal | number | unknown }[];
   }): PurchaseReturnListItem {
+    const refund =
+      row.refundAmount != null && row.refundAmount !== undefined
+        ? toNumber(row.refundAmount)
+        : undefined;
+    const fromLines = row.lines.reduce(
+      (sum, line) => sum + line.quantity * toNumber(line.unitCost),
+      0,
+    );
+    const settlementRaw = row.refundSettlement?.trim();
+    const refundSettlement =
+      settlementRaw === 'payable' ||
+      settlementRaw === 'cash' ||
+      settlementRaw === 'bank' ||
+      settlementRaw === 'bkash' ||
+      settlementRaw === 'nagad'
+        ? settlementRaw
+        : undefined;
     return {
       id: row.id,
       returnNumber: row.returnNumber,
       purchaseNumber: row.purchaseNumber,
       supplierName: row.supplierName,
       itemCount: row.lines.reduce((sum, line) => sum + line.quantity, 0),
-      totalAmount: row.lines.reduce(
-        (sum, line) => sum + line.quantity * toNumber(line.unitCost),
-        0,
-      ),
-      status: row.status as 'pending' | 'approved' | 'completed',
+      totalAmount: refund ?? fromLines,
+      refundAmount: refund,
+      refundSettlement,
+      status: row.status as 'pending' | 'approved' | 'completed' | 'rejected',
       returnDate: row.returnDate.toISOString().slice(0, 10),
       reason: row.reason ?? undefined,
     };
@@ -1837,6 +2986,8 @@ export class InventoryOperationsService {
     status: string;
     returnDate: Date;
     reason: string | null;
+    refundAmount?: Prisma.Decimal | number | null;
+    refundSettlement?: string | null;
     completedAt: Date | null;
     createdAt: Date;
     lines: {
@@ -1889,6 +3040,8 @@ export class InventoryOperationsService {
       expiresAt?: Date | null;
       lotNumber?: string;
       warehouseId?: string;
+      /** When true, only warehouse level changes (PROD floor / transfer in). */
+      skipAggregate?: boolean;
     },
   ): Promise<void> {
     const qty = Math.abs(Math.trunc(input.delta));
@@ -1907,6 +3060,7 @@ export class InventoryOperationsService {
         sourceType: input.sourceType,
         sourceId: input.sourceId,
         actor: input.actor,
+        skipAggregate: input.skipAggregate,
         // purchase_return journal is posted once by completePurchaseReturn
         journalKind: writeoffReasons.includes(input.reason) ? 'writeoff' : undefined,
         journalEventKey: input.sourceId
@@ -1933,6 +3087,7 @@ export class InventoryOperationsService {
       sourceType: input.sourceType,
       sourceId: input.sourceId,
       actor: input.actor,
+      skipAggregate: input.skipAggregate,
     });
   }
 
@@ -1953,6 +3108,7 @@ export class InventoryOperationsService {
     address: string | null;
     status: string;
     tags: string[];
+    suppliedProductIds?: string[];
     purchases: {
       paymentStatus: string;
       stockStatus: string;
@@ -1973,7 +3129,8 @@ export class InventoryOperationsService {
         ),
       0,
     );
-    const productIds = new Set<string>();
+    const linked = supplier.suppliedProductIds ?? [];
+    const productIds = new Set<string>(linked);
     for (const purchase of supplier.purchases) {
       for (const line of purchase.lines) productIds.add(line.productId);
     }
@@ -1986,9 +3143,11 @@ export class InventoryOperationsService {
       address: supplier.address ?? undefined,
       balance,
       productCount: productIds.size,
+      hasPurchases: supplier.purchases.length > 0,
       lastPurchaseAt: supplier.purchases[0]?.purchaseDate.toISOString(),
       status: supplier.status as 'active' | 'inactive',
       tags: supplier.tags,
+      suppliedProductIds: linked,
     };
   }
 
@@ -2002,6 +3161,7 @@ export class InventoryOperationsService {
     purchaseDate: Date;
     dueDate: Date | null;
     notes: string | null;
+    attachments?: unknown;
     receivedAt: Date | null;
     receivedByName: string | null;
     lines: {
@@ -2051,6 +3211,7 @@ export class InventoryOperationsService {
     purchaseDate: Date;
     dueDate: Date | null;
     notes: string | null;
+    attachments?: unknown;
     lines: { quantity: number; unitCost: unknown }[];
   }): PurchaseListItem {
     return {
@@ -2068,6 +3229,7 @@ export class InventoryOperationsService {
       purchaseDate: purchase.purchaseDate.toISOString().slice(0, 10),
       dueDate: purchase.dueDate?.toISOString().slice(0, 10),
       notes: purchase.notes ?? undefined,
+      attachments: parsePurchaseAttachments(purchase.attachments),
     };
   }
 }

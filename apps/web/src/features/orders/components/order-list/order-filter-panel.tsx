@@ -242,7 +242,9 @@ export function OrderFilterPanel({
   React.useEffect(() => {
     let cancelled = false;
     void import('@/features/inventory/api/inventory-api')
-      .then((m) => m.inventoryApi.listProducts({ page: 1, pageSize: 200 }))
+      .then((m) =>
+        m.inventoryApi.listProducts({ page: 1, pageSize: 200, catalog: 'sellable' }),
+      )
       .then((res) => {
         if (cancelled) return;
         setProductOptions(

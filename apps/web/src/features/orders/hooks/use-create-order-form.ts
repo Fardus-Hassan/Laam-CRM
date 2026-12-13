@@ -357,6 +357,7 @@ export function useCreateOrderForm() {
         try {
           const page = await inventoryApi.listProducts({
             filter: 'active',
+            catalog: 'sellable',
             search: state.catalogSearch.trim() || undefined,
             category: state.catalogCategory || undefined,
             page: 1,

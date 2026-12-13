@@ -1,5 +1,6 @@
-import { CreatePurchasePage } from '@/features/inventory/components/create-purchase-page';
+import { redirect } from 'next/navigation';
 
+/** Legacy URL — create flow lives in the purchases list modal. */
 export default function NewPurchasePage() {
-  return <CreatePurchasePage />;
+  redirect('/dashboard/inventory/purchase');
 }

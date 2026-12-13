@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import type { PurchaseDetail, PurchasePaymentStatus, Warehouse } from '@laam/types';
+import type { PurchaseDetail, PurchasePaymentStatus } from '@laam/types';
 import { ArrowLeft } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -44,8 +44,6 @@ export function PurchaseDetailPage() {
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
   const [paymentStatus, setPaymentStatus] = React.useState<PurchasePaymentStatus>('unpaid');
-  const [warehouses, setWarehouses] = React.useState<Warehouse[]>([]);
-  const [warehouseId, setWarehouseId] = React.useState('');
   const [receiveLines, setReceiveLines] = React.useState<Record<string, ReceiveLineState>>({});
   const [editNotes, setEditNotes] = React.useState('');
   const [editDueDate, setEditDueDate] = React.useState('');
@@ -56,11 +54,9 @@ export function PurchaseDetailPage() {
   const load = React.useCallback(() => {
     if (!purchaseId) return;
     setLoading(true);
-    void Promise.all([
-      inventoryApi.getPurchase(purchaseId),
-      inventoryApi.listWarehouses().catch(() => ({ items: [] as Warehouse[] })),
-    ])
-      .then(([detail, warehouseRes]) => {
+    void inventoryApi
+      .getPurchase(purchaseId)
+      .then((detail) => {
         setPurchase(detail);
         setPaymentStatus(detail.paymentStatus);
         setEditNotes(detail.notes ?? '');
@@ -73,10 +69,6 @@ export function PurchaseDetailPage() {
           };
         }
         setEditLines(lineEdits);
-        setWarehouses(warehouseRes.items);
-        const defaultWh =
-          warehouseRes.items.find((w) => w.isDefault)?.id ?? warehouseRes.items[0]?.id ?? '';
-        setWarehouseId(defaultWh);
         const next: Record<string, ReceiveLineState> = {};
         for (const line of detail.lines) {
           next[line.id] = {
@@ -148,6 +140,11 @@ export function PurchaseDetailPage() {
     }
   }
 
+  async function approveToStore() {
+    if (!purchase || !canReceive) return;
+    router.push(`/dashboard/inventory/purchase-approval?id=${purchase.id}`);
+  }
+
   async function receiveStock(receiveAllRemaining: boolean) {
     if (!purchase || !canReceive) return;
     setBusy(true);
@@ -168,23 +165,20 @@ export function PurchaseDetailPage() {
             .filter((line): line is NonNullable<typeof line> => line != null);
 
       if (!receiveAllRemaining && (!lines || lines.length === 0)) {
-        toast.error('Enter at least one quantity to receive');
+        toast.error('Enter at least one quantity to post');
         setBusy(false);
         return;
       }
 
-      const result = await inventoryApi.receivePurchase(purchase.id, {
-        warehouseId: warehouseId || undefined,
-        lines,
-      });
+      const result = await inventoryApi.receivePurchase(purchase.id, { lines });
       toast.success(
         result.stockStatus === 'received'
-          ? `Fully received ${purchase.purchaseNumber}`
-          : `Partial receipt posted for ${purchase.purchaseNumber}`,
+          ? `Fully posted ${purchase.purchaseNumber} to Store`
+          : `Partial qty posted for ${purchase.purchaseNumber}`,
       );
       load();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not receive stock');
+      toast.error(err instanceof Error ? err.message : 'Could not post to Store');
     } finally {
       setBusy(false);
     }
@@ -343,34 +337,39 @@ export function PurchaseDetailPage() {
                   ) : null}
                   {canReceive ? (
                     <>
-                      <FormField label="Receive into warehouse">
-                        <FormSearchSelect
-                          value={warehouseId}
-                          onChange={setWarehouseId}
-                          options={warehouses.map((w) => ({
-                            value: w.id,
-                            label: `${w.code} · ${w.name}`,
-                          }))}
-                          searchable={warehouses.length > 6}
-                        />
-                      </FormField>
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => void receiveStock(false)}
-                      >
-                        Receive selected qty
-                      </Button>
+                      <p className="text-xs text-muted-foreground sm:col-span-2">
+                        Approve posts stock into RM/PM Store (no warehouse to pick).
+                      </p>
+                      {purchase.stockStatus === 'pending' ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => void approveToStore()}
+                        >
+                          Approve to Store
+                        </Button>
+                      ) : null}
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
                         disabled={busy}
-                        onClick={() => void receiveStock(true)}
+                        onClick={() => void receiveStock(false)}
                       >
-                        Receive all remaining
+                        Post selected qty
                       </Button>
+                      {purchase.stockStatus === 'partial' ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => void receiveStock(true)}
+                        >
+                          Post all remaining
+                        </Button>
+                      ) : null}
                       {purchase.stockStatus === 'pending' ? (
                         <Button
                           type="button"

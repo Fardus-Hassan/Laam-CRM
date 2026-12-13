@@ -48,7 +48,7 @@ export function ProductListToolbar({
         <FormInput
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Search name, SKU, supplier, tag…"
+          placeholder="Search name, SKU, tag…"
           className="pl-9"
         />
       </div>

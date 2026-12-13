@@ -37,6 +37,7 @@ import type {
   UpdateWarehousePayload,
   Warehouse,
 } from '@laam/types';
+import { isMaterialCategorySlug } from '@laam/types';
 
 import {
   postInventoryProduction,
@@ -125,6 +126,12 @@ function buildProduct(index: number): InventoryProductDetail {
     reorderLevel: reorder,
     stockStatus: stockStatus(totalStock, reorder),
     variantCount: variants.length,
+    variantStocks: variants.map((v) => ({
+      id: v.id,
+      label: v.label,
+      sku: v.sku,
+      stock: v.stock,
+    })),
     salePriceMin: Math.min(...prices),
     salePriceMax: Math.max(...prices),
     costPrice: variants[0].costPrice,
@@ -173,9 +180,8 @@ export function getMockProductById(id: string): InventoryProductDetail | undefin
 }
 
 export function getLowStockCount(): number {
-  return MOCK_INVENTORY_PRODUCTS.filter(
-    (p) => p.stockStatus === 'low_stock' || p.stockStatus === 'out_of_stock',
-  ).length;
+  // Match API nav badge: only low_stock (not out_of_stock).
+  return MOCK_INVENTORY_PRODUCTS.filter((p) => p.stockStatus === 'low_stock').length;
 }
 
 function isLowStock(p: InventoryProductListItem) {
@@ -199,6 +205,7 @@ function computeFilters(all: InventoryProductListItem[]): ProductFilterCount[] {
 
 export function filterMockProducts(query: ProductListQuery): ProductListResponse {
   const search = query.search?.trim().toLowerCase() ?? '';
+  const catalog = query.catalog ?? 'all';
 
   const allMatching = MOCK_INVENTORY_PRODUCTS.filter((item) => {
     if (query.category && item.category !== query.category) return false;
@@ -207,6 +214,12 @@ export function filterMockProducts(query: ProductListQuery): ProductListResponse
     if (query.filter === 'out_of_stock' && !isOutOfStock(item)) return false;
     if (query.filter === 'active' && item.status !== 'active') return false;
     if (query.filter === 'inactive' && item.status === 'active') return false;
+
+    if (catalog === 'materials' || catalog === 'sellable') {
+      const isMaterial = isMaterialCategorySlug(item.category, item.category);
+      if (catalog === 'materials' && !isMaterial) return false;
+      if (catalog === 'sellable' && isMaterial) return false;
+    }
 
     if (!search) return true;
     return (
@@ -271,6 +284,12 @@ export function createMockProduct(payload: CreateProductPayload): InventoryProdu
     reorderLevel: reorder,
     stockStatus: stockStatus(stock, reorder),
     variantCount: payload.variants.length,
+    variantStocks: payload.variants.map((v) => ({
+      id: v.id,
+      label: v.label,
+      sku: v.sku,
+      stock: v.stock,
+    })),
     primaryVariantId: payload.variants[0]?.id,
     primaryBaseUomCode: payload.variants[0]?.baseUomCode,
     salePriceMin: Math.min(...prices),
@@ -343,6 +362,12 @@ export function updateMockProduct(id: string, patch: UpdateProductPayload): Inve
     reorderLevel: reorder,
     stockStatus: stockStatus(stock, reorder),
     variantCount: variants.length,
+    variantStocks: variants.map((v) => ({
+      id: v.id,
+      label: v.label,
+      sku: v.sku,
+      stock: v.stock,
+    })),
     salePriceMin: prices.length ? Math.min(...prices) : current.salePriceMin,
     salePriceMax: prices.length ? Math.max(...prices) : current.salePriceMax,
     updatedAt: now,
@@ -404,9 +429,11 @@ export const MOCK_SUPPLIERS: SupplierListItem[] = SUPPLIER_NAMES.map((name, i) =
   address: ['Dhaka', 'Rajshahi', 'Chittagong', 'Khulna', 'Sylhet'][i],
   balance: i % 3 === 0 ? 45000 + i * 5000 : i % 2 === 0 ? -12000 : 0,
   productCount: 2 + (i % 4),
-  lastPurchaseAt: `2026-06-${String(10 + i).padStart(2, '0')}T09:00:00.000Z`,
+  hasPurchases: i !== 4,
+  lastPurchaseAt: i === 4 ? undefined : `2026-06-${String(10 + i).padStart(2, '0')}T09:00:00.000Z`,
   status: i === 4 ? 'inactive' : 'active',
   tags: i === 0 ? ['Primary'] : [],
+  suppliedProductIds: [],
 }));
 
 export function createMockSupplier(payload: CreateSupplierPayload): SupplierListItem {
@@ -422,9 +449,11 @@ export function createMockSupplier(payload: CreateSupplierPayload): SupplierList
     email: payload.email?.trim() || undefined,
     address: payload.address?.trim() || undefined,
     balance: 0,
-    productCount: 0,
+    productCount: payload.suppliedProductIds?.length ?? 0,
+    hasPurchases: false,
     status: payload.status ?? 'active',
     tags: payload.tags ?? [],
+    suppliedProductIds: payload.suppliedProductIds ?? [],
   };
   MOCK_SUPPLIERS.unshift(item);
   return { ...item };
@@ -449,6 +478,10 @@ export function updateMockSupplier(
   if (payload.address !== undefined) item.address = payload.address.trim() || undefined;
   if (payload.status !== undefined) item.status = payload.status;
   if (payload.tags !== undefined) item.tags = payload.tags;
+  if (payload.suppliedProductIds !== undefined) {
+    item.suppliedProductIds = payload.suppliedProductIds;
+    item.productCount = Math.max(item.productCount, payload.suppliedProductIds.length);
+  }
   return { ...item };
 }
 
@@ -456,7 +489,9 @@ export function deleteMockSupplier(id: string): void {
   const index = MOCK_SUPPLIERS.findIndex((s) => s.id === id);
   if (index < 0) throw new Error('Supplier not found');
   if (MOCK_PURCHASES.some((p) => p.supplierId === id)) {
-    throw new Error('Supplier has purchase history — mark inactive instead of deleting');
+    throw new Error(
+      'This supplier has been used in purchases and cannot be deleted. Mark inactive instead.',
+    );
   }
   MOCK_SUPPLIERS.splice(index, 1);
 }
@@ -478,6 +513,7 @@ export const MOCK_PURCHASES: PurchaseListItem[] = Array.from({ length: 18 }, (_,
     purchaseDate: `2026-06-${String(5 + (i % 20)).padStart(2, '0')}`,
     dueDate: i % 3 === 0 ? `2026-07-${String(5 + (i % 10)).padStart(2, '0')}` : undefined,
     notes: i % 4 === 0 ? 'Urgent — Ramadan stock' : undefined,
+    attachments: [],
   };
 });
 
@@ -632,6 +668,13 @@ export function createMockPurchase(payload: CreatePurchasePayload): PurchaseList
     purchaseDate: payload.purchaseDate,
     dueDate: payload.dueDate,
     notes: payload.notes,
+    attachments: (payload.attachments ?? []).map((f, i) => ({
+      id: `att-${Date.now()}-${i}`,
+      name: f.name,
+      url: f.url,
+      key: f.key,
+      uploadedAt: new Date().toISOString(),
+    })),
   };
   MOCK_PURCHASES.unshift(item);
   return { ...item };
@@ -663,7 +706,7 @@ export function createMockPurchaseReturn(
     purchaseNumber: payload.purchaseNumber.trim().toUpperCase(),
     supplierName: payload.supplierName.trim(),
     itemCount: payload.lines.reduce((sum, line) => sum + line.quantity, 0),
-    totalAmount: payload.lines.reduce((sum, line) => sum + line.quantity * line.unitCost, 0),
+    totalAmount: 0,
     status: 'pending',
     returnDate: payload.returnDate,
     reason: payload.reason,
@@ -684,16 +727,23 @@ export function completeMockPurchaseReturn(returnId: string): void {
   item.status = 'completed';
 }
 
-export function approveMockPurchaseReturn(returnId: string): PurchaseReturnListItem {
+export function approveMockPurchaseReturn(
+  returnId: string,
+  refundAmount = 0,
+  settlement: 'payable' | 'cash' | 'bank' | 'bkash' | 'nagad' = 'payable',
+): PurchaseReturnListItem {
   const item = MOCK_PURCHASE_RETURNS.find((r) => r.id === returnId);
   if (!item) throw new Error('Purchase return not found');
   if (item.status === 'completed') {
     throw new Error(`${item.returnNumber} is already completed`);
   }
-  if (item.status === 'approved') {
-    throw new Error(`${item.returnNumber} is already approved`);
+  if (item.status !== 'pending' && item.status !== 'approved') {
+    throw new Error(`${item.returnNumber} is not waiting for approval`);
   }
-  item.status = 'approved';
+  item.status = 'completed';
+  item.totalAmount = refundAmount;
+  item.refundAmount = refundAmount;
+  item.refundSettlement = settlement;
   return { ...item };
 }
 

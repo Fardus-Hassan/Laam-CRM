@@ -2,12 +2,11 @@
 
 import Link from 'next/link';
 import type { InventoryProductListItem, ProductStatus } from '@laam/types';
-import { MessageSquarePlus, Minus, Package, Plus } from 'lucide-react';
+import { MessageSquarePlus, Package } from 'lucide-react';
 import Image from 'next/image';
 
 import type { CrmColumnDef } from '@/components/data-table';
-import { Can } from '@/components/auth/can';
-import { DataTableEmptyValue, TruncatedText } from '@/components/data-table/cells';
+import { DataTableEmptyValue } from '@/components/data-table/cells';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { FormSelect } from '@/components/form/form-select';
@@ -19,7 +18,7 @@ import { StockStatusBadge } from '@/features/inventory/components/shared/stock-s
 import { formatCurrency } from '@/lib/format';
 
 export const PRODUCT_TABLE_PINNED = {
-  left: ['select', 'sl', 'product'],
+  left: ['select', 'product'],
   right: [] as string[],
 };
 
@@ -29,23 +28,10 @@ const STATUS_OPTIONS = (Object.keys(PRODUCT_STATUS_LABELS) as ProductStatus[]).m
 }));
 
 export function buildProductTableColumns(options?: {
-  rowOffset?: number;
   onStatusChange?: (row: InventoryProductListItem, status: ProductStatus) => void;
-  onStockAdjust?: (row: InventoryProductListItem, delta: number) => void;
   onDetailsClick?: (row: InventoryProductListItem) => void;
 }): CrmColumnDef<InventoryProductListItem>[] {
-  const rowOffset = options?.rowOffset ?? 0;
-
   return [
-    {
-      id: 'sl',
-      header: 'SL',
-      size: 44,
-      meta: { label: 'SL', priority: 'primary', align: 'middle' },
-      cell: ({ row }) => (
-        <span className="tabular-nums text-muted-foreground">{rowOffset + row.index + 1}</span>
-      ),
-    },
     {
       id: 'product',
       header: 'Product',
@@ -99,60 +85,50 @@ export function buildProductTableColumns(options?: {
     },
     {
       id: 'stock',
-      header: 'Stock',
-      size: 130,
-      meta: { label: 'Stock', priority: 'primary', align: 'middle' },
-      cell: ({ row }) => (
-        <div className="space-y-1">
-          <div className="flex items-center gap-1">
-            <Can permission="inventory.adjust">
-              <Button
-                type="button"
-                size="icon"
-                variant="outline"
-                className="size-6"
-                disabled={row.original.variantCount !== 1 || !row.original.primaryVariantId}
-                title={
-                  row.original.variantCount !== 1
-                    ? 'Open product to adjust multi-variant stock'
-                    : undefined
-                }
-                onClick={() => options?.onStockAdjust?.(row.original, -1)}
-              >
-                <Minus className="size-3" />
-              </Button>
-            </Can>
-            <span className="min-w-[2rem] text-center text-sm font-semibold tabular-nums">
-              {row.original.stock}
-            </span>
-            <Can permission="inventory.adjust">
-              <Button
-                type="button"
-                size="icon"
-                variant="outline"
-                className="size-6"
-                disabled={row.original.variantCount !== 1 || !row.original.primaryVariantId}
-                title={
-                  row.original.variantCount !== 1
-                    ? 'Open product to adjust multi-variant stock'
-                    : undefined
-                }
-                onClick={() => options?.onStockAdjust?.(row.original, 1)}
-              >
-                <Plus className="size-3" />
-              </Button>
-            </Can>
+      header: 'Stock (FG)',
+      size: 180,
+      meta: { label: 'Stock (FG)', priority: 'primary', align: 'top' },
+      cell: ({ row }) => {
+        const variants =
+          row.original.variantStocks?.length > 0
+            ? row.original.variantStocks
+            : [
+                {
+                  id: row.original.primaryVariantId ?? row.original.id,
+                  label: 'Total',
+                  sku: row.original.sku,
+                  stock: row.original.stock,
+                },
+              ];
+        return (
+          <div className="space-y-1.5">
+            <ul className="space-y-1">
+              {variants.map((variant) => (
+                <li key={variant.id} className="flex items-baseline justify-between gap-3 text-sm">
+                  <span className="min-w-0 truncate text-muted-foreground" title={variant.label}>
+                    {variant.label}
+                  </span>
+                  <span className="shrink-0 font-semibold tabular-nums">{variant.stock}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <StockStatusBadge status={row.original.stockStatus} />
+              {variants.length > 1 ? (
+                <span className="text-[10px] text-muted-foreground">
+                  Total {row.original.stock}
+                </span>
+              ) : null}
+            </div>
           </div>
-          <StockStatusBadge status={row.original.stockStatus} />
-          <p className="text-[10px] text-muted-foreground">Reorder: {row.original.reorderLevel}</p>
-        </div>
-      ),
+        );
+      },
     },
     {
       id: 'price',
-      header: 'Price',
+      header: 'Sale price',
       size: 110,
-      meta: { label: 'Price', priority: 'primary', align: 'middle' },
+      meta: { label: 'Sale price', priority: 'primary', align: 'middle' },
       cell: ({ row }) => (
         <div className="text-xs">
           <p className="font-medium">
@@ -160,9 +136,6 @@ export function buildProductTableColumns(options?: {
               ? formatCurrency(row.original.salePriceMin)
               : `${formatCurrency(row.original.salePriceMin)} – ${formatCurrency(row.original.salePriceMax)}`}
           </p>
-          {row.original.costPrice ? (
-            <p className="text-muted-foreground">Cost {formatCurrency(row.original.costPrice)}</p>
-          ) : null}
           <p className="text-muted-foreground">{row.original.variantCount} variant(s)</p>
         </div>
       ),
@@ -181,18 +154,6 @@ export function buildProductTableColumns(options?: {
           className="h-8 min-w-[100px] text-xs"
         />
       ),
-    },
-    {
-      id: 'supplier',
-      header: 'Supplier',
-      size: 140,
-      meta: { label: 'Supplier', priority: 'secondary', align: 'top' },
-      cell: ({ row }) =>
-        row.original.supplierName ? (
-          <TruncatedText className="text-xs">{row.original.supplierName}</TruncatedText>
-        ) : (
-          <DataTableEmptyValue />
-        ),
     },
     {
       id: 'tags',

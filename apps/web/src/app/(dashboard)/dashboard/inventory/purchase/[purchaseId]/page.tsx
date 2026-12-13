@@ -1,5 +1,11 @@
-import { PurchaseDetailPage } from '@/features/inventory/components/purchase-detail-page';
+import { redirect } from 'next/navigation';
 
-export default function PurchaseDetailRoutePage() {
-  return <PurchaseDetailPage />;
+/** Detail lives in the purchases list modal (`?view=`). */
+export default async function PurchaseDetailRoutePage({
+  params,
+}: {
+  params: Promise<{ purchaseId: string }>;
+}) {
+  const { purchaseId } = await params;
+  redirect(`/dashboard/inventory/purchase?view=${encodeURIComponent(purchaseId)}`);
 }

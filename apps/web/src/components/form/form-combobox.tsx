@@ -112,13 +112,16 @@ export function FormCombobox({
   }
 
   return (
-    <Popover modal open={open} onOpenChange={setOpen}>
+    // modal only when portaled — in-dialog non-portal + modal creates a
+    // full-viewport pointer shield that intercepts option clicks.
+    <Popover modal={portal} open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           id={id}
           type="button"
           variant="outline"
           disabled={disabled}
+          aria-expanded={open}
           className={cn(
             FORM_CONTROL_HEIGHT_CLASS,
             'w-full min-w-0 shrink justify-between gap-2 px-3 font-normal',
@@ -140,7 +143,7 @@ export function FormCombobox({
       </PopoverTrigger>
       <PopoverContent
         // Default in-place so Dialog scroll-lock allows native wheel scroll.
-        // Pass portal when the trigger is inside overflow:hidden / overflow-y-auto.
+        // Pass portal when the trigger is inside overflow:hidden / Dialog.
         portal={portal}
         className={cn(
           'w-[var(--radix-popover-trigger-width)] overflow-hidden p-0',
@@ -150,6 +153,7 @@ export function FormCombobox({
         collisionPadding={12}
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => event.preventDefault()}
+        onWheel={(event) => event.stopPropagation()}
       >
         {searchable ? (
           <div className="border-b border-border/70 p-2">
