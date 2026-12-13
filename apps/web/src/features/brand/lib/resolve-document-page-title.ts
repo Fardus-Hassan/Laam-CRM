@@ -30,6 +30,7 @@ function shortenPageLabel(title: string): string {
   const t = title.trim();
   if (!t) return '';
   if (/^all incomplete orders$/i.test(t)) return 'Incomplete';
+  if (/^incomplete orders(\s+orders)?$/i.test(t)) return 'Incomplete Orders';
   if (/^incomplete dashboard$/i.test(t)) return 'Incomplete';
   if (/^all orders$/i.test(t)) return 'Orders';
   return t.replace(/^All\s+/i, '');

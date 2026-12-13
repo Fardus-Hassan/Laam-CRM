@@ -4,6 +4,7 @@ import {
   DEFAULT_ORDER_BULK_ACTIONS,
   resolveConfiguredBulkActions,
 } from '@/features/orders/config/bulk-actions-registry';
+import { formatStatusQueueTitle } from '@/features/orders/config/order-queue-registry';
 import {
   getQueueChildStatusSlugs,
   getQueuePageBySlug,
@@ -213,7 +214,7 @@ export function resolveOrderQueueFromPath(
             ? (getStatusConfigBySlug(tabParentSlug)?.label ?? statusConfig.label)
             : childStatusSlugs.length > 0
               ? statusConfig.label
-              : `${statusConfig.label} Orders`,
+              : formatStatusQueueTitle(statusConfig.label),
         description: tabParentIsQueue
           ? (getQueuePageBySlug(tabParentSlug!)?.description ??
             `Orders in ${statusConfig.label} status.`)
@@ -238,7 +239,7 @@ export function resolveOrderQueueFromPath(
       return {
         queueSlug: statusParam,
         kind: 'status',
-        title: `${label} Orders`,
+        title: formatStatusQueueTitle(label),
         description: `Orders in ${label} status.`,
         href: '/dashboard/orders',
         statusFilter: statusParam,
