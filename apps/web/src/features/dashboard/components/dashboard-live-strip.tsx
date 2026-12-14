@@ -41,6 +41,19 @@ import { HoldLeftoverCard } from '@/features/dashboard/components/hold-leftover-
 import { BookFailRetryCard } from '@/features/dashboard/components/book-fail-retry-card';
 import { CourierFloorCard } from '@/features/dashboard/components/courier-floor-card';
 import { IncompleteOrdersCard } from '@/features/dashboard/components/incomplete-orders-card';
+import { InventoryApprovalsCard } from '@/features/dashboard/components/inventory-approvals-card';
+import {
+  InventoryExpiringLotsCard,
+  InventoryFgOnhandCard,
+  InventoryFlowTrendCard,
+  InventoryOverdueApprovalsCard,
+  InventoryProductionTodayCard,
+  InventoryPurchasePipelineCard,
+  InventoryReconciliationCard,
+  InventoryRmCriticalCard,
+} from '@/features/dashboard/components/inventory-extra-cards';
+import { InventoryFgTodayCard } from '@/features/dashboard/components/inventory-fg-today-card';
+import { InventoryPendingReturnedCard } from '@/features/dashboard/components/inventory-pending-returned-card';
 import { LowStockCard } from '@/features/dashboard/components/low-stock-card';
 import { OrderAgentChart } from '@/features/dashboard/components/order-agent-chart';
 import { OrderAgingChart } from '@/features/dashboard/components/order-aging-chart';
@@ -78,7 +91,18 @@ export function DashboardLiveStrip() {
     'order-unbooked': <OrderUnbookedAging />,
     'order-book-fail': <OrderBookFailCard />,
     'order-products': <OrderTopProductsCard />,
+    'inventory-fg-today': <InventoryFgTodayCard />,
+    'inventory-pending-returned': <InventoryPendingReturnedCard />,
+    'inventory-approvals': <InventoryApprovalsCard />,
     'inventory-low-stock': <LowStockCard />,
+    'inventory-fg-onhand': <InventoryFgOnhandCard />,
+    'inventory-rm-critical': <InventoryRmCriticalCard />,
+    'inventory-expiring-lots': <InventoryExpiringLotsCard />,
+    'inventory-flow-trend': <InventoryFlowTrendCard />,
+    'inventory-production-today': <InventoryProductionTodayCard />,
+    'inventory-purchase-pipeline': <InventoryPurchasePipelineCard />,
+    'inventory-reconciliation': <InventoryReconciliationCard />,
+    'inventory-overdue-approvals': <InventoryOverdueApprovalsCard />,
     'order-payment': <OrderPaymentChart />,
     'order-cod': <OrderCodChartWidget />,
     'order-outcome': <OrderOutcomeChart />,

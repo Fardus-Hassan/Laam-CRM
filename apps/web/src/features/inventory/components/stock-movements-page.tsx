@@ -27,7 +27,7 @@ import {
 import { ExportMenu } from '@/components/export-menu';
 import { rangeFromISO, toISODateRange } from '@/lib/date-range';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
-import { formatDateTime } from '@/lib/format';
+import { formatCurrency, formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { DateRange } from 'react-day-picker';
 
@@ -138,7 +138,20 @@ export function StockMovementsPage() {
 
   const movementExport = {
     filename: 'stock-movements',
-    headers: ['Date', 'Product', 'SKU', 'Variant', 'Change', 'Before', 'After', 'Reason', 'Note', 'By'],
+    headers: [
+      'Date',
+      'Product',
+      'SKU',
+      'Variant',
+      'Change',
+      'Before',
+      'After',
+      'Unit cost',
+      'Value',
+      'Reason',
+      'Note',
+      'By',
+    ],
     rows: items.map((m) => [
       formatDateTime(m.createdAt),
       m.productName ?? '',
@@ -147,6 +160,8 @@ export function StockMovementsPage() {
       m.delta,
       m.previousStock,
       m.newStock,
+      m.unitCost ?? '',
+      m.valueDelta ?? '',
       reasonLabel(m.reason),
       m.note ?? '',
       m.actorName ?? '',
@@ -236,7 +251,17 @@ export function StockMovementsPage() {
           loading={loading}
           emptyTitle="No stock movements"
           emptyDescription="Movements appear when stock changes — purchases, orders, adjustments, transfers."
-          headers={['Date', 'Product', 'Change', 'Before → After', 'Reason', 'Note', 'By']}
+          headers={[
+            'Date',
+            'Product',
+            'Change',
+            'Before → After',
+            'Unit cost',
+            'Value',
+            'Reason',
+            'Note',
+            'By',
+          ]}
           rows={items.map((m) => ({
             id: m.id,
             cells: [
@@ -258,6 +283,24 @@ export function StockMovementsPage() {
               </span>,
               <span key="ba" className="whitespace-nowrap tabular-nums text-muted-foreground">
                 {m.previousStock} → {m.newStock}
+              </span>,
+              <span key="uc" className="whitespace-nowrap tabular-nums text-muted-foreground">
+                {m.unitCost != null ? formatCurrency(m.unitCost) : '—'}
+              </span>,
+              <span
+                key="vd"
+                className={cn(
+                  'whitespace-nowrap font-medium tabular-nums',
+                  m.valueDelta != null && m.valueDelta > 0
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : m.valueDelta != null && m.valueDelta < 0
+                      ? 'text-rose-700 dark:text-rose-400'
+                      : 'text-muted-foreground',
+                )}
+              >
+                {m.valueDelta != null
+                  ? `${m.valueDelta > 0 ? '+' : ''}${formatCurrency(m.valueDelta)}`
+                  : '—'}
               </span>,
               <Badge key="r" variant="outline">{reasonLabel(m.reason)}</Badge>,
               <span key="n" className="max-w-[12rem] truncate text-muted-foreground">{m.note ?? '—'}</span>,

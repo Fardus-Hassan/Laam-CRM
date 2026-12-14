@@ -126,9 +126,9 @@ export function buildProductTableColumns(options?: {
     },
     {
       id: 'price',
-      header: 'Sale price',
-      size: 110,
-      meta: { label: 'Sale price', priority: 'primary', align: 'middle' },
+      header: 'Sale / cost',
+      size: 130,
+      meta: { label: 'Sale / cost', priority: 'primary', align: 'middle' },
       cell: ({ row }) => (
         <div className="text-xs">
           <p className="font-medium">
@@ -136,7 +136,10 @@ export function buildProductTableColumns(options?: {
               ? formatCurrency(row.original.salePriceMin)
               : `${formatCurrency(row.original.salePriceMin)} – ${formatCurrency(row.original.salePriceMax)}`}
           </p>
-          <p className="text-muted-foreground">{row.original.variantCount} variant(s)</p>
+          <p className="text-muted-foreground">
+            Cost{' '}
+            {row.original.costPrice != null ? formatCurrency(row.original.costPrice) : '—'}
+          </p>
         </div>
       ),
     },

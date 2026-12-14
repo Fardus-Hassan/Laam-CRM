@@ -19,6 +19,7 @@ import { INCOMPLETE_ORDER_STATUS } from '@laam/types';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { summarizeUserAgent } from '../auth/user-agent.util';
+import { toNumber } from './inventory-shared';
 
 /** Statuses that count as successful delivery for revenue KPIs. */
 const DELIVERED = new Set(['delivered', 'completed', 'partial_delivered']);
@@ -160,6 +161,13 @@ export class ReportsService {
 
     const bestDay = [...revenueTrend].sort((a, b) => b.value - a.value)[0];
 
+    const { periodCogs, purchaseReceivedValue } =
+      await this.sumInventoryCostMetrics(
+        organizationId,
+        range.from,
+        range.to,
+      );
+
     return {
       period: range.period,
       kpis: [
@@ -176,6 +184,18 @@ export class ReportsService {
           value: this.money(revenue),
           change: this.pctChange(revenue, prevRevenue),
           hint: 'Non-cancelled order value',
+        },
+        {
+          id: 'cogs',
+          label: 'Period COGS',
+          value: this.money(periodCogs),
+          hint: 'Stock out value on order sales',
+        },
+        {
+          id: 'purchase-received',
+          label: 'Purchase received',
+          value: this.money(purchaseReceivedValue),
+          hint: 'Approved purchase stock-in value',
         },
         {
           id: 'confirm',
@@ -234,7 +254,52 @@ export class ReportsService {
             ? `${topProduct.name} — ${topProduct.value} units`
             : 'No product sales',
         },
+        {
+          id: 'h4',
+          label: 'Gross after COGS',
+          value: this.money(revenue - periodCogs),
+        },
       ],
+    };
+  }
+
+  /** Sum stock-movement value for sales COGS and purchase receives in a window. */
+  private async sumInventoryCostMetrics(
+    organizationId: string,
+    from: Date,
+    to: Date,
+  ): Promise<{ periodCogs: number; purchaseReceivedValue: number }> {
+    const movements = await this.prisma.inventoryStockMovement.findMany({
+      where: {
+        organizationId,
+        createdAt: { gte: from, lte: to },
+        reason: { in: ['order_sale', 'purchase_received'] },
+      },
+      select: {
+        reason: true,
+        delta: true,
+        unitCost: true,
+        valueDelta: true,
+      },
+    });
+
+    let periodCogs = 0;
+    let purchaseReceivedValue = 0;
+    for (const m of movements) {
+      const fromValue =
+        m.valueDelta != null ? Math.abs(toNumber(m.valueDelta)) : null;
+      const fromUnit =
+        m.unitCost != null
+          ? Math.abs(m.delta) * toNumber(m.unitCost)
+          : 0;
+      const amount = fromValue ?? fromUnit;
+      if (m.reason === 'order_sale') periodCogs += amount;
+      else if (m.reason === 'purchase_received')
+        purchaseReceivedValue += amount;
+    }
+    return {
+      periodCogs: Math.round(periodCogs * 100) / 100,
+      purchaseReceivedValue: Math.round(purchaseReceivedValue * 100) / 100,
     };
   }
 

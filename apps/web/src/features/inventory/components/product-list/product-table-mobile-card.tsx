@@ -92,6 +92,7 @@ export function ProductTableMobileCard({
             <p className="text-xs text-muted-foreground">Stock (FG)</p>
             <p className="text-right text-xs text-muted-foreground">
               Sale {formatCurrency(row.salePriceMin)}
+              {row.costPrice != null ? ` · Cost ${formatCurrency(row.costPrice)}` : ''}
             </p>
           </div>
           <ul className="space-y-1">

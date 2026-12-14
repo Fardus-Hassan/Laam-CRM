@@ -1,7 +1,8 @@
 import type { DashboardTemplate } from '@laam/types';
 
-/** Layout editor presets — 12-col row: 3 / 2 / 1 widgets. */
+/** Layout editor presets — 12-col row: 4 / 3 / 2 / 1 widgets. */
 export const DASHBOARD_WIDTH_PRESETS = [
+  { w: 3, label: '1/4', title: 'Four per row' },
   { w: 4, label: '1/3', title: 'Three per row' },
   { w: 6, label: '1/2', title: 'Two per row' },
   { w: 12, label: 'Full', title: 'One per row' },
@@ -36,13 +37,14 @@ export function activeWidthPreset(w?: number): DashboardWidthPreset | null {
 
 function snapDashboardWidth(w?: number): DashboardWidthPreset {
   const width = clampDashboardWidth(w);
+  if (width <= 3) return 3;
   if (width <= 4) return 4;
   if (width <= 8) return 6;
   return 12;
 }
 
 /**
- * 1/3, 1/2, and full are the only widths the layout editor offers, but older
+ * 1/4, 1/3, 1/2, and full are the widths the layout editor offers, but older
  * saves used 5 or 7. Those look like a half and still leave an empty strip.
  * Snap to the preset, then give any leftover columns on the row to the
  * cards already sitting there so the row reaches the right edge.

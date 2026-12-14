@@ -64,6 +64,8 @@ export function getReportSummary(period: ReportPeriod): ReportSummary {
     kpis: [
       { id: 'orders', label: 'Total orders', value: String(Math.round(4820 * m)), change: 12.4, hint: 'vs previous period' },
       { id: 'revenue', label: 'Revenue (COD)', value: `৳${Math.round(4280000 * m).toLocaleString()}`, change: 8.2 },
+      { id: 'cogs', label: 'Period COGS', value: `৳${Math.round(1850000 * m).toLocaleString()}`, hint: 'Stock out value on order sales' },
+      { id: 'purchase-received', label: 'Purchase received', value: `৳${Math.round(920000 * m).toLocaleString()}`, hint: 'Approved purchase stock-in value' },
       { id: 'hero', label: 'Hero mix share', value: '90%', change: 1.2, hint: 'Honey + Kalojira Mix' },
       { id: 'attach', label: 'Upsell attach rate', value: '18%', change: 3.4, hint: 'Mix + add-on products' },
       { id: 'confirm', label: 'Call confirm rate', value: '78%', change: 2.1 },
@@ -81,6 +83,7 @@ export function getReportSummary(period: ReportPeriod): ReportSummary {
       { id: 'h1', label: 'Best day', value: 'Friday — ৳4,20,000' },
       { id: 'h2', label: 'Top agent', value: 'Sakib Ahmed — 189 confirms' },
       { id: 'h3', label: 'Top product', value: 'Honey + Kalojira Mix 500g — 1,420 units' },
+      { id: 'h4', label: 'Gross after COGS', value: `৳${Math.round((4280000 - 1850000) * m).toLocaleString()}` },
     ],
   };
 }

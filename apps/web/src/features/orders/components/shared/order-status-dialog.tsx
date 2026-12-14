@@ -153,7 +153,9 @@ export function OrderStatusDialog({
         return;
       }
       if (needsWarehouse && !warehouseId.trim()) {
-        toast.error('Select a fulfillment warehouse before confirming / cutting stock');
+        toast.error(
+          'Select a fulfillment warehouse before sending to courier (stock is cut from that warehouse)',
+        );
         return;
       }
       if (isHold && !holdFollowUpDate) {

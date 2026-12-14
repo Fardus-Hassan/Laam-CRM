@@ -29,6 +29,9 @@ function createPrismaMock() {
     inventoryPurchaseLine: {
       findMany: jest.fn().mockResolvedValue([]),
     },
+    inventoryStockMovement: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     user: {
       findMany: jest.fn().mockResolvedValue([]),
     },

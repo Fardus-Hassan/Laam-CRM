@@ -103,9 +103,5 @@ export function FulfillmentWarehouseSelect({
   );
 }
 
-export const STOCK_CUT_STATUS_SET = new Set([
-  'confirmed',
-  'processing',
-  'processing_2',
-  'in_courier',
-]);
+/** Statuses that cut FG stock on enter — courier send only (not confirm). */
+export const STOCK_CUT_STATUS_SET = new Set(['in_courier']);

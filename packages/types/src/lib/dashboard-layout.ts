@@ -52,6 +52,7 @@ export const dashboardWidgetPermissionKeySchema = z.enum([
   'payroll_self',
   'setup',
   'courier',
+  'inventory',
 ]);
 export type DashboardWidgetPermissionKey = z.infer<
   typeof dashboardWidgetPermissionKeySchema
@@ -288,7 +289,20 @@ export function mergeDashboardLayout(
     const defItem = byId.get(item.id);
     if (!defItem || seen.has(item.id)) continue;
     seen.add(item.id);
-    const w = item.w ?? defItem.defaultW;
+    let w = item.w ?? defItem.defaultW;
+    // Inventory KPIs are four-per-row (w=3); charts stay half-width (w=6).
+    // Remap older 1/3 / uneven saves so the live dashboard matches the new grid.
+    if (item.id.startsWith('inventory-')) {
+      const isChart =
+        defItem.kind === 'chart' ||
+        item.id === 'inventory-low-stock' ||
+        item.id === 'inventory-flow-trend';
+      if (isChart) {
+        if (w !== 12 && w !== 6) w = 6;
+      } else if (w !== 12 && w !== 3) {
+        w = 3;
+      }
+    }
     merged.push({
       id: item.id,
       visible: item.visible,
@@ -331,9 +345,32 @@ export function mergeDashboardLayout(
   return {
     template,
     source: 'custom',
-    widgets: merged,
+    widgets: sortInventoryLayoutBlock(merged),
     updatedAt: options?.updatedAt,
   };
+}
+
+/** Keep inventory cards as one block in catalog order (four-per-row stats). */
+function sortInventoryLayoutBlock(
+  widgets: DashboardLayoutItem[],
+): DashboardLayoutItem[] {
+  const inventoryIds = LIVE_DASHBOARD_WIDGET_ORDER.filter((id) =>
+    id.startsWith('inventory-'),
+  );
+  const inventorySet = new Set(inventoryIds);
+  const byId = new Map(
+    widgets.filter((item) => inventorySet.has(item.id)).map((item) => [item.id, item]),
+  );
+  if (byId.size < 2) return widgets;
+
+  const firstIdx = widgets.findIndex((item) => inventorySet.has(item.id));
+  if (firstIdx < 0) return widgets;
+
+  const without = widgets.filter((item) => !inventorySet.has(item.id));
+  const ordered = inventoryIds
+    .map((id) => byId.get(id))
+    .filter((item): item is DashboardLayoutItem => Boolean(item));
+  return [...without.slice(0, firstIdx), ...ordered, ...without.slice(firstIdx)];
 }
 
 /** Visible widgets in layout order (for renderers). */

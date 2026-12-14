@@ -315,7 +315,8 @@ function MaterialTable({
               <th className="px-3 py-3 font-semibold">Today purchase</th>
               <th className="px-3 py-3 font-semibold">Today issue</th>
               <th className="px-3 py-3 font-semibold">Unit cost</th>
-              <th className="px-3 py-3 pr-4 font-semibold sm:pr-5">Total</th>
+              <th className="px-3 py-3 font-semibold">On hand</th>
+              <th className="px-3 py-3 pr-4 font-semibold sm:pr-5">Value</th>
             </tr>
           </thead>
           <tbody>
@@ -323,6 +324,8 @@ function MaterialTable({
               const day = dayQtyForProduct(item, dayByProduct);
               const unit = item.primaryBaseUomCode;
               const cost = unitCostDisplay(day);
+              const onHandValue =
+                cost.amount != null ? Math.round(day.total * cost.amount * 100) / 100 : undefined;
               return (
                 <tr
                   key={item.id}
@@ -384,8 +387,17 @@ function MaterialTable({
                       <span className="text-muted-foreground">—</span>
                     )}
                   </td>
-                  <td className="px-3 py-3.5 pr-4 whitespace-nowrap sm:pr-5">
+                  <td className="px-3 py-3.5 whitespace-nowrap">
                     {qtyWithUnit(day.total, unit, 'text-foreground')}
+                  </td>
+                  <td className="px-3 py-3.5 pr-4 whitespace-nowrap sm:pr-5">
+                    {onHandValue != null ? (
+                      <span className="font-semibold tabular-nums tracking-tight">
+                        {formatCurrency(onHandValue)}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
                   </td>
                 </tr>
               );

@@ -52,14 +52,15 @@ export function ProductBulkActions({
         }
         downloadCsvAndExcel(
           `products-export-${Date.now()}`,
-          ['SKU', 'Name', 'Category', 'Stock (FG)', 'Status', 'Sale Price'],
+          ['SKU', 'Name', 'Category', 'Stock (FG)', 'Status', 'Sale Price', 'Cost Price'],
           selectedRows.map((row) => [
             row.sku,
             row.name,
-            row.category,
+            row.categoryLabel ?? row.category,
             row.stock,
             row.status,
             row.salePriceMin,
+            row.costPrice ?? '',
           ]),
           reportBrand,
         );

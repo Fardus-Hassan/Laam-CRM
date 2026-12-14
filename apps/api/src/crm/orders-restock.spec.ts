@@ -21,8 +21,12 @@ describe('shouldRestockOnStatusChange', () => {
     expect(restock('in_courier', 'pending', true)).toBe(true);
   });
 
-  it('still restocks an unbooked confirmed order put on hold', () => {
+  it('still restocks an unbooked confirmed order put on hold (legacy confirm-time cut)', () => {
     expect(restock('confirmed', 'hold', false)).toBe(true);
+  });
+
+  it('does nothing on confirm→hold when stock was never cut', () => {
+    expect(restock('confirmed', 'hold', false, false)).toBe(false);
   });
 
   it('never restocks delivered / completed or without a prior stock cut', () => {

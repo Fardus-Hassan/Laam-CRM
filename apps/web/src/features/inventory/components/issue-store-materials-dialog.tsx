@@ -19,6 +19,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { inventoryApi } from '@/features/inventory/api/inventory-api';
+import { formatCurrency } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 type IssueLine = {
@@ -28,8 +29,16 @@ type IssueLine = {
   name: string;
   unit?: string;
   stock: number;
+  /** Catalog / last purchase unit cost (৳). */
+  costPrice: number;
   qty: string;
 };
+
+function lineTotal(qtyText: string, unitCost: number) {
+  const qty = Number(qtyText);
+  if (!Number.isFinite(qty) || qty <= 0 || unitCost <= 0) return 0;
+  return Math.round(qty * unitCost * 100) / 100;
+}
 
 type IssueStoreMaterialsDialogProps = {
   open: boolean;
@@ -72,12 +81,22 @@ export function IssueStoreMaterialsDialog({
       .filter((m) => m.stock > 0 && !added.has(m.id))
       .map((m) => {
         const unit = (m.primaryBaseUomCode ?? '').toUpperCase();
+        const cost = m.costPrice != null && m.costPrice > 0 ? m.costPrice : 0;
+        const costPart =
+          cost > 0
+            ? ` · ${formatCurrency(cost)}${unit ? `/${unit}` : ''}`
+            : '';
         return {
           value: m.id,
-          label: `${m.name} · ${m.stock}${unit ? ` ${unit}` : ''} on hand`,
+          label: `${m.name} · ${m.stock}${unit ? ` ${unit}` : ''} on hand${costPart}`,
         };
       });
   }, [materials, lines]);
+
+  const issueTotal = React.useMemo(
+    () => lines.reduce((sum, line) => sum + lineTotal(line.qty, line.costPrice), 0),
+    [lines],
+  );
 
   const addMaterial = () => {
     if (!pickId) {
@@ -102,6 +121,7 @@ export function IssueStoreMaterialsDialog({
         name: item.name,
         unit: item.primaryBaseUomCode ?? undefined,
         stock: item.stock,
+        costPrice: item.costPrice ?? 0,
         qty: '',
       },
     ]);
@@ -164,11 +184,12 @@ export function IssueStoreMaterialsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[min(90vh,40rem)] max-h-[min(90vh,40rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
+      <DialogContent className="flex h-[min(90vh,40rem)] max-h-[min(90vh,40rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
         <DialogHeader className="shrink-0 border-b px-5 py-4 text-left">
           <DialogTitle>Issue to production</DialogTitle>
           <DialogDescription>
-            Add materials one by one — stock moves to the Production floor.
+            Add materials one by one — stock moves to the Production floor. Unit cost and
+            line totals use the last purchase / catalog cost.
           </DialogDescription>
         </DialogHeader>
 
@@ -209,6 +230,7 @@ export function IssueStoreMaterialsDialog({
               <ul className="divide-y divide-border/50">
                 {lines.map((line) => {
                   const unit = (line.unit ?? '').toUpperCase();
+                  const total = lineTotal(line.qty, line.costPrice);
                   return (
                     <li
                       key={line.key}
@@ -222,6 +244,18 @@ export function IssueStoreMaterialsDialog({
                             {line.stock}
                           </span>
                           {unit ? ` ${unit}` : ''}
+                          {line.costPrice > 0 ? (
+                            <>
+                              {' '}
+                              ·{' '}
+                              <span className="tabular-nums font-medium text-foreground">
+                                {formatCurrency(line.costPrice)}
+                              </span>
+                              {unit ? `/${unit}` : ''}
+                            </>
+                          ) : (
+                            <span className="text-amber-600 dark:text-amber-400"> · No cost set</span>
+                          )}
                         </div>
                       </div>
                       <FormInput
@@ -246,6 +280,9 @@ export function IssueStoreMaterialsDialog({
                           {unit}
                         </span>
                       ) : null}
+                      <span className="hidden w-[4.75rem] shrink-0 text-right text-xs font-semibold tabular-nums sm:block">
+                        {total > 0 ? formatCurrency(total) : '—'}
+                      </span>
                       <Button
                         type="button"
                         variant="ghost"
@@ -277,23 +314,35 @@ export function IssueStoreMaterialsDialog({
           </FormField>
         </div>
 
-        <DialogFooter className={cn('shrink-0 border-t px-5 py-3 sm:justify-between')}>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={saving}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            onClick={() => void onSubmit()}
-            disabled={saving || !lines.length}
-          >
-            <ArrowUpFromLine className="size-3.5" />
-            {saving ? 'Issuing…' : 'Issue to production'}
-          </Button>
+        <DialogFooter
+          className={cn(
+            'shrink-0 flex-col gap-3 border-t px-5 py-3 sm:flex-row sm:items-center sm:justify-between',
+          )}
+        >
+          <div className="min-w-0 text-left text-sm">
+            <p className="text-[11px] text-muted-foreground">Issue total at cost</p>
+            <p className="font-semibold tabular-nums text-foreground">
+              {issueTotal > 0 ? formatCurrency(issueTotal) : '—'}
+            </p>
+          </div>
+          <div className="flex w-full gap-2 sm:w-auto sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={saving}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void onSubmit()}
+              disabled={saving || !lines.length}
+            >
+              <ArrowUpFromLine className="size-3.5" />
+              {saving ? 'Issuing…' : 'Issue to production'}
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -15,6 +15,7 @@ import type {
   InventoryLotListResponse,
   InventoryProductDetail,
   InventoryReconciliationResponse,
+  InventoryOpsSummary,
   InventoryReportsQuery,
   InventoryReportsResponse,
   StoreLedgerKind,
@@ -221,6 +222,7 @@ export type InventoryApi = {
   approveProductionRun: (id: string) => Promise<ProductionBatchResult>;
   rejectProductionRun: (id: string) => Promise<ProductionBatchResult>;
   getReports: (query?: InventoryReportsQuery) => Promise<InventoryReportsResponse>;
+  getOpsSummary: () => Promise<InventoryOpsSummary>;
   getStoreLedger: (query?: StoreLedgerQuery) => Promise<StoreLedgerResponse>;
   listOrgStockMovements: (query?: StockMovementListQuery) => Promise<StockMovementListResponse>;
   listWarehouses: () => Promise<WarehouseListResponse>;
@@ -602,10 +604,13 @@ export function createMockInventoryApi(): InventoryApi {
     },
     async getProductionFloor() {
       await delay(80);
+      const { MOCK_PRODUCTION_FLOOR } = await import(
+        '@/features/inventory/data/mock-inventory'
+      );
       return {
-        warehouseId: 'wh-prod-mock',
-        warehouseName: 'Production floor',
-        items: [],
+        warehouseId: MOCK_PRODUCTION_FLOOR.warehouseId,
+        warehouseName: MOCK_PRODUCTION_FLOOR.warehouseName,
+        items: MOCK_PRODUCTION_FLOOR.items.map((row) => ({ ...row })),
       };
     },
     async submitProductionRun(payload) {
@@ -649,6 +654,41 @@ export function createMockInventoryApi(): InventoryApi {
     async getReports(query) {
       await delay(80);
       return getMockInventoryReports(query);
+    },
+    async getOpsSummary() {
+      await delay(60);
+      const date = new Date().toISOString().slice(0, 10);
+      const flowTrend = Array.from({ length: 14 }, (_, index) => {
+        const d = new Date();
+        d.setUTCDate(d.getUTCDate() - (13 - index));
+        return {
+          date: d.toISOString().slice(0, 10),
+          courierOut: 20 + (index % 5) * 3,
+          returnIn: 2 + (index % 3),
+          productionIn: index % 4 === 0 ? 12 : 0,
+        };
+      });
+      return {
+        date,
+        courierOutToday: 42,
+        returnInToday: 7,
+        pendingReturnedOrders: 41,
+        pendingApprovals: 5,
+        lowStockCount: 3,
+        fgOnHandQty: 1280,
+        fgOnHandValue: 384000,
+        rmPmCriticalCount: 4,
+        expiringLotsCount: 6,
+        productionInToday: 48,
+        pendingPurchases: 2,
+        pendingPurchaseReturns: 1,
+        pendingAdjustments: 2,
+        purchaseSpendThisMonth: 125000,
+        reconciliationBalanced: true,
+        reconciliationDifference: 0,
+        overdueApprovals: 1,
+        flowTrend,
+      } satisfies InventoryOpsSummary;
     },
     async getStoreLedger(query) {
       await delay(80);
@@ -1119,6 +1159,10 @@ export function createHttpInventoryApi(): InventoryApi {
       return apiRequest<InventoryReportsResponse>(
         `/crm/inventory/reports${qs ? `?${qs}` : ''}`,
       );
+    },
+    async getOpsSummary() {
+      const { apiRequest } = await import('@/lib/api/client');
+      return apiRequest<InventoryOpsSummary>('/crm/inventory/ops-summary');
     },
     async getStoreLedger(query) {
       const { apiRequest } = await import('@/lib/api/client');
