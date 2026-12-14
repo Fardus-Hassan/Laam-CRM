@@ -193,14 +193,14 @@ function money(n: number): string {
   return new Intl.NumberFormat('en-BD', { maximumFractionDigits: 0 }).format(n);
 }
 
-/** `YYYY-MM-DD` → `12 Jan 2024` (falls back to the raw value). */
+/** `YYYY-MM-DD` → `12/01/2024` (falls back to the raw value). */
 function formatDate(value?: string | null): string | null {
   if (!value) return null;
   const date = new Date(`${value.slice(0, 10)}T00:00:00`);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleDateString('en-GB', {
     day: '2-digit',
-    month: 'short',
+    month: '2-digit',
     year: 'numeric',
   });
 }

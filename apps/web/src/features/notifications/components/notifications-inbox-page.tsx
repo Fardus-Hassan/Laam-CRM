@@ -266,8 +266,8 @@ export function NotificationsInboxPage() {
                 {
                   id: 'date',
                   label: applied.range.to
-                    ? `Date: ${format(applied.range.from, 'dd MMM yyyy')} → ${format(applied.range.to, 'dd MMM yyyy')}`
-                    : `Date: ${format(applied.range.from, 'dd MMM yyyy')}`,
+                    ? `Date: ${format(applied.range.from, 'dd/MM/yyyy')} → ${format(applied.range.to, 'dd/MM/yyyy')}`
+                    : `Date: ${format(applied.range.from, 'dd/MM/yyyy')}`,
                 },
               ]
             : []),

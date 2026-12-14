@@ -39,11 +39,12 @@ const ENTITY_TONE: Record<PayrollActivityEntityType, string> = {
 
 function when(iso: string): string {
   return new Date(iso).toLocaleString('en-GB', {
-    day: 'numeric',
-    month: 'short',
+    day: '2-digit',
+    month: '2-digit',
     year: 'numeric',
-    hour: '2-digit',
+    hour: 'numeric',
     minute: '2-digit',
+    hour12: true,
   });
 }
 

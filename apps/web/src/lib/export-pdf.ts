@@ -92,8 +92,12 @@ export function downloadBrandedPdfTable(
   const title = brand.title?.trim() || stem(filename);
   const logo = brand.logoUrl ? absoluteUrl(brand.logoUrl) : '';
   const generated = new Intl.DateTimeFormat('en-GB', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
   }).format(new Date());
 
   const headerCells = headers
@@ -239,8 +243,12 @@ export function downloadBrandedPdfSections(
   const title = brand.title?.trim() || stem(filename);
   const logo = brand.logoUrl ? absoluteUrl(brand.logoUrl) : '';
   const generated = new Intl.DateTimeFormat('en-GB', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
   }).format(new Date());
 
   const renderTable = (section: BrandedPdfSection) => {
