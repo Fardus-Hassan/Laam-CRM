@@ -143,11 +143,11 @@ export function punchedAtToBdDateTime(iso: string): { date: string; time: string
 export function formatAttendanceDateTime(iso: string | null | undefined) {
   if (!iso) return '—';
   try {
-    return new Date(iso).toLocaleString('en-US', {
+    return new Date(iso).toLocaleString('en-GB', {
       timeZone: ATTENDANCE_TIMEZONE,
       year: 'numeric',
-      month: 'short',
-      day: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
       hour: 'numeric',
       minute: '2-digit',
       hour12: true,

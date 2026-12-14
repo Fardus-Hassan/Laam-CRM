@@ -4478,11 +4478,11 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       const when = row.punchedAt.toLocaleString('en-GB', {
         timeZone: ATTENDANCE_TIMEZONE,
         day: '2-digit',
-        month: 'short',
+        month: '2-digit',
         year: 'numeric',
         hour: '2-digit',
         minute: '2-digit',
-        hour12: false,
+        hour12: true,
       });
       return {
         id: row.id,

@@ -24,8 +24,8 @@ function formatDateLabel(dateKey: string): string {
   const d = new Date(`${dateKey}T12:00:00`);
   return d.toLocaleDateString('en-GB', {
     weekday: 'short',
-    day: 'numeric',
-    month: 'short',
+    day: '2-digit',
+    month: '2-digit',
     year: 'numeric',
   });
 }

@@ -36,7 +36,7 @@ export function DatePicker({
   disabled = { after: new Date() },
 }: DatePickerProps) {
   const [open, setOpen] = React.useState(false);
-  const label = value ? format(value, 'd MMM yyyy') : placeholder;
+  const label = value ? format(value, 'dd/MM/yyyy') : placeholder;
 
   return (
     <Popover open={open} onOpenChange={setOpen}>

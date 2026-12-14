@@ -28,6 +28,7 @@ import {
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { payrollApi } from '@/features/payroll/api/payroll-api';
+import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 type DraftItem = {
@@ -354,7 +355,7 @@ export function SalaryStructureCard({
 
         {structure?.updatedAt ? (
           <p className="text-xs text-muted-foreground">
-            Last saved {new Date(structure.updatedAt).toLocaleString()}
+            Last saved {formatDateTime(structure.updatedAt)}
             {structure.updatedByName ? ` by ${structure.updatedByName}` : ''}
           </p>
         ) : null}

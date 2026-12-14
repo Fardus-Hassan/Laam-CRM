@@ -65,8 +65,9 @@ function dueLabel(iso: string, bucket: 'overdue' | 'today') {
   if (!year || !month || !day) return 'Overdue';
   const date = new Date(Date.UTC(year, month - 1, day));
   return `Overdue · ${date.toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'short',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
     timeZone: 'UTC',
   })}`;
 }

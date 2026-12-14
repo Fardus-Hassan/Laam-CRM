@@ -138,9 +138,10 @@ export function formatRequestTime(iso: string): string {
   return new Date(iso).toLocaleString('en-GB', {
     timeZone: 'Asia/Dhaka',
     day: '2-digit',
-    month: 'short',
+    month: '2-digit',
     year: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
+    hour12: true,
   });
 }

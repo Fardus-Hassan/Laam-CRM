@@ -31,6 +31,7 @@ import {
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { payrollApi } from '@/features/payroll/api/payroll-api';
+import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 type Filter = 'active' | 'closed' | 'all';
@@ -323,7 +324,7 @@ export function PayrollLoansCard({ canManage }: { canManage: boolean }) {
                             )}
                             <p className="mt-2 text-[11px] text-muted-foreground">
                               Given by {loan.createdByName ?? 'unknown'} on{' '}
-                              {new Date(loan.createdAt).toLocaleDateString('en-GB')}
+                              {formatDate(loan.createdAt)}
                             </p>
                           </td>
                         </tr>

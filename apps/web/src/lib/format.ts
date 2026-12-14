@@ -1,6 +1,6 @@
 const BDT = '৳';
 
-/** Always 12-hour clock with AM/PM across the CRM UI. */
+/** CRM display locale — dates always day/month/year (en-GB). */
 const DATETIME_LOCALE = 'en-GB';
 
 function toValidDate(value: Date | string | number): Date | null {
@@ -19,13 +19,13 @@ export function formatTime(value: Date | string | number): string {
   });
 }
 
-/** Date + time — e.g. `09 Aug 2026, 3:45 PM` */
+/** Date + time — e.g. `14/12/2026, 3:45 PM` */
 export function formatDateTime(value: Date | string | number): string {
   const date = toValidDate(value);
   if (!date) return '—';
   return date.toLocaleString(DATETIME_LOCALE, {
     day: '2-digit',
-    month: 'short',
+    month: '2-digit',
     year: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
@@ -33,13 +33,13 @@ export function formatDateTime(value: Date | string | number): string {
   });
 }
 
-/** Date only — e.g. `09 Aug 2026` */
+/** Date only — e.g. `14/12/2026` */
 export function formatDate(value: Date | string | number): string {
   const date = toValidDate(value);
   if (!date) return '—';
   return date.toLocaleDateString(DATETIME_LOCALE, {
     day: '2-digit',
-    month: 'short',
+    month: '2-digit',
     year: 'numeric',
   });
 }

@@ -7,7 +7,7 @@ export function formatNotificationTime(iso: string): string {
     if (Number.isNaN(date.getTime())) return iso;
 
     const ageMs = Date.now() - date.getTime();
-    if (ageMs < 0) return format(date, 'MMM d, h:mm a');
+    if (ageMs < 0) return format(date, 'dd/MM/yyyy, h:mm a');
     if (ageMs < 24 * 60 * 60 * 1000) {
       return `${formatDistanceToNowStrict(date, { addSuffix: true })}`;
     }
@@ -17,7 +17,7 @@ export function formatNotificationTime(iso: string): string {
     if (ageMs < 7 * 24 * 60 * 60 * 1000) {
       return format(date, 'EEE h:mm a');
     }
-    return format(date, 'MMM d, yyyy');
+    return format(date, 'dd/MM/yyyy');
   } catch {
     return iso;
   }

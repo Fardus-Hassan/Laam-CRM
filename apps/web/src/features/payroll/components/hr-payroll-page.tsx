@@ -2329,8 +2329,8 @@ function todayInDhaka(): string {
 function formatPeriodRange(from: string, to: string): string {
   const fmt = (ymd: string) =>
     new Date(`${ymd}T00:00:00Z`).toLocaleDateString('en-GB', {
-      day: 'numeric',
-      month: 'short',
+      day: '2-digit',
+      month: '2-digit',
       year: 'numeric',
       timeZone: 'UTC',
     });
