@@ -368,6 +368,9 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
             </div>
             <p className="mt-1 max-w-xl text-sm text-muted-foreground">
               FG stock {product.stock} · sale from {formatCurrency(product.salePriceMin)}
+              {product.costPrice != null
+                ? ` · cost ${formatCurrency(product.costPrice)}`
+                : ''}
               {isArchived ? ` · Archived ${formatDateTime(product.deletedAt!)}` : ''}
             </p>
           </div>
@@ -666,6 +669,27 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
                           patchVariant(index, { salePrice: Number(e.target.value) || 0 })
                         }
                         className="h-11 text-base"
+                      />
+                    </FormField>
+                    <FormField
+                      label="Cost price (৳)"
+                      hint="Locked from last purchase/production approve"
+                    >
+                      <FormInput
+                        type="number"
+                        min={0}
+                        value={variant.costPrice ?? ''}
+                        disabled={!showEditor}
+                        onChange={(e) =>
+                          patchVariant(index, {
+                            costPrice:
+                              e.target.value === ''
+                                ? undefined
+                                : Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        className="h-11 text-base"
+                        placeholder="From approve"
                       />
                     </FormField>
                     <FormField label="Reorder level">

@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import type {
+  InventoryOpsSummary,
   InventoryReportsQuery,
   InventoryReportsResponse,
   ProductionBatchResult,
@@ -10,6 +11,7 @@ import type {
 
 import { PrismaService } from '../prisma/prisma.service';
 import { toNumber } from './inventory-shared';
+import { InventoryCatalogService } from './inventory-catalog.service';
 
 function isRmPmCategory(slug?: string | null, label?: string | null): boolean {
   const s = (slug ?? '').trim().toLowerCase();
@@ -27,7 +29,309 @@ function isRmPmCategory(slug?: string | null, label?: string | null): boolean {
 
 @Injectable()
 export class InventoryReportsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly catalog: InventoryCatalogService,
+  ) {}
+
+  /** Compact figures for main CRM dashboard inventory widgets. */
+  async getOpsSummary(organizationId: string): Promise<InventoryOpsSummary> {
+    const date = new Date().toISOString().slice(0, 10);
+    const dayStart = this.parseDayStart(date, 'date');
+    const dayEnd = this.parseDayEnd(date, 'date');
+    const trendStart = new Date(dayStart);
+    trendStart.setUTCDate(trendStart.getUTCDate() - 13);
+    const monthStart = new Date(
+      Date.UTC(dayStart.getUTCFullYear(), dayStart.getUTCMonth(), 1, 0, 0, 0, 0),
+    );
+    const overdueBefore = new Date(dayStart);
+    overdueBefore.setUTCDate(overdueBefore.getUTCDate() - 2);
+    const expiryHorizon = new Date(dayStart);
+    expiryHorizon.setUTCDate(expiryHorizon.getUTCDate() + 30);
+
+    let warehouseId: string | null = null;
+    try {
+      warehouseId = await this.catalog.ensureDefaultWarehouseId(organizationId);
+    } catch {
+      warehouseId = null;
+    }
+
+    const [
+      todayMovements,
+      trendMovements,
+      levels,
+      variants,
+      pendingReturnedOrders,
+      pendingPurchases,
+      pendingAdjustments,
+      pendingReturns,
+      overduePurchases,
+      overdueAdjustments,
+      overdueReturns,
+      expiringLotsCount,
+      monthPurchaseLines,
+      glLines,
+      lowStockCount,
+    ] = await Promise.all([
+      warehouseId
+        ? this.prisma.inventoryStockMovement.findMany({
+            where: {
+              organizationId,
+              warehouseId,
+              createdAt: { gte: dayStart, lte: dayEnd },
+              reason: {
+                in: ['order_sale', 'order_restock', 'production_output'],
+              },
+            },
+            select: { delta: true, reason: true },
+          })
+        : Promise.resolve(
+            [] as { delta: number; reason: string }[],
+          ),
+      warehouseId
+        ? this.prisma.inventoryStockMovement.findMany({
+            where: {
+              organizationId,
+              warehouseId,
+              createdAt: { gte: trendStart, lte: dayEnd },
+              reason: {
+                in: ['order_sale', 'order_restock', 'production_output'],
+              },
+            },
+            select: { delta: true, reason: true, createdAt: true },
+          })
+        : Promise.resolve(
+            [] as { delta: number; reason: string; createdAt: Date }[],
+          ),
+      warehouseId
+        ? this.prisma.inventoryStockLevel.findMany({
+            where: { organizationId, warehouseId },
+            select: {
+              quantity: true,
+              variant: {
+                select: {
+                  costPrice: true,
+                  reorderLevel: true,
+                  stock: true,
+                  product: {
+                    select: {
+                      deletedAt: true,
+                      category: { select: { slug: true, label: true } },
+                    },
+                  },
+                },
+              },
+            },
+          })
+        : Promise.resolve([]),
+      this.prisma.productVariant.findMany({
+        where: { organizationId, product: { deletedAt: null } },
+        select: {
+          stock: true,
+          costPrice: true,
+          reorderLevel: true,
+          product: {
+            select: { category: { select: { slug: true, label: true } } },
+          },
+        },
+      }),
+      this.prisma.order.count({
+        where: {
+          organizationId,
+          deletedAt: null,
+          status: 'pending_return',
+        },
+      }),
+      this.prisma.inventoryPurchase.count({
+        where: {
+          organizationId,
+          stockStatus: { in: ['pending', 'partial'] },
+        },
+      }),
+      this.prisma.stockAdjustmentRequest.count({
+        where: { organizationId, status: 'pending' },
+      }),
+      this.prisma.inventoryPurchaseReturn.count({
+        where: {
+          organizationId,
+          status: { in: ['pending', 'approved'] },
+        },
+      }),
+      this.prisma.inventoryPurchase.count({
+        where: {
+          organizationId,
+          stockStatus: { in: ['pending', 'partial'] },
+          createdAt: { lt: overdueBefore },
+        },
+      }),
+      this.prisma.stockAdjustmentRequest.count({
+        where: {
+          organizationId,
+          status: 'pending',
+          createdAt: { lt: overdueBefore },
+        },
+      }),
+      this.prisma.inventoryPurchaseReturn.count({
+        where: {
+          organizationId,
+          status: { in: ['pending', 'approved'] },
+          createdAt: { lt: overdueBefore },
+        },
+      }),
+      this.prisma.inventoryLot.count({
+        where: {
+          organizationId,
+          status: 'active',
+          quantity: { gt: 0 },
+          expiresAt: { not: null, lte: expiryHorizon },
+        },
+      }),
+      this.prisma.inventoryPurchaseLine.findMany({
+        where: {
+          purchase: {
+            organizationId,
+            purchaseDate: { gte: monthStart, lte: dayEnd },
+            stockStatus: { in: ['received', 'partial'] },
+          },
+        },
+        select: { quantity: true, unitCost: true },
+      }),
+      this.prisma.accountingJournalLine.findMany({
+        where: {
+          journalEntry: { organizationId, status: 'posted' },
+          accountCode: { in: ['1200', '1210', '1220'] },
+        },
+        select: { debit: true, credit: true },
+      }),
+      this.catalog.lowStockCount(organizationId),
+    ]);
+
+    let courierOutToday = 0;
+    let returnInToday = 0;
+    let productionInToday = 0;
+    for (const row of todayMovements) {
+      if (row.reason === 'order_sale' && row.delta < 0) {
+        courierOutToday += Math.abs(row.delta);
+      } else if (row.reason === 'order_restock' && row.delta > 0) {
+        returnInToday += row.delta;
+      } else if (row.reason === 'production_output' && row.delta > 0) {
+        productionInToday += row.delta;
+      }
+    }
+
+    const byDay = new Map<
+      string,
+      { courierOut: number; returnIn: number; productionIn: number }
+    >();
+    for (let i = 0; i < 14; i += 1) {
+      const d = new Date(trendStart);
+      d.setUTCDate(trendStart.getUTCDate() + i);
+      byDay.set(d.toISOString().slice(0, 10), {
+        courierOut: 0,
+        returnIn: 0,
+        productionIn: 0,
+      });
+    }
+    for (const row of trendMovements) {
+      const key = row.createdAt.toISOString().slice(0, 10);
+      const bucket = byDay.get(key);
+      if (!bucket) continue;
+      if (row.reason === 'order_sale' && row.delta < 0) {
+        bucket.courierOut += Math.abs(row.delta);
+      } else if (row.reason === 'order_restock' && row.delta > 0) {
+        bucket.returnIn += row.delta;
+      } else if (row.reason === 'production_output' && row.delta > 0) {
+        bucket.productionIn += row.delta;
+      }
+    }
+    const flowTrend = [...byDay.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([day, values]) => ({ date: day, ...values }));
+
+    let fgOnHandQty = 0;
+    let fgOnHandValue = 0;
+    let rmPmCriticalCount = 0;
+
+    const levelRows = levels.length
+      ? levels
+      : variants.map((variant) => ({
+          quantity: variant.stock,
+          variant: {
+            costPrice: variant.costPrice,
+            reorderLevel: variant.reorderLevel,
+            stock: variant.stock,
+            product: {
+              deletedAt: null as Date | null,
+              category: variant.product.category,
+            },
+          },
+        }));
+
+    for (const row of levelRows) {
+      if (row.variant.product.deletedAt) continue;
+      const qty = Math.max(0, row.quantity);
+      const isRmPm = isRmPmCategory(
+        row.variant.product.category?.slug,
+        row.variant.product.category?.label,
+      );
+      const cost =
+        row.variant.costPrice == null ? 0 : toNumber(row.variant.costPrice);
+      if (isRmPm) {
+        const stockForReorder =
+          levels.length > 0 ? qty : Math.max(0, row.variant.stock);
+        if (stockForReorder <= row.variant.reorderLevel) {
+          rmPmCriticalCount += 1;
+        }
+      } else {
+        fgOnHandQty += qty;
+        fgOnHandValue += qty * cost;
+      }
+    }
+
+    const inventoryValuationAtCost = variants.reduce((sum, variant) => {
+      const cost =
+        variant.costPrice == null ? 0 : toNumber(variant.costPrice);
+      return sum + Math.max(0, variant.stock) * cost;
+    }, 0);
+    const inventoryGlBalance = glLines.reduce(
+      (sum, line) => sum + toNumber(line.debit) - toNumber(line.credit),
+      0,
+    );
+    const valuation = Math.round(inventoryValuationAtCost * 100) / 100;
+    const gl = Math.round(inventoryGlBalance * 100) / 100;
+    const reconciliationDifference = Math.round((valuation - gl) * 100) / 100;
+
+    const purchaseSpendThisMonth = Math.round(
+      monthPurchaseLines.reduce(
+        (sum, line) => sum + line.quantity * toNumber(line.unitCost),
+        0,
+      ) * 100,
+    ) / 100;
+
+    return {
+      date,
+      courierOutToday,
+      returnInToday,
+      pendingReturnedOrders,
+      pendingApprovals:
+        pendingPurchases + pendingAdjustments + pendingReturns,
+      lowStockCount,
+      fgOnHandQty,
+      fgOnHandValue: Math.round(fgOnHandValue * 100) / 100,
+      rmPmCriticalCount,
+      expiringLotsCount,
+      productionInToday,
+      pendingPurchases,
+      pendingPurchaseReturns: pendingReturns,
+      pendingAdjustments,
+      purchaseSpendThisMonth,
+      reconciliationBalanced: Math.abs(reconciliationDifference) < 0.01,
+      reconciliationDifference,
+      overdueApprovals:
+        overduePurchases + overdueAdjustments + overdueReturns,
+      flowTrend,
+    };
+  }
 
   async getDashboard(
     organizationId: string,

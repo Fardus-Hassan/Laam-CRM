@@ -31,6 +31,13 @@ export class InventoryReportsController {
     return this.reports.getDashboard(user.organizationId!, query);
   }
 
+  @Get('ops-summary')
+  @RequirePermissions('inventory.view')
+  getOpsSummary(@CurrentUser() user: AuthUserPayload) {
+    this.catalog.requireOrg(user.organizationId);
+    return this.reports.getOpsSummary(user.organizationId!);
+  }
+
   @Get('store-ledger')
   @RequirePermissions('inventory.view')
   getStoreLedger(

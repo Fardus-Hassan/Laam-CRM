@@ -83,6 +83,10 @@ type MaterialLine = {
   qty: string;
 };
 
+function money(n: number) {
+  return Math.round(n * 100) / 100;
+}
+
 function aggregateFloor(items: ProductionFloorLine[]) {
   const map = new Map<
     string,
@@ -93,14 +97,22 @@ function aggregateFloor(items: ProductionFloorLine[]) {
       variantId: string;
       unit?: string;
       quantity: number;
-      costPrice?: number;
+      /** Qty-weighted unit cost across variants on floor. */
+      costPrice: number;
+      valueAtCost: number;
       categorySlug?: string;
     }
   >();
   for (const row of items) {
+    const unitCost = row.costPrice != null && row.costPrice > 0 ? row.costPrice : 0;
+    const lineValue = money(row.quantity * unitCost);
     const prev = map.get(row.productId);
     if (prev) {
-      prev.quantity += row.quantity;
+      const nextQty = prev.quantity + row.quantity;
+      const nextValue = money(prev.valueAtCost + lineValue);
+      prev.quantity = nextQty;
+      prev.valueAtCost = nextValue;
+      prev.costPrice = nextQty > 0 ? money(nextValue / nextQty) : 0;
       continue;
     }
     map.set(row.productId, {
@@ -110,7 +122,8 @@ function aggregateFloor(items: ProductionFloorLine[]) {
       variantId: row.variantId,
       unit: row.unit,
       quantity: row.quantity,
-      costPrice: row.costPrice,
+      costPrice: unitCost,
+      valueAtCost: lineValue,
       categorySlug: row.categorySlug,
     });
   }
@@ -211,11 +224,15 @@ export function ProductionPage() {
         const qty = Number(line.qty);
         if (!Number.isFinite(qty) || qty <= 0) return null;
         const perUnit = qty / totalUnits;
+        const unitCost = line.costPrice > 0 ? line.costPrice : 0;
+        const lineCost = money(qty * unitCost);
         return {
           name: line.name,
           unit: line.unit,
           qty,
           perUnit,
+          unitCost,
+          lineCost,
           byVariant: variantPlans
             .filter((p) => Number(p.units) > 0)
             .map((p) => ({
@@ -230,9 +247,29 @@ export function ProductionPage() {
       unit: string;
       qty: number;
       perUnit: number;
+      unitCost: number;
+      lineCost: number;
       byVariant: Array<{ label: string; units: number; need: number }>;
     }>;
   }, [materialLines, totalUnits, variantPlans]);
+
+  const materialsTotalCost = React.useMemo(
+    () =>
+      materialLines.reduce((sum, line) => {
+        const qty = Number(line.qty);
+        if (!Number.isFinite(qty) || qty <= 0 || line.costPrice <= 0) return sum;
+        return sum + money(qty * line.costPrice);
+      }, 0),
+    [materialLines],
+  );
+
+  const avgCostPerUnit =
+    totalUnits > 0 && materialsTotalCost > 0 ? money(materialsTotalCost / totalUnits) : 0;
+
+  const floorValueAtCost = React.useMemo(
+    () => floorAgg.reduce((sum, m) => sum + m.valueAtCost, 0),
+    [floorAgg],
+  );
 
   const productOptions = React.useMemo(
     () => products.map((p) => ({ value: p.id, label: `${p.name} · ${p.sku}` })),
@@ -243,10 +280,17 @@ export function ProductionPage() {
     const added = new Set(materialLines.map((l) => l.productId));
     return floorAgg
       .filter((m) => m.quantity > 0 && !added.has(m.productId))
-      .map((m) => ({
-        value: m.productId,
-        label: `${m.productName} · ${m.quantity}${(m.unit ?? '').toUpperCase() ? ` ${(m.unit ?? '').toUpperCase()}` : ''} on floor`,
-      }));
+      .map((m) => {
+        const unit = (m.unit ?? '').toUpperCase();
+        const costPart =
+          m.costPrice > 0
+            ? ` · ${formatCurrency(m.costPrice)}${unit ? `/${unit}` : ''}`
+            : '';
+        return {
+          value: m.productId,
+          label: `${m.productName} · ${m.quantity}${unit ? ` ${unit}` : ''} on floor${costPart}`,
+        };
+      });
   }, [floorAgg, materialLines]);
 
   const recipeOptions = React.useMemo(
@@ -528,6 +572,7 @@ export function ProductionPage() {
               <span className="block leading-none">Issued materials</span>
               <span className="mt-1 block text-[11px] font-normal text-muted-foreground">
                 {floorAgg.length} on floor · {floorTotalQty} units
+                {floorValueAtCost > 0 ? ` · ${formatCurrency(floorValueAtCost)}` : ''}
               </span>
             </span>
           </button>
@@ -597,12 +642,14 @@ export function ProductionPage() {
                 </div>
               ) : (
                 <div className="custom-scrollbar max-h-[min(70vh,36rem)] overflow-auto">
-                  <table className="w-full min-w-[32rem] text-sm">
+                  <table className="w-full min-w-[40rem] text-sm">
                     <thead className="sticky top-0 z-10 border-b bg-muted/40 backdrop-blur supports-[backdrop-filter]:bg-muted/30">
                       <tr className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
                         <th className="px-4 py-3 font-semibold sm:px-5">Material</th>
                         <th className="px-3 py-3 font-semibold">Unit</th>
-                        <th className="px-3 py-3 pr-4 text-right font-semibold sm:pr-5">On floor</th>
+                        <th className="px-3 py-3 text-right font-semibold">On floor</th>
+                        <th className="px-3 py-3 text-right font-semibold">Unit cost</th>
+                        <th className="px-3 py-3 pr-4 text-right font-semibold sm:pr-5">Value</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -618,12 +665,31 @@ export function ProductionPage() {
                           <td className="px-3 py-3.5 text-xs uppercase text-muted-foreground">
                             {(m.unit ?? '—').toUpperCase()}
                           </td>
-                          <td className="px-3 py-3.5 pr-4 text-right tabular-nums font-semibold sm:pr-5">
+                          <td className="px-3 py-3.5 text-right tabular-nums font-semibold">
                             {m.quantity}
+                          </td>
+                          <td className="px-3 py-3.5 text-right tabular-nums text-muted-foreground">
+                            {m.costPrice > 0 ? formatCurrency(m.costPrice) : '—'}
+                          </td>
+                          <td className="px-3 py-3.5 pr-4 text-right tabular-nums font-semibold sm:pr-5">
+                            {m.valueAtCost > 0 ? formatCurrency(m.valueAtCost) : '—'}
                           </td>
                         </tr>
                       ))}
                     </tbody>
+                    <tfoot>
+                      <tr className="border-t bg-muted/30 text-sm">
+                        <td
+                          colSpan={4}
+                          className="px-4 py-3 text-right text-xs font-medium text-muted-foreground sm:px-5"
+                        >
+                          Floor total at cost
+                        </td>
+                        <td className="px-3 py-3 pr-4 text-right font-semibold tabular-nums sm:pr-5">
+                          {floorValueAtCost > 0 ? formatCurrency(floorValueAtCost) : '—'}
+                        </td>
+                      </tr>
+                    </tfoot>
                   </table>
                 </div>
               )}
@@ -763,66 +829,114 @@ export function ProductionPage() {
                     </div>
                   ) : (
                     <ul>
-                      {materialLines.map((line, index) => (
-                        <li
-                          key={line.key}
-                          className={cn(
-                            'flex items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-4',
-                            index > 0 && 'border-t border-border/50',
-                          )}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate text-sm font-medium">{line.name}</div>
-                            <div className="text-[11px] text-muted-foreground">
-                              Available{' '}
-                              <span className="tabular-nums font-medium text-foreground">
-                                {line.stock}
-                              </span>{' '}
-                              {(line.unit ?? '').toUpperCase()}
-                            </div>
-                          </div>
-                          <FormInput
-                            type="number"
-                            min={0}
-                            step="any"
-                            inputMode="decimal"
-                            placeholder="Qty"
-                            value={line.qty}
-                            onChange={(e) =>
-                              setMaterialLines((prev) =>
-                                prev.map((row) =>
-                                  row.key === line.key ? { ...row, qty: e.target.value } : row,
-                                ),
-                              )
-                            }
-                            className="h-9 w-20 border-border/70 text-right tabular-nums shadow-none sm:w-24"
-                          />
-                          <span className="w-8 shrink-0 text-[11px] uppercase text-muted-foreground">
-                            {(line.unit ?? '').toUpperCase()}
-                          </span>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="size-8 text-muted-foreground hover:text-destructive"
-                            onClick={() =>
-                              setMaterialLines((prev) => prev.filter((row) => row.key !== line.key))
-                            }
+                      {materialLines.map((line, index) => {
+                        const qty = Number(line.qty);
+                        const lineCost =
+                          Number.isFinite(qty) && qty > 0 && line.costPrice > 0
+                            ? money(qty * line.costPrice)
+                            : 0;
+                        return (
+                          <li
+                            key={line.key}
+                            className={cn(
+                              'flex items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-4',
+                              index > 0 && 'border-t border-border/50',
+                            )}
                           >
-                            <Trash2 className="size-3.5" />
-                          </Button>
-                        </li>
-                      ))}
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-sm font-medium">{line.name}</div>
+                              <div className="text-[11px] text-muted-foreground">
+                                Available{' '}
+                                <span className="tabular-nums font-medium text-foreground">
+                                  {line.stock}
+                                </span>{' '}
+                                {(line.unit ?? '').toUpperCase()}
+                                {line.costPrice > 0 ? (
+                                  <>
+                                    {' '}
+                                    ·{' '}
+                                    <span className="tabular-nums font-medium text-foreground">
+                                      {formatCurrency(line.costPrice)}
+                                    </span>
+                                    /{(line.unit ?? 'u').toUpperCase()}
+                                  </>
+                                ) : (
+                                  <span className="text-amber-600 dark:text-amber-400">
+                                    {' '}
+                                    · No cost set
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <FormInput
+                              type="number"
+                              min={0}
+                              step="any"
+                              inputMode="decimal"
+                              placeholder="Qty"
+                              value={line.qty}
+                              onChange={(e) =>
+                                setMaterialLines((prev) =>
+                                  prev.map((row) =>
+                                    row.key === line.key ? { ...row, qty: e.target.value } : row,
+                                  ),
+                                )
+                              }
+                              className="h-9 w-20 border-border/70 text-right tabular-nums shadow-none sm:w-24"
+                            />
+                            <span className="w-8 shrink-0 text-[11px] uppercase text-muted-foreground">
+                              {(line.unit ?? '').toUpperCase()}
+                            </span>
+                            <span className="hidden w-[4.75rem] shrink-0 text-right text-xs font-semibold tabular-nums sm:block">
+                              {lineCost > 0 ? formatCurrency(lineCost) : '—'}
+                            </span>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="size-8 text-muted-foreground hover:text-destructive"
+                              onClick={() =>
+                                setMaterialLines((prev) =>
+                                  prev.filter((row) => row.key !== line.key),
+                                )
+                              }
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </div>
+                {materialLines.length > 0 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-sm">
+                    <span className="text-xs text-muted-foreground">Materials total at cost</span>
+                    <span className="font-semibold tabular-nums">
+                      {materialsTotalCost > 0 ? formatCurrency(materialsTotalCost) : '—'}
+                    </span>
+                  </div>
+                ) : null}
               </section>
 
               {calcRows.length > 0 ? (
                 <section className="space-y-2 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.04] p-3 sm:p-4">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Usage preview
-                  </p>
+                  <div className="flex flex-wrap items-end justify-between gap-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Usage &amp; cost preview
+                    </p>
+                    <div className="text-right text-[11px] text-muted-foreground">
+                      <span className="font-semibold tabular-nums text-foreground">
+                        {formatCurrency(materialsTotalCost)}
+                      </span>
+                      {avgCostPerUnit > 0 ? (
+                        <>
+                          {' '}
+                          · avg {formatCurrency(avgCostPerUnit)}/unit
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
                   <ul className="space-y-2">
                     {calcRows.map((row) => (
                       <li
@@ -832,9 +946,20 @@ export function ProductionPage() {
                         <div className="flex flex-wrap items-baseline justify-between gap-2">
                           <span className="font-medium">{row.name}</span>
                           <span className="text-[11px] tabular-nums text-muted-foreground">
-                            {row.perUnit.toFixed(4)} / unit · {row.qty}{' '}
-                            {(row.unit ?? '').toUpperCase()} total
+                            {row.qty} {(row.unit ?? '').toUpperCase()}
+                            {row.unitCost > 0 ? (
+                              <>
+                                {' '}
+                                × {formatCurrency(row.unitCost)} ={' '}
+                                <span className="font-semibold text-foreground">
+                                  {formatCurrency(row.lineCost)}
+                                </span>
+                              </>
+                            ) : null}
                           </span>
+                        </div>
+                        <div className="mt-1 text-[11px] text-muted-foreground">
+                          {row.perUnit.toFixed(4)} / finished unit
                         </div>
                         <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
                           {row.byVariant.map((v) => (
@@ -874,28 +999,41 @@ export function ProductionPage() {
                   className="border-border/70 shadow-none"
                 />
               </FormField>
-              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                <Can permission="inventory.mixer">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={saving}
-                    onClick={() => void onSaveSetup()}
-                  >
-                    <Save className="size-3.5" />
-                    Save setup
-                  </Button>
-                </Can>
-                <Can permission="inventory.mixer">
-                  <Button
-                    type="button"
-                    disabled={saving || !totalUnits || !materialLines.length}
-                    onClick={() => void onSubmit()}
-                  >
-                    {saving ? <Loader2 className="size-3.5 animate-spin" /> : null}
-                    Submit for approval
-                  </Button>
-                </Can>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 text-sm">
+                  <p className="text-[11px] text-muted-foreground">Batch cost at material rates</p>
+                  <p className="font-semibold tabular-nums">
+                    {materialsTotalCost > 0 ? formatCurrency(materialsTotalCost) : '—'}
+                    {avgCostPerUnit > 0 ? (
+                      <span className="ml-2 text-xs font-normal text-muted-foreground">
+                        ({formatCurrency(avgCostPerUnit)} / unit × {totalUnits})
+                      </span>
+                    ) : null}
+                  </p>
+                </div>
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                  <Can permission="inventory.mixer">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={saving}
+                      onClick={() => void onSaveSetup()}
+                    >
+                      <Save className="size-3.5" />
+                      Save setup
+                    </Button>
+                  </Can>
+                  <Can permission="inventory.mixer">
+                    <Button
+                      type="button"
+                      disabled={saving || !totalUnits || !materialLines.length}
+                      onClick={() => void onSubmit()}
+                    >
+                      {saving ? <Loader2 className="size-3.5 animate-spin" /> : null}
+                      Submit for approval
+                    </Button>
+                  </Can>
+                </div>
               </div>
             </div>
           </Card>
@@ -922,6 +1060,9 @@ export function ProductionPage() {
                             <div className="mt-0.5 text-[11px] text-muted-foreground">
                               {run.batchNumber} · {run.unitsProduced} u ·{' '}
                               {formatCurrency(run.materialCost)}
+                              {run.costPerUnit > 0
+                                ? ` (${formatCurrency(run.costPerUnit)}/u)`
+                                : ''}
                             </div>
                           </div>
                         </div>

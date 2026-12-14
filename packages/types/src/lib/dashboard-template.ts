@@ -62,4 +62,6 @@ export const DASHBOARD_WIDGET_PERMISSIONS = {
   payroll_self: 'payroll.self',
   setup: 'settings.manage',
   courier: 'courier.view',
+  /** FG / Store / purchase / stock widgets. */
+  inventory: 'inventory.view',
 } as const satisfies Record<string, Permission>;

@@ -4,17 +4,20 @@ import { SimpleBarChart } from '@/components/charts/simple-bar-chart';
 import { CHART_COLORS } from '@/components/charts/chart-theme';
 import { Can } from '@/components/auth/can';
 import { DashboardChartFrame } from '@/features/dashboard/components/dashboard-chart-frame';
+import { PreviewSafeLink } from '@/features/dashboard/components/preview-safe-link';
 import { useLowStockAlert } from '@/features/dashboard/hooks/use-low-stock-alert';
 import { formatNumber } from '@/lib/format';
 
 export function LowStockCard() {
   const { count, items, showSample, loading } = useLowStockAlert();
+  const href = '/dashboard/inventory/products?filter=low_stock';
 
   return (
     <Can permission="inventory.view">
       <DashboardChartFrame
         loading={loading}
         title="Low stock"
+        description="SKUs at or below reorder level in FG / catalog."
         subtitle={`${formatNumber(count)} SKU at or below reorder`}
         compact
         className="h-full"
@@ -35,6 +38,12 @@ export function LowStockCard() {
             valueFormatter={(value) => formatNumber(value)}
           />
         )}
+        <PreviewSafeLink
+          href={href}
+          className="mt-3 block text-center text-xs font-medium text-primary hover:underline"
+        >
+          Open low stock products
+        </PreviewSafeLink>
       </DashboardChartFrame>
     </Can>
   );

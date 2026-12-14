@@ -684,6 +684,11 @@ export const orderListSummarySchema = z.object({
   paidTotal: z.number().optional(),
   /** Sum of courierChargedToMe (API / booked courier cost). */
   courierChargeTotal: z.number().optional(),
+  /**
+   * Estimated purchase/COGS for line items in this filtered view
+   * (qty × variant.costPrice from last purchase/production approve).
+   */
+  purchaseAmount: z.number().optional(),
 });
 
 export type OrderListSummary = z.infer<typeof orderListSummarySchema>;
@@ -840,7 +845,7 @@ export type OrderSalesSummary = z.infer<typeof orderSalesSummarySchema>;
 
 /**
  * Operational sales summary from list aggregates (no fabricated %).
- * Purchase/COGS stays 0 until inventory costing is linked to orders.
+ * Purchase/COGS uses variant costPrice when the list summary includes it.
  */
 export function buildOrderSalesSummaryFromListSummary(
   summary: OrderListSummary,
@@ -852,7 +857,7 @@ export function buildOrderSalesSummaryFromListSummary(
   const courierChargeOther = 0;
   const totalCourierCharge = courierChargeApi + courierChargeOther;
   const afterCourierCharge = orderTotalWithShipping - totalCourierCharge;
-  const purchaseAmount = 0;
+  const purchaseAmount = summary.purchaseAmount ?? 0;
   const salesProfitLoss = afterCourierCharge - purchaseAmount;
   const otherExpense = 0;
   const netIncome = salesProfitLoss - otherExpense;

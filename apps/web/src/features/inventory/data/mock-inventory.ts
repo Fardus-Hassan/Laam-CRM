@@ -841,7 +841,185 @@ export function createMockAdjustment(payload: CreateAdjustmentPayload): StockAdj
   return adj;
 }
 
-export const MOCK_PRODUCTION_RUNS: ProductionBatchResult[] = [];
+/** Demo floor stock — honey / spice RM + packaging (mock API only). */
+export const MOCK_PRODUCTION_FLOOR: {
+  warehouseId: string;
+  warehouseName: string;
+  items: Array<{
+    productId: string;
+    productName: string;
+    sku: string;
+    variantId: string;
+    variantLabel: string;
+    categorySlug?: string;
+    unit?: string;
+    quantity: number;
+    costPrice?: number;
+  }>;
+} = {
+  warehouseId: 'wh-prod-mock',
+  warehouseName: 'Production floor',
+  items: [
+    {
+      productId: 'rm-modhu-bulk',
+      productName: 'Modhu (raw honey)',
+      sku: 'RM-MODHU',
+      variantId: 'rm-modhu-kg',
+      variantLabel: 'Bulk kg',
+      categorySlug: 'raw_material',
+      unit: 'kg',
+      quantity: 48,
+      costPrice: 360,
+    },
+    {
+      productId: 'rm-kalojira',
+      productName: 'Kalo jira (nigella)',
+      sku: 'RM-KLJ',
+      variantId: 'rm-klj-kg',
+      variantLabel: 'Bulk kg',
+      categorySlug: 'raw_material',
+      unit: 'kg',
+      quantity: 12,
+      costPrice: 75,
+    },
+    {
+      productId: 'rm-jafran',
+      productName: 'Jafran (saffron)',
+      sku: 'RM-JFR',
+      variantId: 'rm-jfr-g',
+      variantLabel: 'Grams',
+      categorySlug: 'raw_material',
+      unit: 'g',
+      quantity: 80,
+      costPrice: 12.5,
+    },
+    {
+      productId: 'rm-garlic',
+      productName: 'Garlic paste base',
+      sku: 'RM-GRL',
+      variantId: 'rm-grl-kg',
+      variantLabel: 'Bulk kg',
+      categorySlug: 'raw_material',
+      unit: 'kg',
+      quantity: 5,
+      costPrice: 100,
+    },
+    {
+      productId: 'pm-jar-500',
+      productName: 'Glass jar 500g + lid',
+      sku: 'PM-JAR-500',
+      variantId: 'pm-jar-500-pcs',
+      variantLabel: 'Piece',
+      categorySlug: 'packaging',
+      unit: 'pcs',
+      quantity: 200,
+      costPrice: 18,
+    },
+    {
+      productId: 'pm-label-hkm',
+      productName: 'Label — Honey + Kalojira',
+      sku: 'PM-LBL-HKM',
+      variantId: 'pm-lbl-hkm-pcs',
+      variantLabel: 'Piece',
+      categorySlug: 'packaging',
+      unit: 'pcs',
+      quantity: 240,
+      costPrice: 2.5,
+    },
+  ],
+};
+
+export const MOCK_PRODUCTION_RUNS: ProductionBatchResult[] = [
+  {
+    id: 'prd-mock-pending-1',
+    batchNumber: 'PRD-DEMO-2401',
+    outputProductId: 'prod-hero-mix',
+    outputProductName: 'Honey + Kalojira Mix',
+    outputSku: 'HKM-MIX',
+    unitsProduced: 40,
+    materialCost: 7380,
+    costPerUnit: 184.5,
+    inputs: [
+      {
+        productId: 'rm-modhu-bulk',
+        variantId: 'rm-modhu-kg',
+        name: 'Modhu (raw honey)',
+        sku: 'RM-MODHU',
+        quantity: 18,
+        unit: 'kg',
+        totalCost: 6480,
+        costPerKg: 360,
+      },
+      {
+        productId: 'rm-kalojira',
+        variantId: 'rm-klj-kg',
+        name: 'Kalo jira (nigella)',
+        sku: 'RM-KLJ',
+        quantity: 4,
+        unit: 'kg',
+        totalCost: 300,
+        costPerKg: 75,
+      },
+      {
+        productId: 'rm-jafran',
+        variantId: 'rm-jfr-g',
+        name: 'Jafran (saffron)',
+        sku: 'RM-JFR',
+        quantity: 20,
+        unit: 'g',
+        totalCost: 250,
+        costPerKg: 12.5,
+      },
+      {
+        productId: 'pm-jar-500',
+        variantId: 'pm-jar-500-pcs',
+        name: 'Glass jar 500g + lid',
+        sku: 'PM-JAR-500',
+        quantity: 40,
+        unit: 'pcs',
+        totalCost: 720,
+        costPerKg: 18,
+      },
+      {
+        productId: 'pm-label-hkm',
+        variantId: 'pm-lbl-hkm-pcs',
+        name: 'Label — Honey + Kalojira',
+        sku: 'PM-LBL-HKM',
+        quantity: 40,
+        unit: 'pcs',
+        totalCost: 100,
+        costPerKg: 2.5,
+      },
+    ],
+    outputs: [
+      {
+        variantId: 'hkm-500',
+        variantLabel: '500g',
+        gramsPerUnit: 500,
+        units: 40,
+        cost: 7380,
+        costPerUnit: 184.5,
+        rawUsage: [
+          { name: 'Modhu (raw honey)', unit: 'kg', quantityPerUnit: 0.45, costPerUnit: 162 },
+          { name: 'Kalo jira (nigella)', unit: 'kg', quantityPerUnit: 0.1, costPerUnit: 7.5 },
+          { name: 'Jafran (saffron)', unit: 'g', quantityPerUnit: 0.5, costPerUnit: 6.25 },
+          { name: 'Glass jar 500g + lid', unit: 'pcs', quantityPerUnit: 1, costPerUnit: 18 },
+          { name: 'Label — Honey + Kalojira', unit: 'pcs', quantityPerUnit: 1, costPerUnit: 2.5 },
+        ],
+      },
+    ],
+    perUnitRawUsage: [
+      { name: 'Modhu (raw honey)', unit: 'kg', quantityPerUnit: 0.45, costPerUnit: 162 },
+      { name: 'Kalo jira (nigella)', unit: 'kg', quantityPerUnit: 0.1, costPerUnit: 7.5 },
+      { name: 'Jafran (saffron)', unit: 'g', quantityPerUnit: 0.5, costPerUnit: 6.25 },
+      { name: 'Glass jar 500g + lid', unit: 'pcs', quantityPerUnit: 1, costPerUnit: 18 },
+      { name: 'Label — Honey + Kalojira', unit: 'pcs', quantityPerUnit: 1, costPerUnit: 2.5 },
+    ],
+    note: 'Morning batch — 40×500g Honey + Kalojira',
+    createdAt: '2026-12-14T08:30:00.000Z',
+    status: 'pending',
+  },
+];
 
 function qtyToKg(quantity: number, unit: string) {
   const u = unit.toLowerCase();

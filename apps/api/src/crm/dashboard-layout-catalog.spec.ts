@@ -23,4 +23,27 @@ describe('dashboard layout catalog', () => {
     expect(kpi?.permissionKey).toBe('kpis');
     expect(team?.permissionKey).toBe('kpis');
   });
+
+  it('gates inventory widgets with inventory.view', () => {
+    expect(DASHBOARD_WIDGET_PERMISSIONS.inventory).toBe('inventory.view');
+    const executive = catalogForTemplate('executive');
+    for (const id of [
+      'inventory-fg-today',
+      'inventory-pending-returned',
+      'inventory-approvals',
+      'inventory-low-stock',
+      'inventory-fg-onhand',
+      'inventory-rm-critical',
+      'inventory-expiring-lots',
+      'inventory-flow-trend',
+      'inventory-production-today',
+      'inventory-purchase-pipeline',
+      'inventory-reconciliation',
+      'inventory-overdue-approvals',
+    ]) {
+      expect(executive.find((item) => item.id === id)?.permissionKey).toBe(
+        'inventory',
+      );
+    }
+  });
 });

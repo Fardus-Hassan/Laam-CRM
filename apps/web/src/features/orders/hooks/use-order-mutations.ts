@@ -163,15 +163,12 @@ export function useOrderDetailMutations(order: OrderDetail | null, onUpdated?: (
 
   const confirmOrder = React.useCallback(async () => {
     if (!order) return;
-    if (!order.fulfillmentWarehouseId) {
-      toast.error(
-        'Select a fulfillment warehouse before confirming (stock is cut from that warehouse)',
-      );
-      return;
-    }
+    // Confirm does not cut stock — FG decreases only when sent to courier.
     const updated = await updateOrder(order.id, {
       status: 'confirmed',
-      fulfillmentWarehouseId: order.fulfillmentWarehouseId,
+      ...(order.fulfillmentWarehouseId
+        ? { fulfillmentWarehouseId: order.fulfillmentWarehouseId }
+        : {}),
     });
     onUpdated?.(updated);
   }, [order, onUpdated, updateOrder]);

@@ -1107,6 +1107,44 @@ export const inventoryReportsResponseSchema = z.object({
 
 export type InventoryReportsResponse = z.infer<typeof inventoryReportsResponseSchema>;
 
+/** Compact inventory widgets for the main CRM dashboard. */
+export const inventoryOpsFlowDaySchema = z.object({
+  date: z.string(),
+  courierOut: z.number().int().nonnegative(),
+  returnIn: z.number().int().nonnegative(),
+  productionIn: z.number().int().nonnegative(),
+});
+export type InventoryOpsFlowDay = z.infer<typeof inventoryOpsFlowDaySchema>;
+
+export const inventoryOpsSummarySchema = z.object({
+  date: z.string(),
+  courierOutToday: z.number().int().nonnegative(),
+  returnInToday: z.number().int().nonnegative(),
+  pendingReturnedOrders: z.number().int().nonnegative(),
+  pendingApprovals: z.number().int().nonnegative(),
+  lowStockCount: z.number().int().nonnegative(),
+  /** MAIN warehouse finished-goods on hand. */
+  fgOnHandQty: z.number().int().nonnegative(),
+  fgOnHandValue: z.number().nonnegative(),
+  /** RM/PM SKUs at or below reorder. */
+  rmPmCriticalCount: z.number().int().nonnegative(),
+  /** Active lots expiring within 30 days. */
+  expiringLotsCount: z.number().int().nonnegative(),
+  productionInToday: z.number().int().nonnegative(),
+  pendingPurchases: z.number().int().nonnegative(),
+  pendingPurchaseReturns: z.number().int().nonnegative(),
+  pendingAdjustments: z.number().int().nonnegative(),
+  /** Purchase spend this calendar month (received lines at cost). */
+  purchaseSpendThisMonth: z.number().nonnegative(),
+  reconciliationBalanced: z.boolean(),
+  reconciliationDifference: z.number(),
+  /** Approvals waiting longer than 2 days. */
+  overdueApprovals: z.number().int().nonnegative(),
+  /** Last 14 days FG courier / return / production. */
+  flowTrend: z.array(inventoryOpsFlowDaySchema),
+});
+export type InventoryOpsSummary = z.infer<typeof inventoryOpsSummarySchema>;
+
 /** RM/PM Store or FG Store daily ledger (single default warehouse). */
 export const storeLedgerKindSchema = z.enum(['rm_pm', 'fg']);
 export type StoreLedgerKind = z.infer<typeof storeLedgerKindSchema>;

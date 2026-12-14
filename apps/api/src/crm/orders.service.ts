@@ -267,7 +267,7 @@ export type UpdateOrderInput = {
   utmCampaign?: string;
   courierWeightKg?: number | null;
   courierDeliveryType?: 'normal' | 'express' | null;
-  /** Warehouse stock is cut from on confirm / courier book. */
+  /** Warehouse stock is cut from on courier send / book. */
   fulfillmentWarehouseId?: string | null;
   /**
    * UI auto-picked the only active warehouse on first open.
@@ -333,7 +333,17 @@ function isRecoveredFromIncomplete(row: {
     : undefined;
 }
 
-const STOCK_CUT_STATUSES = new Set([
+/**
+ * Entering these statuses cuts FG stock.
+ * Confirmed / processing do NOT cut — stock leaves FG only when sent to courier.
+ */
+const STOCK_CUT_ON_ENTER_STATUSES = new Set(['in_courier']);
+
+/**
+ * Statuses where stock may already be held (incl. legacy confirm-time cuts).
+ * Leaving these can restock when backing out of the fulfillment pipeline.
+ */
+const STOCK_HELD_PIPELINE_STATUSES = new Set([
   'confirmed',
   'processing',
   'processing_2',
@@ -341,7 +351,7 @@ const STOCK_CUT_STATUSES = new Set([
 ]);
 
 const FULFILLMENT_WAREHOUSE_REQUIRED_MSG =
-  'Select a fulfillment warehouse before confirming or booking courier (stock is cut from that warehouse)';
+  'Select a fulfillment warehouse before booking courier (stock is cut from that warehouse)';
 
 /** After stock is cut, these statuses keep inventory deducted (no restock). */
 const STOCK_KEEP_DEDUCTED_STATUSES = new Set(['delivered', 'completed']);
@@ -361,7 +371,7 @@ const BOOKED_RESTOCK_ON_LEAVE_STATUSES = new Set([
 ]);
 
 /**
- * Restock when cancelling, completing a return, or moving out of a stock-cut
+ * Restock when cancelling, completing a return, or moving out of a stock-held
  * status back to draft-like statuses (e.g. confirmed → pending). Never on
  * delivered/completed — inventory stays sold.
  */
@@ -381,8 +391,8 @@ export function shouldRestockOnStatusChange(input: {
     return true;
   }
   return (
-    STOCK_CUT_STATUSES.has(prev) &&
-    !STOCK_CUT_STATUSES.has(next) &&
+    STOCK_HELD_PIPELINE_STATUSES.has(prev) &&
+    !STOCK_HELD_PIPELINE_STATUSES.has(next) &&
     !STOCK_KEEP_DEDUCTED_STATUSES.has(next) &&
     next !== 'pending_return' &&
     next !== 'returned' &&
@@ -3083,7 +3093,7 @@ export class OrdersService {
     const part = query.part;
 
     if (part === 'summary') {
-      const [total, moneyAgg] = await Promise.all([
+      const [total, moneyAgg, purchaseAmount] = await Promise.all([
         this.prisma.order.count({ where }),
         this.prisma.order.aggregate({
           where,
@@ -3096,6 +3106,7 @@ export class OrdersService {
             courierChargedToMe: true,
           },
         }),
+        this.sumPurchaseAmountForOrders(organizationId, where),
       ]);
       return {
         items: [],
@@ -3110,12 +3121,13 @@ export class OrdersService {
           discountTotal: moneyAgg._sum.discount ?? 0,
           paidTotal: moneyAgg._sum.paidAmount ?? 0,
           courierChargeTotal: moneyAgg._sum.courierChargedToMe ?? 0,
+          purchaseAmount,
         },
       };
     }
 
     const rowsOnly = part === 'rows';
-    const [total, rows, moneyAgg] = await Promise.all([
+    const [total, rows, moneyAgg, purchaseAmount] = await Promise.all([
       rowsOnly
         ? Promise.resolve(0)
         : this.prisma.order.count({ where }),
@@ -3151,6 +3163,9 @@ export class OrdersService {
               courierChargedToMe: true,
             },
           }),
+      rowsOnly
+        ? Promise.resolve(0)
+        : this.sumPurchaseAmountForOrders(organizationId, where),
     ]);
 
     const productIds = [
@@ -3310,8 +3325,57 @@ export class OrdersService {
         discountTotal: moneyAgg._sum.discount ?? 0,
         paidTotal: moneyAgg._sum.paidAmount ?? 0,
         courierChargeTotal: moneyAgg._sum.courierChargedToMe ?? 0,
+        purchaseAmount,
       },
     };
+  }
+
+  /**
+   * Estimated COGS for filtered orders: line qty × variant.costPrice.
+   * Uses current catalog cost (last purchase/production approve), not historical lot cost.
+   */
+  private async sumPurchaseAmountForOrders(
+    organizationId: string,
+    orderWhere: Record<string, unknown>,
+  ): Promise<number> {
+    const lines = await this.prisma.orderItem.findMany({
+      where: {
+        organizationId,
+        order: orderWhere as Prisma.OrderWhereInput,
+        variantId: { not: null },
+      },
+      select: { quantity: true, variantId: true },
+    });
+    if (lines.length === 0) return 0;
+
+    const variantIds = [
+      ...new Set(
+        lines
+          .map((l) => l.variantId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    if (variantIds.length === 0) return 0;
+
+    const variants = await this.prisma.productVariant.findMany({
+      where: { organizationId, id: { in: variantIds } },
+      select: { id: true, costPrice: true },
+    });
+    const costByVariant = new Map(
+      variants.map((v) => [
+        v.id,
+        v.costPrice == null ? 0 : Number(v.costPrice),
+      ]),
+    );
+
+    let sum = 0;
+    for (const line of lines) {
+      if (!line.variantId) continue;
+      const unit = costByVariant.get(line.variantId) ?? 0;
+      if (!Number.isFinite(unit) || unit <= 0) continue;
+      sum += line.quantity * unit;
+    }
+    return Math.round(sum * 100) / 100;
   }
 
   /**
@@ -4531,8 +4595,8 @@ export class OrdersService {
     }
 
     const shouldCut =
-      STOCK_CUT_STATUSES.has(status) &&
-      !STOCK_CUT_STATUSES.has(prev) &&
+      STOCK_CUT_ON_ENTER_STATUSES.has(status) &&
+      !STOCK_CUT_ON_ENTER_STATUSES.has(prev) &&
       !existing.stockDeductedAt;
     const shouldRestock = shouldRestockOnStatusChange({
       prev,
@@ -5227,7 +5291,7 @@ export class OrdersService {
     const needsRehold =
       existing.stockRestockedOnDelete &&
       !existing.stockDeductedAt &&
-      (STOCK_CUT_STATUSES.has(existing.status) ||
+      (STOCK_CUT_ON_ENTER_STATUSES.has(existing.status) ||
         STOCK_KEEP_DEDUCTED_STATUSES.has(existing.status));
 
     if (needsRehold) {
@@ -6207,7 +6271,9 @@ export class OrdersService {
           : (existing.fulfillmentWarehouseId ?? undefined);
 
       if (lineRows) {
-        const stillNeedsStockHeld = STOCK_CUT_STATUSES.has(existing.status);
+        const stillNeedsStockHeld =
+          STOCK_CUT_ON_ENTER_STATUSES.has(existing.status) ||
+          STOCK_KEEP_DEDUCTED_STATUSES.has(existing.status);
 
         if (existing.stockDeductedAt) {
           const restockLines = existing.lineItems
