@@ -64,6 +64,33 @@ export class InventoryAdvancedService {
     }
   }
 
+  async ensureProductionWarehouse(organizationId: string, tx?: Prisma.TransactionClient) {
+    const db = tx ?? this.prisma;
+    const existing = await db.warehouse.findFirst({
+      where: { organizationId, code: 'PROD' },
+    });
+    if (existing) return existing;
+    try {
+      return await db.warehouse.create({
+        data: {
+          organizationId,
+          code: 'PROD',
+          name: 'Production floor',
+          isDefault: false,
+          isActive: true,
+        },
+      });
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
+        const again = await db.warehouse.findFirst({
+          where: { organizationId, code: 'PROD' },
+        });
+        if (again) return again;
+      }
+      throw error;
+    }
+  }
+
   async listWarehouses(organizationId: string): Promise<WarehouseListResponse> {
     await this.ensureDefaultWarehouse(organizationId);
     const rows = await this.prisma.warehouse.findMany({
@@ -653,6 +680,8 @@ export class InventoryAdvancedService {
         | 'sale_cogs_reversal'
         | 'reconciliation_gain'
         | 'reconciliation_loss';
+      /** For purchase_return: debit cash/bank instead of Accounts Payable when refund is cash. */
+      debitAccount?: { code: string; name: string };
     },
   ): Promise<void> {
     if (input.amount <= 0) return;
@@ -663,6 +692,7 @@ export class InventoryAdvancedService {
     if (existing) return;
 
     const amount = new Prisma.Decimal(Math.round(input.amount * 100) / 100);
+    const returnDebit = input.debitAccount ?? PAYABLE_ACCOUNT;
     const lines =
       input.kind === 'purchase_receive'
         ? [
@@ -682,8 +712,8 @@ export class InventoryAdvancedService {
         : input.kind === 'purchase_return'
           ? [
               {
-                accountCode: PAYABLE_ACCOUNT.code,
-                accountName: PAYABLE_ACCOUNT.name,
+                accountCode: returnDebit.code,
+                accountName: returnDebit.name,
                 debit: amount,
                 credit: new Prisma.Decimal(0),
               },

@@ -81,6 +81,17 @@ export const inventoryProductListItemSchema = z.object({
   reorderLevel: z.number().int(),
   stockStatus: stockStatusSchema,
   variantCount: z.number().int(),
+  /** Per-variant FG stock for list/table (label + qty). */
+  variantStocks: z
+    .array(
+      z.object({
+        id: z.string(),
+        label: z.string(),
+        sku: z.string(),
+        stock: z.number().int(),
+      }),
+    )
+    .default([]),
   primaryVariantId: z.string().optional(),
   /** Base unit of the first variant (for purchase/production defaults). */
   primaryBaseUomCode: z.string().optional(),
@@ -145,11 +156,19 @@ export const productFilterSchema = z.enum([
 ]);
 export type ProductFilter = z.infer<typeof productFilterSchema>;
 
+export const inventoryCatalogKindSchema = z.enum(['sellable', 'materials', 'all']);
+
 export const productListQuerySchema = z.object({
   filter: productFilterSchema.optional(),
   category: z.string().optional(),
   brandId: z.string().optional(),
   search: z.string().optional(),
+  /**
+   * sellable = customer products (default for Products UI).
+   * materials = RM/PM only (Store / purchase / production).
+   * all = no catalog split.
+   */
+  catalog: inventoryCatalogKindSchema.optional(),
   page: z.number().int().positive().default(1),
   pageSize: z.number().int().positive().default(20),
 });
@@ -257,9 +276,12 @@ export const supplierListItemSchema = z.object({
   address: z.string().optional(),
   balance: z.number(),
   productCount: z.number().int(),
+  /** True when at least one purchase exists — blocks hard delete. */
+  hasPurchases: z.boolean().default(false),
   lastPurchaseAt: z.string().optional(),
   status: z.enum(['active', 'inactive']),
   tags: z.array(z.string()).default([]),
+  suppliedProductIds: z.array(z.string()).default([]),
 });
 
 export type SupplierListItem = z.infer<typeof supplierListItemSchema>;
@@ -281,6 +303,7 @@ export const createSupplierPayloadSchema = z.object({
   address: z.string().max(500).optional(),
   status: z.enum(['active', 'inactive']).default('active'),
   tags: z.array(z.string().max(40)).max(20).optional(),
+  suppliedProductIds: z.array(z.string().min(1)).max(200).optional(),
 });
 
 export type CreateSupplierPayload = z.infer<typeof createSupplierPayloadSchema>;
@@ -296,6 +319,15 @@ export type PurchasePaymentStatus = z.infer<typeof purchasePaymentStatusSchema>;
 export const purchaseStockStatusSchema = z.enum(['pending', 'received', 'partial', 'cancelled']);
 export type PurchaseStockStatus = z.infer<typeof purchaseStockStatusSchema>;
 
+export const purchaseAttachmentSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  url: z.string(),
+  key: z.string().optional(),
+  uploadedAt: z.string().optional(),
+});
+export type PurchaseAttachment = z.infer<typeof purchaseAttachmentSchema>;
+
 export const purchaseListItemSchema = z.object({
   id: z.string(),
   purchaseNumber: z.string(),
@@ -308,6 +340,7 @@ export const purchaseListItemSchema = z.object({
   purchaseDate: z.string(),
   dueDate: z.string().optional(),
   notes: z.string().optional(),
+  attachments: z.array(purchaseAttachmentSchema).default([]),
 });
 
 export type PurchaseListItem = z.infer<typeof purchaseListItemSchema>;
@@ -363,6 +396,16 @@ export const createPurchasePayloadSchema = z.object({
   purchaseDate: z.string(),
   dueDate: z.string().optional(),
   notes: z.string().max(1000).optional(),
+  attachments: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(255),
+        url: z.string().min(1),
+        key: z.string().optional(),
+      }),
+    )
+    .max(20)
+    .optional(),
   lines: z
     .array(
       z.object({
@@ -379,6 +422,63 @@ export const createPurchasePayloadSchema = z.object({
 });
 
 export type CreatePurchasePayload = z.infer<typeof createPurchasePayloadSchema>;
+
+/** Approve pending purchase: set costs (full bill or per-unit), pay status, post stock. */
+export const approvePurchasePayloadSchema = z
+  .object({
+    /**
+     * full = one supplier bill total (allocated across lines by qty);
+     * per_unit = enter unit cost per material line.
+     */
+    paymentMode: z.enum(['full', 'per_unit']),
+    paymentStatus: purchasePaymentStatusSchema.default('paid'),
+    /** Required when paymentMode is `full` — single bill amount for the whole purchase. */
+    billTotal: z.number().nonnegative().optional(),
+    /** Required when paymentMode is `per_unit` — one entry per line with unitCost. */
+    lines: z
+      .array(
+        z.object({
+          lineId: z.string().min(1),
+          unitCost: z.number().nonnegative().optional(),
+          lineTotal: z.number().nonnegative().optional(),
+        }),
+      )
+      .max(100)
+      .optional(),
+    /** Approver can attach payment/invoice proof. */
+    attachments: z
+      .array(
+        z.object({
+          name: z.string().min(1).max(255),
+          url: z.string().min(1),
+          key: z.string().optional(),
+        }),
+      )
+      .max(20)
+      .optional(),
+    notes: z.string().max(1000).optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.paymentMode === 'full') {
+      if (value.billTotal == null || !Number.isFinite(value.billTotal)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['billTotal'],
+          message: 'Enter the full bill amount',
+        });
+      }
+      return;
+    }
+    if (!value.lines?.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['lines'],
+        message: 'Enter per-unit cost for each material',
+      });
+    }
+  });
+
+export type ApprovePurchasePayload = z.infer<typeof approvePurchasePayloadSchema>;
 
 /** Edit header + replace lines while stockStatus is still `pending` (nothing received). */
 export const updatePurchasePayloadSchema = z.object({
@@ -427,7 +527,13 @@ export const purchaseReturnListItemSchema = z.object({
   purchaseNumber: z.string(),
   supplierName: z.string(),
   itemCount: z.number().int(),
+  /** Refund received — set on approval; 0 while pending. */
   totalAmount: z.number(),
+  refundAmount: z.number().optional(),
+  /** payable = reduce supplier due; cash/bank/bkash/nagad = money received. */
+  refundSettlement: z
+    .enum(['payable', 'cash', 'bank', 'bkash', 'nagad'])
+    .optional(),
   status: z.enum(['pending', 'approved', 'completed', 'rejected']),
   returnDate: z.string(),
   reason: z.string().optional(),
@@ -457,7 +563,8 @@ export const createPurchaseReturnPayloadSchema = z.object({
         productId: z.string().min(1),
         variantId: z.string().min(1),
         quantity: z.number().positive(),
-        unitCost: z.number().nonnegative(),
+        /** Optional at create — refund is entered on approval. */
+        unitCost: z.number().nonnegative().optional(),
         uomId: z.string().optional(),
         uomCode: z.string().max(32).optional(),
       }),
@@ -467,6 +574,27 @@ export const createPurchaseReturnPayloadSchema = z.object({
 });
 
 export type CreatePurchaseReturnPayload = z.infer<typeof createPurchaseReturnPayloadSchema>;
+
+export const purchaseReturnSettlementSchema = z.enum([
+  'payable',
+  'cash',
+  'bank',
+  'bkash',
+  'nagad',
+]);
+export type PurchaseReturnSettlement = z.infer<typeof purchaseReturnSettlementSchema>;
+
+export const approvePurchaseReturnPayloadSchema = z.object({
+  /** Money received back / credit for this return. */
+  refundAmount: z.number().nonnegative(),
+  /**
+   * payable — reduce what we still owe the supplier.
+   * cash/bank/bkash/nagad — money actually received into that account.
+   */
+  settlement: purchaseReturnSettlementSchema.default('payable'),
+});
+
+export type ApprovePurchaseReturnPayload = z.infer<typeof approvePurchaseReturnPayloadSchema>;
 
 export const purchaseReturnDetailLineSchema = z.object({
   id: z.string(),
@@ -542,6 +670,86 @@ export const createAdjustmentPayloadSchema = z.object({
 
 export type CreateAdjustmentPayload = z.infer<typeof createAdjustmentPayloadSchema>;
 
+export const stockAdjustmentRequestStatusSchema = z.enum([
+  'pending',
+  'approved',
+  'rejected',
+]);
+export type StockAdjustmentRequestStatus = z.infer<
+  typeof stockAdjustmentRequestStatusSchema
+>;
+
+/** Pending / decided stock adjustment awaiting Purchase Approval. */
+export const stockAdjustmentRequestSchema = z.object({
+  id: z.string(),
+  requestNumber: z.string(),
+  status: stockAdjustmentRequestStatusSchema,
+  productId: z.string(),
+  productName: z.string(),
+  productSku: z.string(),
+  variantId: z.string(),
+  variantLabel: z.string(),
+  catalogKind: z.enum(['fg', 'rm', 'pm', 'other']),
+  currentStock: z.number().int(),
+  delta: z.number().int(),
+  reason: adjustmentReasonSchema,
+  note: z.string().optional(),
+  createdByName: z.string().optional(),
+  createdAt: z.string(),
+  approvedAt: z.string().optional(),
+  approvedByName: z.string().optional(),
+  rejectedAt: z.string().optional(),
+  rejectedByName: z.string().optional(),
+});
+export type StockAdjustmentRequest = z.infer<typeof stockAdjustmentRequestSchema>;
+
+export const stockAdjustmentRequestListResponseSchema = z.object({
+  items: z.array(stockAdjustmentRequestSchema),
+  total: z.number().int(),
+  page: z.number().int().optional(),
+  pageSize: z.number().int().optional(),
+});
+export type StockAdjustmentRequestListResponse = z.infer<
+  typeof stockAdjustmentRequestListResponseSchema
+>;
+
+/** Issue RM/PM from Store into production (stock out, ledger issueOut). */
+export const issueStoreMaterialLineSchema = z.object({
+  productId: z.string().min(1),
+  variantId: z.string().min(1).optional(),
+  quantity: z.number().positive(),
+  uomId: z.string().optional(),
+  uomCode: z.string().max(32).optional(),
+});
+
+export type IssueStoreMaterialLine = z.infer<typeof issueStoreMaterialLineSchema>;
+
+export const issueStoreMaterialsPayloadSchema = z.object({
+  lines: z.array(issueStoreMaterialLineSchema).min(1).max(100),
+  note: z.string().max(500).optional(),
+});
+
+export type IssueStoreMaterialsPayload = z.infer<typeof issueStoreMaterialsPayloadSchema>;
+
+export const issueStoreMaterialsResultSchema = z.object({
+  issueNumber: z.string(),
+  lineCount: z.number().int(),
+  totalQty: z.number().int(),
+});
+
+export type IssueStoreMaterialsResult = z.infer<typeof issueStoreMaterialsResultSchema>;
+
+/** How many units of each finished variant to make from the batch. */
+export const productionOutputLineSchema = z.object({
+  variantId: z.string(),
+  variantLabel: z.string(),
+  /** Finished weight of this variant in grams (500 for 500g, 1000 for 1kg). */
+  gramsPerUnit: z.number().positive(),
+  units: z.number().int().nonnegative(),
+});
+
+export type ProductionOutputLine = z.infer<typeof productionOutputLineSchema>;
+
 // Mixer recipes
 export const mixerRecipeListItemSchema = z.object({
   id: z.string(),
@@ -562,6 +770,7 @@ export const mixerRecipeListItemSchema = z.object({
   ),
   lastMixedAt: z.string().optional(),
   status: z.enum(['active', 'draft']),
+  outputs: z.array(productionOutputLineSchema).optional(),
 });
 
 export type MixerRecipeListItem = z.infer<typeof mixerRecipeListItemSchema>;
@@ -592,6 +801,7 @@ export const createMixerRecipePayloadSchema = z.object({
   outputQty: z.number().int().positive(),
   status: z.enum(['active', 'draft']).default('draft'),
   inputs: z.array(mixerRecipeInputSchema).min(1).max(50),
+  outputs: z.array(productionOutputLineSchema).optional(),
 });
 
 export type CreateMixerRecipePayload = z.infer<typeof createMixerRecipePayloadSchema>;
@@ -617,17 +827,6 @@ export const productionRawMaterialSchema = z.object({
 });
 
 export type ProductionRawMaterial = z.infer<typeof productionRawMaterialSchema>;
-
-/** How many units of each finished variant to make from the batch. */
-export const productionOutputLineSchema = z.object({
-  variantId: z.string(),
-  variantLabel: z.string(),
-  /** Finished weight of this variant in grams (500 for 500g, 1000 for 1kg). */
-  gramsPerUnit: z.number().positive(),
-  units: z.number().int().nonnegative(),
-});
-
-export type ProductionOutputLine = z.infer<typeof productionOutputLineSchema>;
 
 /** Per finished unit: how much of one raw material was used. */
 export const productionRawUsageSchema = z.object({
@@ -700,9 +899,34 @@ export const productionBatchResultSchema = z.object({
   createdAt: z.string(),
   voidedAt: z.string().optional(),
   voidedByName: z.string().optional(),
+  status: z.enum(['pending', 'approved', 'rejected', 'voided']).optional(),
 });
 
 export type ProductionBatchResult = z.infer<typeof productionBatchResultSchema>;
+
+export const productionFloorLineSchema = z.object({
+  productId: z.string(),
+  productName: z.string(),
+  sku: z.string(),
+  variantId: z.string(),
+  variantLabel: z.string(),
+  categorySlug: z.string().optional(),
+  unit: z.string().optional(),
+  quantity: z.number().int(),
+  costPrice: z.number().optional(),
+});
+
+export const productionFloorResponseSchema = z.object({
+  warehouseId: z.string(),
+  warehouseName: z.string(),
+  items: z.array(productionFloorLineSchema),
+});
+
+export type ProductionFloorResponse = z.infer<typeof productionFloorResponseSchema>;
+export type ProductionFloorLine = z.infer<typeof productionFloorLineSchema>;
+
+export const submitProductionRunPayloadSchema = runProductionBatchPayloadSchema;
+export type SubmitProductionRunPayload = z.infer<typeof submitProductionRunPayloadSchema>;
 
 export const productionBatchListResponseSchema = z.object({
   items: z.array(productionBatchResultSchema),
@@ -882,3 +1106,61 @@ export const inventoryReportsResponseSchema = z.object({
 });
 
 export type InventoryReportsResponse = z.infer<typeof inventoryReportsResponseSchema>;
+
+/** RM/PM Store or FG Store daily ledger (single default warehouse). */
+export const storeLedgerKindSchema = z.enum(['rm_pm', 'fg']);
+export type StoreLedgerKind = z.infer<typeof storeLedgerKindSchema>;
+
+export const storeLedgerQuerySchema = z.object({
+  date: z.string().optional(),
+  kind: storeLedgerKindSchema.default('rm_pm'),
+});
+
+export type StoreLedgerQuery = z.infer<typeof storeLedgerQuerySchema>;
+
+export const storeLedgerLineSchema = z.object({
+  productId: z.string(),
+  productName: z.string(),
+  productSku: z.string(),
+  variantId: z.string(),
+  variantLabel: z.string(),
+  variantSku: z.string(),
+  categorySlug: z.string().optional(),
+  categoryLabel: z.string().optional(),
+  opening: z.number().int(),
+  purchaseIn: z.number().int(),
+  productionIn: z.number().int(),
+  issueOut: z.number().int(),
+  courierOut: z.number().int(),
+  returnIn: z.number().int(),
+  otherIn: z.number().int(),
+  otherOut: z.number().int(),
+  closing: z.number().int(),
+  /** Qty-weighted unit cost from today's purchase_received movements. */
+  purchaseUnitCost: z.number().optional(),
+  /** Latest purchase lot / receive unit cost (any day). */
+  lastUnitCost: z.number().optional(),
+  /** ISO date of the latest purchase receive for this variant. */
+  lastPurchaseAt: z.string().optional(),
+});
+
+export type StoreLedgerLine = z.infer<typeof storeLedgerLineSchema>;
+
+export const storeLedgerResponseSchema = z.object({
+  date: z.string(),
+  kind: storeLedgerKindSchema,
+  generatedAt: z.string(),
+  summary: z.object({
+    skuCount: z.number().int(),
+    openingTotal: z.number().int(),
+    purchaseInTotal: z.number().int(),
+    productionInTotal: z.number().int(),
+    issueOutTotal: z.number().int(),
+    courierOutTotal: z.number().int(),
+    returnInTotal: z.number().int(),
+    closingTotal: z.number().int(),
+  }),
+  items: z.array(storeLedgerLineSchema),
+});
+
+export type StoreLedgerResponse = z.infer<typeof storeLedgerResponseSchema>;

@@ -19,6 +19,7 @@ export * from './lib/customers.js';
 export * from './lib/followups.js';
 export * from './lib/tasks.js';
 export * from './lib/inventory.js';
+export * from './lib/inventory-catalog-kind.js';
 export * from './lib/inventory-stock.js';
 export * from './lib/uom.js';
 export * from './lib/accounting.js';

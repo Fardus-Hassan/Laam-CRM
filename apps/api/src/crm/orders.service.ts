@@ -2291,9 +2291,6 @@ export class OrdersService {
         throw new BadRequestException('status required for status_change');
       const warehouseOverride =
         payload.fulfillmentWarehouseId?.trim() || undefined;
-      if (STOCK_CUT_STATUSES.has(status) && !warehouseOverride) {
-        throw new BadRequestException(FULFILLMENT_WAREHOUSE_REQUIRED_MSG);
-      }
       if (warehouseOverride) {
         await this.assertActiveWarehouse(organizationId, warehouseOverride);
       }
@@ -2520,10 +2517,9 @@ export class OrdersService {
           'Bulk courier submit supports pathao or carrybee only',
         );
       }
-      const warehouseId = payload.fulfillmentWarehouseId?.trim();
-      if (!warehouseId) {
-        throw new BadRequestException(FULFILLMENT_WAREHOUSE_REQUIRED_MSG);
-      }
+      const warehouseId =
+        payload.fulfillmentWarehouseId?.trim() ||
+        (await this.inventory.ensureDefaultWarehouseId(organizationId));
       await this.assertActiveWarehouse(organizationId, warehouseId);
       let successCount = 0;
       let failedCount = 0;
@@ -7853,6 +7849,7 @@ export class OrdersService {
   /**
    * Resolves warehouse for stock cut. Optional override is persisted when stock
    * has not been deducted yet. After deduction, warehouse is locked.
+   * When no warehouse is set, org default warehouse is used (warehouse UI hidden).
    */
   private async resolveFulfillmentWarehouseId(
     organizationId: string,
@@ -7874,17 +7871,17 @@ export class OrdersService {
           'Cannot change fulfillment warehouse after stock was deducted',
         );
       }
-      if (!order.fulfillmentWarehouseId) {
-        throw new BadRequestException(FULFILLMENT_WAREHOUSE_REQUIRED_MSG);
+      if (order.fulfillmentWarehouseId) {
+        return order.fulfillmentWarehouseId;
       }
-      return order.fulfillmentWarehouseId;
+      const fallback = await this.inventory.ensureDefaultWarehouseId(organizationId);
+      return fallback;
     }
 
     const warehouseId =
-      trimmedOverride || order.fulfillmentWarehouseId || undefined;
-    if (!warehouseId) {
-      throw new BadRequestException(FULFILLMENT_WAREHOUSE_REQUIRED_MSG);
-    }
+      trimmedOverride ||
+      order.fulfillmentWarehouseId ||
+      (await this.inventory.ensureDefaultWarehouseId(organizationId));
     await this.assertActiveWarehouse(organizationId, warehouseId);
     return warehouseId;
   }

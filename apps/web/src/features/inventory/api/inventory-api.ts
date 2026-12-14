@@ -3,9 +3,12 @@ import type {
   CreateAdjustmentPayload,
   CreateMixerRecipePayload,
   CreateProductPayload,
+  ApprovePurchasePayload,
   CreatePurchasePayload,
   CreatePurchaseReturnPayload,
   CreateSupplierPayload,
+  IssueStoreMaterialsPayload,
+  IssueStoreMaterialsResult,
   CreateUnitOfMeasurePayload,
   CreateWarehousePayload,
   InventoryLot,
@@ -14,6 +17,9 @@ import type {
   InventoryReconciliationResponse,
   InventoryReportsQuery,
   InventoryReportsResponse,
+  StoreLedgerKind,
+  StoreLedgerQuery,
+  StoreLedgerResponse,
   MixerRecipeListItem,
   MixerRecipeListResponse,
   PostReconciliationAdjustResponse,
@@ -23,6 +29,8 @@ import type {
   ProductStatus,
   ProductionBatchListResponse,
   ProductionBatchResult,
+  ProductionFloorResponse,
+  SubmitProductionRunPayload,
   PurchaseDetail,
   PurchaseListItem,
   PurchaseListResponse,
@@ -33,6 +41,8 @@ import type {
   ReceivePurchasePayload,
   RunProductionBatchPayload,
   StockAdjustmentListResponse,
+  StockAdjustmentRequest,
+  StockAdjustmentRequestListResponse,
   StockMovementListQuery,
   StockMovementListResponse,
   SupplierListItem,
@@ -79,6 +89,7 @@ import {
   MOCK_MIXER_RECIPES,
   MOCK_PRODUCTION_RUNS,
   MOCK_PURCHASE_RETURNS,
+  MOCK_PURCHASES,
   MOCK_SUPPLIERS,
   MOCK_WAREHOUSES,
   previewProductionBatch,
@@ -147,6 +158,15 @@ export type InventoryApi = {
     purchaseId: string,
     payload?: ReceivePurchasePayload,
   ) => Promise<PurchaseListItem>;
+  /** Approve with payment mode (full bill or per-unit) → post stock into Store. */
+  approvePurchase: (
+    purchaseId: string,
+    payload: ApprovePurchasePayload,
+  ) => Promise<PurchaseListItem>;
+  /** Upload invoice/payment file (before or after create). */
+  uploadPurchaseAttachment: (
+    file: File,
+  ) => Promise<{ key: string; url: string; name: string }>;
   listPurchaseReturns: (opts?: {
     search?: string;
     page?: number;
@@ -154,7 +174,13 @@ export type InventoryApi = {
   }) => Promise<PurchaseReturnListResponse>;
   getPurchaseReturn: (returnId: string) => Promise<PurchaseReturnDetail>;
   createPurchaseReturn: (payload: CreatePurchaseReturnPayload) => Promise<PurchaseReturnListItem>;
-  approvePurchaseReturn: (returnId: string) => Promise<PurchaseReturnListItem>;
+  approvePurchaseReturn: (
+    returnId: string,
+    payload: {
+      refundAmount: number;
+      settlement?: 'payable' | 'cash' | 'bank' | 'bkash' | 'nagad';
+    },
+  ) => Promise<PurchaseReturnListItem>;
   rejectPurchaseReturn: (returnId: string) => Promise<PurchaseReturnListItem>;
   completePurchaseReturn: (returnId: string) => Promise<void>;
   listAdjustments: (opts?: {
@@ -162,7 +188,18 @@ export type InventoryApi = {
     page?: number;
     pageSize?: number;
   }) => Promise<StockAdjustmentListResponse>;
-  createAdjustment: (payload: CreateAdjustmentPayload) => Promise<void>;
+  createAdjustment: (payload: CreateAdjustmentPayload) => Promise<StockAdjustmentRequest>;
+  listAdjustmentRequests: (opts?: {
+    status?: 'pending' | 'approved' | 'rejected' | 'all';
+    search?: string;
+    page?: number;
+    pageSize?: number;
+  }) => Promise<StockAdjustmentRequestListResponse>;
+  approveAdjustmentRequest: (id: string) => Promise<StockAdjustmentRequest>;
+  rejectAdjustmentRequest: (id: string) => Promise<StockAdjustmentRequest>;
+  issueStoreMaterials: (
+    payload: IssueStoreMaterialsPayload,
+  ) => Promise<IssueStoreMaterialsResult>;
   listMixerRecipes: (opts?: {
     search?: string;
     page?: number;
@@ -177,8 +214,14 @@ export type InventoryApi = {
   listProductionRuns: (opts?: {
     page?: number;
     pageSize?: number;
+    status?: string;
   }) => Promise<ProductionBatchListResponse>;
+  getProductionFloor: () => Promise<ProductionFloorResponse>;
+  submitProductionRun: (payload: SubmitProductionRunPayload) => Promise<ProductionBatchResult>;
+  approveProductionRun: (id: string) => Promise<ProductionBatchResult>;
+  rejectProductionRun: (id: string) => Promise<ProductionBatchResult>;
   getReports: (query?: InventoryReportsQuery) => Promise<InventoryReportsResponse>;
+  getStoreLedger: (query?: StoreLedgerQuery) => Promise<StoreLedgerResponse>;
   listOrgStockMovements: (query?: StockMovementListQuery) => Promise<StockMovementListResponse>;
   listWarehouses: () => Promise<WarehouseListResponse>;
   createWarehouse: (payload: CreateWarehousePayload) => Promise<Warehouse>;
@@ -355,6 +398,47 @@ export function createMockInventoryApi(): InventoryApi {
       await delay(120);
       return receiveMockPurchase(purchaseId, payload);
     },
+    async approvePurchase(purchaseId, payload) {
+      await delay(120);
+      const detail = getMockPurchase(purchaseId);
+      if (payload.paymentStatus) {
+        updateMockPurchasePayment(purchaseId, payload.paymentStatus);
+      }
+      const purchase = MOCK_PURCHASES.find((p) => p.id === purchaseId);
+      if (purchase) {
+        if (payload.paymentMode === 'full' && payload.billTotal != null) {
+          purchase.totalAmount = payload.billTotal;
+        } else if (payload.lines?.length) {
+          purchase.totalAmount = payload.lines.reduce((sum, line, i) => {
+            const qty = detail.lines[i]?.quantity ?? 1;
+            return sum + (line.unitCost ?? 0) * qty;
+          }, 0);
+        }
+        if (payload.attachments?.length) {
+          purchase.attachments = [
+            ...(purchase.attachments ?? []),
+            ...payload.attachments.map((f, i) => ({
+              id: `att-mock-${Date.now()}-${i}`,
+              name: f.name,
+              url: f.url,
+              key: f.key,
+              uploadedAt: new Date().toISOString(),
+            })),
+          ];
+        }
+      }
+      return receiveMockPurchase(purchaseId, {});
+    },
+    async uploadPurchaseAttachment(file) {
+      await delay(80);
+      const url = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('Could not read file'));
+        reader.readAsDataURL(file);
+      });
+      return { key: `mock/${file.name}`, url, name: file.name };
+    },
     async listPurchaseReturns(opts) {
       await delay(80);
       const page = opts?.page ?? 1;
@@ -375,9 +459,13 @@ export function createMockInventoryApi(): InventoryApi {
       await delay(120);
       return createMockPurchaseReturn(payload);
     },
-    async approvePurchaseReturn(returnId) {
+    async approvePurchaseReturn(returnId, payload) {
       await delay(80);
-      return approveMockPurchaseReturn(returnId);
+      return approveMockPurchaseReturn(
+        returnId,
+        payload.refundAmount,
+        payload.settlement ?? 'payable',
+      );
     },
     async rejectPurchaseReturn(returnId) {
       await delay(80);
@@ -408,6 +496,43 @@ export function createMockInventoryApi(): InventoryApi {
     async createAdjustment(payload) {
       await delay(100);
       createMockAdjustment(payload);
+      return {
+        id: `adj-req-${Date.now()}`,
+        requestNumber: `ADJ-MOCK-${Date.now().toString(36).toUpperCase()}`,
+        status: 'pending' as const,
+        productId: payload.productId,
+        productName: 'Mock product',
+        productSku: 'MOCK',
+        variantId: payload.variantId ?? 'var',
+        variantLabel: 'Standard',
+        catalogKind: 'fg' as const,
+        currentStock: 0,
+        delta: Math.trunc(payload.delta),
+        reason: payload.reason,
+        note: payload.note,
+        createdAt: new Date().toISOString(),
+      };
+    },
+    async listAdjustmentRequests(opts) {
+      await delay(60);
+      return { items: [], total: 0, page: opts?.page ?? 1, pageSize: opts?.pageSize ?? 50 };
+    },
+    async approveAdjustmentRequest(id) {
+      await delay(80);
+      throw new Error(`Mock approve not implemented (${id})`);
+    },
+    async rejectAdjustmentRequest(id) {
+      await delay(80);
+      throw new Error(`Mock reject not implemented (${id})`);
+    },
+    async issueStoreMaterials(payload) {
+      await delay(120);
+      const totalQty = payload.lines.reduce((sum, line) => sum + Math.trunc(line.quantity), 0);
+      return {
+        issueNumber: `ISS-MOCK-${Date.now().toString(36).toUpperCase()}`,
+        lineCount: payload.lines.length,
+        totalQty,
+      };
     },
     async listMixerRecipes(opts) {
       await delay(80);
@@ -463,17 +588,88 @@ export function createMockInventoryApi(): InventoryApi {
       await delay(60);
       const page = opts?.page ?? 1;
       const pageSize = opts?.pageSize ?? 25;
+      const status = opts?.status;
+      const filtered = status
+        ? MOCK_PRODUCTION_RUNS.filter((run) => run.status === status)
+        : MOCK_PRODUCTION_RUNS;
       const start = (page - 1) * pageSize;
       return {
-        items: MOCK_PRODUCTION_RUNS.slice(start, start + pageSize),
-        total: MOCK_PRODUCTION_RUNS.length,
+        items: filtered.slice(start, start + pageSize),
+        total: filtered.length,
         page,
         pageSize,
       };
     },
+    async getProductionFloor() {
+      await delay(80);
+      return {
+        warehouseId: 'wh-prod-mock',
+        warehouseName: 'Production floor',
+        items: [],
+      };
+    },
+    async submitProductionRun(payload) {
+      await delay(120);
+      const preview = await Promise.resolve(
+        previewProductionBatch({ ...payload, warehouseId: payload.warehouseId }),
+      );
+      return {
+        id: `pending-${Date.now()}`,
+        batchNumber: `PRD-MOCK-${Date.now().toString(36).toUpperCase()}`,
+        outputProductId: payload.outputProductId,
+        outputProductName: 'Mock output',
+        outputSku: 'MOCK-FG',
+        recipeId: payload.recipeId,
+        warehouseId: payload.warehouseId,
+        unitsProduced: preview.unitsProduced,
+        materialCost: preview.materialCost,
+        costPerUnit: preview.costPerUnit,
+        inputs: preview.inputs,
+        outputs: preview.outputs,
+        perUnitRawUsage: preview.perUnitRawUsage,
+        note: payload.note,
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+      } satisfies ProductionBatchResult;
+    },
+    async approveProductionRun(id) {
+      await delay(120);
+      const run = MOCK_PRODUCTION_RUNS.find((r) => r.id === id);
+      if (!run) throw new Error('Production batch not found');
+      run.status = 'approved';
+      return run;
+    },
+    async rejectProductionRun(id) {
+      await delay(80);
+      const run = MOCK_PRODUCTION_RUNS.find((r) => r.id === id);
+      if (!run) throw new Error('Production batch not found');
+      run.status = 'rejected';
+      return run;
+    },
     async getReports(query) {
       await delay(80);
       return getMockInventoryReports(query);
+    },
+    async getStoreLedger(query) {
+      await delay(80);
+      const kind: StoreLedgerKind = query?.kind ?? 'rm_pm';
+      const date = query?.date ?? new Date().toISOString().slice(0, 10);
+      return {
+        date,
+        kind,
+        generatedAt: new Date().toISOString(),
+        summary: {
+          skuCount: 0,
+          openingTotal: 0,
+          purchaseInTotal: 0,
+          productionInTotal: 0,
+          issueOutTotal: 0,
+          courierOutTotal: 0,
+          returnInTotal: 0,
+          closingTotal: 0,
+        },
+        items: [],
+      } satisfies StoreLedgerResponse;
     },
     async listOrgStockMovements(query) {
       await delay(80);
@@ -564,6 +760,7 @@ export function createHttpInventoryApi(): InventoryApi {
       if (query.category) params.set('category', query.category);
       if (query.brandId) params.set('brandId', query.brandId);
       if (query.search) params.set('search', query.search);
+      if (query.catalog) params.set('catalog', query.catalog);
       params.set('page', String(query.page));
       params.set('pageSize', String(query.pageSize));
       return apiRequest<ProductListResponse>(`/crm/inventory/products?${params.toString()}`);
@@ -727,6 +924,22 @@ export function createHttpInventoryApi(): InventoryApi {
         body: JSON.stringify(payload ?? {}),
       });
     },
+    async approvePurchase(purchaseId, payload) {
+      const { apiRequest } = await import('@/lib/api/client');
+      return apiRequest<PurchaseListItem>(`/crm/inventory/purchases/${purchaseId}/approve`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+    async uploadPurchaseAttachment(file) {
+      const { apiRequest } = await import('@/lib/api/client');
+      const body = new FormData();
+      body.append('file', file);
+      return apiRequest<{ key: string; url: string; name: string }>(
+        '/crm/inventory/purchases/attachments',
+        { method: 'POST', body, json: false },
+      );
+    },
     async listPurchaseReturns(opts) {
       const { apiRequest } = await import('@/lib/api/client');
       const params = new URLSearchParams();
@@ -748,11 +961,11 @@ export function createHttpInventoryApi(): InventoryApi {
         body: JSON.stringify(payload),
       });
     },
-    async approvePurchaseReturn(returnId) {
+    async approvePurchaseReturn(returnId, payload) {
       const { apiRequest } = await import('@/lib/api/client');
       return apiRequest<PurchaseReturnListItem>(
         `/crm/inventory/purchase-returns/${returnId}/approve`,
-        { method: 'POST' },
+        { method: 'POST', body: JSON.stringify(payload) },
       );
     },
     async rejectPurchaseReturn(returnId) {
@@ -778,7 +991,39 @@ export function createHttpInventoryApi(): InventoryApi {
     },
     async createAdjustment(payload) {
       const { apiRequest } = await import('@/lib/api/client');
-      await apiRequest('/crm/inventory/adjustments', {
+      return apiRequest<StockAdjustmentRequest>('/crm/inventory/adjustments', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+    async listAdjustmentRequests(opts) {
+      const { apiRequest } = await import('@/lib/api/client');
+      const params = new URLSearchParams();
+      if (opts?.status) params.set('status', opts.status);
+      if (opts?.search) params.set('search', opts.search);
+      params.set('page', String(opts?.page ?? 1));
+      params.set('pageSize', String(opts?.pageSize ?? 50));
+      return apiRequest<StockAdjustmentRequestListResponse>(
+        `/crm/inventory/adjustment-requests?${params.toString()}`,
+      );
+    },
+    async approveAdjustmentRequest(id) {
+      const { apiRequest } = await import('@/lib/api/client');
+      return apiRequest<StockAdjustmentRequest>(
+        `/crm/inventory/adjustment-requests/${id}/approve`,
+        { method: 'POST' },
+      );
+    },
+    async rejectAdjustmentRequest(id) {
+      const { apiRequest } = await import('@/lib/api/client');
+      return apiRequest<StockAdjustmentRequest>(
+        `/crm/inventory/adjustment-requests/${id}/reject`,
+        { method: 'POST' },
+      );
+    },
+    async issueStoreMaterials(payload) {
+      const { apiRequest } = await import('@/lib/api/client');
+      return apiRequest<IssueStoreMaterialsResult>('/crm/inventory/store/issue-materials', {
         method: 'POST',
         body: JSON.stringify(payload),
       });
@@ -835,8 +1080,34 @@ export function createHttpInventoryApi(): InventoryApi {
       const params = new URLSearchParams();
       params.set('page', String(opts?.page ?? 1));
       params.set('pageSize', String(opts?.pageSize ?? 25));
+      if (opts?.status) params.set('status', opts.status);
       return apiRequest<ProductionBatchListResponse>(
         `/crm/inventory/mixer/runs?${params.toString()}`,
+      );
+    },
+    async getProductionFloor() {
+      const { apiRequest } = await import('@/lib/api/client');
+      return apiRequest<ProductionFloorResponse>('/crm/inventory/production/floor');
+    },
+    async submitProductionRun(payload) {
+      const { apiRequest } = await import('@/lib/api/client');
+      return apiRequest<ProductionBatchResult>('/crm/inventory/production/runs', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+    async approveProductionRun(id) {
+      const { apiRequest } = await import('@/lib/api/client');
+      return apiRequest<ProductionBatchResult>(
+        `/crm/inventory/production/runs/${encodeURIComponent(id)}/approve`,
+        { method: 'POST' },
+      );
+    },
+    async rejectProductionRun(id) {
+      const { apiRequest } = await import('@/lib/api/client');
+      return apiRequest<ProductionBatchResult>(
+        `/crm/inventory/production/runs/${encodeURIComponent(id)}/reject`,
+        { method: 'POST' },
       );
     },
     async getReports(query) {
@@ -847,6 +1118,16 @@ export function createHttpInventoryApi(): InventoryApi {
       const qs = params.toString();
       return apiRequest<InventoryReportsResponse>(
         `/crm/inventory/reports${qs ? `?${qs}` : ''}`,
+      );
+    },
+    async getStoreLedger(query) {
+      const { apiRequest } = await import('@/lib/api/client');
+      const params = new URLSearchParams();
+      if (query?.date) params.set('date', query.date);
+      if (query?.kind) params.set('kind', query.kind);
+      const qs = params.toString();
+      return apiRequest<StoreLedgerResponse>(
+        `/crm/inventory/store-ledger${qs ? `?${qs}` : ''}`,
       );
     },
     async listOrgStockMovements(query) {

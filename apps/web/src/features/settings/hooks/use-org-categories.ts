@@ -3,6 +3,7 @@
 import * as React from 'react';
 
 import type { OrgCategory, OrgCategoryKind } from '@laam/types';
+import { isMaterialCategorySlug } from '@laam/types';
 
 import { orgCategoriesApi } from '@/features/settings/api/org-categories-api';
 
@@ -32,13 +33,22 @@ export function useOrgCategories(kind: OrgCategoryKind) {
 }
 
 /** Slug-based options for filters and legacy forms. */
-export function useOrgCategoryOptions(kind: OrgCategoryKind) {
+export function useOrgCategoryOptions(
+  kind: OrgCategoryKind,
+  scope: 'sellable' | 'materials' | 'all' = 'all',
+) {
   const { categories } = useOrgCategories(kind);
   return React.useMemo(
     () =>
       categories
         .filter((item) => item.isActive)
+        .filter((item) => {
+          const isMaterial = isMaterialCategorySlug(item.slug, item.label);
+          if (scope === 'sellable') return !isMaterial;
+          if (scope === 'materials') return isMaterial;
+          return true;
+        })
         .map((item) => ({ value: item.slug, label: item.label, id: item.id })),
-    [categories],
+    [categories, scope],
   );
 }

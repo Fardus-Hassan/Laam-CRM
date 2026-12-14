@@ -11,7 +11,6 @@ import { PageShell } from '@/components/layout/page-shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
 import { inventoryApi } from '@/features/inventory/api/inventory-api';
 import { InventorySubNav } from '@/features/inventory/components/inventory-sub-nav';
 import {
@@ -24,12 +23,10 @@ import { formatCurrency, formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 export function PurchaseReturnDetailPage() {
-  const { confirm, confirmDialog } = useConfirmDialog();
   const params = useParams<{ returnId: string }>();
   const returnId = params.returnId;
   const [detail, setDetail] = React.useState<PurchaseReturnDetail | null>(null);
   const [loading, setLoading] = React.useState(true);
-  const [busy, setBusy] = React.useState(false);
 
   const load = React.useCallback(() => {
     if (!returnId) return;
@@ -48,64 +45,11 @@ export function PurchaseReturnDetailPage() {
     load();
   }, [load]);
 
-  async function approve() {
-    if (!detail) return;
-    setBusy(true);
-    try {
-      await inventoryApi.approvePurchaseReturn(detail.id);
-      toast.success(`${detail.returnNumber} approved`);
-      load();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not approve return');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function reject() {
-    if (!detail) return;
-    const ok = await confirm({
-      title: `Reject ${detail.returnNumber}?`,
-      description: 'No stock will be moved.',
-      confirmLabel: 'Reject',
-      destructive: true,
-    });
-    if (!ok) return;
-    setBusy(true);
-    try {
-      await inventoryApi.rejectPurchaseReturn(detail.id);
-      toast.success(`${detail.returnNumber} rejected`);
-      load();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not reject return');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function complete() {
-    if (!detail) return;
-    const ok = await confirm({
-      title: `Complete ${detail.returnNumber}?`,
-      description: 'Stock will be deducted for returned lines.',
-      confirmLabel: 'Complete',
-      destructive: true,
-    });
-    if (!ok) return;
-    setBusy(true);
-    try {
-      await inventoryApi.completePurchaseReturn(detail.id);
-      toast.success(`${detail.returnNumber} completed — stock deducted`);
-      load();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not complete return');
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
-    <PageShell title="Inventory" description="Purchase return detail.">
+    <PageShell
+      title="Inventory"
+      description="Purchase return detail — approve from Purchase Approval."
+    >
       <div className={cn(ORDER_PAGE_GAP, 'min-w-0')}>
         <InventorySubNav />
         <div className="flex flex-wrap items-center gap-3">
@@ -144,15 +88,19 @@ export function PurchaseReturnDetailPage() {
                 </CardHeader>
                 <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'grid gap-3 sm:grid-cols-2')}>
                   <div>
-                    <p className="text-xs text-muted-foreground">Amount</p>
-                    <p className="font-semibold tabular-nums">{formatCurrency(detail.totalAmount)}</p>
+                    <p className="text-xs text-muted-foreground">Amount received</p>
+                    <p className="font-semibold tabular-nums">
+                      {detail.status === 'pending'
+                        ? 'Set on approval'
+                        : formatCurrency(detail.refundAmount ?? detail.totalAmount)}
+                    </p>
                   </div>
                   <div>
                     <p className="text-xs text-muted-foreground">Return date</p>
                     <p>{detail.returnDate}</p>
                   </div>
                   <div>
-                    <p className="text-xs text-muted-foreground">Purchase order</p>
+                    <p className="text-xs text-muted-foreground">Invoice number</p>
                     {detail.purchaseId ? (
                       <Link
                         href={`/dashboard/inventory/purchase/${detail.purchaseId}`}
@@ -191,34 +139,29 @@ export function PurchaseReturnDetailPage() {
                 <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
                   {detail.status === 'pending' || detail.status === 'approved' ? (
                     <>
-                      {detail.status === 'pending' ? (
-                        <Button type="button" size="sm" disabled={busy} onClick={() => void approve()}>
-                          Approve
-                        </Button>
-                      ) : null}
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() => void complete()}
-                      >
-                        Complete & deduct stock
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="destructive"
-                        disabled={busy}
-                        onClick={() => void reject()}
-                      >
-                        Reject
+                      <p className="text-sm text-muted-foreground">
+                        {detail.status === 'approved'
+                          ? 'Legacy approved — finish refund + stock deduct on Purchase Approval.'
+                          : 'Waiting on Purchase Approval. Stock deducts when approved.'}
+                      </p>
+                      <Button type="button" size="sm" asChild>
+                        <Link
+                          href={`/dashboard/inventory/purchase-approval?tab=returns&id=${detail.id}`}
+                        >
+                          Open Purchase Approval
+                        </Link>
                       </Button>
                     </>
                   ) : detail.status === 'rejected' ? (
                     <p className="text-sm text-muted-foreground">This return was rejected.</p>
                   ) : (
-                    <p className="text-sm text-muted-foreground">This return is fully completed.</p>
+                    <p className="text-sm text-muted-foreground">
+                      This return is completed — stock already deducted
+                      {detail.refundSettlement
+                        ? ` · settled via ${detail.refundSettlement}`
+                        : ''}
+                      .
+                    </p>
                   )}
                 </CardContent>
               </Card>
@@ -268,7 +211,6 @@ export function PurchaseReturnDetailPage() {
           </>
         )}
       </div>
-      {confirmDialog}
     </PageShell>
   );
 }

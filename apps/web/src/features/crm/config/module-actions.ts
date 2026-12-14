@@ -64,6 +64,12 @@ export const CRM_MODULE_ACTIONS: Partial<Record<CrmModuleId, CrmPageAction[]>> =
   inventory: [
     { permission: 'inventory.create', label: 'New Product', href: '/dashboard/inventory/products/new' },
     { permission: 'inventory.purchase', label: 'Purchases', href: '/dashboard/inventory/purchase', variant: 'outline' },
+    {
+      permission: 'inventory.approve',
+      label: 'Approvals',
+      href: '/dashboard/inventory/purchase-approval',
+      variant: 'outline',
+    },
     { permission: 'inventory.adjust', label: 'Adjust Stock', variant: 'secondary', href: '/dashboard/inventory/adjustment' },
   ],
   accounting: [

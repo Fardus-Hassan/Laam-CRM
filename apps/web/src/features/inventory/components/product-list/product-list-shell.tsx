@@ -36,7 +36,7 @@ export function ProductListShell() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { updateProduct, adjustStock } = useProductMutations();
+  const { updateProduct } = useProductMutations();
 
   const filter = searchParams.get('filter') ?? 'all';
   const category = searchParams.get('category') ?? '';
@@ -47,7 +47,7 @@ export function ProductListShell() {
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [listVersion, setListVersion] = React.useState(0);
   const [brandOptions, setBrandOptions] = React.useState<{ value: string; label: string }[]>([]);
-  const categoryOptions = useOrgCategoryOptions('product');
+  const categoryOptions = useOrgCategoryOptions('product', 'sellable');
 
   const debouncedSearch = useDebouncedValue(search, 300);
   const searchParamsKey = searchParams.toString();
@@ -86,6 +86,7 @@ export function ProductListShell() {
       category: category || undefined,
       brandId: brandId || undefined,
       search: debouncedSearch || undefined,
+      catalog: 'sellable',
       page,
       pageSize,
     },
@@ -172,7 +173,7 @@ export function ProductListShell() {
   return (
     <PageShell
       title="Inventory"
-      description="Products, stock, suppliers, and purchases for your shop."
+      description="Sellable products customers buy. Add raw materials & packaging from RM/PM Store."
     >
       <div className={cn(ORDER_PAGE_GAP, 'min-w-0')}>
         <InventorySubNav />
@@ -247,19 +248,7 @@ export function ProductListShell() {
                   setPage(1);
                 }}
                 showPagination={Boolean(data)}
-                rowOffset={(page - 1) * pageSize}
                 onStatusChange={(row, status: ProductStatus) => void patchRow(row.id, { status })}
-                onStockAdjust={(row, delta) => {
-                  if (row.variantCount !== 1 || !row.primaryVariantId) {
-                    router.push(`/dashboard/inventory/products/${row.id}`);
-                    return;
-                  }
-                  void adjustStock(row.id, {
-                    variantId: row.primaryVariantId,
-                    delta,
-                    reason: 'Quick adjust from list',
-                  }).then(handleRefresh);
-                }}
                 onDetailsClick={(row: InventoryProductListItem) => {
                   router.push(`/dashboard/inventory/products/${row.id}`);
                 }}

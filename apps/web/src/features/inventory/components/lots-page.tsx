@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import type { InventoryLot, InventoryLotStatus } from '@laam/types';
 import { toast } from 'sonner';
 
+import { Can } from '@/components/auth/can';
 import { FormField } from '@/components/form/form-field';
 import { FormInput } from '@/components/form/form-input';
 import { FormSearchSelect } from '@/components/form/form-search-select';
@@ -12,6 +13,7 @@ import { ActiveFilterChips } from '@/components/filters/active-filter-chips';
 import { PageShell } from '@/components/layout/page-shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { inventoryApi } from '@/features/inventory/api/inventory-api';
 import { InventoryResponsiveList } from '@/features/inventory/components/inventory-responsive-list';
 import { InventorySubNav } from '@/features/inventory/components/inventory-sub-nav';
@@ -37,6 +39,8 @@ const LOT_STATUS_ACTIONS: InventoryLotStatus[] = [
 
 export function LotsPage() {
   const searchParams = useSearchParams();
+  const { can } = usePermissions();
+  const canAdjust = can('inventory.adjust');
   const [lots, setLots] = React.useState<InventoryLot[]>([]);
   const [total, setTotal] = React.useState(0);
   const [loading, setLoading] = React.useState(true);
@@ -218,31 +222,39 @@ export function LotsPage() {
                   </span>
                 ) : null}
               </span>,
-              <FormInput
-                key="e"
-                type="date"
-                className="w-36"
-                disabled={busyId === lot.id}
-                value={lot.expiresAt ? lot.expiresAt.slice(0, 10) : ''}
-                onChange={(e) => void setLotExpiry(lot, e.target.value)}
-              />,
+              canAdjust ? (
+                <FormInput
+                  key="e"
+                  type="date"
+                  className="w-36"
+                  disabled={busyId === lot.id}
+                  value={lot.expiresAt ? lot.expiresAt.slice(0, 10) : ''}
+                  onChange={(e) => void setLotExpiry(lot, e.target.value)}
+                />
+              ) : (
+                <span key="e" className="text-sm text-muted-foreground">
+                  {lot.expiresAt ? lot.expiresAt.slice(0, 10) : '—'}
+                </span>
+              ),
               <Badge key="s" variant={lot.status === 'active' ? 'default' : 'secondary'}>
                 {lot.status}
                 {lot.daysToExpiry !== undefined ? ` · ${lot.daysToExpiry}d` : ''}
               </Badge>,
               <div key="a" className="flex flex-wrap gap-1">
-                {LOT_STATUS_ACTIONS.filter((s) => s !== lot.status).map((s) => (
-                  <Button
-                    key={s}
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    disabled={busyId === lot.id}
-                    onClick={() => void setLotStatus(lot, s)}
-                  >
-                    {s}
-                  </Button>
-                ))}
+                <Can permission="inventory.adjust">
+                  {LOT_STATUS_ACTIONS.filter((s) => s !== lot.status).map((s) => (
+                    <Button
+                      key={s}
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={busyId === lot.id}
+                      onClick={() => void setLotStatus(lot, s)}
+                    >
+                      {s}
+                    </Button>
+                  ))}
+                </Can>
               </div>,
             ],
           }))}

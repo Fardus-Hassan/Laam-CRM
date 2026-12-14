@@ -21,6 +21,8 @@ export type NavBadges = {
   corrections: number;
   leave: number;
   profileRequests: number;
+  /** Pending purchase approvals (stock pending/partial). */
+  purchaseApprovals: number;
 };
 
 export type NavBadgesApi = {
@@ -29,20 +31,26 @@ export type NavBadgesApi = {
   getBadgesSync: () => NavBadges;
 };
 
+const useHttpApi = process.env.NEXT_PUBLIC_USE_API === 'true';
+
 function readBadgesSync(): NavBadges {
   const live = getLiveNavBadges();
+  // In API mode never fall back to mock inventory counts — that flashes wrong
+  // badges (e.g. Products "1") until /crm/nav/badges resolves.
+  const mockOk = !useHttpApi;
   return {
-    followups: live.followups ?? getTodayFollowupCount(),
-    tasks: live.tasks ?? getTodayTaskCount(),
-    receivables: live.receivables ?? getPendingReceivablesCount(),
-    blocked: live.blocked ?? getBlockedCount(),
-    courier: live.courier ?? getUnreadCourierCount(),
-    support: live.support ?? getOpenTicketCount(),
-    lowStock: live.lowStock ?? getLowStockCount(),
+    followups: live.followups ?? (mockOk ? getTodayFollowupCount() : 0),
+    tasks: live.tasks ?? (mockOk ? getTodayTaskCount() : 0),
+    receivables: live.receivables ?? (mockOk ? getPendingReceivablesCount() : 0),
+    blocked: live.blocked ?? (mockOk ? getBlockedCount() : 0),
+    courier: live.courier ?? (mockOk ? getUnreadCourierCount() : 0),
+    support: live.support ?? (mockOk ? getOpenTicketCount() : 0),
+    lowStock: live.lowStock ?? (mockOk ? getLowStockCount() : 0),
     attendance: live.attendance ?? 0,
     corrections: live.corrections ?? 0,
     leave: live.leave ?? 0,
     profileRequests: live.profileRequests ?? 0,
+    purchaseApprovals: live.purchaseApprovals ?? 0,
   };
 }
 
@@ -62,7 +70,6 @@ export function createHttpNavBadgesApi(): NavBadgesApi {
   };
 }
 
-const useHttpApi = process.env.NEXT_PUBLIC_USE_API === 'true';
 export const navBadgesApi = useHttpApi ? createHttpNavBadgesApi() : createMockNavBadgesApi();
 
 /** Single entry for nav registry — swap implementation via navBadgesApi. */

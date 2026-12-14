@@ -3,10 +3,27 @@ import type {
   InventoryReportsQuery,
   InventoryReportsResponse,
   ProductionBatchResult,
+  StoreLedgerKind,
+  StoreLedgerQuery,
+  StoreLedgerResponse,
 } from '@laam/types';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { toNumber } from './inventory-shared';
+
+function isRmPmCategory(slug?: string | null, label?: string | null): boolean {
+  const s = (slug ?? '').trim().toLowerCase();
+  const l = (label ?? '').trim().toLowerCase();
+  if (
+    s === 'raw_material' ||
+    s === 'packaging' ||
+    s.startsWith('raw_material') ||
+    s.startsWith('packaging')
+  ) {
+    return true;
+  }
+  return l === 'raw material' || l === 'packaging' || l.includes('raw material');
+}
 
 @Injectable()
 export class InventoryReportsService {
@@ -306,6 +323,244 @@ export class InventoryReportsService {
             : undefined,
         }));
       })(),
+    };
+  }
+
+  /**
+   * Daily Store / FG Store ledger for the org default warehouse view.
+   * Opening = closing − today's net; buckets by movement reason.
+   */
+  async getStoreLedger(
+    organizationId: string,
+    query: StoreLedgerQuery = { kind: 'rm_pm' },
+  ): Promise<StoreLedgerResponse> {
+    const kind: StoreLedgerKind = query.kind ?? 'rm_pm';
+    const dateStr =
+      query.date?.trim() || new Date().toISOString().slice(0, 10);
+    const dayStart = this.parseDayStart(dateStr, 'date');
+    const dayEnd = this.parseDayEnd(dateStr, 'date');
+
+    // Closing qty = MAIN warehouse (FG Store / RM·PM Store), not production floor.
+    let mainWh = await this.prisma.warehouse.findFirst({
+      where: { organizationId, isDefault: true },
+      select: { id: true },
+    });
+    if (!mainWh) {
+      try {
+        mainWh = await this.prisma.warehouse.create({
+          data: {
+            organizationId,
+            code: 'MAIN',
+            name: 'Main warehouse',
+            isDefault: true,
+            isActive: true,
+          },
+          select: { id: true },
+        });
+      } catch {
+        mainWh = await this.prisma.warehouse.findFirstOrThrow({
+          where: { organizationId, isDefault: true },
+          select: { id: true },
+        });
+      }
+    }
+    const mainWarehouseId = mainWh.id;
+
+    const variants = await this.prisma.productVariant.findMany({
+      where: {
+        organizationId,
+        product: { deletedAt: null },
+      },
+      select: {
+        id: true,
+        label: true,
+        sku: true,
+        stock: true,
+        costPrice: true,
+        productId: true,
+        product: {
+          select: {
+            id: true,
+            name: true,
+            sku: true,
+            category: { select: { slug: true, label: true } },
+          },
+        },
+      },
+      orderBy: [{ product: { name: 'asc' } }, { label: 'asc' }],
+    });
+
+    const filtered = variants.filter((v) => {
+      const isRmPm = isRmPmCategory(
+        v.product.category?.slug,
+        v.product.category?.label,
+      );
+      return kind === 'rm_pm' ? isRmPm : !isRmPm;
+    });
+
+    const variantIds = filtered.map((v) => v.id);
+    const [movements, lots, levels] =
+      variantIds.length === 0
+        ? [[], [], []]
+        : await Promise.all([
+            this.prisma.inventoryStockMovement.findMany({
+              where: {
+                organizationId,
+                warehouseId: mainWarehouseId,
+                variantId: { in: variantIds },
+                createdAt: { gte: dayStart, lte: dayEnd },
+              },
+              select: {
+                variantId: true,
+                delta: true,
+                reason: true,
+                unitCost: true,
+              },
+            }),
+            this.prisma.inventoryLot.findMany({
+              where: {
+                organizationId,
+                warehouseId: mainWarehouseId,
+                variantId: { in: variantIds },
+              },
+              orderBy: { receivedAt: 'desc' },
+              select: {
+                variantId: true,
+                unitCost: true,
+                receivedAt: true,
+              },
+            }),
+            this.prisma.inventoryStockLevel.findMany({
+              where: {
+                organizationId,
+                warehouseId: mainWarehouseId,
+                variantId: { in: variantIds },
+              },
+              select: { variantId: true, quantity: true },
+            }),
+          ]);
+
+    const closingByVariant = new Map(
+      levels.map((level) => [level.variantId, Math.max(0, level.quantity)]),
+    );
+
+    type Acc = {
+      purchaseIn: number;
+      purchaseCostValue: number;
+      purchaseCostQty: number;
+      productionIn: number;
+      issueOut: number;
+      courierOut: number;
+      returnIn: number;
+      otherIn: number;
+      otherOut: number;
+      net: number;
+    };
+    const byVariant = new Map<string, Acc>();
+    const emptyAcc = (): Acc => ({
+      purchaseIn: 0,
+      purchaseCostValue: 0,
+      purchaseCostQty: 0,
+      productionIn: 0,
+      issueOut: 0,
+      courierOut: 0,
+      returnIn: 0,
+      otherIn: 0,
+      otherOut: 0,
+      net: 0,
+    });
+
+    for (const m of movements) {
+      const acc = byVariant.get(m.variantId) ?? emptyAcc();
+      acc.net += m.delta;
+      const reason = m.reason;
+      if (m.delta > 0) {
+        if (reason === 'purchase_received') {
+          acc.purchaseIn += m.delta;
+          if (m.unitCost != null) {
+            acc.purchaseCostValue += m.delta * toNumber(m.unitCost);
+            acc.purchaseCostQty += m.delta;
+          }
+        } else if (reason === 'production_output' || reason === 'production_void_restore')
+          acc.productionIn += m.delta;
+        else if (reason === 'order_restock') acc.returnIn += m.delta;
+        else acc.otherIn += m.delta;
+      } else if (m.delta < 0) {
+        const abs = Math.abs(m.delta);
+        if (reason === 'production_consume' || reason === 'production_void_output')
+          acc.issueOut += abs;
+        else if (reason === 'order_sale') acc.courierOut += abs;
+        else acc.otherOut += abs;
+      }
+      byVariant.set(m.variantId, acc);
+    }
+
+    const lastLotByVariant = new Map<
+      string,
+      { unitCost?: number; receivedAt: Date }
+    >();
+    for (const lot of lots) {
+      if (lastLotByVariant.has(lot.variantId)) continue;
+      lastLotByVariant.set(lot.variantId, {
+        unitCost: lot.unitCost == null ? undefined : toNumber(lot.unitCost),
+        receivedAt: lot.receivedAt,
+      });
+    }
+
+    const items = filtered.map((v) => {
+      const acc = byVariant.get(v.id) ?? emptyAcc();
+      const closing = closingByVariant.get(v.id) ?? 0;
+      const opening = closing - acc.net;
+      const purchaseUnitCost =
+        acc.purchaseCostQty > 0
+          ? Math.round((acc.purchaseCostValue / acc.purchaseCostQty) * 100) / 100
+          : undefined;
+      const lastLot = lastLotByVariant.get(v.id);
+      const lastUnitCost =
+        lastLot?.unitCost ??
+        (v.costPrice == null ? undefined : toNumber(v.costPrice));
+      return {
+        productId: v.product.id,
+        productName: v.product.name,
+        productSku: v.product.sku,
+        variantId: v.id,
+        variantLabel: v.label,
+        variantSku: v.sku,
+        categorySlug: v.product.category?.slug,
+        categoryLabel: v.product.category?.label,
+        opening,
+        purchaseIn: acc.purchaseIn,
+        productionIn: acc.productionIn,
+        issueOut: acc.issueOut,
+        courierOut: acc.courierOut,
+        returnIn: acc.returnIn,
+        otherIn: acc.otherIn,
+        otherOut: acc.otherOut,
+        closing,
+        purchaseUnitCost,
+        lastUnitCost,
+        lastPurchaseAt: lastLot?.receivedAt.toISOString(),
+      };
+    });
+
+    const sum = (key: keyof (typeof items)[number]) =>
+      items.reduce((s, row) => s + (row[key] as number), 0);
+
+    return {
+      date: dateStr,
+      kind,
+      generatedAt: new Date().toISOString(),
+      summary: {
+        skuCount: items.length,
+        openingTotal: sum('opening'),
+        purchaseInTotal: sum('purchaseIn'),
+        productionInTotal: sum('productionIn'),
+        issueOutTotal: sum('issueOut'),
+        courierOutTotal: sum('courierOut'),
+        returnInTotal: sum('returnIn'),
+        closingTotal: sum('closing'),
+      },
+      items,
     };
   }
 

@@ -1,5 +1,5 @@
-import { SuppliersListShell } from '@/features/inventory/components/inventory-submodule-shells';
+import { SuppliersPage } from '@/features/inventory/components/suppliers-page';
 
-export default function SuppliersPage() {
-  return <SuppliersListShell />;
+export default function InventorySuppliersPage() {
+  return <SuppliersPage />;
 }

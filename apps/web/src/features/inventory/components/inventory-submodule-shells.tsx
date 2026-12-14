@@ -2,18 +2,18 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import type {
-  InventoryProductDetail,
   InventoryProductListItem,
   MixerRecipeListItem,
   ProductionBatchResult,
-  PurchaseListItem,
-  PurchaseReturnListItem,
   StockAdjustmentListItem,
-  SupplierListItem,
+  StockAdjustmentRequest,
 } from '@laam/types';
-import { Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import {
+  isPackagingCategorySlug,
+  isRawMaterialCategorySlug,
+} from '@laam/types';
+import { Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Can } from '@/components/auth/can';
@@ -21,7 +21,6 @@ import { CrmDataTablePagination } from '@/components/data-table/crm-data-table-p
 import { FormField } from '@/components/form/form-field';
 import { FormInput } from '@/components/form/form-input';
 import { FormSearchSelect } from '@/components/form/form-search-select';
-import { CrmSummaryStrip } from '@/features/crm/components/crm-summary-strip';
 import { PageShell } from '@/components/layout/page-shell';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -34,11 +33,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import {
-  ADJUSTMENT_REASON_LABELS,
-  PURCHASE_PAYMENT_LABELS,
-  PURCHASE_STOCK_LABELS,
-} from '@/features/inventory/config/product-filters';
+import { ADJUSTMENT_REASON_LABELS } from '@/features/inventory/config/product-filters';
 import { inventoryApi } from '@/features/inventory/api/inventory-api';
 import { InventoryResponsiveList } from '@/features/inventory/components/inventory-responsive-list';
 import { InventorySubNav } from '@/features/inventory/components/inventory-sub-nav';
@@ -54,9 +49,8 @@ import {
 } from '@/features/orders/components/create-order/section-layout';
 import { ExportMenu } from '@/components/export-menu';
 import type { TableCell } from '@/lib/export-csv';
-import { formatCurrency, formatDate } from '@/lib/format';
+import { formatDate } from '@/lib/format';
 import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
-import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 
 const INV_LIST_PAGE_SIZES = [10, 25, 50, 100];
@@ -105,928 +99,43 @@ function InventoryPageLayout({
   );
 }
 
-function SearchField({
-  value,
-  onChange,
-  placeholder,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  placeholder: string;
-}) {
-  return (
-    <div className="relative w-full max-w-md min-w-0">
-      <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-      <FormInput
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        className="pl-9"
-      />
-    </div>
-  );
-}
+export { SuppliersListShell } from '@/features/inventory/components/suppliers-page';
+export { PurchaseListShell } from '@/features/inventory/components/purchases-page';
+export { PurchaseReturnsListShell } from '@/features/inventory/components/purchase-returns-page';
 
-export function SuppliersListShell() {
-  const searchParams = useSearchParams();
-  const { confirm, confirmDialog } = useConfirmDialog();
-  const [search, setSearch] = React.useState(queryParam(searchParams, 'q'));
-  usePersistQuery([{ key: 'q', value: search }], (next) => setSearch(next.q || ''));
-  const [items, setItems] = React.useState<SupplierListItem[]>([]);
-  const [total, setTotal] = React.useState(0);
-  const [page, setPage] = React.useState(1);
-  const [pageSize, setPageSize] = React.useState(INV_LIST_DEFAULT_PAGE_SIZE);
-  const [loading, setLoading] = React.useState(true);
-  const [dialogOpen, setDialogOpen] = React.useState(false);
-  const [editing, setEditing] = React.useState<SupplierListItem | null>(null);
-  const [saving, setSaving] = React.useState(false);
-  const [name, setName] = React.useState('');
-  const [contactPerson, setContactPerson] = React.useState('');
-  const [phone, setPhone] = React.useState('');
-  const [email, setEmail] = React.useState('');
-  const [address, setAddress] = React.useState('');
-  const [status, setStatus] = React.useState<'active' | 'inactive'>('active');
+type AdjustmentCatalogKind = 'fg' | 'rm' | 'pm';
 
-  React.useEffect(() => {
-    setPage(1);
-  }, [search]);
+const ADJUSTMENT_KIND_OPTIONS: { value: AdjustmentCatalogKind; label: string }[] = [
+  { value: 'fg', label: 'FG — Main product' },
+  { value: 'rm', label: 'RM — Raw material' },
+  { value: 'pm', label: 'PM — Packaging' },
+];
 
-  const load = React.useCallback(() => {
-    setLoading(true);
-    void inventoryApi
-      .listSuppliers({ search, page, pageSize })
-      .then((r) => {
-        setItems(r.items);
-        setTotal(r.total);
-        if (r.page) setPage(r.page);
-        if (r.pageSize) setPageSize(r.pageSize);
-      })
-      .catch((error) => {
-        setItems([]);
-        setTotal(0);
-        toast.error(error instanceof Error ? error.message : 'Could not load suppliers');
-      })
-      .finally(() => setLoading(false));
-  }, [search, page, pageSize]);
-
-  React.useEffect(() => {
-    load();
-  }, [load]);
-
-  function openCreate() {
-    setEditing(null);
-    setName('');
-    setContactPerson('');
-    setPhone('');
-    setEmail('');
-    setAddress('');
-    setStatus('active');
-    setDialogOpen(true);
-  }
-
-  function openEdit(supplier: SupplierListItem) {
-    setEditing(supplier);
-    setName(supplier.name);
-    setContactPerson(supplier.contactPerson ?? '');
-    setPhone(supplier.phone);
-    setEmail(supplier.email ?? '');
-    setAddress(supplier.address ?? '');
-    setStatus(supplier.status);
-    setDialogOpen(true);
-  }
-
-  async function handleSave() {
-    if (!name.trim() || !phone.trim()) {
-      toast.error('Name and phone are required');
-      return;
-    }
-    setSaving(true);
-    try {
-      const payload = {
-        name: name.trim(),
-        contactPerson: contactPerson.trim() || undefined,
-        phone: phone.trim(),
-        email: email.trim() || undefined,
-        address: address.trim() || undefined,
-        status,
-      };
-      if (editing) {
-        await inventoryApi.updateSupplier(editing.id, payload);
-        toast.success('Supplier updated');
-      } else {
-        await inventoryApi.createSupplier(payload);
-        toast.success('Supplier created');
-      }
-      setDialogOpen(false);
-      load();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not save supplier');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleDelete(supplier: SupplierListItem) {
-    const ok = await confirm({
-      title: `Delete ${supplier.name}?`,
-      description: 'This supplier will be permanently removed.',
-      confirmLabel: 'Delete',
-      destructive: true,
-    });
-    if (!ok) return;
-    try {
-      await inventoryApi.deleteSupplier(supplier.id);
-      toast.success('Supplier deleted');
-      load();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not delete supplier');
-    }
-  }
-
-  async function toggleStatus(supplier: SupplierListItem) {
-    try {
-      await inventoryApi.updateSupplier(supplier.id, {
-        status: supplier.status === 'active' ? 'inactive' : 'active',
-      });
-      toast.success(
-        supplier.status === 'active' ? 'Supplier marked inactive' : 'Supplier marked active',
-      );
-      load();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not update supplier');
-    }
-  }
-
-  return (
-    <InventoryPageLayout
-      title="Suppliers"
-      description="Vendors you buy stock from — packaging, raw materials, and finished goods."
-      actions={
-        <Can permission="inventory.purchase">
-          <Button type="button" size="sm" onClick={openCreate}>
-            <Plus className="size-3.5" />
-            Add supplier
-          </Button>
-        </Can>
-      }
-      exportTable={{
-        filename: 'suppliers',
-        headers: ['Name', 'Contact', 'Phone', 'Balance', 'Products', 'Status'],
-        rows: items.map((s) => [s.name, s.contactPerson ?? '', s.phone, s.balance, s.productCount, s.status]),
-      }}
-    >
-      <SearchField value={search} onChange={setSearch} placeholder="Search supplier…" />
-      <InventoryResponsiveList
-        loading={loading}
-        emptyTitle="No suppliers"
-        emptyDescription="Add suppliers when you start purchasing stock."
-        headers={['Supplier', 'Contact', 'Phone', 'Balance', 'Products', 'Status', '']}
-        rows={items.map((s) => ({
-          id: s.id,
-          cells: [
-            <div key="n" className="min-w-0">
-              <p className="truncate font-medium">{s.name}</p>
-              {s.address ? <p className="truncate text-xs text-muted-foreground">{s.address}</p> : null}
-            </div>,
-            s.contactPerson ?? '—',
-            <span key="ph" className="whitespace-nowrap font-mono text-xs">{s.phone}</span>,
-            <span
-              key="bal"
-              className={cn(
-                'whitespace-nowrap tabular-nums',
-                s.balance < 0 ? 'text-red-600' : s.balance > 0 ? 'text-amber-600' : '',
-              )}
-            >
-              {formatCurrency(Math.abs(s.balance))}
-              {s.balance < 0 ? ' due' : s.balance > 0 ? ' advance' : ''}
-            </span>,
-            s.productCount,
-            <Badge key="st" variant={s.status === 'active' ? 'default' : 'secondary'}>{s.status}</Badge>,
-            <div key="actions" className="flex flex-wrap gap-1">
-              <Can permission="inventory.purchase">
-                <Button type="button" size="sm" variant="outline" onClick={() => openEdit(s)}>
-                  Edit
-                </Button>
-                <Button type="button" size="sm" variant="ghost" onClick={() => void toggleStatus(s)}>
-                  {s.status === 'active' ? 'Deactivate' : 'Activate'}
-                </Button>
-                <Button type="button" size="sm" variant="ghost" onClick={() => void handleDelete(s)}>
-                  Delete
-                </Button>
-              </Can>
-            </div>,
-          ],
-          mobile: (
-            <div className="space-y-2">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="truncate font-medium">{s.name}</p>
-                  <p className="font-mono text-xs text-muted-foreground">{s.phone}</p>
-                </div>
-                <Badge variant={s.status === 'active' ? 'default' : 'secondary'}>{s.status}</Badge>
-              </div>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                <span>{s.contactPerson ?? 'No contact'}</span>
-                <span>{s.productCount} products</span>
-                <span className={cn('tabular-nums', s.balance < 0 ? 'text-red-600' : '')}>
-                  {formatCurrency(Math.abs(s.balance))}
-                  {s.balance < 0 ? ' due' : s.balance > 0 ? ' advance' : ''}
-                </span>
-              </div>
-              <Can permission="inventory.purchase">
-                <div className="flex flex-wrap gap-2">
-                  <Button type="button" size="sm" variant="outline" onClick={() => openEdit(s)}>
-                    Edit
-                  </Button>
-                  <Button type="button" size="sm" variant="ghost" onClick={() => void toggleStatus(s)}>
-                    {s.status === 'active' ? 'Deactivate' : 'Activate'}
-                  </Button>
-                </div>
-              </Can>
-            </div>
-          ),
-        }))}
-      />
-
-      {total > 0 ? (
-        <CrmDataTablePagination
-          page={page}
-          pageSize={pageSize}
-          total={total}
-          pageSizeOptions={INV_LIST_PAGE_SIZES}
-          onPageChange={setPage}
-          onPageSizeChange={(size) => {
-            setPageSize(size);
-            setPage(1);
-          }}
-        />
-      ) : null}
-
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>{editing ? 'Edit supplier' : 'Add supplier'}</DialogTitle>
-          </DialogHeader>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="Name" required className="sm:col-span-2">
-              <FormInput value={name} onChange={(e) => setName(e.target.value)} />
-            </FormField>
-            <FormField label="Contact person">
-              <FormInput value={contactPerson} onChange={(e) => setContactPerson(e.target.value)} />
-            </FormField>
-            <FormField label="Phone" required>
-              <FormInput value={phone} onChange={(e) => setPhone(e.target.value)} />
-            </FormField>
-            <FormField label="Email">
-              <FormInput type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-            </FormField>
-            <FormField label="Status">
-              <FormSearchSelect
-                value={status}
-                onChange={(v) => setStatus(v as 'active' | 'inactive')}
-                options={[
-                  { value: 'active', label: 'Active' },
-                  { value: 'inactive', label: 'Inactive' },
-                ]}
-                searchable={false}
-              />
-            </FormField>
-            <FormField label="Address" className="sm:col-span-2">
-              <FormInput value={address} onChange={(e) => setAddress(e.target.value)} />
-            </FormField>
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="button" disabled={saving} onClick={() => void handleSave()}>
-              {saving ? 'Saving…' : editing ? 'Save changes' : 'Create supplier'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      {confirmDialog}
-    </InventoryPageLayout>
-  );
-}
-
-export function PurchaseListShell() {
-  const searchParams = useSearchParams();
-  const { confirm, confirmDialog } = useConfirmDialog();
-  const [search, setSearch] = React.useState(queryParam(searchParams, 'q'));
-  usePersistQuery([{ key: 'q', value: search }], (next) => setSearch(next.q || ''));
-  const [page, setPage] = React.useState(1);
-  const [pageSize, setPageSize] = React.useState(INV_LIST_DEFAULT_PAGE_SIZE);
-  const [data, setData] = React.useState<{
-    items: PurchaseListItem[];
-    total: number;
-    summary: { unpaidTotal: number; pendingReceipt: number };
-  } | null>(null);
-  const [loading, setLoading] = React.useState(true);
-
-  React.useEffect(() => {
-    setPage(1);
-  }, [search]);
-
-  React.useEffect(() => {
-    setLoading(true);
-    void inventoryApi
-      .listPurchases({ search, page, pageSize })
-      .then((res) =>
-        setData({
-          items: res.items,
-          total: res.total,
-          summary: res.summary,
-        }),
-      )
-      .catch((error) => {
-        setData(null);
-        toast.error(error instanceof Error ? error.message : 'Could not load purchases');
-      })
-      .finally(() => setLoading(false));
-  }, [search, page, pageSize]);
-
-  async function cancelPurchase(p: PurchaseListItem) {
-    const ok = await confirm({
-      title: `Cancel ${p.purchaseNumber}?`,
-      description: 'The purchase order will be cancelled.',
-      confirmLabel: 'Cancel purchase',
-      destructive: true,
-    });
-    if (!ok) return;
-    try {
-      await inventoryApi.cancelPurchase(p.id);
-      toast.success(`${p.purchaseNumber} cancelled`);
-      setData(
-        await inventoryApi.listPurchases({ search, page, pageSize }).then((res) => ({
-          items: res.items,
-          total: res.total,
-          summary: res.summary,
-        })),
-      );
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not cancel purchase');
-    }
-  }
-
-  return (
-    <InventoryPageLayout
-      title="Purchase orders"
-      description="Stock in from suppliers — track payment and receipt."
-      actions={
-        <Button type="button" size="sm" asChild>
-          <Link href="/dashboard/inventory/purchase/new">
-            <Plus className="size-3.5" />
-            New purchase
-          </Link>
-        </Button>
-      }
-      exportTable={{
-        filename: 'purchases',
-        headers: ['PO', 'Supplier', 'Date', 'Items', 'Amount', 'Payment', 'Stock'],
-        rows: (data?.items ?? []).map((p) => [
-          p.purchaseNumber,
-          p.supplierName,
-          p.purchaseDate,
-          p.itemCount,
-          p.totalAmount,
-          p.paymentStatus,
-          p.stockStatus,
-        ]),
-      }}
-    >
-      <CrmSummaryStrip
-        items={[
-          { id: 'count', label: 'Orders', value: data ? String(data.total) : '—' },
-          { id: 'unpaid', label: 'Unpaid total', value: data ? formatCurrency(data.summary.unpaidTotal) : '—' },
-          { id: 'pending', label: 'Pending receipt', value: data ? String(data.summary.pendingReceipt) : '—' },
-        ]}
-        className="grid-cols-1 sm:grid-cols-3"
-      />
-      <SearchField value={search} onChange={setSearch} placeholder="Search PO or supplier…" />
-      <InventoryResponsiveList
-        loading={loading}
-        emptyTitle="No purchase orders"
-        emptyDescription="Create a purchase when you buy stock from suppliers."
-        headers={['PO #', 'Supplier', 'Date', 'Items', 'Amount', 'Payment', 'Stock', '']}
-        rows={(data?.items ?? []).map((p) => ({
-          id: p.id,
-          cells: [
-            <Link
-              key="po"
-              href={`/dashboard/inventory/purchase/${p.id}`}
-              className="whitespace-nowrap font-mono font-medium text-primary hover:underline"
-            >
-              {p.purchaseNumber}
-            </Link>,
-            <span key="s" className="max-w-[10rem] truncate">{p.supplierName}</span>,
-            <span key="d" className="whitespace-nowrap text-muted-foreground">{p.purchaseDate}</span>,
-            p.itemCount,
-            <span key="a" className="whitespace-nowrap tabular-nums">{formatCurrency(p.totalAmount)}</span>,
-            <Badge key="pay" variant={p.paymentStatus === 'paid' ? 'default' : 'secondary'}>
-              {PURCHASE_PAYMENT_LABELS[p.paymentStatus]}
-            </Badge>,
-            <Badge key="stk" variant="outline">{PURCHASE_STOCK_LABELS[p.stockStatus]}</Badge>,
-            <div key="actions" className="flex flex-wrap gap-1">
-              <Button type="button" size="sm" variant="ghost" asChild>
-                <Link href={`/dashboard/inventory/purchase/${p.id}`}>View</Link>
-              </Button>
-              {p.stockStatus === 'pending' || p.stockStatus === 'partial' ? (
-                <>
-                  <Button type="button" size="sm" variant="outline" asChild>
-                    <Link href={`/dashboard/inventory/purchase/${p.id}`}>
-                      {p.stockStatus === 'partial' ? 'Receive more' : 'Receive'}
-                    </Link>
-                  </Button>
-                  {p.stockStatus === 'pending' ? (
-                    <Button type="button" size="sm" variant="ghost" onClick={() => void cancelPurchase(p)}>
-                      Cancel
-                    </Button>
-                  ) : null}
-                </>
-              ) : p.stockStatus === 'received' ? (
-                <span className="self-center text-xs text-muted-foreground">Done</span>
-              ) : null}
-            </div>,
-          ],
-          mobile: (
-            <div className="space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <Link
-                    href={`/dashboard/inventory/purchase/${p.id}`}
-                    className="font-mono text-sm font-medium text-primary hover:underline"
-                  >
-                    {p.purchaseNumber}
-                  </Link>
-                  <p className="truncate text-sm text-muted-foreground">{p.supplierName}</p>
-                </div>
-                <p className="shrink-0 font-semibold tabular-nums">{formatCurrency(p.totalAmount)}</p>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                <Badge variant={p.paymentStatus === 'paid' ? 'default' : 'secondary'}>
-                  {PURCHASE_PAYMENT_LABELS[p.paymentStatus]}
-                </Badge>
-                <Badge variant="outline">{PURCHASE_STOCK_LABELS[p.stockStatus]}</Badge>
-                <span className="self-center text-xs text-muted-foreground">
-                  {p.purchaseDate} · {p.itemCount} items
-                </span>
-              </div>
-              <div className="flex flex-col gap-2">
-                <Button type="button" size="sm" variant="outline" className="w-full" asChild>
-                  <Link href={`/dashboard/inventory/purchase/${p.id}`}>View details</Link>
-                </Button>
-                {p.stockStatus === 'pending' || p.stockStatus === 'partial' ? (
-                  <>
-                    <Button type="button" size="sm" variant="outline" className="w-full" asChild>
-                      <Link href={`/dashboard/inventory/purchase/${p.id}`}>
-                        {p.stockStatus === 'partial' ? 'Receive more' : 'Receive stock'}
-                      </Link>
-                    </Button>
-                    {p.stockStatus === 'pending' ? (
-                      <Button type="button" size="sm" variant="ghost" className="w-full" onClick={() => void cancelPurchase(p)}>
-                        Cancel
-                      </Button>
-                    ) : null}
-                  </>
-                ) : null}
-              </div>
-            </div>
-          ),
-        }))}
-      />
-      {data && data.total > 0 ? (
-        <CrmDataTablePagination
-          page={page}
-          pageSize={pageSize}
-          total={data.total}
-          pageSizeOptions={INV_LIST_PAGE_SIZES}
-          onPageChange={setPage}
-          onPageSizeChange={(size) => {
-            setPageSize(size);
-            setPage(1);
-          }}
-        />
-      ) : null}
-      {confirmDialog}
-    </InventoryPageLayout>
-  );
-}
-
-type ReturnLineDraft = {
-  key: string;
-  productId: string;
-  variantId: string;
-  quantity: string;
-  unitCost: string;
-  variants: InventoryProductDetail['variants'];
-};
-
-function emptyReturnLine(): ReturnLineDraft {
-  return {
-    key: `ret-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    productId: '',
-    variantId: '',
-    quantity: '1',
-    unitCost: '',
-    variants: [],
-  };
-}
-
-export function PurchaseReturnsListShell() {
-  const [items, setItems] = React.useState<PurchaseReturnListItem[]>([]);
-  const [total, setTotal] = React.useState(0);
-  const [page, setPage] = React.useState(1);
-  const [pageSize, setPageSize] = React.useState(INV_LIST_DEFAULT_PAGE_SIZE);
-  const [purchases, setPurchases] = React.useState<PurchaseListItem[]>([]);
-  const [products, setProducts] = React.useState<InventoryProductListItem[]>([]);
-  const [loading, setLoading] = React.useState(true);
-  const [saving, setSaving] = React.useState(false);
-  const [purchaseId, setPurchaseId] = React.useState('');
-  const [returnNumber, setReturnNumber] = React.useState(`PR-${Date.now().toString().slice(-6)}`);
-  const [purchaseNumber, setPurchaseNumber] = React.useState('');
-  const [supplierName, setSupplierName] = React.useState('');
-  const [returnDate, setReturnDate] = React.useState(new Date().toISOString().slice(0, 10));
-  const [reason, setReason] = React.useState('');
-  const [lines, setLines] = React.useState<ReturnLineDraft[]>([emptyReturnLine()]);
-
-  const loadList = React.useCallback(() => {
-    setLoading(true);
-    void inventoryApi
-      .listPurchaseReturns({ page, pageSize })
-      .then((returns) => {
-        setItems(returns.items);
-        setTotal(returns.total);
-        if (returns.page) setPage(returns.page);
-        if (returns.pageSize) setPageSize(returns.pageSize);
-      })
-      .catch((error) => {
-        setItems([]);
-        setTotal(0);
-        toast.error(error instanceof Error ? error.message : 'Could not load purchase returns');
-      })
-      .finally(() => setLoading(false));
-  }, [page, pageSize]);
-
-  const loadFormOptions = React.useCallback(() => {
-    void Promise.all([
-      inventoryApi.listPurchases({ page: 1, pageSize: 100 }),
-      inventoryApi.listProducts({ page: 1, pageSize: 100, filter: 'active' }),
-    ])
-      .then(([purchaseRes, productRes]) => {
-        setPurchases(purchaseRes.items);
-        setProducts(productRes.items);
-      })
-      .catch(() => {
-        setPurchases([]);
-        setProducts([]);
-      });
-  }, []);
-
-  React.useEffect(() => {
-    loadList();
-  }, [loadList]);
-
-  React.useEffect(() => {
-    loadFormOptions();
-  }, [loadFormOptions]);
-
-  const purchaseOptions = purchases.map((p) => ({
-    value: p.id,
-    label: `${p.purchaseNumber} — ${p.supplierName}`,
-  }));
-
-  const productOptions = products.map((p) => ({
-    value: p.id,
-    label: `${p.sku} — ${p.name}`,
-  }));
-
-  function onPickPurchase(id: string) {
-    setPurchaseId(id);
-    const purchase = purchases.find((p) => p.id === id);
-    if (purchase) {
-      setPurchaseNumber(purchase.purchaseNumber);
-      setSupplierName(purchase.supplierName);
-    }
-  }
-
-  async function onProductChange(key: string, productId: string) {
-    const detail = productId ? await inventoryApi.getProduct(productId) : null;
-    const variants = detail?.variants ?? [];
-    const first = variants[0];
-    setLines((rows) =>
-      rows.map((row) =>
-        row.key === key
-          ? {
-              ...row,
-              productId,
-              variants,
-              variantId: first?.id ?? '',
-              unitCost: first ? String(first.costPrice) : '',
-            }
-          : row,
-      ),
-    );
-  }
-
-  async function handleCreate() {
-    const payloadLines = lines
-      .map((line) => ({
-        productId: line.productId,
-        variantId: line.variantId,
-        quantity: Number(line.quantity),
-        unitCost: Number(line.unitCost),
-      }))
-      .filter(
-        (line) =>
-          line.productId &&
-          line.variantId &&
-          Number.isInteger(line.quantity) &&
-          line.quantity > 0 &&
-          Number.isFinite(line.unitCost) &&
-          line.unitCost >= 0,
-      );
-
-    if (!returnNumber.trim() || !purchaseNumber.trim() || !supplierName.trim() || !payloadLines.length) {
-      toast.error('Return #, PO, supplier, and at least one valid line are required');
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const created = await inventoryApi.createPurchaseReturn({
-        returnNumber: returnNumber.trim(),
-        purchaseId: purchaseId || undefined,
-        purchaseNumber: purchaseNumber.trim(),
-        supplierName: supplierName.trim(),
-        returnDate,
-        reason: reason.trim() || undefined,
-        lines: payloadLines,
-      });
-      toast.success(`${created.returnNumber} created`);
-      setReturnNumber(`PR-${Date.now().toString().slice(-6)}`);
-      setPurchaseId('');
-      setPurchaseNumber('');
-      setSupplierName('');
-      setReason('');
-      setLines([emptyReturnLine()]);
-      loadList();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not create return');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function approveReturn(item: PurchaseReturnListItem) {
-    try {
-      await inventoryApi.approvePurchaseReturn(item.id);
-      toast.success(`${item.returnNumber} approved`);
-      loadList();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not approve return');
-    }
-  }
-
-  async function completeReturn(item: PurchaseReturnListItem) {
-    try {
-      await inventoryApi.completePurchaseReturn(item.id);
-      toast.success(`${item.returnNumber} completed — stock deducted`);
-      loadList();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not complete return');
-    }
-  }
-
-  return (
-    <InventoryPageLayout
-      title="Purchase returns"
-      description="Return damaged or wrong stock to suppliers."
-    >
-      <Card className={cn(ORDER_CARD_CLASS, 'min-w-0')}>
-        <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-          <CardTitle className="text-sm">New return</CardTitle>
-        </CardHeader>
-        <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-4')}>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <FormField label="Link purchase (optional)">
-              <FormSearchSelect
-                value={purchaseId}
-                onChange={onPickPurchase}
-                options={purchaseOptions}
-                placeholder="Select PO…"
-              />
-            </FormField>
-            <FormField label="Return #" required>
-              <FormInput value={returnNumber} onChange={(e) => setReturnNumber(e.target.value)} />
-            </FormField>
-            <FormField label="PO number" required>
-              <FormInput value={purchaseNumber} onChange={(e) => setPurchaseNumber(e.target.value)} />
-            </FormField>
-            <FormField label="Supplier" required>
-              <FormInput value={supplierName} onChange={(e) => setSupplierName(e.target.value)} />
-            </FormField>
-            <FormField label="Return date" required>
-              <FormInput type="date" value={returnDate} onChange={(e) => setReturnDate(e.target.value)} />
-            </FormField>
-            <FormField label="Reason">
-              <FormInput value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Damaged / wrong item…" />
-            </FormField>
-          </div>
-
-          {lines.map((line) => {
-            const variantOptions = line.variants.map((v) => ({
-              value: v.id,
-              label: `${v.label} · ${v.sku}`,
-            }));
-            return (
-              <div key={line.key} className="grid gap-3 rounded-md border border-border/60 p-3 sm:grid-cols-2 lg:grid-cols-12">
-                <FormField label="Product" className="lg:col-span-4" required>
-                  <FormSearchSelect
-                    value={line.productId}
-                    onChange={(v) => void onProductChange(line.key, v)}
-                    options={productOptions}
-                    placeholder="Select product…"
-                  />
-                </FormField>
-                <FormField label="Variant" className="lg:col-span-3" required>
-                  <FormSearchSelect
-                    value={line.variantId}
-                    onChange={(v) => {
-                      const variant = line.variants.find((item) => item.id === v);
-                      setLines((rows) =>
-                        rows.map((row) =>
-                          row.key === line.key
-                            ? {
-                                ...row,
-                                variantId: v,
-                                unitCost: variant ? String(variant.costPrice) : row.unitCost,
-                              }
-                            : row,
-                        ),
-                      );
-                    }}
-                    options={variantOptions}
-                    placeholder={line.productId ? 'Select variant…' : 'Pick product first'}
-                    disabled={!line.productId}
-                  />
-                </FormField>
-                <FormField label="Qty" className="lg:col-span-2" required>
-                  <FormInput
-                    type="number"
-                    min={1}
-                    value={line.quantity}
-                    onChange={(e) =>
-                      setLines((rows) =>
-                        rows.map((row) => (row.key === line.key ? { ...row, quantity: e.target.value } : row)),
-                      )
-                    }
-                  />
-                </FormField>
-                <FormField label="Unit cost" className="lg:col-span-2" required>
-                  <FormInput
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={line.unitCost}
-                    onChange={(e) =>
-                      setLines((rows) =>
-                        rows.map((row) => (row.key === line.key ? { ...row, unitCost: e.target.value } : row)),
-                      )
-                    }
-                  />
-                </FormField>
-                <div className="flex items-end lg:col-span-1">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    disabled={lines.length === 1}
-                    onClick={() => setLines((rows) => rows.filter((row) => row.key !== line.key))}
-                  >
-                    Remove
-                  </Button>
-                </div>
-              </div>
-            );
-          })}
-
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" variant="outline" onClick={() => setLines((rows) => [...rows, emptyReturnLine()])}>
-              <Plus className="size-3.5" />
-              Add line
-            </Button>
-            <Button type="button" disabled={saving} onClick={() => void handleCreate()}>
-              {saving ? 'Saving…' : 'Create return'}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      <InventoryResponsiveList
-        loading={loading}
-        emptyTitle="No purchase returns"
-        emptyDescription="Returns will show here when you send stock back to suppliers."
-        headers={['Return #', 'PO', 'Supplier', 'Items', 'Amount', 'Status', 'Reason', '']}
-        rows={items.map((r) => ({
-          id: r.id,
-          cells: [
-            <Link
-              key="rn"
-              href={`/dashboard/inventory/purchase-returns/${r.id}`}
-              className="font-mono font-medium text-primary hover:underline"
-            >
-              {r.returnNumber}
-            </Link>,
-            r.purchaseNumber,
-            <span key="s" className="max-w-[10rem] truncate">{r.supplierName}</span>,
-            r.itemCount,
-            <span key="a" className="tabular-nums">{formatCurrency(r.totalAmount)}</span>,
-            <Badge key="st" variant={r.status === 'completed' ? 'default' : 'secondary'}>{r.status}</Badge>,
-            <span key="rs" className="max-w-[12rem] truncate text-muted-foreground">{r.reason ?? '—'}</span>,
-            <div key="actions" className="flex flex-wrap gap-1">
-              <Button type="button" size="sm" variant="ghost" asChild>
-                <Link href={`/dashboard/inventory/purchase-returns/${r.id}`}>View</Link>
-              </Button>
-              {r.status === 'pending' ? (
-                <Button type="button" size="sm" variant="outline" onClick={() => void approveReturn(r)}>
-                  Approve
-                </Button>
-              ) : null}
-              {r.status !== 'completed' ? (
-                <Button type="button" size="sm" variant="outline" onClick={() => void completeReturn(r)}>
-                  Complete
-                </Button>
-              ) : null}
-            </div>,
-          ],
-          mobile: (
-            <div className="space-y-2">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <Link
-                    href={`/dashboard/inventory/purchase-returns/${r.id}`}
-                    className="font-mono text-sm font-medium text-primary hover:underline"
-                  >
-                    {r.returnNumber}
-                  </Link>
-                  <p className="truncate text-sm text-muted-foreground">{r.supplierName}</p>
-                </div>
-                <Badge variant={r.status === 'completed' ? 'default' : 'secondary'}>{r.status}</Badge>
-              </div>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                <span>PO {r.purchaseNumber}</span>
-                <span>{r.itemCount} items</span>
-                <span className="tabular-nums font-medium text-foreground">{formatCurrency(r.totalAmount)}</span>
-              </div>
-              {r.reason ? <p className="text-xs text-muted-foreground">{r.reason}</p> : null}
-              <div className="flex flex-col gap-2">
-                <Button type="button" size="sm" variant="outline" className="w-full" asChild>
-                  <Link href={`/dashboard/inventory/purchase-returns/${r.id}`}>View details</Link>
-                </Button>
-                {r.status === 'pending' ? (
-                  <Button type="button" size="sm" variant="outline" className="w-full" onClick={() => void approveReturn(r)}>
-                    Approve
-                  </Button>
-                ) : null}
-                {r.status !== 'completed' ? (
-                  <Button type="button" size="sm" variant="outline" className="w-full" onClick={() => void completeReturn(r)}>
-                    Complete return
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-          ),
-        }))}
-      />
-      {total > 0 ? (
-        <CrmDataTablePagination
-          page={page}
-          pageSize={pageSize}
-          total={total}
-          pageSizeOptions={INV_LIST_PAGE_SIZES}
-          onPageChange={setPage}
-          onPageSizeChange={(size) => {
-            setPageSize(size);
-            setPage(1);
-          }}
-        />
-      ) : null}
-    </InventoryPageLayout>
-  );
+function matchesAdjustmentKind(
+  product: InventoryProductListItem,
+  kind: AdjustmentCatalogKind,
+): boolean {
+  const isPm = isPackagingCategorySlug(product.category, product.categoryLabel);
+  const isRm = isRawMaterialCategorySlug(product.category, product.categoryLabel);
+  if (kind === 'pm') return isPm;
+  if (kind === 'rm') return isRm;
+  return !isPm && !isRm;
 }
 
 export function AdjustmentListShell() {
   const { createAdjustment, isLoading } = useProductMutations();
   const [items, setItems] = React.useState<StockAdjustmentListItem[]>([]);
+  const [pending, setPending] = React.useState<StockAdjustmentRequest[]>([]);
   const [total, setTotal] = React.useState(0);
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState(INV_LIST_DEFAULT_PAGE_SIZE);
   const [loading, setLoading] = React.useState(true);
+  const [catalogKind, setCatalogKind] = React.useState<AdjustmentCatalogKind | ''>('');
   const [productId, setProductId] = React.useState('');
   const [variantId, setVariantId] = React.useState('');
   const [variantOptions, setVariantOptions] = React.useState<{ value: string; label: string }[]>([]);
   const [variantsLoading, setVariantsLoading] = React.useState(false);
+  const [productsLoading, setProductsLoading] = React.useState(false);
   const [delta, setDelta] = React.useState('1');
   const [reason, setReason] = React.useState<keyof typeof ADJUSTMENT_REASON_LABELS>('count_correction');
   const [note, setNote] = React.useState('');
@@ -1036,16 +145,20 @@ export function AdjustmentListShell() {
 
   const loadHistory = React.useCallback(() => {
     setLoading(true);
-    void inventoryApi
-      .listAdjustments({ page, pageSize })
-      .then((adjustments) => {
+    void Promise.all([
+      inventoryApi.listAdjustments({ page, pageSize }),
+      inventoryApi.listAdjustmentRequests({ status: 'pending', page: 1, pageSize: 100 }),
+    ])
+      .then(([adjustments, requests]) => {
         setItems(adjustments.items);
         setTotal(adjustments.total);
         if (adjustments.page) setPage(adjustments.page);
         if (adjustments.pageSize) setPageSize(adjustments.pageSize);
+        setPending(requests.items);
       })
       .catch((error) => {
         setItems([]);
+        setPending([]);
         setTotal(0);
         toast.error(error instanceof Error ? error.message : 'Could not load adjustments');
       })
@@ -1057,18 +170,38 @@ export function AdjustmentListShell() {
   }, [loadHistory]);
 
   React.useEffect(() => {
+    setProductId('');
+    setVariantId('');
+    setVariantOptions([]);
+    setProductOptions([]);
+    if (!catalogKind) return;
+
+    let cancelled = false;
+    setProductsLoading(true);
+    const catalog = catalogKind === 'fg' ? 'sellable' : 'materials';
     void inventoryApi
-      .listProducts({ page: 1, pageSize: 100 })
+      .listProducts({ page: 1, pageSize: 500, catalog, filter: 'active' })
       .then((products) => {
+        if (cancelled) return;
         setProductOptions(
-          products.items.map((product) => ({
-            value: product.id,
-            label: `${product.sku} — ${product.name}`,
-          })),
+          products.items
+            .filter((product) => matchesAdjustmentKind(product, catalogKind))
+            .map((product) => ({
+              value: product.id,
+              label: `${product.sku} — ${product.name} · stock ${product.stock}`,
+            })),
         );
       })
-      .catch(() => setProductOptions([]));
-  }, []);
+      .catch(() => {
+        if (!cancelled) setProductOptions([]);
+      })
+      .finally(() => {
+        if (!cancelled) setProductsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [catalogKind]);
 
   React.useEffect(() => {
     if (!productId) {
@@ -1087,7 +220,7 @@ export function AdjustmentListShell() {
           label: `${variant.label} · ${variant.warehouseStock ?? variant.stock} on hand`,
         }));
         setVariantOptions(options);
-        setVariantId(options.length === 1 ? options[0].value : '');
+        setVariantId(options.length === 1 ? options[0]!.value : '');
       })
       .catch(() => {
         if (cancelled) return;
@@ -1104,6 +237,10 @@ export function AdjustmentListShell() {
 
   async function handleAdjust() {
     const d = Number(delta);
+    if (!catalogKind) {
+      toast.error('Select FG, RM, or PM first');
+      return;
+    }
     if (!productId || !variantId || !Number.isFinite(d) || d === 0) {
       toast.error(!variantId ? 'Select a variant' : 'Enter a quantity other than 0');
       return;
@@ -1112,11 +249,12 @@ export function AdjustmentListShell() {
       await createAdjustment({
         productId,
         variantId,
-        delta: d,
+        delta: Math.trunc(d),
         reason,
         note: note.trim() || undefined,
       });
       setNote('');
+      setDelta('1');
       loadHistory();
     } catch {
       // Toast is shown by the mutation hook.
@@ -1130,50 +268,162 @@ export function AdjustmentListShell() {
   return (
     <InventoryPageLayout
       title="Stock adjustment"
-      description="Add or remove stock for a specific variant, with a reason."
+      description="Choose FG, RM, or PM first — then pick the product. Stock posts only after Purchase Approval."
     >
       <Card className={cn(ORDER_CARD_CLASS, 'min-w-0')}>
         <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-          <CardTitle className="text-sm">Quick adjust</CardTitle>
+          <CardTitle className="text-sm">Submit adjustment</CardTitle>
+          <p className="text-xs text-muted-foreground">
+            Select type → product → variant, then submit +/- for approval.
+          </p>
         </CardHeader>
         <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3')}>
-          <FormField label="Product">
-            <FormSearchSelect value={productId} onChange={setProductId} options={productOptions} placeholder="Select product…" />
+          <FormField label="Type" required>
+            <FormSearchSelect
+              value={catalogKind}
+              onChange={(v) => setCatalogKind(v as AdjustmentCatalogKind)}
+              options={ADJUSTMENT_KIND_OPTIONS}
+              placeholder="FG / RM / PM…"
+              searchable={false}
+              portal
+            />
           </FormField>
-          <FormField label="Variant">
+          <FormField label="Product" required>
+            <FormSearchSelect
+              value={productId}
+              onChange={setProductId}
+              options={productOptions}
+              placeholder={
+                !catalogKind
+                  ? 'Select type first…'
+                  : productsLoading
+                    ? 'Loading products…'
+                    : productOptions.length === 0
+                      ? 'No products in this type'
+                      : 'Search product…'
+              }
+              disabled={!catalogKind || productsLoading}
+              searchable
+              portal
+            />
+          </FormField>
+          <FormField label="Variant" required>
             <FormSearchSelect
               value={variantId}
               onChange={setVariantId}
               options={variantOptions}
-              placeholder={variantsLoading ? 'Loading variants…' : 'Select variant…'}
+              placeholder={
+                !productId
+                  ? 'Select product first…'
+                  : variantsLoading
+                    ? 'Loading variants…'
+                    : 'Select variant…'
+              }
               disabled={!productId || variantsLoading || variantOptions.length === 0}
               searchable={variantOptions.length > 6}
+              portal
             />
           </FormField>
           <FormField label="Change (+/−)">
             <FormInput type="number" value={delta} onChange={(e) => setDelta(e.target.value)} />
           </FormField>
           <FormField label="Reason">
-            <FormSearchSelect value={reason} onChange={(v) => setReason(v as typeof reason)} options={reasonOptions} searchable={false} />
+            <FormSearchSelect
+              value={reason}
+              onChange={(v) => setReason(v as typeof reason)}
+              options={reasonOptions}
+              searchable={false}
+              portal
+            />
           </FormField>
           <FormField label="Note">
             <FormInput value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional note" />
           </FormField>
-          <div className="flex items-end">
-            <Button
-              type="button"
-              className="w-full sm:w-auto"
-              disabled={isLoading || !productId || !variantId}
-              onClick={() => void handleAdjust()}
-            >
-              Apply adjustment
-            </Button>
+          <div className="flex items-end sm:col-span-2 lg:col-span-3">
+            <Can permission="inventory.adjust">
+              <Button
+                type="button"
+                className="w-full sm:w-auto"
+                disabled={isLoading || !catalogKind || !productId || !variantId}
+                onClick={() => void handleAdjust()}
+              >
+                Submit for approval
+              </Button>
+            </Can>
           </div>
         </CardContent>
       </Card>
 
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-medium">Adjustment history</h3>
+        <h3 className="text-sm font-medium">Pending approval ({pending.length})</h3>
+        <Button type="button" size="sm" variant="outline" asChild>
+          <Link href="/dashboard/inventory/purchase-approval?tab=adjustments">
+            Open Purchase Approval
+          </Link>
+        </Button>
+      </div>
+
+      <InventoryResponsiveList
+        loading={loading}
+        emptyTitle="No pending adjustments"
+        emptyDescription="Submitted +/- requests wait here until approved."
+        headers={['Request', 'Product', 'Kind', 'Change', 'Reason', 'By', 'Date']}
+        rows={pending.map((a) => ({
+          id: a.id,
+          cells: [
+            <span key="n" className="font-mono text-xs">{a.requestNumber}</span>,
+            <div key="p" className="min-w-0">
+              <p className="truncate font-medium">{a.productName}</p>
+              <p className="font-mono text-xs text-muted-foreground">
+                {a.variantLabel} · {a.productSku}
+              </p>
+            </div>,
+            <Badge key="k" variant="outline" className="text-[10px] uppercase">
+              {a.catalogKind}
+            </Badge>,
+            <span
+              key="d"
+              className={cn(
+                'font-semibold tabular-nums',
+                a.delta > 0 ? 'text-emerald-600' : 'text-red-600',
+              )}
+            >
+              {a.delta > 0 ? `+${a.delta}` : a.delta}
+            </span>,
+            ADJUSTMENT_REASON_LABELS[a.reason] ?? a.reason,
+            a.createdByName ?? '—',
+            formatDate(a.createdAt),
+          ],
+          mobile: (
+            <div className="space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="truncate font-medium">{a.productName}</p>
+                  <p className="font-mono text-xs text-muted-foreground">
+                    {a.requestNumber} · {a.catalogKind.toUpperCase()}
+                  </p>
+                </div>
+                <span
+                  className={cn(
+                    'shrink-0 font-semibold tabular-nums',
+                    a.delta > 0 ? 'text-emerald-600' : 'text-red-600',
+                  )}
+                >
+                  {a.delta > 0 ? `+${a.delta}` : a.delta}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                <span>{ADJUSTMENT_REASON_LABELS[a.reason] ?? a.reason}</span>
+                <span>{a.createdByName ?? '—'}</span>
+                <span>{formatDate(a.createdAt)}</span>
+              </div>
+            </div>
+          ),
+        }))}
+      />
+
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-medium">Applied history</h3>
         <Button type="button" size="sm" variant="outline" onClick={loadHistory}>
           <RefreshCw className="size-3.5" />
           Refresh
@@ -1182,8 +432,8 @@ export function AdjustmentListShell() {
 
       <InventoryResponsiveList
         loading={loading}
-        emptyTitle="No adjustments yet"
-        emptyDescription="Use quick adjust above to correct stock counts."
+        emptyTitle="No applied adjustments yet"
+        emptyDescription="Approved requests appear here after stock is posted."
         headers={['Product', 'Before', 'Change', 'After', 'Reason', 'By', 'Date']}
         rows={items.map((a) => ({
           id: a.id,
@@ -1495,7 +745,7 @@ export function MixerListShell() {
 
   return (
     <InventoryPageLayout
-      title="Mixer & production"
+      title="Production"
       description="Turn raw materials into finished packs. Pick which variant’s stock to use, and see on-hand before you save."
       actions={
         <Can permission="inventory.mixer">

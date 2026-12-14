@@ -5,6 +5,7 @@ import type { UnitOfMeasure, UomDimension } from '@laam/types';
 import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { Can } from '@/components/auth/can';
 import { FormField } from '@/components/form/form-field';
 import { FormInput } from '@/components/form/form-input';
 import { FormSearchSelect } from '@/components/form/form-search-select';
@@ -147,10 +148,12 @@ export function UnitsPage() {
               System units are built-in. Add custom codes for your catalog (e.g. sack, tray).
             </p>
           </div>
-          <Button type="button" size="sm" onClick={openCreate}>
-            <Plus className="size-3.5" />
-            Add unit
-          </Button>
+          <Can permission={['inventory.edit', 'settings.manage']}>
+            <Button type="button" size="sm" onClick={openCreate}>
+              <Plus className="size-3.5" />
+              Add unit
+            </Button>
+          </Can>
         </div>
 
         <InventoryResponsiveList
@@ -175,19 +178,21 @@ export function UnitsPage() {
                 {unit.isSystem ? 'System' : 'Custom'}
               </Badge>,
               <div key="a" className="flex flex-wrap gap-1">
-                <Button type="button" size="sm" variant="ghost" onClick={() => openEdit(unit)}>
-                  Edit
-                </Button>
-                {!unit.isSystem ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => void handleDelete(unit)}
-                  >
-                    Delete
+                <Can permission={['inventory.edit', 'settings.manage']}>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => openEdit(unit)}>
+                    Edit
                   </Button>
-                ) : null}
+                  {!unit.isSystem ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void handleDelete(unit)}
+                    >
+                      Delete
+                    </Button>
+                  ) : null}
+                </Can>
               </div>,
             ],
           }))}

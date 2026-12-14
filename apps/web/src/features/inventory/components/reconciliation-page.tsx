@@ -5,6 +5,7 @@ import type { InventoryLot, InventoryReconciliationResponse } from '@laam/types'
 import { RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { Can } from '@/components/auth/can';
 import { FormField } from '@/components/form/form-field';
 import { FormSearchSelect } from '@/components/form/form-search-select';
 import { PageShell } from '@/components/layout/page-shell';
@@ -108,14 +109,16 @@ export function ReconciliationPage() {
               </Badge>
             ) : null}
             {data && !data.isBalanced ? (
-              <Button
-                type="button"
-                size="sm"
-                disabled={posting}
-                onClick={() => void postAdjust()}
-              >
-                Post adjusting entry
-              </Button>
+              <Can permission="inventory.adjust">
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={posting}
+                  onClick={() => void postAdjust()}
+                >
+                  Post adjusting entry
+                </Button>
+              </Can>
             ) : null}
             <Button type="button" size="sm" variant="outline" onClick={load}>
               <RefreshCw className="size-3.5" />

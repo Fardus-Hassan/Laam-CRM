@@ -22,9 +22,7 @@ type ProductDataTableProps = {
   onPageChange?: (page: number) => void;
   onPageSizeChange?: (size: number) => void;
   showPagination?: boolean;
-  rowOffset?: number;
   onStatusChange?: (row: InventoryProductListItem, status: ProductStatus) => void;
-  onStockAdjust?: (row: InventoryProductListItem, delta: number) => void;
   onDetailsClick?: (row: InventoryProductListItem) => void;
 };
 
@@ -40,20 +38,16 @@ export function ProductDataTable({
   onPageChange,
   onPageSizeChange,
   showPagination,
-  rowOffset,
   onStatusChange,
-  onStockAdjust,
   onDetailsClick,
 }: ProductDataTableProps) {
   const columns = React.useMemo(
     () =>
       buildProductTableColumns({
-        rowOffset,
         onStatusChange,
-        onStockAdjust,
         onDetailsClick,
       }),
-    [rowOffset, onStatusChange, onStockAdjust, onDetailsClick],
+    [onStatusChange, onDetailsClick],
   );
 
   const mobileCard = React.useCallback(
@@ -65,11 +59,10 @@ export function ProductDataTable({
         row={row}
         ctx={ctx}
         onStatusChange={onStatusChange}
-        onStockAdjust={onStockAdjust}
         onDetailsClick={onDetailsClick}
       />
     ),
-    [onStatusChange, onStockAdjust, onDetailsClick],
+    [onStatusChange, onDetailsClick],
   );
 
   const selectionState = React.useMemo(

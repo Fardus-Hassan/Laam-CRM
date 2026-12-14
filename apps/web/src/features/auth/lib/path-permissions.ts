@@ -51,12 +51,44 @@ const EXTRA_DASHBOARD_PATH_RULES: Record<string, PathAccessRule> = {
     permissions: ['inventory.view', 'inventory.warehouses'],
     match: 'any',
   },
+  '/dashboard/inventory/lots': {
+    permissions: ['inventory.view'],
+    match: 'any',
+  },
+  '/dashboard/inventory/units': {
+    permissions: ['inventory.view', 'inventory.edit'],
+    match: 'any',
+  },
+  '/dashboard/inventory/store': {
+    permissions: ['inventory.view'],
+    match: 'any',
+  },
+  '/dashboard/inventory/fg-store': {
+    permissions: ['inventory.view'],
+    match: 'any',
+  },
   '/dashboard/inventory/mixer': {
     permissions: ['inventory.view', 'inventory.mixer'],
     match: 'any',
   },
+  '/dashboard/inventory/purchase': {
+    permissions: ['inventory.purchase'],
+    match: 'any',
+  },
+  '/dashboard/inventory/purchase-approval': {
+    permissions: ['inventory.approve', 'inventory.purchase'],
+    match: 'any',
+  },
   '/dashboard/inventory/purchase-returns': {
     permissions: ['inventory.purchase'],
+    match: 'any',
+  },
+  '/dashboard/inventory/adjustment': {
+    permissions: ['inventory.adjust'],
+    match: 'any',
+  },
+  '/dashboard/inventory/reconciliation': {
+    permissions: ['inventory.view'],
     match: 'any',
   },
   '/dashboard/accounting': { permissions: ['accounting.view'], match: 'any' },

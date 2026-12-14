@@ -18,6 +18,10 @@ export const notificationTypeSchema = z.enum([
   'hr_career_due',
   /** Employee self-service profile change waiting for HR approval */
   'hr_profile_request',
+  /** New purchase waiting for cost + stock approval */
+  'purchase_approval',
+  /** Purchase was approved — notify the creator */
+  'purchase_approved',
 ]);
 export type NotificationType = z.infer<typeof notificationTypeSchema>;
 
@@ -34,6 +38,8 @@ export const NOTIFICATION_TYPES: NotificationType[] = [
   'leave_update',
   'hr_career_due',
   'hr_profile_request',
+  'purchase_approval',
+  'purchase_approved',
 ];
 
 export const appNotificationSchema = z.object({
@@ -67,6 +73,8 @@ export const NOTIFICATION_TYPE_PERMISSION: Record<NotificationType, Permission> 
   leave_update: 'leave.view',
   hr_career_due: 'attendance.manage',
   hr_profile_request: 'attendance.manage',
+  purchase_approval: 'inventory.approve',
+  purchase_approved: 'inventory.approve',
 };
 
 export function permissionForNotificationType(type: NotificationType): Permission {
@@ -92,6 +100,14 @@ export function notificationTypesForPermissions(
   );
   if (!types.includes('leave_update') && canSeeLeaveUpdates(set)) {
     types.push('leave_update');
+  }
+  // Legacy custom roles may still have purchase without approve.
+  if (
+    set.has('inventory.purchase') &&
+    !set.has('inventory.approve')
+  ) {
+    if (!types.includes('purchase_approval')) types.push('purchase_approval');
+    if (!types.includes('purchase_approved')) types.push('purchase_approved');
   }
   return types;
 }

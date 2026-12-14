@@ -59,8 +59,8 @@ export const PURCHASE_PAYMENT_LABELS = {
 } as const;
 
 export const PURCHASE_STOCK_LABELS = {
-  pending: 'Pending',
-  received: 'Received',
+  pending: 'Pending approval',
+  received: 'In Store',
   partial: 'Partial',
   cancelled: 'Cancelled',
 } as const;

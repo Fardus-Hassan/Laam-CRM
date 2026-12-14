@@ -149,11 +149,13 @@ export function useProductMutations() {
   async function createAdjustment(payload: Parameters<typeof inventoryApi.createAdjustment>[0]) {
     setIsLoading(true);
     try {
-      await inventoryApi.createAdjustment(payload);
-      toast.success('Stock adjusted');
-      invalidateProductQueryCaches();
+      const request = await inventoryApi.createAdjustment(payload);
+      toast.success(
+        `${request.requestNumber} sent for approval — open Purchase Approval to apply stock`,
+      );
+      return request;
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to adjust stock');
+      toast.error(error instanceof Error ? error.message : 'Failed to submit adjustment');
       throw error;
     } finally {
       setIsLoading(false);

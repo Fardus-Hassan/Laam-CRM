@@ -40,6 +40,7 @@ model Organization {
   inventoryPurchaseReturns InventoryPurchaseReturn[]
   mixerRecipes             MixerRecipe[]
   productionBatches        ProductionBatch[]
+  stockAdjustmentRequests  StockAdjustmentRequest[]
   warehouses               Warehouse[]
   inventoryLots            InventoryLot[]
   accountingJournalEntries AccountingJournalEntry[]
@@ -1383,6 +1384,7 @@ model Product {
   returnLines      InventoryPurchaseReturnLine[]
   mixerRecipes     MixerRecipe[]
   productionBatches ProductionBatch[]
+  stockAdjustmentRequests StockAdjustmentRequest[]
 
   @@unique([organizationId, sku])
   @@index([organizationId])
@@ -1418,6 +1420,7 @@ model ProductVariant {
   stockLevels    InventoryStockLevel[]
   lots           InventoryLot[]
   uomConversions VariantUomConversion[]
+  stockAdjustmentRequests StockAdjustmentRequest[]
 
   @@unique([organizationId, sku])
   @@unique([productId, sku])
@@ -1612,20 +1615,22 @@ model AccountingJournalLine {
 }
 
 model InventorySupplier {
-  id             String              @id @default(uuid())
-  organizationId String
-  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  name           String
-  contactPerson  String?
-  phone          String
-  email          String?
-  address        String?
-  status         String              @default("active")
-  tags           String[]            @default([])
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
-  purchases      InventoryPurchase[]
-  contacts       Contact[]
+  id                 String              @id @default(uuid())
+  organizationId     String
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name               String
+  contactPerson      String?
+  phone              String
+  email              String?
+  address            String?
+  status             String              @default("active")
+  tags               String[]            @default([])
+  /// Product IDs this supplier can supply (RM/PM master link).
+  suppliedProductIds String[]            @default([])
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  purchases          InventoryPurchase[]
+  contacts           Contact[]
 
   @@unique([organizationId, name])
   @@index([organizationId, status])
@@ -1643,9 +1648,14 @@ model InventoryPurchase {
   purchaseDate   DateTime                @default(now())
   dueDate        DateTime?
   notes          String?
+  /// Invoice / payment files: [{ id, name, url, key?, uploadedAt }]
+  attachments    Json                    @default("[]")
   receivedAt     DateTime?
   receivedById   String?
   receivedByName String?
+  /// User who created the purchase (notified when approved).
+  createdByUserId String?
+  createdByName   String?
   createdAt      DateTime                @default(now())
   updatedAt      DateTime                @updatedAt
   lines          InventoryPurchaseLine[]
@@ -1655,6 +1665,7 @@ model InventoryPurchase {
   @@index([organizationId, purchaseDate])
   @@index([organizationId, stockStatus])
   @@index([supplierId])
+  @@index([createdByUserId])
 }
 
 model InventoryPurchaseLine {
@@ -1688,6 +1699,10 @@ model InventoryPurchaseReturn {
   status         String                       @default("pending") // pending | approved | completed
   returnDate     DateTime                     @default(now())
   reason         String?
+  /// Money received back from supplier — set on Purchase Approval.
+  refundAmount   Decimal?                     @db.Decimal(14, 2)
+  /// How refund settled: payable (reduce due) | cash | bank | bkash | nagad
+  refundSettlement String?
   completedAt    DateTime?
   createdAt      DateTime                     @default(now())
   updatedAt      DateTime                     @updatedAt
@@ -1726,6 +1741,7 @@ model MixerRecipe {
   outputQty        Int          @default(1)
   status           String       @default("active") // active | draft
   inputs           Json
+  outputs          Json?
   lastMixedAt      DateTime?
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
@@ -1742,6 +1758,12 @@ model ProductionBatch {
   outputProductId String
   outputProduct   Product      @relation(fields: [outputProductId], references: [id], onDelete: Restrict)
   result          Json
+  status          String       @default("approved") // pending | approved | rejected | voided
+  payload         Json?
+  note            String?
+  approvedAt      DateTime?
+  approvedByUserId String?
+  approvedByName  String?
   actorUserId     String?
   actorName       String?
   voidedAt        DateTime?
@@ -1751,7 +1773,40 @@ model ProductionBatch {
 
   @@unique([organizationId, batchNumber])
   @@index([organizationId, createdAt])
+  @@index([organizationId, status])
   @@index([outputProductId])
+}
+
+/// Pending stock +/- for FG / RM / PM — applied only after Purchase Approval approve.
+model StockAdjustmentRequest {
+  id               String         @id @default(uuid())
+  organizationId   String
+  organization     Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  requestNumber    String
+  status           String         @default("pending") // pending | approved | rejected
+  productId        String
+  product          Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
+  variantId        String
+  variant          ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  delta            Int
+  reason           String
+  note             String?
+  createdByUserId  String?
+  createdByName    String?
+  approvedAt       DateTime?
+  approvedByUserId String?
+  approvedByName   String?
+  rejectedAt       DateTime?
+  rejectedByUserId String?
+  rejectedByName   String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@unique([organizationId, requestNumber])
+  @@index([organizationId, status])
+  @@index([organizationId, createdAt])
+  @@index([productId])
+  @@index([variantId])
 }
 
 model CatalogActivity {

@@ -330,17 +330,23 @@ export class ProductsController {
     @Query('category') category?: string,
     @Query('brandId') brandId?: string,
     @Query('search') search?: string,
+    @Query('catalog') catalogRaw?: string,
     @Query('page') pageRaw?: string,
     @Query('pageSize') pageSizeRaw?: string,
   ) {
     this.catalog.requireOrg(user.organizationId);
     const page = Math.max(1, Number(pageRaw) || 1);
     const pageSize = Math.min(1000, Math.max(1, Number(pageSizeRaw) || 20));
+    const catalog =
+      catalogRaw === 'sellable' || catalogRaw === 'materials' || catalogRaw === 'all'
+        ? catalogRaw
+        : undefined;
     return this.catalog.listProducts(user.organizationId!, {
       filter,
       category,
       brandId,
       search,
+      catalog,
       page,
       pageSize,
     });
