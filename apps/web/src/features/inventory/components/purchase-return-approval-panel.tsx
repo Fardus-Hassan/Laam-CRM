@@ -403,7 +403,7 @@ export function PurchaseReturnApprovalPanel({
                 <Button type="button" variant="outline" disabled={busy} onClick={clearSelection}>
                   Close
                 </Button>
-                <Can permission={['inventory.approve', 'inventory.purchase']}>
+                <Can permission="inventory.approve">
                   <Button
                     type="button"
                     variant="outline"

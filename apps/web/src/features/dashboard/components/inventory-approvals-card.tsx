@@ -22,7 +22,7 @@ export function InventoryApprovalsCard() {
   }
 
   return (
-    <Can permission={['inventory.view', 'inventory.approve', 'inventory.purchase']}>
+    <Can permission="inventory.approve">
       <DashboardChartFrame
         loading={loading}
         title="Inventory approvals"

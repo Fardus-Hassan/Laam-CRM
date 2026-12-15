@@ -417,10 +417,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     for (const user of users) {
       const permissions = await this.permissions.resolveFromUserRow(user);
       const typePerm = TYPE_PERMISSION[input.type];
-      const hasTypePerm =
-        permissions.includes(typePerm) ||
-        ((input.type === 'purchase_approval' || input.type === 'purchase_approved') &&
-          permissions.includes('inventory.purchase'));
+      const hasTypePerm = permissions.includes(typePerm);
       if (!permissions.includes('notifications.view') || !hasTypePerm) {
         continue;
       }

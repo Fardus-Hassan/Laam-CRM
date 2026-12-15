@@ -22,7 +22,7 @@ export function LowStockBanner() {
         <div className="flex items-center gap-2 text-sm">
           <Package className="size-4 text-amber-700 dark:text-amber-400" />
           <span>
-            <strong className="tabular-nums">{liveCount}</strong> product
+            <strong className="tabular-nums">{liveCount}</strong> sellable product
             {liveCount === 1 ? '' : 's'} low or out of stock
           </span>
         </div>

@@ -7,10 +7,22 @@ import type {
   ResolvedNavItem,
 } from '@/features/navigation/types/universal-nav';
 
-function slugFromOrdersNavId(id: string): string | null {
+/**
+ * Map sidebar leaf / folder ids → order-access slug checked in role ACL.
+ * Incomplete dashboard + reason leaves all require `incomplete`.
+ */
+export function slugFromOrdersNavId(id: string): string | null {
+  if (id === 'folder:incomplete') return 'incomplete';
+  if (id === 'incomplete-dashboard' || id.startsWith('incomplete-reason-')) {
+    return 'incomplete';
+  }
   if (id.startsWith('orders-status-')) return id.slice('orders-status-'.length);
   if (id.startsWith('orders-')) return id.slice('orders-'.length);
   return null;
+}
+
+function isOrderAccessNavId(id: string): boolean {
+  return slugFromOrdersNavId(id) != null;
 }
 
 function filterOrderChild(
@@ -22,9 +34,8 @@ function filterOrderChild(
     .filter((item): item is ResolvedNavChild => item !== null);
 
   const slug = slugFromOrdersNavId(child.id);
-  const isOrderLeaf = Boolean(slug);
-  if (isOrderLeaf && slug && !canAccessOrderSlug(orderAccess, slug)) {
-    // Keep parent if nested children remain visible
+  if (slug && !canAccessOrderSlug(orderAccess, slug)) {
+    // Keep parent shell only when nested children remain visible
     if (nested?.length) {
       return { ...child, children: nested };
     }
@@ -41,11 +52,15 @@ function filterOrderItem(
   item: ResolvedNavItem,
   orderAccess: OrderAccessAcl,
 ): ResolvedNavItem | null {
+  const itemSlug = slugFromOrdersNavId(item.id);
+  if (itemSlug && !canAccessOrderSlug(orderAccess, itemSlug)) {
+    return null;
+  }
+
   if (!item.children?.length) return item;
-  const hasOrderChild = item.children.some(
-    (c) => c.id.startsWith('orders-') || c.id.startsWith('orders-status-'),
-  );
-  if (!hasOrderChild) return item;
+
+  const hasOrderChild = item.children.some((c) => isOrderAccessNavId(c.id));
+  if (!hasOrderChild && !itemSlug) return item;
 
   const children = item.children
     .map((c) => filterOrderChild(c, orderAccess))

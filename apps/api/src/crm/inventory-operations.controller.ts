@@ -949,7 +949,7 @@ export class InventoryOperationsController {
    * optional attachments, then post remaining qty into RM/PM Store.
    */
   @Post('purchases/:id/approve')
-  @RequirePermissions('inventory.approve', 'inventory.purchase')
+  @RequirePermissions('inventory.approve')
   approvePurchase(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
@@ -1022,7 +1022,7 @@ export class InventoryOperationsController {
   }
 
   @Post('adjustment-requests/:id/approve')
-  @RequirePermissions('inventory.approve', 'inventory.purchase')
+  @RequirePermissions('inventory.approve')
   approveAdjustmentRequest(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
@@ -1036,7 +1036,7 @@ export class InventoryOperationsController {
   }
 
   @Post('adjustment-requests/:id/reject')
-  @RequirePermissions('inventory.approve', 'inventory.purchase')
+  @RequirePermissions('inventory.approve')
   rejectAdjustmentRequest(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
@@ -1115,7 +1115,7 @@ export class InventoryOperationsController {
   }
 
   @Post('purchase-returns/:id/approve')
-  @RequirePermissions('inventory.approve', 'inventory.purchase')
+  @RequirePermissions('inventory.approve')
   approvePurchaseReturn(
     @CurrentUser() user: AuthUserPayload,
     @Param('id') id: string,
@@ -1134,7 +1134,7 @@ export class InventoryOperationsController {
   }
 
   @Post('purchase-returns/:id/reject')
-  @RequirePermissions('inventory.approve', 'inventory.purchase')
+  @RequirePermissions('inventory.approve')
   rejectPurchaseReturn(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
     this.catalog.requireOrg(user.organizationId);
     return this.operations.rejectPurchaseReturn(user.organizationId!, id);

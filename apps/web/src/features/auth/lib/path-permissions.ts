@@ -76,7 +76,7 @@ const EXTRA_DASHBOARD_PATH_RULES: Record<string, PathAccessRule> = {
     match: 'any',
   },
   '/dashboard/inventory/purchase-approval': {
-    permissions: ['inventory.approve', 'inventory.purchase'],
+    permissions: ['inventory.approve'],
     match: 'any',
   },
   '/dashboard/inventory/purchase-returns': {
