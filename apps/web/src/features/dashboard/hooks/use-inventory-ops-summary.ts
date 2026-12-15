@@ -4,6 +4,7 @@ import * as React from 'react';
 import { inventoryOpsSummarySchema, type InventoryOpsSummary } from '@laam/types';
 
 import { env } from '@/config/env';
+import { sampleInventoryOpsSummary } from '@/features/dashboard/data/sample-inventory-ops';
 import { inventoryApi } from '@/features/inventory/api/inventory-api';
 
 const EMPTY: InventoryOpsSummary = {
@@ -29,20 +30,17 @@ const EMPTY: InventoryOpsSummary = {
 };
 
 export function useInventoryOpsSummary() {
-  const [data, setData] = React.useState<InventoryOpsSummary>(EMPTY);
-  const [loading, setLoading] = React.useState(env.useApi);
-  const [showSample, setShowSample] = React.useState(!env.useApi);
+  const [data, setData] = React.useState<InventoryOpsSummary>(
+    env.dashboardSample ? sampleInventoryOpsSummary() : EMPTY,
+  );
+  const [loading, setLoading] = React.useState(!env.dashboardSample);
+  const [showSample, setShowSample] = React.useState(env.dashboardSample);
 
   React.useEffect(() => {
-    if (!env.useApi) {
+    if (env.dashboardSample) {
+      setData(sampleInventoryOpsSummary());
+      setShowSample(true);
       setLoading(false);
-      void inventoryApi.getOpsSummary().then((payload) => {
-        const parsed = inventoryOpsSummarySchema.safeParse(payload);
-        if (parsed.success) {
-          setData(parsed.data);
-          setShowSample(true);
-        }
-      });
       return;
     }
 

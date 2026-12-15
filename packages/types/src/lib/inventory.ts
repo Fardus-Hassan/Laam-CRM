@@ -427,14 +427,20 @@ export type CreatePurchasePayload = z.infer<typeof createPurchasePayloadSchema>;
 export const approvePurchasePayloadSchema = z
   .object({
     /**
-     * full = one supplier bill total (allocated across lines by qty);
+     * full = enter full amount per material line (unit cost = amount ÷ qty);
      * per_unit = enter unit cost per material line.
      */
     paymentMode: z.enum(['full', 'per_unit']),
     paymentStatus: purchasePaymentStatusSchema.default('paid'),
-    /** Required when paymentMode is `full` — single bill amount for the whole purchase. */
+    /**
+     * Optional invoice total (sum of line amounts). Prefer per-line `lineTotal` in `lines`
+     * when paymentMode is `full`.
+     */
     billTotal: z.number().nonnegative().optional(),
-    /** Required when paymentMode is `per_unit` — one entry per line with unitCost. */
+    /**
+     * full → each line needs `lineTotal` (full amount for that material);
+     * per_unit → each line needs `unitCost`.
+     */
     lines: z
       .array(
         z.object({
@@ -459,22 +465,38 @@ export const approvePurchasePayloadSchema = z
     notes: z.string().max(1000).optional(),
   })
   .superRefine((value, ctx) => {
-    if (value.paymentMode === 'full') {
-      if (value.billTotal == null || !Number.isFinite(value.billTotal)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['billTotal'],
-          message: 'Enter the full bill amount',
-        });
-      }
-      return;
-    }
     if (!value.lines?.length) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['lines'],
-        message: 'Enter per-unit cost for each material',
+        message:
+          value.paymentMode === 'full'
+            ? 'Enter full amount for each material'
+            : 'Enter per-unit cost for each material',
       });
+      return;
+    }
+    for (let i = 0; i < value.lines.length; i += 1) {
+      const line = value.lines[i]!;
+      if (value.paymentMode === 'full') {
+        if (line.lineTotal == null || !Number.isFinite(line.lineTotal) || line.lineTotal < 0) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['lines', i, 'lineTotal'],
+            message: 'Enter full amount for this material',
+          });
+        }
+      } else if (
+        line.unitCost == null ||
+        !Number.isFinite(line.unitCost) ||
+        line.unitCost < 0
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['lines', i, 'unitCost'],
+          message: 'Enter per-unit cost for this material',
+        });
+      }
     }
   });
 

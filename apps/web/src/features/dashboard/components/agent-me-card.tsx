@@ -37,10 +37,10 @@ export function AgentMeCard() {
   const [data, setData] = React.useState<AgentMeSnapshot>(EMPTY_AGENT_ME);
   const storeKey = storeIds.join(',');
 
-  const [loading, setLoading] = React.useState(env.useApi);
+  const [loading, setLoading] = React.useState(!env.dashboardSample);
 
   React.useEffect(() => {
-    if (!env.useApi) {
+    if (env.dashboardSample) {
       setLoading(false);
       setData(SAMPLE);
       return;

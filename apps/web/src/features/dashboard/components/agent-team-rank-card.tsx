@@ -103,11 +103,11 @@ export function AgentTeamRankCard() {
   const [data, setData] = React.useState<AgentTeamRank>(EMPTY_AGENT_TEAM);
   const [teamId, setTeamId] = React.useState<string>('');
   const [expanded, setExpanded] = React.useState(false);
-  const [loading, setLoading] = React.useState(env.useApi && !preview);
+  const [loading, setLoading] = React.useState(!env.dashboardSample && !preview);
   const listRef = React.useRef<HTMLUListElement | null>(null);
 
   React.useEffect(() => {
-    if (!env.useApi || preview) {
+    if (env.dashboardSample || preview) {
       setLoading(false);
       setData(SAMPLE);
       return;

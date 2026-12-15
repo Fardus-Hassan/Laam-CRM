@@ -89,10 +89,10 @@ export function TeamKpiPerformanceCard() {
     EMPTY_TEAM_KPI_PERFORMANCE,
   );
   const [teamId, setTeamId] = React.useState<string>('');
-  const [loading, setLoading] = React.useState(env.useApi && !preview);
+  const [loading, setLoading] = React.useState(!env.dashboardSample && !preview);
 
   React.useEffect(() => {
-    if (!env.useApi || preview) {
+    if (env.dashboardSample || preview) {
       setLoading(false);
       setData(SAMPLE);
       return;

@@ -566,46 +566,33 @@ export class InventoryOperationsService {
     const lineById = new Map(purchase.lines.map((line) => [line.id, line]));
     const costUpdates: Array<{ id: string; unitCost: number }> = [];
 
-    if (input.paymentMode === 'full') {
-      if (input.billTotal == null || !Number.isFinite(input.billTotal) || input.billTotal < 0) {
-        throw new BadRequestException('Enter the full bill amount');
-      }
-      const billable = purchase.lines.map((line) => {
-        const qty = Math.max(0, line.quantity - (line.receivedQuantity ?? 0)) || line.quantity;
-        return { id: line.id, qty: Math.max(0, qty), prevCost: toNumber(line.unitCost) };
-      });
-      const totalQty = billable.reduce((sum, row) => sum + row.qty, 0);
-      if (totalQty <= 0) {
-        throw new BadRequestException('No quantity left to approve on this purchase');
-      }
+    const drafts = input.lines ?? [];
+    if (drafts.length !== purchase.lines.length) {
+      throw new BadRequestException(
+        input.paymentMode === 'full'
+          ? 'Provide a full amount for every purchase line'
+          : 'Provide a per-unit cost for every purchase line',
+      );
+    }
 
-      // Allocate one supplier bill across lines by qty; last line absorbs rounding remainder.
-      let allocated = 0;
-      billable.forEach((row, index) => {
-        if (row.qty <= 0) {
-          costUpdates.push({ id: row.id, unitCost: row.prevCost });
-          return;
-        }
-        const isLast = index === billable.length - 1;
-        const lineTotal = isLast
-          ? roundMoney(input.billTotal! - allocated)
-          : roundMoney((input.billTotal! * row.qty) / totalQty);
-        if (!isLast) allocated = roundMoney(allocated + lineTotal);
-        costUpdates.push({ id: row.id, unitCost: roundMoney(lineTotal / row.qty) });
-      });
-    } else {
-      const drafts = input.lines ?? [];
-      if (drafts.length !== purchase.lines.length) {
-        throw new BadRequestException('Provide a per-unit cost for every purchase line');
+    for (const draft of drafts) {
+      const line = lineById.get(draft.lineId);
+      if (!line) throw new BadRequestException(`Unknown purchase line ${draft.lineId}`);
+      const qty = Math.max(0, line.quantity - (line.receivedQuantity ?? 0)) || line.quantity;
+      if (qty <= 0) {
+        costUpdates.push({ id: line.id, unitCost: toNumber(line.unitCost) });
+        continue;
       }
-      for (const draft of drafts) {
-        const line = lineById.get(draft.lineId);
-        if (!line) throw new BadRequestException(`Unknown purchase line ${draft.lineId}`);
-        const qty = Math.max(0, line.quantity - (line.receivedQuantity ?? 0)) || line.quantity;
-        if (qty <= 0) {
-          costUpdates.push({ id: line.id, unitCost: toNumber(line.unitCost) });
-          continue;
+      if (input.paymentMode === 'full') {
+        // Per-material full amount → unit cost = amount ÷ qty.
+        if (draft.lineTotal == null || !Number.isFinite(draft.lineTotal) || draft.lineTotal < 0) {
+          throw new BadRequestException(`Enter full amount for line ${line.id}`);
         }
+        costUpdates.push({
+          id: line.id,
+          unitCost: roundMoney(draft.lineTotal / qty),
+        });
+      } else {
         if (draft.unitCost == null || !Number.isFinite(draft.unitCost) || draft.unitCost < 0) {
           throw new BadRequestException(`Enter per-unit cost for line ${line.id}`);
         }

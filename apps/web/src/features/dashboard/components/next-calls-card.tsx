@@ -77,10 +77,10 @@ export function NextCallsCard() {
   const [data, setData] = React.useState<NextCallsList>(EMPTY_NEXT_CALLS);
   const storeKey = storeIds.join(',');
 
-  const [loading, setLoading] = React.useState(env.useApi);
+  const [loading, setLoading] = React.useState(!env.dashboardSample);
 
   React.useEffect(() => {
-    if (!env.useApi) {
+    if (env.dashboardSample) {
       setLoading(false);
       setData(SAMPLE);
       return;

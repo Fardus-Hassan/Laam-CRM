@@ -14,6 +14,7 @@ import {
   mergeDashboardLayout,
 } from '@laam/types';
 
+import { env } from '@/config/env';
 import { useAuth } from '@/features/auth/hooks/use-auth';
 import { fetchDashboardLayout } from '@/features/dashboard/api/dashboard-layout-api';
 import {
@@ -143,7 +144,7 @@ export function DashboardLayoutProvider({
     };
   }, [effectiveTemplate, roleId, usingDraft, orgId]);
 
-  const layout: DashboardLayout = usingDraft
+  const baseLayout: DashboardLayout = usingDraft
     ? {
         template: effectiveTemplate,
         source: 'custom',
@@ -151,16 +152,29 @@ export function DashboardLayoutProvider({
       }
     : (fetchedLayout ?? defaultLayoutForTemplate(effectiveTemplate));
 
+  /** Local sample mode: show every catalog widget so dummy cards are visible. */
+  const layout: DashboardLayout = React.useMemo(() => {
+    if (!env.dashboardSample || usingDraft) return baseLayout;
+    return {
+      ...baseLayout,
+      widgets: baseLayout.widgets.map((widget) => ({
+        ...widget,
+        visible: true,
+      })),
+    };
+  }, [baseLayout, usingDraft]);
+
   const ready =
     usingDraft || (hydrated && (fetchedLayout != null || !loading));
 
   const isVisible = React.useCallback(
     (widgetId: string) => {
+      if (env.dashboardSample && !usingDraft) return true;
       const item = layout.widgets.find((widget) => widget.id === widgetId);
       if (!item) return true;
       return item.visible;
     },
-    [layout.widgets],
+    [layout.widgets, usingDraft],
   );
 
   const canRender = React.useCallback(

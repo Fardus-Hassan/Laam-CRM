@@ -408,13 +408,20 @@ export function createMockInventoryApi(): InventoryApi {
       }
       const purchase = MOCK_PURCHASES.find((p) => p.id === purchaseId);
       if (purchase) {
-        if (payload.paymentMode === 'full' && payload.billTotal != null) {
-          purchase.totalAmount = payload.billTotal;
-        } else if (payload.lines?.length) {
-          purchase.totalAmount = payload.lines.reduce((sum, line, i) => {
-            const qty = detail.lines[i]?.quantity ?? 1;
+        if (payload.lines?.length) {
+          purchase.totalAmount = payload.lines.reduce((sum, line) => {
+            const detailLine = detail.lines.find((row) => row.id === line.lineId);
+            const qty =
+              detailLine && detailLine.remainingQuantity > 0
+                ? detailLine.remainingQuantity
+                : (detailLine?.quantity ?? 1);
+            if (payload.paymentMode === 'full') {
+              return sum + (line.lineTotal ?? 0);
+            }
             return sum + (line.unitCost ?? 0) * qty;
           }, 0);
+        } else if (payload.billTotal != null) {
+          purchase.totalAmount = payload.billTotal;
         }
         if (payload.attachments?.length) {
           purchase.attachments = [

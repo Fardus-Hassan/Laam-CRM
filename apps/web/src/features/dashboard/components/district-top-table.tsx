@@ -49,16 +49,16 @@ export function DistrictTopTable() {
   const to = isoRange?.to;
   const storeKey = storeIds.join(',');
 
-  const [loading, setLoading] = React.useState(env.useApi);
+  const [loading, setLoading] = React.useState(!env.dashboardSample);
 
   React.useEffect(() => {
-    if (!from || !to) return;
-    if (!env.useApi) {
+    if (env.dashboardSample) {
       setLoading(false);
       setSales(SAMPLE);
       setSample(true);
       return;
     }
+    if (!from || !to) return;
     const controller = new AbortController();
     setLoading(true);
     const params = new URLSearchParams({ from, to });

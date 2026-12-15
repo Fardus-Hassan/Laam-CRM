@@ -32,6 +32,46 @@ const EMPTY: DistrictSales = {
   })),
 };
 
+const SAMPLE_AMOUNTS: Record<string, { orders: number; amount: number }> = {
+  Dhaka: { orders: 64, amount: 312_000 },
+  Chattogram: { orders: 28, amount: 126_000 },
+  Chittagong: { orders: 28, amount: 126_000 },
+  Gazipur: { orders: 18, amount: 81_000 },
+  Narayanganj: { orders: 14, amount: 62_000 },
+  Sylhet: { orders: 11, amount: 48_000 },
+  Khulna: { orders: 9, amount: 39_000 },
+  Rajshahi: { orders: 8, amount: 34_000 },
+  Cumilla: { orders: 7, amount: 31_000 },
+  Comilla: { orders: 7, amount: 31_000 },
+  Mymensingh: { orders: 6, amount: 27_000 },
+  Rangpur: { orders: 5, amount: 22_000 },
+  Barishal: { orders: 4, amount: 18_000 },
+  Barisal: { orders: 4, amount: 18_000 },
+};
+
+const SAMPLE: DistrictSales = (() => {
+  const districts = mapGeometry.districts.map((district, index) => {
+    const hit = SAMPLE_AMOUNTS[district.name];
+    if (hit) return { name: district.name, ...hit };
+    // Soft fill so the map isn’t blank outside top cities.
+    const orders = index % 7 === 0 ? 2 + (index % 3) : 0;
+    const amount = orders * (3500 + (index % 5) * 400);
+    return { name: district.name, orders, amount };
+  });
+  const totals = districts.reduce(
+    (acc, row) => ({
+      orders: acc.orders + row.orders,
+      amount: acc.amount + row.amount,
+    }),
+    { orders: 0, amount: 0 },
+  );
+  return {
+    totals,
+    unassigned: { orders: 12, amount: 48_000 },
+    districts,
+  };
+})();
+
 function saleStrength(amount: number, max: number) {
   if (amount <= 0 || max <= 0) return 0;
   return Math.sqrt(amount / max);
@@ -41,7 +81,7 @@ export function DistrictSalesMap() {
   const { isoRange, timeFrom, timeTo, websiteStoreIds: storeIds } = useDashboardDate();
   const [sales, setSales] = React.useState<DistrictSales>(EMPTY);
   const [status, setStatus] = React.useState<'idle' | 'loading' | 'error'>(
-    env.useApi ? 'loading' : 'idle',
+    env.dashboardSample ? 'idle' : 'loading',
   );
   const [error, setError] = React.useState<string | null>(null);
   const [active, setActive] = React.useState<string | null>(null);
@@ -59,7 +99,12 @@ export function DistrictSalesMap() {
   const storeKey = storeIds.join(',');
 
   React.useEffect(() => {
-    if (!env.useApi || !from || !to) {
+    if (env.dashboardSample) {
+      setSales(SAMPLE);
+      setStatus('idle');
+      return;
+    }
+    if (!from || !to) {
       setSales(EMPTY);
       setStatus('idle');
       return;
@@ -143,7 +188,7 @@ export function DistrictSalesMap() {
       {status === 'error' ? (
         <p className="px-4 py-2 text-xs text-destructive">{error}</p>
       ) : null}
-      {!env.useApi ? (
+      {env.dashboardSample ? (
         <p className="px-4 py-2 text-xs text-muted-foreground">
           Live sales show when the API is connected. The map is the real 64 districts.
         </p>

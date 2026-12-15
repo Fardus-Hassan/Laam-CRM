@@ -56,11 +56,11 @@ export function HrAttendanceStatusCard() {
 
   const [data, setData] = React.useState<HrAttendanceStatus>(EMPTY);
   const [showSample, setShowSample] = React.useState(false);
-  const [loading, setLoading] = React.useState(env.useApi);
+  const [loading, setLoading] = React.useState(!env.dashboardSample);
 
   React.useEffect(() => {
     if (!date) return;
-    if (!env.useApi || preview) {
+    if (env.dashboardSample || preview) {
       setData(SAMPLE_HR_ATTENDANCE_STATUS);
       setShowSample(true);
       setLoading(false);

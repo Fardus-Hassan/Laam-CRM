@@ -67,6 +67,12 @@ function loadSnapshot(): Promise<Snapshot> {
   if (snapshot) return Promise.resolve(snapshot);
   if (inflight) return inflight;
 
+  if (env.dashboardSample) {
+    const sample = sampleSkus();
+    snapshot = { count: Math.max(sample.length, 3), items: sample, showSample: true };
+    return Promise.resolve(snapshot);
+  }
+
   inflight = Promise.all([
     inventoryApi.listProducts({ page: 1, pageSize: 8, filter: 'low_stock' }),
     inventoryApi.listProducts({ page: 1, pageSize: 8, filter: 'out_of_stock' }),
@@ -80,12 +86,7 @@ function loadSnapshot(): Promise<Snapshot> {
       return snapshot;
     })
     .catch(() => {
-      if (env.useApi) {
-        snapshot = { count: 0, items: [], showSample: false };
-        return snapshot;
-      }
-      const sample = sampleSkus();
-      snapshot = { count: sample.length, items: sample, showSample: false };
+      snapshot = { count: 0, items: [], showSample: false };
       return snapshot;
     })
     .finally(() => {
@@ -96,14 +97,19 @@ function loadSnapshot(): Promise<Snapshot> {
 }
 
 export function useLowStockAlert() {
-  const [state, setState] = React.useState<Snapshot>(
-    snapshot ?? { count: 0, items: [], showSample: false },
-  );
-  const [loading, setLoading] = React.useState(env.useApi && !snapshot);
+  const [state, setState] = React.useState<Snapshot>(() => {
+    if (snapshot) return snapshot;
+    if (env.dashboardSample) {
+      const sample = sampleSkus();
+      return { count: Math.max(sample.length, 3), items: sample, showSample: true };
+    }
+    return { count: 0, items: [], showSample: false };
+  });
+  const [loading, setLoading] = React.useState(!env.dashboardSample && !snapshot);
 
   React.useEffect(() => {
     let cancelled = false;
-    if (!snapshot) setLoading(true);
+    if (!snapshot && !env.dashboardSample) setLoading(true);
     loadSnapshot().then((next) => {
       if (!cancelled) {
         setState(next);

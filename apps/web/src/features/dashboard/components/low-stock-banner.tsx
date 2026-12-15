@@ -12,7 +12,8 @@ import { useLowStockAlert } from '@/features/dashboard/hooks/use-low-stock-alert
 export function LowStockBanner() {
   const isPreview = useIsDashboardPreview();
   const { count, showSample } = useLowStockAlert();
-  const liveCount = env.useApi && showSample ? 0 : count;
+  const liveCount =
+    env.dashboardSample || !(env.useApi && showSample) ? count : 0;
   if (liveCount <= 0) return null;
 
   return (

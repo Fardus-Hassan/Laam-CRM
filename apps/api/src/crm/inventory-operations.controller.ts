@@ -167,13 +167,14 @@ class ApprovePurchaseDto {
   @IsIn(['unpaid', 'partial', 'paid'])
   paymentStatus?: PurchasePaymentStatus;
 
-  /** Single supplier bill total when paymentMode is `full`. */
+  /** Optional invoice sum (full mode usually sends per-line lineTotal). */
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
   @Min(0)
   billTotal?: number;
 
+  /** full → lineTotal per material; per_unit → unitCost per material. */
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(100)
