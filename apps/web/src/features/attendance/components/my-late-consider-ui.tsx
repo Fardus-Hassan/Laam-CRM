@@ -394,8 +394,11 @@ export function MyLateConsiderCard({
               />
               {selectedLate ? (
                 <p className="mt-1.5 text-xs text-muted-foreground">
-                  Check-in {formatDateTime(selectedLate.checkInAt)} ·{' '}
-                  {selectedLate.lateMinutes}m late
+                  Check-in{' '}
+                  {selectedLate.checkInAt
+                    ? formatDateTime(selectedLate.checkInAt)
+                    : '—'}{' '}
+                  · {selectedLate.lateMinutes}m late
                 </p>
               ) : eligible.length ? (
                 <p className="mt-1.5 text-xs text-muted-foreground">
