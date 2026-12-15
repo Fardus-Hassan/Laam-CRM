@@ -35,25 +35,35 @@ type AddMaterialDialogProps = {
 };
 
 async function resolveMaterialCategory(kind: MaterialKind) {
-  const cats = await orgCategoriesApi.list('product');
-  const bySlug = cats.find((c) => c.slug === kind);
-  if (bySlug) return bySlug;
+  const pick = (cats: Awaited<ReturnType<typeof orgCategoriesApi.list>>) => {
+    const bySlug = cats.find((c) => c.slug === kind);
+    if (bySlug) return bySlug;
+    return cats.find((c) =>
+      kind === 'packaging'
+        ? isPackagingCategorySlug(c.slug, c.label)
+        : isRawMaterialCategorySlug(c.slug, c.label),
+    );
+  };
 
-  const match = cats.find((c) =>
-    kind === 'packaging'
-      ? isPackagingCategorySlug(c.slug, c.label)
-      : isRawMaterialCategorySlug(c.slug, c.label),
-  );
-  if (match) return match;
+  const first = pick(await orgCategoriesApi.list('product'));
+  if (first) return first;
 
   // Creates or restores soft-deleted default category (slug unique even when archived).
-  return orgCategoriesApi.upsert({
-    kind: 'product',
-    slug: kind,
-    label: kind === 'packaging' ? 'Packaging' : 'Raw material',
-    isActive: true,
-    sortOrder: kind === 'packaging' ? 2 : 1,
-  });
+  try {
+    return await orgCategoriesApi.upsert({
+      kind: 'product',
+      slug: kind,
+      label: kind === 'packaging' ? 'Packaging' : 'Raw material',
+      isActive: true,
+      isSystem: true,
+      sortOrder: kind === 'packaging' ? 2 : 1,
+    });
+  } catch {
+    // Upsert raced/restored — list again for the live category.
+    const again = pick(await orgCategoriesApi.list('product'));
+    if (again) return again;
+    throw new Error('Could not resolve RM/PM category. Check Settings → Categories.');
+  }
 }
 
 /** SKU is derived from name — operators never type it. */
