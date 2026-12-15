@@ -24,7 +24,6 @@ import {
 } from '@/components/ui/dialog';
 import {
   ATTENDANCE_TIMEZONE,
-  formatAttendanceDateTime,
   formatHmAmPm,
   todayInTimeZone,
 } from '@/features/attendance/components/attendance-shared';
@@ -35,7 +34,7 @@ import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
-import { formatDate } from '@/lib/format';
+import { formatDate, formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 function statusBadge(status: AttendanceCorrectionRequest['status']) {
@@ -304,7 +303,9 @@ export function MyCorrectionRequestsCard({
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium">{req.date}</span>
+                      <span className="text-sm font-medium">
+                        {formatDate(req.date)}
+                      </span>
                       {statusBadge(req.status)}
                     </div>
                     <p className="text-xs text-muted-foreground">
@@ -532,7 +533,7 @@ export function HrCorrectionRequestsCard({
                         ? ` · Out ${formatHmAmPm(req.checkOutTime)}`
                         : ''}
                       {!hide.has('createdAt')
-                        ? ` · ${formatAttendanceDateTime(req.createdAt)}`
+                        ? ` · ${formatDateTime(req.createdAt)}`
                         : ''}
                     </p>
                     {!hide.has('reason') ? (

@@ -45,6 +45,7 @@ import {
   LeaveMonthCalendar,
   LeaveRecencyMeta,
   LeaveStatusBadge,
+  formatLeaveDatesDisplay,
 } from '@/features/leave/components/leave-ui';
 import { useLeavePrintOrg } from '@/features/leave/hooks/use-leave-print-org';
 import { printLeaveApplication } from '@/features/leave/lib/leave-application-print';
@@ -369,14 +370,11 @@ export function MyLeavePage() {
                                     <LeaveStatusBadge status={r.status} />
                                   </div>
                                   <p className="text-[11px] text-muted-foreground">
-                                    {(r.selectedDates?.length ?? 0) > 1
-                                      ? r.selectedDates!.join(', ')
-                                      : r.fromDate}
-                                    {(r.selectedDates?.length ?? 0) > 1
-                                      ? ''
-                                      : r.toDate !== r.fromDate
-                                        ? ` → ${r.toDate}`
-                                        : ''}{' '}
+                                    {formatLeaveDatesDisplay(
+                                      r.fromDate,
+                                      r.toDate,
+                                      r.selectedDates,
+                                    )}{' '}
                                     · {r.days}d
                                     {r.dayPart && r.dayPart !== 'full'
                                       ? ` · ${r.dayPart.toUpperCase()}`
@@ -580,10 +578,11 @@ export function MyLeavePage() {
                       ) : null}
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      {reasonView.fromDate}
-                      {reasonView.toDate !== reasonView.fromDate
-                        ? ` → ${reasonView.toDate}`
-                        : ''}{' '}
+                      {formatLeaveDatesDisplay(
+                        reasonView.fromDate,
+                        reasonView.toDate,
+                        reasonView.selectedDates,
+                      )}{' '}
                       · {reasonView.days}d
                       {reasonView.dayPart && reasonView.dayPart !== 'full'
                         ? ` · ${reasonView.dayPart.toUpperCase()}`

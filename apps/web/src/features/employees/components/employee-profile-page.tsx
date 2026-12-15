@@ -72,6 +72,7 @@ import {
   EmployeeTimelineTab,
 } from '@/features/employees/components/employee-profile-extra-tabs';
 import { formatJobDuration } from '@/features/employees/lib/job-duration';
+import { formatDate } from '@/lib/format';
 import { rbacApi } from '@/features/rbac/api/rbac-api';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
 
@@ -220,6 +221,15 @@ function addMonthsYmd(ymd: string, months: number): string {
 function todayYmd() {
   const n = new Date();
   return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
+}
+
+function displayYmd(
+  ymd: string | null | undefined,
+  editing: boolean,
+): string | undefined {
+  const raw = ymd?.trim();
+  if (!raw) return undefined;
+  return editing ? raw : formatDate(raw);
 }
 
 type Props = { employeeId: string };
@@ -922,7 +932,7 @@ export function EmployeeProfilePage({ employeeId }: Props) {
               items={[
                 {
                   label: 'Joined',
-                  value: displayJoined || '—',
+                  value: displayJoined ? formatDate(displayJoined) : '—',
                 },
                 {
                   label: 'Tenure',
@@ -938,12 +948,16 @@ export function EmployeeProfilePage({ employeeId }: Props) {
                 },
                 {
                   label: 'Track ends',
-                  value: employee.careerTrackEndsOn || '—',
+                  value: employee.careerTrackEndsOn
+                    ? formatDate(employee.careerTrackEndsOn)
+                    : '—',
                   tone: employee.careerTrackEndsOn ? 'warn' : 'default',
                 },
                 {
                   label: 'Next review',
-                  value: employee.nextPromotionOn || '—',
+                  value: employee.nextPromotionOn
+                    ? formatDate(employee.nextPromotionOn)
+                    : '—',
                   tone: employee.nextPromotionOn ? 'ok' : 'default',
                 },
               ]}
@@ -981,7 +995,10 @@ export function EmployeeProfilePage({ employeeId }: Props) {
                     label="Date of birth"
                     editing={editing}
                     type="date"
-                    value={view?.dateOfBirth ?? employee.dateOfBirth}
+                    value={displayYmd(
+                      view?.dateOfBirth ?? employee.dateOfBirth,
+                      editing,
+                    )}
                     onChange={(v) => patchDraft('dateOfBirth', v)}
                   />
                   <EditableDenseField
@@ -1157,14 +1174,20 @@ export function EmployeeProfilePage({ employeeId }: Props) {
                     label="Joined"
                     editing={editing}
                     type="date"
-                    value={view?.joiningDate ?? employee.joiningDate}
+                    value={displayYmd(
+                      view?.joiningDate ?? employee.joiningDate,
+                      editing,
+                    )}
                     onChange={(v) => patchDraft('joiningDate', v)}
                   />
                   <EditableDenseField
                     label="Last working day"
                     editing={editing}
                     type="date"
-                    value={view?.lastWorkingDate ?? employee.lastWorkingDate}
+                    value={displayYmd(
+                      view?.lastWorkingDate ?? employee.lastWorkingDate,
+                      editing,
+                    )}
                     onChange={(v) => patchDraft('lastWorkingDate', v)}
                     hint="Salary stops after this day. Linked CRM login auto-suspends the next calendar day (Asia/Dhaka)."
                   />
@@ -1175,7 +1198,11 @@ export function EmployeeProfilePage({ employeeId }: Props) {
                 <DenseSection cols="pair">
                   <DenseField
                     label="Track ends"
-                    value={employee.careerTrackEndsOn}
+                    value={
+                      employee.careerTrackEndsOn
+                        ? formatDate(employee.careerTrackEndsOn)
+                        : null
+                    }
                   />
                   <DenseField
                     label="Remind (days)"
@@ -1183,7 +1210,11 @@ export function EmployeeProfilePage({ employeeId }: Props) {
                   />
                   <DenseField
                     label="Next promotion"
-                    value={employee.nextPromotionOn}
+                    value={
+                      employee.nextPromotionOn
+                        ? formatDate(employee.nextPromotionOn)
+                        : null
+                    }
                   />
                   <DenseField
                     label="Promo remind"
@@ -1578,7 +1609,7 @@ export function EmployeeProfilePage({ employeeId }: Props) {
                         `${TRACK_LABEL[ev.previousTrack] ?? ev.previousTrack} → ${TRACK_LABEL[ev.nextTrack] ?? ev.nextTrack}`,
                       ev.previousDate &&
                         ev.nextDate &&
-                        `${ev.previousDate} → ${ev.nextDate}`,
+                        `${formatDate(ev.previousDate)} → ${formatDate(ev.nextDate)}`,
                       ev.previousDesignation &&
                         ev.nextDesignation &&
                         `${ev.previousDesignation} → ${ev.nextDesignation}`,
@@ -1589,7 +1620,9 @@ export function EmployeeProfilePage({ employeeId }: Props) {
                       .join(' · ')}
                     trailing={
                       <span className="text-[11px] tabular-nums text-muted-foreground">
-                        {ev.effectiveDate}
+                        {ev.effectiveDate
+                          ? formatDate(ev.effectiveDate)
+                          : '—'}
                       </span>
                     }
                   />

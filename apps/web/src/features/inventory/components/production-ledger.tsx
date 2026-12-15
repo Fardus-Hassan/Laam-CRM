@@ -12,7 +12,7 @@ import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
-import { formatCurrency, formatTime } from '@/lib/format';
+import { formatCurrency, formatDate, formatTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { displayPackGrams } from '@/features/inventory/lib/production-pack-size';
 
@@ -21,13 +21,10 @@ function formatDateKey(iso: string): string {
 }
 
 function formatDateLabel(dateKey: string): string {
-  const d = new Date(`${dateKey}T12:00:00`);
-  return d.toLocaleDateString('en-GB', {
+  const weekday = new Date(`${dateKey}T12:00:00`).toLocaleDateString('en-GB', {
     weekday: 'short',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
   });
+  return `${weekday}, ${formatDate(dateKey)}`;
 }
 
 function groupByDate(runs: ProductionBatchResult[]) {

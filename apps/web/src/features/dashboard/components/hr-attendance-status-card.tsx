@@ -22,7 +22,7 @@ import { useDashboardDate } from '@/features/dashboard/providers/dashboard-date-
 import { env } from '@/config/env';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
 import { cn } from '@/lib/utils';
-import { formatNumber } from '@/lib/format';
+import { formatDate, formatNumber } from '@/lib/format';
 
 const EMPTY: HrAttendanceStatus = {
   date: '',
@@ -158,7 +158,7 @@ export function HrAttendanceStatusCard() {
       description="Floor totals for the selected date, plus open leave and late-consider requests"
       subtitle={
         data.date
-          ? `${data.date}${
+          ? `${formatDate(data.date)}${
               data.expected
                 ? ` · ${formatNumber(data.present)} present of ${formatNumber(data.expected)}`
                 : ''

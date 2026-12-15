@@ -368,7 +368,7 @@ export function PurchaseReturnsPage() {
                   r.returnNumber,
                   r.purchaseNumber,
                   r.supplierName,
-                  r.returnDate,
+                  formatDate(r.returnDate),
                   r.itemCount,
                   r.totalAmount,
                   r.status,

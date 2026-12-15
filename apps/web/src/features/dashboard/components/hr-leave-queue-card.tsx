@@ -12,6 +12,7 @@ import { EMPTY_LEAVE_QUEUE } from '@/features/dashboard/data/empty-dashboard-cha
 import { env } from '@/config/env';
 import { leaveApi } from '@/features/leave/api/leave-api';
 import { formatLeaveDaysAgo } from '@/features/leave/components/leave-ui';
+import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { previewRows } from '@/features/dashboard/lib/dashboard-preview';
 
@@ -45,9 +46,9 @@ const SAMPLE: LeaveInboxQueue = {
 
 function rangeLabel(fromDate: string, toDate: string, days: number) {
   if (fromDate === toDate) {
-    return `${fromDate} · ${days}d`;
+    return `${formatDate(fromDate)} · ${days}d`;
   }
-  return `${fromDate}–${toDate} · ${days}d`;
+  return `${formatDate(fromDate)}–${formatDate(toDate)} · ${days}d`;
 }
 
 function todayYmdDhaka() {
@@ -125,7 +126,7 @@ export function HrLeaveQueueCard() {
                     ? `Applied ${formatLeaveDaysAgo(row.createdAt, todayYmdDhaka())}`
                     : null}
                   {row.lastLeaveTakenDate
-                    ? ` · Last leave ${formatLeaveDaysAgo(row.lastLeaveTakenDate, todayYmdDhaka()) ?? row.lastLeaveTakenDate}`
+                    ? ` · Last leave ${formatLeaveDaysAgo(row.lastLeaveTakenDate, todayYmdDhaka()) ?? formatDate(row.lastLeaveTakenDate)}`
                     : null}
                 </p>
               </div>

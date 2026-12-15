@@ -10,7 +10,7 @@ import { getOrgCategoryLabel } from '@/features/settings/data/org-categories-sto
 import {
   PAYMENT_METHOD_LABELS,
 } from '@/features/accounting/config/accounting-filters';
-import { formatCurrency } from '@/lib/format';
+import { formatCurrency, formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 const JOURNAL_CATEGORY_LABELS: Record<string, string> = {
@@ -51,7 +51,7 @@ export function buildTransactionTableColumns(options?: {
       header: 'Date',
       size: 100,
       meta: { label: 'Date', priority: 'primary', align: 'middle' },
-      cell: ({ row }) => <span className="text-sm tabular-nums">{row.original.date}</span>,
+      cell: ({ row }) => <span className="text-sm tabular-nums">{formatDate(row.original.date)}</span>,
     },
     ...(options?.showType
       ? [

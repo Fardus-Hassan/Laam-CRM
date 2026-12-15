@@ -12,6 +12,7 @@ import { EMPTY_CORRECTION_QUEUE } from '@/features/dashboard/data/empty-dashboar
 import { env } from '@/config/env';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
 import { previewRows } from '@/features/dashboard/lib/dashboard-preview';
+import { formatDate } from '@/lib/format';
 
 const SAMPLE: AttendanceCorrectionQueue = {
   pendingCount: 2,
@@ -105,7 +106,7 @@ export function HrCorrectionQueueCard() {
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium">{row.employeeName}</p>
                 <p className="truncate text-xs text-muted-foreground">
-                  {row.date} · {punchLabel(row.checkInTime, row.checkOutTime)}
+                  {formatDate(row.date)} · {punchLabel(row.checkInTime, row.checkOutTime)}
                 </p>
               </div>
             </li>

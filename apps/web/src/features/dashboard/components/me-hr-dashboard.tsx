@@ -43,34 +43,19 @@ import {
 } from '@/features/attendance/components/attendance-shared';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
 import { env } from '@/config/env';
+import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MONTHS = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-
 function todayYmd() {
   return todayInTimeZone(ATTENDANCE_TIMEZONE);
 }
 
 function axisLabel(ymd: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd;
-  const [, month, day] = ymd.split('-');
   const weekday =
     WEEKDAYS[new Date(`${ymd}T12:00:00+06:00`).getDay()] ?? '';
-  return `${Number(day)} ${MONTHS[Number(month) - 1] ?? month}\n${weekday}`;
+  return `${formatDate(ymd)}\n${weekday}`;
 }
 
 function addDaysYmd(ymd: string, days: number): string {
@@ -227,7 +212,7 @@ export function MeMonthPulseCard() {
     <DashboardChartFrame
       title="My month pulse"
       description="Your attendance mix for the selected period"
-      subtitle={`${from} → ${to}`}
+      subtitle={`${formatDate(from)} → ${formatDate(to)}`}
       loading={loading}
       showSample={sample}
       compact
@@ -326,7 +311,7 @@ export function MeAttendanceTrendChart() {
     <DashboardChartFrame
       title="My attendance trend"
       description="Daily present / leave / late for you"
-      subtitle={`${from} → ${to} · ${presentTotal} present`}
+      subtitle={`${formatDate(from)} → ${formatDate(to)} · ${presentTotal} present`}
       loading={loading}
       showSample={sample}
       className="h-full"
@@ -461,7 +446,7 @@ export function MeRequestsCard() {
         {
           id: 's2',
           kind: 'Late consider',
-          title: SAMPLE_ME_LATE[0]!.date,
+          title: formatDate(SAMPLE_ME_LATE[0]!.date),
           status: SAMPLE_ME_LATE[0]!.status,
           when: SAMPLE_ME_LATE[0]!.createdAt,
         },
@@ -490,21 +475,21 @@ export function MeRequestsCard() {
           ...leave.items.slice(0, 5).map((r) => ({
             id: `l-${r.id}`,
             kind: 'Leave',
-            title: `${r.leaveTypeName} · ${r.fromDate}`,
+            title: `${r.leaveTypeName} · ${formatDate(r.fromDate)}`,
             status: r.status,
             when: r.createdAt,
           })),
           ...late.slice(0, 5).map((r) => ({
             id: `c-${r.id}`,
             kind: 'Late consider',
-            title: r.date,
+            title: formatDate(r.date),
             status: r.status,
             when: r.createdAt,
           })),
           ...corr.slice(0, 5).map((r) => ({
             id: `x-${r.id}`,
             kind: 'Correction',
-            title: r.date,
+            title: formatDate(r.date),
             status: r.status,
             when: r.createdAt,
           })),
@@ -652,7 +637,7 @@ export function MeRosterWeekCard() {
     <DashboardChartFrame
       title="My roster week"
       description="Shifts for the next 7 days"
-      subtitle={`${from} → ${to}`}
+      subtitle={`${formatDate(from)} → ${formatDate(to)}`}
       loading={loading}
       showSample={sample}
       compact
@@ -670,7 +655,7 @@ export function MeRosterWeekCard() {
               className="flex items-center justify-between gap-2 rounded-md border border-border/60 px-2.5 py-1.5 text-sm"
             >
               <span className="tabular-nums text-muted-foreground">
-                {r.date.slice(5)} ·{' '}
+                {formatDate(r.date)} ·{' '}
                 {WEEKDAYS[new Date(`${r.date}T12:00:00+06:00`).getDay()] ?? ''}
               </span>
               <span className="truncate font-medium">

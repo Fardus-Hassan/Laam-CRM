@@ -37,7 +37,7 @@ import {
 } from '@/features/orders/components/create-order/section-layout';
 import { ExportMenu } from '@/components/export-menu';
 import { downloadTable, type ReportBrand, type TableExportFormat } from '@/lib/export-csv';
-import { formatCurrency, formatDateTime } from '@/lib/format';
+import { formatCurrency, formatDate, formatDateTime } from '@/lib/format';
 import { rangeFromISO, toISODateRange } from '@/lib/date-range';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
@@ -108,7 +108,7 @@ export function InventoryReportsDashboard() {
         p.itemCount,
         p.totalAmount,
         `${p.stockStatus}/${p.paymentStatus}`,
-        p.occurredAt.slice(0, 10),
+        formatDate(p.occurredAt.slice(0, 10)),
       ]),
       ...data.recent.returns.map((r) => [
         'Return',
@@ -117,7 +117,7 @@ export function InventoryReportsDashboard() {
         r.itemCount,
         r.totalAmount,
         r.status,
-        r.occurredAt.slice(0, 10),
+        formatDate(r.occurredAt.slice(0, 10)),
       ]),
       ...data.recent.production.map((run) => [
         'Production',
@@ -126,7 +126,7 @@ export function InventoryReportsDashboard() {
         run.unitsProduced,
         run.materialCost,
         'completed',
-        run.occurredAt.slice(0, 10),
+        formatDate(run.occurredAt.slice(0, 10)),
       ]),
       ...data.recent.movements.map((m) => [
         'Movement',
@@ -135,7 +135,7 @@ export function InventoryReportsDashboard() {
         m.delta,
         '',
         m.reason,
-        m.occurredAt.slice(0, 10),
+        formatDate(m.occurredAt.slice(0, 10)),
       ]),
       ...data.lowStock.map((row) => [
         'Low stock',

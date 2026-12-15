@@ -19,7 +19,7 @@ import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
-import { formatCurrency, formatDateTime } from '@/lib/format';
+import { formatCurrency, formatDate, formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 export function PurchaseReturnDetailPage() {
@@ -97,7 +97,7 @@ export function PurchaseReturnDetailPage() {
                   </div>
                   <div>
                     <p className="text-xs text-muted-foreground">Return date</p>
-                    <p>{detail.returnDate}</p>
+                    <p>{formatDate(detail.returnDate)}</p>
                   </div>
                   <div>
                     <p className="text-xs text-muted-foreground">Invoice number</p>

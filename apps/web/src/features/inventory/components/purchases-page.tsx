@@ -241,7 +241,7 @@ export function PurchasesPage() {
                 rows={filtered.map((p) => [
                   p.purchaseNumber,
                   p.supplierName,
-                  p.purchaseDate,
+                  formatDate(p.purchaseDate),
                   p.itemCount,
                   p.stockStatus,
                 ])}

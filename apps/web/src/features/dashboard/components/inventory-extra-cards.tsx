@@ -9,7 +9,7 @@ import { InventoryStatGrid } from '@/features/dashboard/components/inventory-sta
 import { PreviewSafeLink } from '@/features/dashboard/components/preview-safe-link';
 import { useInventoryOpsSummary } from '@/features/dashboard/hooks/use-inventory-ops-summary';
 import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
-import { formatCurrency } from '@/lib/format';
+import { formatCurrency, formatDate } from '@/lib/format';
 
 function useNav() {
   const router = useRouter();
@@ -31,7 +31,7 @@ export function InventoryFgOnhandCard() {
         loading={loading}
         title="FG on hand"
         description="Finished goods quantity and stock value in MAIN warehouse."
-        subtitle={data.date}
+        subtitle={formatDate(data.date)}
         compact
         className="h-full"
         showSample={showSample}
@@ -133,7 +133,7 @@ export function InventoryExpiringLotsCard() {
 export function InventoryFlowTrendCard() {
   const { data, loading, showSample } = useNav();
   const points = data.flowTrend.map((row) => ({
-    label: row.date.slice(5),
+    label: formatDate(row.date),
     courierOut: row.courierOut,
     returnIn: row.returnIn,
     productionIn: row.productionIn,
@@ -195,7 +195,7 @@ export function InventoryProductionTodayCard() {
         loading={loading}
         title="Production in"
         description="Finished goods posted into FG from production today."
-        subtitle={data.date}
+        subtitle={formatDate(data.date)}
         compact
         className="h-full"
         showSample={showSample}

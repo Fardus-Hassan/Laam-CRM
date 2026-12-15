@@ -46,7 +46,9 @@ export function TaskDetailsModal({ open, onOpenChange, task }: TaskDetailsModalP
             <div>
               <p className="text-xs text-muted-foreground">Due</p>
               <p className="font-medium">
-                {task.dueDate ? `${task.dueDate}${task.dueTime ? ` ${task.dueTime}` : ''}` : 'Not set'}
+                {task.dueDate
+                  ? `${formatTaskDate(task.dueDate)}${task.dueTime ? ` ${task.dueTime}` : ''}`
+                  : 'Not set'}
               </p>
             </div>
             <div>

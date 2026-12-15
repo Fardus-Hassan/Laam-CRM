@@ -17,6 +17,7 @@ import {
 import { useTaskMutations } from '@/features/tasks/hooks/use-task-mutations';
 import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
 import { downloadCsvAndExcel } from '@/lib/export-csv';
+import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 type TaskBulkActionsProps = {
@@ -58,7 +59,7 @@ export function TaskBulkActions({
             row.taskType,
             row.status,
             row.priority,
-            row.dueDate ?? '',
+            row.dueDate ? formatDate(row.dueDate) : '',
             row.customerName ?? '',
             row.customerPhone ?? '',
             row.assignedAgentName ?? '',

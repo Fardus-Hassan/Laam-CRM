@@ -8,6 +8,7 @@ import { InventoryStatGrid } from '@/features/dashboard/components/inventory-sta
 import { PreviewSafeLink } from '@/features/dashboard/components/preview-safe-link';
 import { useInventoryOpsSummary } from '@/features/dashboard/hooks/use-inventory-ops-summary';
 import { useIsDashboardPreview } from '@/features/dashboard/providers/dashboard-preview-mode';
+import { formatDate } from '@/lib/format';
 
 export function InventoryFgTodayCard() {
   const router = useRouter();
@@ -26,7 +27,7 @@ export function InventoryFgTodayCard() {
         loading={loading}
         title="FG today"
         description="Units cut for courier and restocked from Returned today (MAIN warehouse)."
-        subtitle={data.date}
+        subtitle={formatDate(data.date)}
         compact
         className="h-full"
         showSample={showSample}

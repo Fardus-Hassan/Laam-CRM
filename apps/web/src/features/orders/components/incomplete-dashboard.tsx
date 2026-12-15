@@ -36,7 +36,7 @@ import { siteConfig } from '@/config/site';
 import { env } from '@/config/env';
 import { apiRequest } from '@/lib/api/client';
 import { crmEndpoints } from '@/lib/api/endpoints';
-import { formatNumber } from '@/lib/format';
+import { formatDate, formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 function shiftPercent(current: number, previous: number): number | null {
@@ -236,7 +236,7 @@ function SummarySection() {
       </div>
       {from && to ? (
         <p className="text-[11px] text-muted-foreground">
-          {from} → {to}, compared with the same number of days just before.
+          {formatDate(from)} → {formatDate(to)}, compared with the same number of days just before.
         </p>
       ) : null}
     </section>
@@ -246,7 +246,7 @@ function SummarySection() {
 function TrendSection() {
   const { report, loading, error, from, to } = useIncompleteReport();
   const trend = (report?.trend ?? []).map((point) => ({
-    label: point.date.slice(5),
+    label: formatDate(point.date),
     bar: point.orders,
     bar2: point.converted,
     line: point.moved ?? 0,
@@ -259,7 +259,11 @@ function TrendSection() {
     <DashboardCard
       title="Trend"
       description="Each day: leads that came in, how many became an order, and how many moved to a status that is not a conversion."
-      subtitle={from && to ? `${from} → ${to} · each day` : 'Last 30 days · each day'}
+      subtitle={
+        from && to
+          ? `${formatDate(from)} → ${formatDate(to)} · each day`
+          : 'Last 30 days · each day'
+      }
       action={<WidgetFilterAction />}
       loading={loading}
       compact

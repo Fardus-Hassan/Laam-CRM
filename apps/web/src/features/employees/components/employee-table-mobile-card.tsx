@@ -26,6 +26,7 @@ import {
   type EmployeeTableActions,
 } from '@/features/employees/components/employee-table-columns';
 import { formatJobDuration } from '@/features/employees/lib/job-duration';
+import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 type EmployeeTableMobileCardProps = EmployeeTableActions & {
@@ -115,7 +116,9 @@ export function EmployeeTableMobileCard({
         </div>
         <div>
           <p className="text-muted-foreground">Joined</p>
-          <p className="font-medium tabular-nums">{row.joiningDate || '—'}</p>
+          <p className="font-medium tabular-nums">
+            {row.joiningDate ? formatDate(row.joiningDate) : '—'}
+          </p>
         </div>
         <div>
           <p className="text-muted-foreground">Tenure</p>

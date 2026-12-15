@@ -11,6 +11,7 @@ import { FormSelect } from '@/components/form/form-select';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { env } from '@/config/env';
+import { formatLeaveDatesDisplay } from '@/features/leave/components/leave-ui';
 
 async function publicJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${env.apiUrl}${path}`, {
@@ -91,9 +92,10 @@ export default function LeaveKioskPage() {
         }),
       });
       setDoneMsg(
-        `Submitted for ${result.employeeName} (${result.fromDate}` +
-          (result.toDate !== result.fromDate ? ` → ${result.toDate}` : '') +
-          `). Status: ${result.status.replace('_', ' ')}.`,
+        `Submitted for ${result.employeeName} (${formatLeaveDatesDisplay(
+          result.fromDate,
+          result.toDate,
+        )}). Status: ${result.status.replace('_', ' ')}.`,
       );
       setReason('');
       toast.success('Leave request submitted');

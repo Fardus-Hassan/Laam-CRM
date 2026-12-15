@@ -10,6 +10,7 @@ import {
 } from '@/features/orders/components/create-order/section-layout';
 import { TaskPriorityBadge, TaskStatusBadge } from '@/features/tasks/components/shared/task-badges';
 import { TASK_TYPE_LABELS } from '@/features/tasks/config/task-filters';
+import { formatDate } from '@/lib/format';
 
 type CreateTaskSummaryPanelProps = {
   draft: {
@@ -49,7 +50,7 @@ export function CreateTaskSummaryPanel({ draft }: CreateTaskSummaryPanelProps) {
             <p className="text-xs text-muted-foreground">Due</p>
             <p>
               {draft.dueDate
-                ? `${draft.dueDate}${draft.dueTime ? ` at ${draft.dueTime}` : ''}`
+                ? `${formatDate(draft.dueDate)}${draft.dueTime ? ` at ${draft.dueTime}` : ''}`
                 : 'Not set'}
             </p>
           </div>

@@ -26,7 +26,7 @@ import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
-import { formatCurrency } from '@/lib/format';
+import { formatCurrency, formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 const STATUS_LABELS: Record<string, string> = {
@@ -123,7 +123,7 @@ export function BillingOverviewPage() {
           items={[
             { id: 'plan', label: 'Current plan', value: sub?.plan ?? '—' },
             { id: 'amount', label: 'Monthly', value: sub ? formatCurrency(sub.amountBdt) : '—' },
-            { id: 'next', label: 'Next billing', value: sub?.nextBillingDate ?? '—' },
+            { id: 'next', label: 'Next billing', value: sub?.nextBillingDate ? formatDate(sub.nextBillingDate) : '—' },
             {
               id: 'outstanding',
               label: 'Outstanding',
@@ -274,7 +274,7 @@ export function BillingOverviewPage() {
                     <TableRow key={inv.id}>
                       <TableCell className="font-medium">{inv.number}</TableCell>
                       <TableCell>{inv.periodLabel}</TableCell>
-                      <TableCell>{inv.date}</TableCell>
+                      <TableCell>{formatDate(inv.date)}</TableCell>
                       <TableCell>{formatCurrency(inv.amountBdt)}</TableCell>
                       <TableCell>
                         <Badge variant={STATUS_VARIANT[inv.status] ?? 'secondary'}>
