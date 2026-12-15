@@ -5,6 +5,7 @@ import {
   isPackagingCategorySlug,
   isRawMaterialCategorySlug,
   type CreateProductPayload,
+  type InventoryProductListItem,
 } from '@laam/types';
 import { toast } from 'sonner';
 
@@ -32,6 +33,8 @@ type AddMaterialDialogProps = {
   kind: MaterialKind;
   onOpenChange: (open: boolean) => void;
   onCreated?: () => void;
+  /** When set, dialog edits this material instead of creating. */
+  editProduct?: InventoryProductListItem | null;
 };
 
 async function resolveMaterialCategory(kind: MaterialKind) {
@@ -84,6 +87,7 @@ export function AddMaterialDialog({
   kind,
   onOpenChange,
   onCreated,
+  editProduct,
 }: AddMaterialDialogProps) {
   const { unitOptions, defaultCode } = useInventoryUnits();
   const [name, setName] = React.useState('');
@@ -91,18 +95,33 @@ export function AddMaterialDialog({
   const [imageUrl, setImageUrl] = React.useState('');
   const [pendingFile, setPendingFile] = React.useState<File | null>(null);
   const [saving, setSaving] = React.useState(false);
+  const isEdit = Boolean(editProduct);
 
-  const title = kind === 'packaging' ? 'Add packaging (PM)' : 'Add raw material (RM)';
-  const hint =
-    'Name, unit, and optional image only. Stock quantity arrives when a purchase is approved.';
+  const title = isEdit
+    ? kind === 'packaging'
+      ? 'Edit packaging (PM)'
+      : 'Edit raw material (RM)'
+    : kind === 'packaging'
+      ? 'Add packaging (PM)'
+      : 'Add raw material (RM)';
+  const hint = isEdit
+    ? 'Update name, unit, or image. On-hand quantity stays tied to purchases and issues.'
+    : 'Name, unit, and optional image only. Stock quantity arrives when a purchase is approved.';
 
   React.useEffect(() => {
     if (!open) return;
+    if (editProduct) {
+      setName(editProduct.name);
+      setUnitCode(editProduct.primaryBaseUomCode || (kind === 'packaging' ? 'pcs' : 'kg'));
+      setImageUrl(editProduct.imageUrl ?? '');
+      setPendingFile(null);
+      return;
+    }
     setName('');
     setUnitCode(kind === 'packaging' ? 'pcs' : 'kg');
     setImageUrl('');
     setPendingFile(null);
-  }, [open, kind]);
+  }, [open, kind, editProduct]);
 
   async function handleSave() {
     const trimmedName = name.trim();
@@ -111,42 +130,76 @@ export function AddMaterialDialog({
       return;
     }
     const uom = unitCode || defaultCode(kind === 'packaging' ? 'pcs' : 'kg');
-    const sku = skuFromMaterialName(trimmedName, kind);
     setSaving(true);
     try {
-      const category = await resolveMaterialCategory(kind);
-      const payload: CreateProductPayload = {
-        name: trimmedName,
-        sku,
-        category: category.slug,
-        categoryId: category.id,
-        status: 'active',
-        reorderLevel: 5,
-        imageUrl: imageUrl.startsWith('data:') ? undefined : imageUrl.trim() || undefined,
-        variants: [
-          {
-            id: `new-${Date.now()}`,
-            label: 'Default',
-            sku: `${sku}-DEF`,
-            salePrice: 0,
-            costPrice: 0,
-            stock: 0,
-            reorderLevel: 5,
-            baseUomCode: uom,
-          },
-        ],
-      };
-      const product = await inventoryApi.createProduct(payload);
-      if (pendingFile) {
-        await inventoryApi.uploadProductImage(product.id, pendingFile);
+      if (editProduct) {
+        const detail = await inventoryApi.getProduct(editProduct.id);
+        if (!detail) throw new Error('Material not found');
+        const variants = detail.variants.map((v, index) => ({
+          id: v.id,
+          label: v.label.trim() || 'Default',
+          sku: v.sku,
+          salePrice: v.salePrice,
+          costPrice: v.costPrice,
+          stock: v.stock,
+          reorderLevel: v.reorderLevel,
+          weightKg: v.weightKg,
+          // Unit change applies to the primary / first variant (RM/PM are single-variant).
+          baseUomCode: index === 0 ? uom : v.baseUomCode || uom,
+        }));
+        await inventoryApi.updateProduct(editProduct.id, {
+          name: trimmedName,
+          imageUrl: imageUrl.startsWith('data:') ? undefined : imageUrl.trim() || undefined,
+          variants,
+        });
+        if (pendingFile) {
+          await inventoryApi.uploadProductImage(editProduct.id, pendingFile);
+        }
+        toast.success(
+          kind === 'packaging' ? 'Packaging updated' : 'Raw material updated',
+        );
+      } else {
+        const sku = skuFromMaterialName(trimmedName, kind);
+        const category = await resolveMaterialCategory(kind);
+        const payload: CreateProductPayload = {
+          name: trimmedName,
+          sku,
+          category: category.slug,
+          categoryId: category.id,
+          status: 'active',
+          reorderLevel: 5,
+          imageUrl: imageUrl.startsWith('data:') ? undefined : imageUrl.trim() || undefined,
+          variants: [
+            {
+              id: `new-${Date.now()}`,
+              label: 'Default',
+              sku: `${sku}-DEF`,
+              salePrice: 0,
+              costPrice: 0,
+              stock: 0,
+              reorderLevel: 5,
+              baseUomCode: uom,
+            },
+          ],
+        };
+        const product = await inventoryApi.createProduct(payload);
+        if (pendingFile) {
+          await inventoryApi.uploadProductImage(product.id, pendingFile);
+        }
+        toast.success(
+          kind === 'packaging' ? 'Packaging added to Store' : 'Raw material added to Store',
+        );
       }
-      toast.success(
-        kind === 'packaging' ? 'Packaging added to Store' : 'Raw material added to Store',
-      );
       onOpenChange(false);
       onCreated?.();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not add material');
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : isEdit
+            ? 'Could not update material'
+            : 'Could not add material',
+      );
     } finally {
       setSaving(false);
     }
@@ -188,7 +241,7 @@ export function AddMaterialDialog({
             Cancel
           </Button>
           <Button type="button" disabled={saving} onClick={() => void handleSave()}>
-            {saving ? 'Saving…' : 'Add to Store'}
+            {saving ? 'Saving…' : isEdit ? 'Save changes' : 'Add to Store'}
           </Button>
         </DialogFooter>
       </DialogContent>
