@@ -465,6 +465,12 @@ export class InventoryCatalogService {
     if (!label) throw new BadRequestException('Label is required');
     const slug = slugify(input.slug || label);
 
+    // Soft-deleted seed categories (raw_material / packaging) block @@unique —
+    // restore before create/update so RM/PM add never hits a dead slug row.
+    if (input.kind === 'product') {
+      await this.ensureDefaultCategories(organizationId);
+    }
+
     if (input.id) {
       const existing = await this.prisma.orgCategory.findFirst({
         where: { id: input.id, organizationId, deletedAt: null },
