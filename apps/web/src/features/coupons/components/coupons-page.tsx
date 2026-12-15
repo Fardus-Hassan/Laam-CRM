@@ -34,7 +34,7 @@ import {
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { ExportMenu } from '@/components/export-menu';
-import { formatCurrency } from '@/lib/format';
+import { formatCurrency, formatDate } from '@/lib/format';
 
 const EMPTY_DRAFT: CreateCouponPayload = {
   code: '',
@@ -147,7 +147,7 @@ export function CouponsPage() {
       c.value,
       `${c.usageCount}${c.usageLimit ? `/${c.usageLimit}` : ''}`,
       c.isActive ? 'yes' : 'no',
-      c.expiresAt ?? '',
+      c.expiresAt ? formatDate(c.expiresAt) : '',
     ]),
   };
 
@@ -215,7 +215,7 @@ export function CouponsPage() {
                       {c.usageCount}
                       {c.usageLimit ? ` / ${c.usageLimit}` : ''}
                     </TableCell>
-                    <TableCell>{c.expiresAt ? toDateInput(c.expiresAt) : '—'}</TableCell>
+                    <TableCell>{c.expiresAt ? formatDate(c.expiresAt) : '—'}</TableCell>
                     <TableCell>
                       <Badge variant={c.isActive ? 'success' : 'secondary'}>
                         {c.isActive ? 'Active' : 'Inactive'}

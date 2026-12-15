@@ -56,6 +56,7 @@ import {
   type ReportBrand,
   type TableExportFormat,
 } from '@/lib/export-csv';
+import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 /** YYYY-MM-DD in an IANA timezone (matches API attendance policy). */
@@ -385,7 +386,12 @@ export function filterAttendanceRows(
 
 export const ATTENDANCE_EXPORT_COLUMNS: ExportColumnDef<AttendanceDailyRow>[] =
   [
-    { id: 'date', label: 'Date', locked: true, value: (row) => row.date },
+    {
+      id: 'date',
+      label: 'Date',
+      locked: true,
+      value: (row) => formatDate(row.date),
+    },
     {
       id: 'employee',
       label: 'Employee',
@@ -510,8 +516,8 @@ export function AttendanceSummaryCards({
   const rangeLabel =
     summary?.from && summary?.to
       ? summary.from === summary.to
-        ? summary.from
-        : `${summary.from} → ${summary.to}`
+        ? formatDate(summary.from)
+        : `${formatDate(summary.from)} → ${formatDate(summary.to)}`
       : null;
   const dayMode = variant === 'day';
 
@@ -913,12 +919,12 @@ export function AttendanceDailyTable(
           }
           return (
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-medium">
-              {ymd}
               {dayLabel ? (
                 <span className="font-normal text-muted-foreground">
                   {dayLabel}
                 </span>
               ) : null}
+              {formatDate(ymd)}
               <LateConsiderTick row={row.original} />
             </span>
           );
@@ -1545,7 +1551,9 @@ export function AttendanceTodayBoard(
     <ExportMenu
       filename={`attendance-${day}${status ? `-${status}` : ''}`}
       title="Attendance"
-      subtitle={status ? `${day} · ${status}` : day}
+      subtitle={
+        status ? `${formatDate(day)} · ${status}` : formatDate(day)
+      }
       disabled={isServer ? tableTotal === 0 : todayRows.length === 0}
       headers={todayExportBundle.headers}
       rows={todayExportBundle.rows}
@@ -1665,7 +1673,7 @@ export function AttendanceTodayBoard(
       ) : null}
     </div>
   ) : (
-    <p className="text-xs text-muted-foreground">{day}</p>
+    <p className="text-xs text-muted-foreground">{formatDate(day)}</p>
   );
 
   if (embedded) {
@@ -1722,7 +1730,7 @@ export function AttendanceTodayBoard(
       >
         <div>
           <CardTitle className="text-sm">Today</CardTitle>
-          <p className="text-xs text-muted-foreground">{today}</p>
+          <p className="text-xs text-muted-foreground">{formatDate(today)}</p>
         </div>
         {chips}
       </CardHeader>
@@ -1928,7 +1936,7 @@ export function AttendanceMyTodayCard({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="inline-flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-              Today · {today}
+              Today · {formatDate(today)}
               {row ? <LateConsiderTick row={row} /> : null}
             </p>
             {employeeName ? (

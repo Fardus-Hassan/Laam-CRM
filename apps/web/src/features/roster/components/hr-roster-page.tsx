@@ -82,6 +82,7 @@ import { rosterApi } from '@/features/roster/api/roster-api';
 import { usePersistedHiddenColumns } from '@/hooks/use-persisted-hidden-columns';
 import { rangeFromISO, toISODateRange } from '@/lib/date-range';
 import { downloadTable, type TableExportFormat } from '@/lib/export-csv';
+import { formatDate } from '@/lib/format';
 import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
 import { cn } from '@/lib/utils';
 
@@ -103,7 +104,12 @@ const ROSTER_EXPORT_COLUMNS: ExportColumnDef<RosterExportRow>[] = [
   },
   { id: 'pin', label: 'PIN', value: (r) => r.devicePin },
   { id: 'department', label: 'Department', value: (r) => r.department },
-  { id: 'date', label: 'Date', locked: true, value: (r) => r.date },
+  {
+    id: 'date',
+    label: 'Date',
+    locked: true,
+    value: (r) => formatDate(r.date),
+  },
   { id: 'shift', label: 'Shift', value: (r) => r.shift },
   { id: 'status', label: 'Status', value: (r) => r.status },
 ];
@@ -705,7 +711,7 @@ export function HrRosterPage() {
             <ExportMenu
               filename={`roster-${rangeFrom}_${rangeTo}`}
               title="Roster"
-              subtitle={`${rangeFrom} → ${rangeTo}${
+              subtitle={`${formatDate(rangeFrom)} → ${formatDate(rangeTo)}${
                 boardShiftFilter === 'all'
                   ? ''
                   : boardShiftFilter === 'empty'
@@ -791,7 +797,7 @@ export function HrRosterPage() {
               id: 'duty',
               label: 'On duty',
               value: String(onDuty.length),
-              hint: dutyDate === today ? 'Today' : dutyDate,
+              hint: dutyDate === today ? 'Today' : formatDate(dutyDate),
               icon: Moon,
               tone: 'bg-indigo-500/10 text-indigo-800 dark:text-indigo-300',
             },
@@ -799,7 +805,7 @@ export function HrRosterPage() {
               id: 'mismatch',
               label: 'Mismatches',
               value: String(mismatches.length),
-              hint: dutyDate === today ? 'Today' : dutyDate,
+              hint: dutyDate === today ? 'Today' : formatDate(dutyDate),
               icon: AlertTriangle,
               tone: 'bg-amber-500/10 text-amber-800 dark:text-amber-300',
             },
@@ -989,7 +995,7 @@ export function HrRosterPage() {
                               weekend && 'text-muted-foreground',
                               holiday && 'text-amber-700 dark:text-amber-400',
                             )}
-                            title={d}
+                            title={formatDate(d)}
                           >
                             <div>{weekdayShort(d)}</div>
                             <div className="tabular-nums">{dayNum(d)}</div>

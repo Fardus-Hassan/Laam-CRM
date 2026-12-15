@@ -31,6 +31,7 @@ import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
+import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 function ReadOnlyField({
@@ -370,7 +371,7 @@ export function LeaveApplicationForm({
               Application date
             </p>
             <p className="text-sm font-semibold tabular-nums">
-              {context?.today ?? '—'}
+              {context?.today ? formatDate(context.today) : '—'}
             </p>
           </div>
         </div>
@@ -407,7 +408,11 @@ export function LeaveApplicationForm({
                 />
                 <ReadOnlyField
                   label="Joining date"
-                  value={employee.joiningDate}
+                  value={
+                    employee.joiningDate
+                      ? formatDate(employee.joiningDate)
+                      : employee.joiningDate
+                  }
                   className="sm:col-span-4"
                 />
                 <ReadOnlyField
@@ -541,7 +546,8 @@ export function LeaveApplicationForm({
                       date,
                       context?.today ?? date,
                     );
-                    return ago ? `${date} (${ago})` : date;
+                    const shown = formatDate(date);
+                    return ago ? `${shown} (${ago})` : shown;
                   })()}
                 />
               </div>
@@ -921,7 +927,9 @@ export function LeavePickCalendar({
         })}
       </div>
       {dates.length > 0 ? (
-        <p className="text-xs text-muted-foreground">{dates.join(', ')}</p>
+        <p className="text-xs text-muted-foreground">
+          {dates.map((d) => formatDate(d)).join(', ')}
+        </p>
       ) : null}
     </div>
   );

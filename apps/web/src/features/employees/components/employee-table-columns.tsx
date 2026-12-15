@@ -23,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { formatJobDuration } from '@/features/employees/lib/job-duration';
+import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 export const EMPLOYEE_EXPORT_COLUMNS: ExportColumnDef<AttendanceEmployee>[] = [
@@ -48,7 +49,7 @@ export const EMPLOYEE_EXPORT_COLUMNS: ExportColumnDef<AttendanceEmployee>[] = [
   {
     id: 'joiningDate',
     label: 'Joined',
-    value: (r) => r.joiningDate ?? '',
+    value: (r) => (r.joiningDate ? formatDate(r.joiningDate) : ''),
   },
   {
     id: 'tenure',
@@ -387,7 +388,7 @@ export function buildEmployeeTableColumns(
       cell: ({ row }) =>
         row.original.joiningDate ? (
           <span className="tabular-nums text-xs text-muted-foreground">
-            {row.original.joiningDate}
+            {formatDate(row.original.joiningDate)}
           </span>
         ) : (
           <DataTableEmptyValue />

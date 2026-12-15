@@ -47,6 +47,7 @@ import {
   type ReportBrand,
   type TableExportFormat,
 } from '@/lib/export-csv';
+import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 type LeaveTrackerRow = {
@@ -67,7 +68,12 @@ type LeaveTrackerRow = {
 };
 
 const TRACKER_EXPORT_COLUMNS: ExportColumnDef<LeaveTrackerRow>[] = [
-  { id: 'date', label: 'Date', locked: true, value: (r) => r.date },
+  {
+    id: 'date',
+    label: 'Date',
+    locked: true,
+    value: (r) => formatDate(r.date),
+  },
   {
     id: 'employee',
     label: 'Employee',
@@ -294,7 +300,9 @@ export function HrLeaveTrackerPanel({
         header: 'Date',
         meta: { priority: 'primary', label: 'Date' },
         cell: ({ row }) => (
-          <span className="whitespace-nowrap font-medium">{row.original.date}</span>
+          <span className="whitespace-nowrap font-medium">
+            {formatDate(row.original.date)}
+          </span>
         ),
       },
       {
@@ -539,7 +547,7 @@ export function HrLeaveTrackerPanel({
             <ExportMenu
               filename={`leave-tracker-${from}_${to}`}
               title="Leave tracker"
-              subtitle={`${from} → ${to}`}
+              subtitle={`${formatDate(from)} → ${formatDate(to)}`}
               disabled={loading || (!filtered.length && !truncated)}
               disabledHint={
                 loading ? 'Loading…' : 'No approved leave in this date range'

@@ -28,6 +28,7 @@ import type {
 } from '@laam/types';
 
 import { apiRequest } from '@/lib/api/client';
+import { formatDate, formatDateTime } from '@/lib/format';
 import { coercePagedResult } from '@/lib/api/paged-result';
 
 const base = '/crm/leave';
@@ -188,8 +189,8 @@ export const leaveApi = {
           r.employeeName,
           r.devicePin,
           r.leaveTypeName,
-          r.fromDate,
-          r.toDate,
+          formatDate(r.fromDate),
+          formatDate(r.toDate),
           r.dayPart,
           r.days,
           r.paidDays ?? '',
@@ -197,7 +198,7 @@ export const leaveApi = {
           r.status,
           r.reason,
           r.reviewNote,
-          r.createdAt,
+          formatDateTime(r.createdAt),
         ]
           .map(esc)
           .join(','),

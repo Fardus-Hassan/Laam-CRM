@@ -36,6 +36,7 @@ import {
   type ReportBrand,
   type TableExportFormat,
 } from '@/lib/export-csv';
+import { formatDate } from '@/lib/format';
 
 function lateConsiderAttachments(
   row: AttendanceLateConsideration,
@@ -60,7 +61,12 @@ type ExportRow = {
 };
 
 const EXPORT_COLUMNS: ExportColumnDef<ExportRow>[] = [
-  { id: 'date', label: 'Date', locked: true, value: (r) => r.date },
+  {
+    id: 'date',
+    label: 'Date',
+    locked: true,
+    value: (r) => formatDate(r.date),
+  },
   {
     id: 'employee',
     label: 'Employee',
@@ -313,7 +319,7 @@ export function HrLateConsiderationPanel() {
         <ExportMenu
           filename={`late-consideration-${from}_${to}`}
           title="Late consideration"
-          subtitle={`${from} → ${to}`}
+          subtitle={`${formatDate(from)} → ${formatDate(to)}`}
           disabled={loading || exporting || pendingTotal + approvedTotal === 0}
           disabledHint={
             loading || exporting
@@ -363,7 +369,9 @@ export function HrLateConsiderationPanel() {
                           </span>
                         ) : null}
                       </p>
-                      <p className="text-xs text-muted-foreground">{row.date}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {formatDate(row.date)}
+                      </p>
                       {!hiddenColumns.has('remark') && row.remark ? (
                         <p className="text-xs">
                           <span className="text-muted-foreground">Reason: </span>
@@ -474,7 +482,7 @@ export function HrLateConsiderationPanel() {
                         ) : null}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {row.date} · Considered
+                        {formatDate(row.date)} · Considered
                       </p>
                       {!hiddenColumns.has('remark') && row.remark ? (
                         <p className="text-xs">

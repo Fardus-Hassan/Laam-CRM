@@ -27,7 +27,7 @@ import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
-import { formatCurrency, formatDateTime } from '@/lib/format';
+import { formatCurrency, formatDate, formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 type ReceiveLineState = {
@@ -250,7 +250,7 @@ export function PurchaseDetailPage() {
                   </div>
                   <div>
                     <p className="text-xs text-muted-foreground">Date</p>
-                    <p>{purchase.purchaseDate}</p>
+                    <p>{formatDate(purchase.purchaseDate)}</p>
                   </div>
                   <div>
                     <p className="text-xs text-muted-foreground">Payment</p>
@@ -295,7 +295,7 @@ export function PurchaseDetailPage() {
                       {purchase.dueDate ? (
                         <div>
                           <p className="text-xs text-muted-foreground">Due</p>
-                          <p>{purchase.dueDate}</p>
+                          <p>{formatDate(purchase.dueDate)}</p>
                         </div>
                       ) : null}
                       {purchase.notes ? (

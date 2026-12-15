@@ -54,6 +54,7 @@ import {
   LeaveRecencyMeta,
   LeaveSegmentedControl,
   LeaveStatusBadge,
+  formatLeaveDatesDisplay,
 } from '@/features/leave/components/leave-ui';
 import {
   LeaveAllocationEditor,
@@ -73,6 +74,7 @@ import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
+import { formatDateTime } from '@/lib/format';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 
@@ -1095,15 +1097,11 @@ export function HrLeavePage() {
                                   />
                                   <LeaveDetailField
                                     label="Leave dates"
-                                    value={
-                                      (r.selectedDates?.length ?? 0) > 1
-                                        ? r.selectedDates!.join(', ')
-                                        : `${r.fromDate}${
-                                            r.toDate !== r.fromDate
-                                              ? ` → ${r.toDate}`
-                                              : ''
-                                          }`
-                                    }
+                                    value={formatLeaveDatesDisplay(
+                                      r.fromDate,
+                                      r.toDate,
+                                      r.selectedDates,
+                                    )}
                                   />
                                   <LeaveDetailField
                                     label="Leave days"
@@ -1532,15 +1530,11 @@ export function HrLeavePage() {
                               />
                               <LeaveDetailField
                                 label="Leave dates"
-                                value={
-                                  (r.selectedDates?.length ?? 0) > 1
-                                    ? r.selectedDates!.join(', ')
-                                    : `${r.fromDate}${
-                                        r.toDate !== r.fromDate
-                                          ? ` → ${r.toDate}`
-                                          : ''
-                                      }`
-                                }
+                                value={formatLeaveDatesDisplay(
+                                  r.fromDate,
+                                  r.toDate,
+                                  r.selectedDates,
+                                )}
                               />
                               <LeaveDetailField
                                 label="Leave days"
@@ -1813,7 +1807,7 @@ export function HrLeavePage() {
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <p className="text-sm font-medium">{a.label}</p>
                               <span className="text-[11px] tabular-nums text-muted-foreground">
-                                {a.createdAt.slice(0, 16).replace('T', ' ')}
+                                {formatDateTime(a.createdAt)}
                               </span>
                             </div>
                             <p className="text-[11px] text-muted-foreground">

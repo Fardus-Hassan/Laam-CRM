@@ -41,6 +41,7 @@ import {
 } from '@/features/orders/components/create-order/section-layout';
 import { rosterApi } from '@/features/roster/api/roster-api';
 import { selfServiceApi } from '@/features/self-service/api/self-service-api';
+import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 /** Default BD weekend (Fri=5, Sat=6) — matches attendance/roster board. */
@@ -384,8 +385,8 @@ export function MyRosterPage() {
                       const editable =
                         canEditBoard && !past && !hrLocked;
                       const cellTitle = a
-                        ? `${ymd} · ${shiftLabel(a)}${hours ? ` · ${hours}` : ''}${a.note ? ` · ${a.note}` : ''}${hrLocked ? ' · HR' : ''}`
-                        : `${ymd} · Unassigned`;
+                        ? `${formatDate(ymd)} · ${shiftLabel(a)}${hours ? ` · ${hours}` : ''}${a.note ? ` · ${a.note}` : ''}${hrLocked ? ' · HR' : ''}`
+                        : `${formatDate(ymd)} · Unassigned`;
                       return (
                         <button
                           key={ymd}
@@ -499,7 +500,7 @@ export function MyRosterPage() {
                         >
                           <div className="min-w-0">
                             <p className="text-sm font-medium tabular-nums">
-                              {date}
+                              {formatDate(date)}
                               {date === today ? (
                                 <span className="ml-1.5 text-[10px] font-normal text-primary">
                                   Today
@@ -558,7 +559,9 @@ export function MyRosterPage() {
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Edit {dayDialog?.date}</DialogTitle>
+            <DialogTitle>
+              Edit {dayDialog?.date ? formatDate(dayDialog.date) : ''}
+            </DialogTitle>
             <DialogDescription>
               Pick a shift, mark off, or clear to use your profile / office
               default. Past days and HR-painted cells cannot be changed here.

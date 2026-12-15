@@ -42,7 +42,7 @@ import { useOrgCategoryOptions } from '@/features/settings/hooks/use-org-categor
 import type { TransactionListResponse } from '@laam/types';
 import type { TransactionListQuery } from '@laam/types';
 import { ExportMenu } from '@/components/export-menu';
-import { formatCurrency } from '@/lib/format';
+import { formatCurrency, formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { CRM_PAGE_SIZE_OPTIONS } from '@/components/data-table/page-size-options';
 
@@ -224,7 +224,7 @@ export function TransactionListShell({
                   'Account',
                 ]}
                 rows={(data?.items ?? []).map((r) => [
-                  r.date,
+                  formatDate(r.date),
                   r.description,
                   r.category,
                   r.amount,

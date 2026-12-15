@@ -68,6 +68,7 @@ import {
   ProfileRequestStatusBadge,
 } from '@/features/self-service/components/profile-change-shared';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
+import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 type TextField =
@@ -193,18 +194,6 @@ function money(n: number): string {
   return new Intl.NumberFormat('en-BD', { maximumFractionDigits: 0 }).format(n);
 }
 
-/** `YYYY-MM-DD` → `12/01/2024` (falls back to the raw value). */
-function formatDate(value?: string | null): string | null {
-  if (!value) return null;
-  const date = new Date(`${value.slice(0, 10)}T00:00:00`);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  });
-}
-
 const FIELD_HINTS: Partial<Record<TextField, string>> = {
   phone: PHONE_FORMAT_HINT,
   emergencyContactPhone: PHONE_FORMAT_HINT,
@@ -244,10 +233,10 @@ function windowNotice(
     return 'Profile editing is closed. Contact HR to update your details.';
   }
   if (settings.openFrom && today < settings.openFrom) {
-    return `Profile editing opens on ${settings.openFrom}.`;
+    return `Profile editing opens on ${formatDate(settings.openFrom)}.`;
   }
   if (settings.openUntil && today > settings.openUntil) {
-    return `Profile editing closed on ${settings.openUntil}. Contact HR for changes.`;
+    return `Profile editing closed on ${formatDate(settings.openUntil)}. Contact HR for changes.`;
   }
   return null;
 }
@@ -685,7 +674,7 @@ export function MyProfilePage() {
     const raw = employee?.[field] ?? null;
     if (field === 'gender' && raw)
       return GENDER_LABELS[raw as EmployeeGender] ?? raw;
-    if (field === 'dateOfBirth') return formatDate(raw);
+    if (field === 'dateOfBirth') return raw ? formatDate(raw) : null;
     return raw;
   }
 
@@ -1148,7 +1137,9 @@ export function MyProfilePage() {
                     {jobField(
                       'joiningDate',
                       'Joining date',
-                      formatDate(employee.joiningDate),
+                      employee.joiningDate
+                        ? formatDate(employee.joiningDate)
+                        : null,
                       () => (
                         <Input
                           type="date"
@@ -1162,7 +1153,9 @@ export function MyProfilePage() {
                     {jobField(
                       'lastWorkingDate',
                       'Last working date',
-                      formatDate(employee.lastWorkingDate),
+                      employee.lastWorkingDate
+                        ? formatDate(employee.lastWorkingDate)
+                        : null,
                       () => (
                         <Input
                           type="date"

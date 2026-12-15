@@ -25,7 +25,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { formatAttendanceDateTime } from '@/features/attendance/components/attendance-shared';
+import { formatDate, formatDateTime } from '@/lib/format';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
 import {
   ORDER_CARD_CLASS,
@@ -300,7 +300,9 @@ export function MyLateConsiderCard({
                   >
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm font-medium">{row.date}</p>
+                        <p className="text-sm font-medium">
+                          {formatDate(row.date)}
+                        </p>
                         {statusBadge(row.status)}
                       </div>
                       <p className="text-xs text-muted-foreground">{row.remark}</p>
@@ -392,7 +394,7 @@ export function MyLateConsiderCard({
               />
               {selectedLate ? (
                 <p className="mt-1.5 text-xs text-muted-foreground">
-                  Check-in {formatAttendanceDateTime(selectedLate.checkInAt)} ·{' '}
+                  Check-in {formatDateTime(selectedLate.checkInAt)} ·{' '}
                   {selectedLate.lateMinutes}m late
                 </p>
               ) : eligible.length ? (

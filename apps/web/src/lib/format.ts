@@ -4,6 +4,12 @@ const BDT = '৳';
 const DATETIME_LOCALE = 'en-GB';
 
 function toValidDate(value: Date | string | number): Date | null {
+  // Date-only ISO (`YYYY-MM-DD`) must parse as local calendar day, not UTC midnight.
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [y, m, d] = value.split('-').map(Number);
+    const local = new Date(y!, (m ?? 1) - 1, d ?? 1);
+    return Number.isNaN(local.getTime()) ? null : local;
+  }
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
 }

@@ -18,7 +18,7 @@ import { inventoryApi } from '@/features/inventory/api/inventory-api';
 import { InventoryResponsiveList } from '@/features/inventory/components/inventory-responsive-list';
 import { InventorySubNav } from '@/features/inventory/components/inventory-sub-nav';
 import { ORDER_PAGE_GAP } from '@/features/orders/components/create-order/section-layout';
-import { formatCurrency } from '@/lib/format';
+import { formatCurrency, formatDate } from '@/lib/format';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 
@@ -233,7 +233,7 @@ export function LotsPage() {
                 />
               ) : (
                 <span key="e" className="text-sm text-muted-foreground">
-                  {lot.expiresAt ? lot.expiresAt.slice(0, 10) : '—'}
+                  {lot.expiresAt ? formatDate(lot.expiresAt.slice(0, 10)) : '—'}
                 </span>
               ),
               <Badge key="s" variant={lot.status === 'active' ? 'default' : 'secondary'}>

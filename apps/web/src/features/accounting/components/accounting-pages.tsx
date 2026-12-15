@@ -50,7 +50,7 @@ import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useDragToScroll } from '@/hooks/use-drag-to-scroll';
 import { ExportMenu } from '@/components/export-menu';
-import { formatCurrency } from '@/lib/format';
+import { formatCurrency, formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 export function IncomeListPage() {
@@ -227,7 +227,7 @@ function SimpleTxnTable({ rows }: { rows: AccountingOverview['recentTransactions
         <tbody className="select-text">
           {rows.map((row) => (
             <tr key={row.id} className="border-b border-border/50">
-              <td className="px-3 py-2.5 tabular-nums sm:px-4 sm:py-3">{row.date}</td>
+              <td className="px-3 py-2.5 tabular-nums sm:px-4 sm:py-3">{formatDate(row.date)}</td>
               <td className="px-3 py-2.5 sm:px-4 sm:py-3">{row.description}</td>
               <td className="px-3 py-2.5 sm:px-4 sm:py-3">
                 <Badge variant="outline" className="text-[10px]">
@@ -274,7 +274,7 @@ export function ReceivablesPage() {
           <ExportMenu
             filename="receivables"
             headers={['Customer', 'Phone', 'Order', 'Amount', 'Due', 'Status', 'Collected']}
-            rows={items.map((r) => [r.customerName, r.customerPhone ?? '', r.orderNumber, r.amount, r.dueDate, r.status, r.collectedAmount])}
+            rows={items.map((r) => [r.customerName, r.customerPhone ?? '', r.orderNumber, r.amount, r.dueDate ? formatDate(r.dueDate) : '', r.status, r.collectedAmount])}
           />
         </Can>
       </div>
@@ -284,7 +284,7 @@ export function ReceivablesPage() {
           <div key="c"><p className="font-medium">{r.customerName}</p>{r.customerPhone ? <p className="text-xs text-muted-foreground">{r.customerPhone}</p> : null}</div>,
           <span key="o" className="font-mono">{r.orderNumber}</span>,
           formatCurrency(r.amount),
-          r.dueDate,
+          r.dueDate ? formatDate(r.dueDate) : '—',
           <Badge key="s" variant={r.status === 'overdue' ? 'destructive' : r.status === 'collected' ? 'success' : 'secondary'}>{RECEIVABLE_STATUS_LABELS[r.status]}</Badge>,
           formatCurrency(r.collectedAmount),
           r.status !== 'collected' ? (
@@ -319,7 +319,7 @@ export function PayablesPage() {
           <ExportMenu
             filename="payables"
             headers={['Supplier', 'Reference', 'Amount', 'Due', 'Status', 'Paid']}
-            rows={items.map((p) => [p.supplierName, p.reference, p.amount, p.dueDate, p.status, p.paidAmount])}
+            rows={items.map((p) => [p.supplierName, p.reference, p.amount, p.dueDate ? formatDate(p.dueDate) : '', p.status, p.paidAmount])}
           />
         </Can>
       </div>
@@ -329,7 +329,7 @@ export function PayablesPage() {
           p.supplierName,
           <span key="r" className="font-mono">{p.reference}</span>,
           formatCurrency(p.amount),
-          p.dueDate,
+          p.dueDate ? formatDate(p.dueDate) : '—',
           <Badge key="s" variant={p.status === 'overdue' ? 'destructive' : p.status === 'paid' ? 'success' : 'secondary'}>{PAYABLE_STATUS_LABELS[p.status]}</Badge>,
           formatCurrency(p.paidAmount),
           p.status !== 'paid' ? (
@@ -536,7 +536,7 @@ export function BalanceSheetPage() {
   React.useEffect(() => { void accountingApi.getBalanceSheet().then(setReport); }, []);
   if (!report) return <ReportPageShell title="Balance sheet" description="Loading…"><p className="text-sm text-muted-foreground">Loading report…</p></ReportPageShell>;
   return (
-    <ReportPageShell title="Balance sheet" description={`Financial position as of ${report.asOfDate}`}>
+    <ReportPageShell title="Balance sheet" description={`Financial position as of ${formatDate(report.asOfDate)}`}>
       <div className="grid gap-4 lg:grid-cols-3">
         <ReportSection title="Assets" icon={Landmark} items={report.assets} total={report.totalAssets} />
         <ReportSection title="Liabilities" icon={Banknote} items={report.liabilities} total={report.totalLiabilities} tone="negative" />

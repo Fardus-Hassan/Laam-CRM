@@ -22,6 +22,7 @@ import {
   LEAVE_POLICY_RULES,
   LEAVE_POLICY_TITLE,
 } from '@/features/leave/lib/leave-info-copy';
+import { formatDate, formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 /** Calendar-day gap between two YYYY-MM-DD (or ISO) values. */
@@ -45,6 +46,22 @@ export function leaveCalendarDaysBetween(
     Number(b.slice(8, 10)),
   );
   return Math.round((end - start) / 86_400_000);
+}
+
+/** Leave request span or multi-day pick list for UI / export labels. */
+export function formatLeaveDatesDisplay(
+  fromDate: string,
+  toDate: string,
+  selectedDates?: string[] | null,
+): string {
+  if ((selectedDates?.length ?? 0) > 1) {
+    return selectedDates!.map((d) => formatDate(d)).join(', ');
+  }
+  const from = formatDate(fromDate);
+  if (toDate !== fromDate) {
+    return `${from} → ${formatDate(toDate)}`;
+  }
+  return from;
 }
 
 /** Human label: Today / Yesterday / N days ago / On date. */
@@ -92,17 +109,21 @@ export function LeaveRecencyMeta({
         className,
       )}
     >
-      <span title={lastLeaveTakenDate ?? undefined}>
+      <span
+        title={
+          lastLeaveTakenDate ? formatDate(lastLeaveTakenDate) : undefined
+        }
+      >
         Last leave:{' '}
         {lastLeaveTakenDate ? (
           <>
             <span className="font-medium text-foreground/80">
-              {takenAgo ?? lastLeaveTakenDate}
+              {takenAgo ?? formatDate(lastLeaveTakenDate)}
             </span>
             {takenAgo ? (
               <span className="text-muted-foreground">
                 {' '}
-                · {lastLeaveTakenDate}
+                · {formatDate(lastLeaveTakenDate)}
               </span>
             ) : null}
           </>
@@ -111,7 +132,7 @@ export function LeaveRecencyMeta({
         )}
       </span>
       {appliedAgo ? (
-        <span title={appliedAt ?? undefined}>
+        <span title={appliedAt ? formatDateTime(appliedAt) : undefined}>
           {appliedLabel}:{' '}
           <span className="font-medium text-foreground/80">{appliedAgo}</span>
         </span>

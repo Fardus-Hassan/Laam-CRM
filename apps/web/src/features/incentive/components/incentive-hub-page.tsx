@@ -51,7 +51,7 @@ import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
-import { formatCurrency, formatNumber } from '@/lib/format';
+import { formatCurrency, formatDate, formatNumber } from '@/lib/format';
 import { ExportMenu } from '@/components/export-menu';
 import { useReportBrand } from '@/features/brand/hooks/use-report-brand';
 import { downloadCsvText } from '@/lib/export-csv';
@@ -835,7 +835,7 @@ export function IncentiveHubPage() {
                   <CardTitle className="text-base">Daily progress</CardTitle>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {rangeMode
-                      ? `${dateFrom} → ${dateTo}`
+                      ? `${formatDate(dateFrom)} → ${formatDate(dateTo)}`
                       : `Each day in ${yearMonth} with counted activity`}
                   </p>
                 </div>
@@ -843,7 +843,7 @@ export function IncentiveHubPage() {
                   filename={`incentive-daily-${performance?.periodStart ?? yearMonth}`}
                   headers={['Date', 'Team', 'Member', 'Metric', 'Actions', 'Daily target']}
                   rows={visibleDaily.map((point) => [
-                    point.date,
+                    formatDate(point.date),
                     point.teamName ?? '',
                     point.agentName,
                     METRIC_LABELS[point.metricType],
@@ -875,7 +875,7 @@ export function IncentiveHubPage() {
                       {dailyByDate.flatMap(([date, points]) =>
                         points.map((point, index) => (
                           <TableRow key={`${point.assignmentId}-${point.date}-${index}`}>
-                            <TableCell className="tabular-nums">{index === 0 ? date : ''}</TableCell>
+                            <TableCell className="tabular-nums">{index === 0 ? formatDate(date) : ''}</TableCell>
                             <TableCell>{point.teamName ?? '—'}</TableCell>
                             <TableCell className="font-medium">{point.agentName}</TableCell>
                             <TableCell>{METRIC_LABELS[point.metricType]}</TableCell>

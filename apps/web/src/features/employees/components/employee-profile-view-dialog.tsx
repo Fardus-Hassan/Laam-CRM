@@ -17,6 +17,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { formatJobDuration } from '@/features/employees/lib/job-duration';
+import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 const EMPLOYMENT_LABEL: Record<string, string> = {
@@ -212,7 +213,12 @@ export function EmployeeProfileViewDialog({
 
           <div className="space-y-5 px-5 py-5 sm:px-6">
             <Section title="Employment">
-              <Field label="Joining date" value={employee.joiningDate} />
+              <Field
+                label="Joining date"
+                value={
+                  employee.joiningDate ? formatDate(employee.joiningDate) : null
+                }
+              />
               <Field label="Tenure" value={tenure} />
               <Field label="Device PIN" value={employee.devicePin} />
               <Field label="Line manager" value={employee.managerName} />
@@ -229,7 +235,12 @@ export function EmployeeProfileViewDialog({
             </Section>
 
             <Section title="Personal">
-              <Field label="Date of birth" value={employee.dateOfBirth} />
+              <Field
+                label="Date of birth"
+                value={
+                  employee.dateOfBirth ? formatDate(employee.dateOfBirth) : null
+                }
+              />
               <Field
                 label="Gender"
                 value={

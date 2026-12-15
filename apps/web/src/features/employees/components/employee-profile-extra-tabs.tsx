@@ -39,6 +39,7 @@ import { staffPurchasesApi } from '@/features/payroll/api/staff-purchases-api';
 import { rosterApi } from '@/features/roster/api/roster-api';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
 import { MyRosterCard } from '@/features/self-service/components/my-roster-card';
+import { formatDate } from '@/lib/format';
 
 function addDaysYmd(ymd: string, days: number): string {
   const [y, m, d] = ymd.split('-').map(Number);
@@ -191,8 +192,8 @@ export function EmployeeLeaveTab({ employeeId }: { employeeId: string }) {
           requests.map((r) => (
             <DenseRow
               key={r.id}
-              title={`${r.leaveTypeName} · ${r.fromDate}${
-                r.toDate !== r.fromDate ? ` → ${r.toDate}` : ''
+              title={`${r.leaveTypeName} · ${formatDate(r.fromDate)}${
+                r.toDate !== r.fromDate ? ` → ${formatDate(r.toDate)}` : ''
               }`}
               meta={`${r.days} day(s)${r.reason ? ` · ${r.reason}` : ''}`}
               trailing={<LeaveStatusBadge status={r.status} />}
@@ -289,7 +290,9 @@ export function EmployeeSalaryTab({
             <DenseField label="Gross" value={money(profile.grossBdt)} />
             <DenseField
               label="Effective from"
-              value={profile.effectiveFrom || '—'}
+              value={
+                profile.effectiveFrom ? formatDate(profile.effectiveFrom) : '—'
+              }
             />
             <DenseField
               label="Working days"
@@ -378,7 +381,7 @@ function RosterAssignmentsPanel({
 }) {
   return (
     <DensePanel
-      title={`Roster · ${today} → ${to}`}
+      title={`Roster · ${formatDate(today)} → ${formatDate(to)}`}
       action={<TabLink href="/dashboard/hr/roster">Open Roster</TabLink>}
     >
       {rows.length === 0 ? (
@@ -387,7 +390,7 @@ function RosterAssignmentsPanel({
         rows.map((r) => (
           <DenseRow
             key={`${r.employeeId}-${r.date}`}
-            title={r.date}
+            title={formatDate(r.date)}
             trailing={
               <span className="text-[12px] tabular-nums text-muted-foreground">
                 {r.isOff
@@ -766,9 +769,9 @@ export function EmployeeAssetsTab({ employeeId }: { employeeId: string }) {
                   </span>
                 </>
               }
-              meta={`Assigned ${a.assignedOn}${
+              meta={`Assigned ${formatDate(a.assignedOn)}${
                 a.serialNumber ? ` · ${a.serialNumber}` : ''
-              }${a.returnedOn ? ` · Returned ${a.returnedOn}` : ''}`}
+              }${a.returnedOn ? ` · Returned ${formatDate(a.returnedOn)}` : ''}`}
               trailing={
                 <div className="flex items-center gap-1">
                   <Badge variant="outline" className="h-5 px-1.5 text-[10px]">
@@ -889,7 +892,7 @@ export function EmployeeTimelineTab({
           feed.push({
             at: r.createdAt.slice(0, 10),
             title: `Leave · ${r.leaveTypeName} (${r.status})`,
-            detail: `${r.fromDate} → ${r.toDate}`,
+            detail: `${formatDate(r.fromDate)} → ${formatDate(r.toDate)}`,
           });
         }
         for (const p of purchases.items) {
@@ -934,7 +937,7 @@ export function EmployeeTimelineTab({
             meta={it.detail}
             trailing={
               <span className="text-[11px] tabular-nums text-muted-foreground">
-                {it.at}
+                {formatDate(it.at)}
               </span>
             }
           />
