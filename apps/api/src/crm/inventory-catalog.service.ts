@@ -1442,8 +1442,73 @@ export class InventoryCatalogService {
   async softDeleteProduct(organizationId: string, id: string, actor?: Actor): Promise<void> {
     const existing = await this.prisma.product.findFirst({
       where: { id, organizationId, deletedAt: null },
+      include: { category: { select: { slug: true, label: true } } },
     });
     if (!existing) throw new NotFoundException('Product not found');
+
+    const isMaterial = isMaterialCategorySlug(
+      existing.category?.slug,
+      existing.category?.label,
+    );
+
+    // Used RM/PM must stay for ledger/history — deactivate instead of delete.
+    if (isMaterial) {
+      const [movementCount, purchaseLineCount] = await Promise.all([
+        this.prisma.inventoryStockMovement.count({
+          where: { organizationId, productId: id },
+        }),
+        this.prisma.inventoryPurchaseLine.count({
+          where: { productId: id, purchase: { organizationId } },
+        }),
+      ]);
+
+      let linkedUses = false;
+      if (movementCount === 0 && purchaseLineCount === 0) {
+        const productIdInJsonArray = (value: unknown) => {
+          if (!Array.isArray(value)) return false;
+          return value.some(
+            (row) =>
+              row &&
+              typeof row === 'object' &&
+              'productId' in row &&
+              (row as { productId?: string }).productId === id,
+          );
+        };
+
+        const [recipes, batches] = await Promise.all([
+          this.prisma.mixerRecipe.findMany({
+            where: { organizationId },
+            select: { inputs: true },
+          }),
+          this.prisma.productionBatch.findMany({
+            where: {
+              organizationId,
+              status: { in: ['pending', 'approved'] },
+            },
+            select: { result: true, payload: true },
+            take: 500,
+            orderBy: { createdAt: 'desc' },
+          }),
+        ]);
+
+        linkedUses =
+          recipes.some((recipe) => productIdInJsonArray(recipe.inputs)) ||
+          batches.some((batch) => {
+            const result = batch.result as { inputs?: unknown } | null;
+            const payload = batch.payload as { rawMaterials?: unknown } | null;
+            return (
+              productIdInJsonArray(result?.inputs) ||
+              productIdInJsonArray(payload?.rawMaterials)
+            );
+          });
+      }
+
+      if (movementCount > 0 || purchaseLineCount > 0 || linkedUses) {
+        throw new ConflictException(
+          'This RM/PM has been used (purchase, stock, or production) and cannot be deleted. Deactivate it instead.',
+        );
+      }
+    }
 
     await this.prisma.$transaction(async (tx) => {
       await tx.product.update({
