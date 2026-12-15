@@ -486,35 +486,8 @@ export function resolveUserPermissions(user: {
   for (const grant of grants) {
     effective.add(grant);
   }
-  // Stale custom roles/presets must not hide role-preset HR grants after override.
-  if (roleBase.includes('incentive.view')) {
-    effective.add('incentive.view');
-  }
-  for (const p of [
-    'attendance.self',
-    'attendance.view',
-    'attendance.manage',
-    'leave.self',
-    'leave.view',
-    'leave.manage',
-    'payroll.self',
-    'payroll.view',
-    'payroll.manage',
-    'notifications.attendance',
-  ] as const) {
-    if (roleBase.includes(p)) {
-      effective.add(p);
-    }
-  }
-  // Stale custom roles with attendance.manage keep leave + payroll manage (same HR module).
-  if (effective.has('attendance.manage')) {
-    effective.add('leave.manage');
-    effective.add('payroll.view');
-    effective.add('payroll.manage');
-  }
-  if (effective.has('attendance.view')) {
-    effective.add('leave.view');
-  }
+  // Keep in sync with @laam/types resolveUserPermissions: custom role is the ACL.
+  // Do not re-inject system-role HR/incentive grants — that ignored unchecked role boxes.
   applyHrPermissionImplications(effective);
   for (const deny of denies) {
     effective.delete(deny);
