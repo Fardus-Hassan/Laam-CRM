@@ -238,10 +238,13 @@ export function CreateOrderCustomerSection({
               ORDER_SECTION_GRID_GAP,
             )}
           >
-            <FormField label="District">
+            <FormField label="District" required error={errors.district}>
               <FormSearchSelect
                 value={state.district}
-                onChange={(district) => patch({ district })}
+                onChange={(district) => {
+                  patch({ district });
+                  clearFieldError('district');
+                }}
                 options={districtOptions}
                 placeholder="Search District"
                 searchPlaceholder="Search District"

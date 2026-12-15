@@ -31,9 +31,13 @@ import type {
   PaymentStatus,
 } from '@laam/types';
 import {
+  DEFAULT_ORDER_SOURCE,
   deriveInboundIncentiveFlags as deriveInboundIncentiveFlagsShared,
+  hasUsableDistrict,
   INCOMPLETE_ORDER_STATUS,
   incompleteReasonSchema,
+  isInboundEcommerceOrder,
+  isPendingLikeStatus,
   isSurveyCompletedOrderTag,
   orgStatusRoutingRuleSchema,
   SURVEY_COMPLETED_ORDER_TAG,
@@ -469,6 +473,7 @@ const DEFAULT_PAYMENT_METHODS: OrderFormOptionDto[] = [
 ];
 
 const DEFAULT_SOURCES: OrderFormOptionDto[] = [
+  { value: 'telesales', label: 'TeleSales' },
   { value: 'facebook', label: 'Facebook' },
   { value: 'website', label: 'Website' },
   { value: 'ecommerce', label: 'E-commerce' },
@@ -1488,14 +1493,54 @@ export class OrdersService {
       rows.push({
         organizationId,
         kind: 'customer_create_source',
-        value: '__none__',
-        label: 'Not set',
+        value: DEFAULT_ORDER_SOURCE,
+        label: 'TeleSales',
         sortOrder: 0,
       });
     }
 
-    if (rows.length === 0) return;
+    if (rows.length === 0) {
+      await this.ensureTeleSalesSourceDefaults(organizationId);
+      return;
+    }
     await this.prisma.orderFormOption.createMany({ data: rows });
+    await this.ensureTeleSalesSourceDefaults(organizationId);
+  }
+
+  /** Seed TeleSales + migrate unset customer→create default to TeleSales. */
+  private async ensureTeleSalesSourceDefaults(organizationId: string) {
+    const existingTele = await this.prisma.orderFormOption.findFirst({
+      where: { organizationId, kind: 'source', value: DEFAULT_ORDER_SOURCE },
+      select: { id: true },
+    });
+    if (!existingTele) {
+      const maxSort = await this.prisma.orderFormOption.aggregate({
+        where: { organizationId, kind: 'source' },
+        _max: { sortOrder: true },
+      });
+      await this.prisma.orderFormOption.create({
+        data: {
+          organizationId,
+          kind: 'source',
+          value: DEFAULT_ORDER_SOURCE,
+          label: 'TeleSales',
+          isActive: true,
+          sortOrder: (maxSort._max.sortOrder ?? 0) + 1,
+        },
+      });
+    }
+
+    await this.prisma.orderFormOption.updateMany({
+      where: {
+        organizationId,
+        kind: 'customer_create_source',
+        value: '__none__',
+      },
+      data: {
+        value: DEFAULT_ORDER_SOURCE,
+        label: 'TeleSales',
+      },
+    });
   }
 
   async getFormOptions(
@@ -1534,7 +1579,7 @@ export class OrdersService {
       }));
     const customerCreateSource =
       !customerCreateSourceRow || customerCreateSourceRow.value === '__none__'
-        ? ''
+        ? DEFAULT_ORDER_SOURCE
         : customerCreateSourceRow.value;
 
     return {
@@ -4124,12 +4169,24 @@ export class OrdersService {
     }
     const source =
       input.source?.trim() ||
-      (inboundWebsite ? options.sources[0]?.value || 'website' : '');
+      (inboundWebsite
+        ? options.sources[0]?.value || 'website'
+        : DEFAULT_ORDER_SOURCE);
     if (!source) {
       throw new BadRequestException('Order source is required');
     }
     if (!inboundWebsite && !input.paymentMethod?.trim()) {
       throw new BadRequestException('Payment method is required');
+    }
+    // CRM creates require District; Woo / e-commerce intake may omit it.
+    if (
+      !isInboundEcommerceOrder({
+        source,
+        websiteStoreId: input.websiteStoreId,
+      }) &&
+      !hasUsableDistrict(input.district, input.shippingArea)
+    ) {
+      throw new BadRequestException('District is required');
     }
     if (!(await this.orgOrderStatuses.isValidStatus(organizationId, status))) {
       throw new BadRequestException(`Invalid order status: ${status}`);
@@ -4595,6 +4652,21 @@ export class OrdersService {
     const prev = existing.status;
     if (prev === status) {
       return this.getById(organizationId, existing.id);
+    }
+
+    // Leaving Pending in CRM requires District — Woo/e-com orders are exempt.
+    if (
+      isPendingLikeStatus(prev) &&
+      !isPendingLikeStatus(status) &&
+      !isInboundEcommerceOrder({
+        source: existing.source,
+        websiteStoreId: existing.websiteStoreId,
+      }) &&
+      !hasUsableDistrict(existing.district, existing.shippingArea)
+    ) {
+      throw new BadRequestException(
+        'District is required before leaving Pending. Set District on the order, then change status.',
+      );
     }
 
     const incompleteSettings = await readIncompleteSettings(this.prisma, organizationId);
@@ -8267,6 +8339,8 @@ export class OrdersService {
       leadId: row.leadId ?? undefined,
       altMobile: row.altMobile ?? undefined,
       district: row.district ?? undefined,
+      websiteStoreId:
+        (row as { websiteStoreId?: string | null }).websiteStoreId ?? undefined,
       paymentMethod: row.paymentMethod ?? undefined,
       paidAmount: row.paidAmount ?? 0,
       couponCode: row.couponCode ?? undefined,

@@ -158,6 +158,17 @@ export function isUnknownPlace(value: string | null | undefined): boolean {
   return !folded || folded === 'unknown';
 }
 
+/** True when district (or shipping area used as district) is a real place. */
+export function hasUsableDistrict(
+  district?: string | null,
+  shippingArea?: string | null,
+): boolean {
+  const primary = (district ?? '').trim();
+  if (primary && !isUnknownPlace(primary)) return true;
+  const area = (shippingArea ?? '').trim();
+  return Boolean(area && !isUnknownPlace(area));
+}
+
 /**
  * District to show on an order. A saved district wins.
  * Blank or Unknown is read from the address text.

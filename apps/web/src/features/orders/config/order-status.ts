@@ -24,6 +24,7 @@ export const ORDER_SOURCE_LABELS: Record<OrderSource, string> = {
   call: 'Call',
   ecommerce: 'Online Store',
   walk_in: 'Walk-in',
+  telesales: 'TeleSales',
 };
 
 export function parseOrderStatusFilter(value: string | undefined): OrderStatusFilter {

@@ -15,9 +15,44 @@ export const orderSourceSchema = z.enum([
   'call',
   'ecommerce',
   'walk_in',
+  'telesales',
 ]);
 
 export type OrderSource = z.infer<typeof orderSourceSchema>;
+
+/** System default for CRM-created orders (Customers → Order, blank create form). */
+export const DEFAULT_ORDER_SOURCE: OrderSource = 'telesales';
+
+const INBOUND_ECOMMERCE_SOURCES = new Set([
+  'website',
+  'ecommerce',
+  'landing_page',
+  'woo',
+  'woocommerce',
+]);
+
+/**
+ * Woo / website / other e-commerce intake — District may be blank without blocking.
+ * CRM TeleSales / Call / Facebook creates still require District.
+ */
+export function isInboundEcommerceOrder(input: {
+  source?: string | null;
+  websiteStoreId?: string | null;
+}): boolean {
+  if (input.websiteStoreId?.trim()) return true;
+  const source = (input.source ?? '').trim().toLowerCase();
+  return INBOUND_ECOMMERCE_SOURCES.has(source);
+}
+
+const PENDING_LIKE_STATUSES = new Set([
+  'pending',
+  'pending_2',
+  'pending_3',
+]);
+
+export function isPendingLikeStatus(status: string | null | undefined): boolean {
+  return PENDING_LIKE_STATUSES.has((status ?? '').trim().toLowerCase());
+}
 
 export const paymentStatusSchema = z.enum([
   'cod',
@@ -295,6 +330,8 @@ export const orderDetailSchema = orderListItemSchema.extend({
   courierDeliveryType: z.enum(['normal', 'express']).optional(),
   /** Shopper / request IP captured at intake */
   clientIp: z.string().optional(),
+  /** Linked website / Woo store when order was ingested from e-commerce. */
+  websiteStoreId: z.string().optional(),
   /** Stable CRM user id for assignee (incentive KPI). */
   assignedUserId: z.string().optional(),
   /** Snapshot when order KPI credit was locked. */
