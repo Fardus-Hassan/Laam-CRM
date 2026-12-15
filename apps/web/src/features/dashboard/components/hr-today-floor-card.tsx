@@ -36,10 +36,10 @@ export function HrTodayFloorCard() {
   const [data, setData] = React.useState<AttendanceTodayAlerts>(EMPTY_TODAY_FLOOR);
   const [showSample, setShowSample] = React.useState(false);
 
-  const [loading, setLoading] = React.useState(env.useApi);
+  const [loading, setLoading] = React.useState(!env.dashboardSample);
 
   React.useEffect(() => {
-    if (!env.useApi || preview) {
+    if (env.dashboardSample || preview) {
       setLoading(false);
       setData(SAMPLE);
       setShowSample(true);

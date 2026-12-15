@@ -88,11 +88,11 @@ export function MeAttendanceTodayCard() {
   const [row, setRow] = React.useState<AttendanceDailyRow | null>(null);
   const [name, setName] = React.useState('You');
   const [pin, setPin] = React.useState('');
-  const [loading, setLoading] = React.useState(env.useApi);
+  const [loading, setLoading] = React.useState(!env.dashboardSample);
   const [sample, setSample] = React.useState(false);
 
   React.useEffect(() => {
-    if (!env.useApi || preview) {
+    if (env.dashboardSample || preview) {
       setRow(SAMPLE_ME_TODAY);
       setName('You');
       setPin('1001');
@@ -166,7 +166,7 @@ export function MeMonthPulseCard() {
   const [summary, setSummary] = React.useState<AttendancePeriodSummary | null>(
     null,
   );
-  const [loading, setLoading] = React.useState(env.useApi);
+  const [loading, setLoading] = React.useState(!env.dashboardSample);
   const [sample, setSample] = React.useState(false);
 
   const from =
@@ -174,7 +174,7 @@ export function MeMonthPulseCard() {
   const to = isoRange?.to ?? monthRange(currentYearMonth()).to;
 
   React.useEffect(() => {
-    if (!env.useApi || preview) {
+    if (env.dashboardSample || preview) {
       setSummary(SAMPLE_ME_SUMMARY);
       setSample(true);
       setLoading(false);
@@ -262,11 +262,11 @@ export function MeAttendanceTrendChart() {
     isoRange?.from ?? monthRange(currentYearMonth()).from;
   const to = isoRange?.to ?? monthRange(currentYearMonth()).to;
   const [rows, setRows] = React.useState<AttendanceDailyRow[]>([]);
-  const [loading, setLoading] = React.useState(env.useApi);
+  const [loading, setLoading] = React.useState(!env.dashboardSample);
   const [sample, setSample] = React.useState(false);
 
   React.useEffect(() => {
-    if (!env.useApi || preview) {
+    if (env.dashboardSample || preview) {
       setRows(sampleMeDailyTrend(from, to));
       setSample(true);
       setLoading(false);
@@ -345,11 +345,11 @@ export function MeAttendanceTrendChart() {
 export function MeLeaveBalanceCard() {
   const preview = useIsDashboardPreview();
   const [balances, setBalances] = React.useState<LeaveBalance[]>([]);
-  const [loading, setLoading] = React.useState(env.useApi);
+  const [loading, setLoading] = React.useState(!env.dashboardSample);
   const [sample, setSample] = React.useState(false);
 
   React.useEffect(() => {
-    if (!env.useApi || preview) {
+    if (env.dashboardSample || preview) {
       setBalances(SAMPLE_ME_LEAVE_BALANCES);
       setSample(true);
       setLoading(false);
@@ -429,12 +429,12 @@ type RequestRow = {
 export function MeRequestsCard() {
   const preview = useIsDashboardPreview();
   const [rows, setRows] = React.useState<RequestRow[]>([]);
-  const [loading, setLoading] = React.useState(env.useApi);
+  const [loading, setLoading] = React.useState(!env.dashboardSample);
   const [sample, setSample] = React.useState(false);
   const today = todayYmd();
 
   React.useEffect(() => {
-    if (!env.useApi || preview) {
+    if (env.dashboardSample || preview) {
       setRows([
         {
           id: 's1',
@@ -579,13 +579,13 @@ export function MeRequestsCard() {
 export function MeRosterWeekCard() {
   const preview = useIsDashboardPreview();
   const [rows, setRows] = React.useState<RosterAssignment[]>([]);
-  const [loading, setLoading] = React.useState(env.useApi);
+  const [loading, setLoading] = React.useState(!env.dashboardSample);
   const [sample, setSample] = React.useState(false);
   const from = todayYmd();
   const to = addDaysYmd(from, 6);
 
   React.useEffect(() => {
-    if (!env.useApi || preview) {
+    if (env.dashboardSample || preview) {
       setRows([
         {
           id: 'ra1',
@@ -683,11 +683,11 @@ export function MeRosterWeekCard() {
 export function MePayslipCard() {
   const preview = useIsDashboardPreview();
   const [line, setLine] = React.useState<PayrollLine | null>(null);
-  const [loading, setLoading] = React.useState(env.useApi);
+  const [loading, setLoading] = React.useState(!env.dashboardSample);
   const [sample, setSample] = React.useState(false);
 
   React.useEffect(() => {
-    if (!env.useApi || preview) {
+    if (env.dashboardSample || preview) {
       setLine(SAMPLE_ME_PAYSLIP);
       setSample(true);
       setLoading(false);
@@ -771,12 +771,12 @@ export function MePayslipCard() {
 export function MeProfileCard() {
   const preview = useIsDashboardPreview();
   const [profile, setProfile] = React.useState<AttendanceEmployee | null>(null);
-  const [loading, setLoading] = React.useState(env.useApi);
+  const [loading, setLoading] = React.useState(!env.dashboardSample);
   const [sample, setSample] = React.useState(false);
   const today = todayYmd();
 
   React.useEffect(() => {
-    if (!env.useApi || preview) {
+    if (env.dashboardSample || preview) {
       setProfile(SAMPLE_ME_PROFILE);
       setSample(true);
       setLoading(false);

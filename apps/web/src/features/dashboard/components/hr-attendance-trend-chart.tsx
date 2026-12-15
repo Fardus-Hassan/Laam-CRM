@@ -69,7 +69,7 @@ export function HrAttendanceTrendChart() {
 
   React.useEffect(() => {
     if (!from || !to) return;
-    if (!env.useApi || preview) {
+    if (env.dashboardSample || preview) {
       setChart(sampleHrAttendanceTrend(from, to));
       setStatus('idle');
       return;

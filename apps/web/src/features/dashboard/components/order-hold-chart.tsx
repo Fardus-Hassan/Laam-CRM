@@ -21,11 +21,11 @@ export function OrderHoldChartWidget() {
   const to = isoRange?.to;
   const storeKey = storeIds.join(',');
 
-  const [loading, setLoading] = React.useState(env.useApi);
+  const [loading, setLoading] = React.useState(!env.dashboardSample);
 
   React.useEffect(() => {
     if (!from || !to) return;
-    if (!env.useApi) {
+    if (env.dashboardSample) {
       setLoading(false);
       setChart(sampleOrderHoldChart());
       return;

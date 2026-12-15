@@ -44,7 +44,7 @@ export function OrderTrendChart() {
 
   React.useEffect(() => {
     if (!from || !to) return;
-    if (!env.useApi || preview) {
+    if (env.dashboardSample || preview) {
       setChart(sampleOrderTrendChart(storeIds));
       setStatus('idle');
       return;

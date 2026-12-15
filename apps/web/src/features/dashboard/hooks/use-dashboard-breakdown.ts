@@ -72,7 +72,7 @@ export function useDashboardBreakdown({
   const { isoRange, timeFrom, timeTo, websiteStoreIds: storeIds } = useDashboardDate();
   const [chart, setChart] = React.useState<OrderStatusChart>(EMPTY_STATUS_CHART);
   const [status, setStatus] = React.useState<'idle' | 'loading' | 'error'>(
-    env.useApi ? 'loading' : 'idle',
+    env.dashboardSample ? 'idle' : 'loading',
   );
 
   const from = isoRange?.from;
@@ -82,7 +82,7 @@ export function useDashboardBreakdown({
   React.useEffect(() => {
     if (!from || !to) return;
     // Layout editor preview must not flood the API (Save was getting starved).
-    if (!env.useApi || preview) {
+    if (env.dashboardSample || preview) {
       setChart(sampleFor(storeIds));
       setStatus('idle');
       return;

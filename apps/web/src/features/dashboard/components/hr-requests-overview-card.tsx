@@ -179,7 +179,7 @@ export function HrRequestsOverviewCard() {
 
   React.useEffect(() => {
     if (!from || !to) return;
-    if (!env.useApi || preview) {
+    if (env.dashboardSample || preview) {
       setData(SAMPLE_HR_REQUESTS_OVERVIEW);
       setStatus('idle');
       return;

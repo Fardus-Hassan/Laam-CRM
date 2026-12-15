@@ -93,10 +93,10 @@ export function AgentKpiCard() {
   const preview = useIsDashboardPreview();
   const [data, setData] = React.useState<AgentKpiSnapshot>(EMPTY_AGENT_KPI);
 
-  const [loading, setLoading] = React.useState(env.useApi && !preview);
+  const [loading, setLoading] = React.useState(!env.dashboardSample && !preview);
 
   React.useEffect(() => {
-    if (!env.useApi || preview) {
+    if (env.dashboardSample || preview) {
       setLoading(false);
       setData(SAMPLE);
       return;

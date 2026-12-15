@@ -48,10 +48,10 @@ export function HoldLeftoverCard() {
   const [data, setData] = React.useState<HoldLeftoverChart>(EMPTY_HOLD_LEFTOVER);
   const storeKey = storeIds.join(',');
 
-  const [loading, setLoading] = React.useState(env.useApi);
+  const [loading, setLoading] = React.useState(!env.dashboardSample);
 
   React.useEffect(() => {
-    if (!env.useApi) {
+    if (env.dashboardSample) {
       setLoading(false);
       setData(SAMPLE);
       return;

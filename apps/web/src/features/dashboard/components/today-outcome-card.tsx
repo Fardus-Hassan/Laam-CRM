@@ -32,10 +32,10 @@ export function TodayOutcomeCard() {
   const [data, setData] = React.useState<TodayOutcomeChart>(EMPTY_TODAY_OUTCOME);
   const storeKey = storeIds.join(',');
 
-  const [loading, setLoading] = React.useState(env.useApi);
+  const [loading, setLoading] = React.useState(!env.dashboardSample);
 
   React.useEffect(() => {
-    if (!env.useApi) {
+    if (env.dashboardSample) {
       setLoading(false);
       setData(SAMPLE);
       return;

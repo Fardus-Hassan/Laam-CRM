@@ -88,8 +88,6 @@ export function PurchaseApprovalPage() {
   const [paymentMode, setPaymentMode] = React.useState<PaymentMode>('full');
   const [paymentStatus, setPaymentStatus] = React.useState<PurchasePaymentStatus>('paid');
   const [notes, setNotes] = React.useState('');
-  /** Single supplier bill when paymentMode is `full`. */
-  const [billTotal, setBillTotal] = React.useState('');
   const [lineDrafts, setLineDrafts] = React.useState<LineDraft[]>([]);
   const [pendingFiles, setPendingFiles] = React.useState<PendingFile[]>([]);
   const [busy, setBusy] = React.useState(false);
@@ -193,7 +191,6 @@ export function PurchaseApprovalPage() {
         setNotes(purchase.notes ?? '');
         setPaymentStatus('paid');
         setPaymentMode('full');
-        setBillTotal(purchase.totalAmount > 0 ? String(purchase.totalAmount) : '');
         setPendingFiles([]);
         setLineDrafts(
           purchase.lines.map((line) => {
@@ -231,35 +228,22 @@ export function PurchaseApprovalPage() {
   }
 
   const allocatedLines = React.useMemo(() => {
-    if (!detail) return [] as Array<{ lineId: string; qty: number; lineTotal: number; unitCost: number }>;
-    if (paymentMode === 'full') {
-      const bill = Number(billTotal);
-      const rows = detail.lines.map((line) => ({
-        lineId: line.id,
-        qty: billQty(line),
-      }));
-      const totalQty = rows.reduce((sum, row) => sum + row.qty, 0);
-      if (!Number.isFinite(bill) || bill < 0 || totalQty <= 0) {
-        return rows.map((row) => ({ ...row, lineTotal: 0, unitCost: 0 }));
-      }
-      let allocated = 0;
-      return rows.map((row, index) => {
-        if (row.qty <= 0) return { ...row, lineTotal: 0, unitCost: 0 };
-        const isLast = index === rows.length - 1;
-        const lineTotal = isLast
-          ? roundMoney(bill - allocated)
-          : roundMoney((bill * row.qty) / totalQty);
-        if (!isLast) allocated = roundMoney(allocated + lineTotal);
-        return {
-          ...row,
-          lineTotal,
-          unitCost: roundMoney(lineTotal / row.qty),
-        };
-      });
+    if (!detail) {
+      return [] as Array<{ lineId: string; qty: number; lineTotal: number; unitCost: number }>;
     }
     return detail.lines.map((line) => {
       const draft = lineDrafts.find((r) => r.lineId === line.id);
       const qty = billQty(line);
+      if (paymentMode === 'full') {
+        const lineTotal = Number(draft?.lineTotal);
+        const safeTotal = Number.isFinite(lineTotal) && lineTotal >= 0 ? lineTotal : 0;
+        return {
+          lineId: line.id,
+          qty,
+          lineTotal: safeTotal,
+          unitCost: qty > 0 ? roundMoney(safeTotal / qty) : 0,
+        };
+      }
       const unitCost = Number(draft?.unitCost);
       const safeUnit = Number.isFinite(unitCost) && unitCost >= 0 ? unitCost : 0;
       return {
@@ -269,15 +253,12 @@ export function PurchaseApprovalPage() {
         lineTotal: roundMoney(safeUnit * qty),
       };
     });
-  }, [detail, paymentMode, billTotal, lineDrafts]);
+  }, [detail, paymentMode, lineDrafts]);
 
-  const grandTotal = React.useMemo(() => {
-    if (paymentMode === 'full') {
-      const n = Number(billTotal);
-      return Number.isFinite(n) && n >= 0 ? n : 0;
-    }
-    return allocatedLines.reduce((sum, row) => sum + row.lineTotal, 0);
-  }, [paymentMode, billTotal, allocatedLines]);
+  const grandTotal = React.useMemo(
+    () => allocatedLines.reduce((sum, row) => sum + row.lineTotal, 0),
+    [allocatedLines],
+  );
 
   async function onPickFiles(fileList: FileList | null) {
     if (!fileList?.length) return;
@@ -301,24 +282,32 @@ export function PurchaseApprovalPage() {
       return;
     }
 
-    let payload: ApprovePurchasePayload;
-    if (paymentMode === 'full') {
-      const total = Number(billTotal);
-      if (!Number.isFinite(total) || total < 0) {
-        toast.error('Enter the full bill amount');
-        return;
-      }
-      payload = {
-        paymentMode: 'full',
-        paymentStatus,
-        billTotal: total,
-        notes: notes.trim() || undefined,
-      };
-    } else {
-      const lines: NonNullable<ApprovePurchasePayload['lines']> = [];
-      for (const row of lineDrafts) {
-        const line = detail.lines.find((l) => l.id === row.lineId);
-        if (!line) continue;
+    const lines: NonNullable<ApprovePurchasePayload['lines']> = [];
+    for (const row of lineDrafts) {
+      const line = detail.lines.find((l) => l.id === row.lineId);
+      if (!line) continue;
+      if (paymentMode === 'full') {
+        // Empty input must not coerce to 0 via Number('').
+        if (!row.lineTotal.trim()) {
+          toast.error(`Enter full amount for ${line.productName}`);
+          return;
+        }
+        const lineTotal = Number(row.lineTotal);
+        if (!Number.isFinite(lineTotal) || lineTotal < 0) {
+          toast.error(`Enter full amount for ${line.productName}`);
+          return;
+        }
+        const qty = billQty(line);
+        lines.push({
+          lineId: row.lineId,
+          lineTotal,
+          unitCost: qty > 0 ? roundMoney(lineTotal / qty) : 0,
+        });
+      } else {
+        if (!row.unitCost.trim()) {
+          toast.error(`Enter per-unit cost for ${line.productName}`);
+          return;
+        }
         const unitCost = Number(row.unitCost);
         if (!Number.isFinite(unitCost) || unitCost < 0) {
           toast.error(`Enter per-unit cost for ${line.productName}`);
@@ -326,13 +315,14 @@ export function PurchaseApprovalPage() {
         }
         lines.push({ lineId: row.lineId, unitCost });
       }
-      payload = {
-        paymentMode: 'per_unit',
-        paymentStatus,
-        lines,
-        notes: notes.trim() || undefined,
-      };
     }
+    const payload: ApprovePurchasePayload = {
+      paymentMode,
+      paymentStatus,
+      lines,
+      billTotal: paymentMode === 'full' ? grandTotal : undefined,
+      notes: notes.trim() || undefined,
+    };
 
     const ok = await confirm({
       title: `Approve ${detail.purchaseNumber}?`,
@@ -613,12 +603,12 @@ export function PurchaseApprovalPage() {
                           {
                             id: 'full' as const,
                             label: 'Full bill',
-                            hint: 'One total for whole invoice',
+                            hint: 'Amount per material line',
                           },
                           {
                             id: 'per_unit' as const,
                             label: 'Per unit',
-                            hint: 'Separate cost per material',
+                            hint: 'Rate per unit, then total',
                           },
                         ] as const
                       ).map((opt) => (
@@ -653,37 +643,28 @@ export function PurchaseApprovalPage() {
 
                   {paymentMode === 'full' ? (
                     <section className="space-y-3">
-                      <FormField
-                        label="Full bill amount"
-                        required
-                        hint="One total for all materials on this supplier invoice"
-                      >
-                        <FormInput
-                          type="number"
-                          min={0}
-                          step="0.01"
-                          value={billTotal}
-                          placeholder="e.g. 100200"
-                          onChange={(e) => setBillTotal(e.target.value)}
-                        />
-                      </FormField>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Full amount per material
+                      </p>
                       <p className="text-xs text-muted-foreground">
-                        Allocated across materials by quantity for unit cost.
+                        Enter each line’s full amount — unit cost = amount ÷ qty.
                       </p>
                       <div className="overflow-hidden rounded-xl border">
                         <div className="hidden grid-cols-[minmax(0,1fr)_4rem_7rem_7rem] gap-2 border-b bg-muted/30 px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground sm:grid">
                           <span>Material</span>
                           <span className="text-right">Qty</span>
-                          <span className="text-right">Share</span>
+                          <span className="text-right">Full amount</span>
                           <span className="text-right">Unit cost</span>
                         </div>
                         <div className="divide-y">
                           {detail.lines.map((line) => {
+                            const draft = lineDrafts.find((r) => r.lineId === line.id);
                             const alloc = allocatedLines.find((r) => r.lineId === line.id);
+                            const qty = billQty(line);
                             return (
                               <div
                                 key={line.id}
-                                className="grid grid-cols-1 gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_4rem_7rem_7rem] sm:items-center sm:gap-2"
+                                className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-[minmax(0,1fr)_4rem_7rem_7rem] sm:items-end sm:gap-2"
                               >
                                 <div className="min-w-0">
                                   <p className="truncate text-sm font-medium">{line.productName}</p>
@@ -691,13 +672,41 @@ export function PurchaseApprovalPage() {
                                     {line.productSku}
                                   </p>
                                 </div>
-                                <p className="tabular-nums text-sm sm:text-right">{alloc?.qty ?? 0}</p>
-                                <p className="tabular-nums text-sm text-muted-foreground sm:text-right">
-                                  {formatCurrency(alloc?.lineTotal ?? 0)}
-                                </p>
-                                <p className="tabular-nums text-sm font-medium sm:text-right">
-                                  {formatCurrency(alloc?.unitCost ?? 0)}
-                                </p>
+                                <div className="sm:text-right">
+                                  <p className="text-[11px] text-muted-foreground sm:hidden">Qty</p>
+                                  <p className="tabular-nums text-sm font-medium">{qty}</p>
+                                </div>
+                                <FormField
+                                  label="Full amount"
+                                  className="sm:[&>div:first-child]:sr-only"
+                                >
+                                  <FormInput
+                                    type="number"
+                                    min={0}
+                                    step="0.01"
+                                    value={draft?.lineTotal ?? ''}
+                                    placeholder="e.g. 5000"
+                                    onChange={(e) => {
+                                      const lineTotal = e.target.value;
+                                      const n = Number(lineTotal);
+                                      patchLine(line.id, {
+                                        lineTotal,
+                                        unitCost:
+                                          Number.isFinite(n) && n >= 0 && qty > 0
+                                            ? String(roundMoney(n / qty))
+                                            : '',
+                                      });
+                                    }}
+                                  />
+                                </FormField>
+                                <div className="sm:text-right">
+                                  <p className="text-[11px] text-muted-foreground sm:hidden">
+                                    Unit cost
+                                  </p>
+                                  <p className="tabular-nums text-sm font-medium">
+                                    {formatCurrency(alloc?.unitCost ?? 0)}
+                                  </p>
+                                </div>
                               </div>
                             );
                           })}

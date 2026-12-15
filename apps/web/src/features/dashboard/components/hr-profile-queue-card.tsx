@@ -36,10 +36,10 @@ export function HrProfileQueueCard() {
     React.useState<EmployeeProfileChangeQueue>(EMPTY_PROFILE_QUEUE);
   const [showSample, setShowSample] = React.useState(false);
 
-  const [loading, setLoading] = React.useState(env.useApi);
+  const [loading, setLoading] = React.useState(!env.dashboardSample);
 
   React.useEffect(() => {
-    if (!env.useApi) {
+    if (env.dashboardSample) {
       setLoading(false);
       setData(SAMPLE);
       setShowSample(true);
