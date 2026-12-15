@@ -356,7 +356,7 @@ export function WebsiteIntegrationApiGuide({ className }: WebsiteIntegrationApiG
     },
     {
       title: 'Confirm in CRM',
-      body: 'Orders land as source Website / E-commerce (pending). Unmatched SKUs still create the order with a note.',
+      body: 'Orders land as source Website / Online Store (pending). Unmatched SKUs still create the order with a note.',
     },
   ];
 

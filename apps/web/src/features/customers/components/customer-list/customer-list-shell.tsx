@@ -6,7 +6,6 @@ import type { CustomerListItem, CustomerStatus } from '@laam/types';
 import { toast } from 'sonner';
 
 import { CrmPageActions } from '@/features/crm/components/crm-page-actions';
-import { CrmSummaryStrip } from '@/features/crm/components/crm-summary-strip';
 import { EmptyState } from '@/components/layout/empty-state';
 import { PageShell } from '@/components/layout/page-shell';
 import { Button } from '@/components/ui/button';
@@ -27,8 +26,6 @@ import { CustomerDataTable } from '@/features/customers/components/customer-list
 import {
   emptyCustomerFilters,
   filtersToQuery,
-  PREMIUM_PURCHASE_MIN,
-  PURCHASE_COUNT_PILLS,
   removeCustomerFilter,
   type CustomerFilterValues,
 } from '@/features/customers/components/customer-list/customer-filter-panel';
@@ -38,7 +35,6 @@ import { CustomerSegmentChips } from '@/features/customers/components/customer-l
 import { CustomerSelectionBar } from '@/features/customers/components/customer-list/customer-selection-bar';
 import { useCustomerMutations } from '@/features/customers/hooks/use-customer-mutations';
 import { useCustomersList } from '@/features/customers/hooks/use-customers-list';
-import { formatCurrency } from '@/lib/format';
 import { usePageDataRefresh } from '@/lib/page-data-refresh';
 import { cn } from '@/lib/utils';
 import { CRM_PAGE_SIZE_OPTIONS } from '@/components/data-table/page-size-options';
@@ -125,25 +121,6 @@ export function CustomerListShell() {
     [data?.items, selectedIds],
   );
 
-  const summaryItems = [
-    { id: 'count', label: 'In this view', value: data ? String(data.summary.count) : '—' },
-    {
-      id: 'spent',
-      label: 'Total spent',
-      value: data ? formatCurrency(data.summary.totalSpent) : '—',
-    },
-    {
-      id: 'courier',
-      label: 'Avg courier',
-      value: data ? `${data.summary.avgCourierRate.toFixed(1)}%` : '—',
-    },
-    {
-      id: 'selected',
-      label: 'Selected',
-      value: String(selectedIds.size),
-    },
-  ];
-
   function handleRefresh() {
     setListVersion((v) => v + 1);
   }
@@ -208,12 +185,6 @@ export function CustomerListShell() {
       <div className={cn(ORDER_PAGE_GAP, 'min-w-0')}>
         <CrmPageActions moduleId="companies" />
 
-        <CrmSummaryStrip
-          items={summaryItems}
-          loading={isLoading || summaryLoading}
-          className="sm:grid-cols-2 xl:grid-cols-4"
-        />
-
         {summaryLoading ? (
           <div className="flex gap-2">
             <Skeleton className="h-8 w-24" />
@@ -273,86 +244,6 @@ export function CustomerListShell() {
             />
           </div>
         ) : null}
-
-        <div className="space-y-2">
-          <p className="text-xs font-medium text-muted-foreground">Purchase count (quick)</p>
-          <div className="flex flex-wrap gap-1.5">
-            {PURCHASE_COUNT_PILLS.map((count) => {
-              const active =
-                filters.orderCount === String(count) && filters.orderCountOp === 'eq';
-              return (
-                <button
-                  key={count}
-                  type="button"
-                  onClick={() => {
-                    setFilters((current) => {
-                      if (current.orderCount === String(count) && current.orderCountOp === 'eq') {
-                        return {
-                          ...current,
-                          orderCount: undefined,
-                          orderCountOp: 'gte',
-                        };
-                      }
-                      return {
-                        ...current,
-                        orderCount: String(count),
-                        orderCountOp: 'eq',
-                      };
-                    });
-                    setPage(1);
-                  }}
-                  className={cn(
-                    'inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
-                    active
-                      ? 'border-primary bg-primary text-primary-foreground'
-                      : 'border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground',
-                  )}
-                >
-                  {count}× Purchase
-                </button>
-              );
-            })}
-            {(() => {
-              const premiumActive =
-                filters.orderCount === String(PREMIUM_PURCHASE_MIN) &&
-                filters.orderCountOp === 'gte';
-              return (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFilters((current) => {
-                      if (
-                        current.orderCount === String(PREMIUM_PURCHASE_MIN) &&
-                        current.orderCountOp === 'gte'
-                      ) {
-                        return {
-                          ...current,
-                          orderCount: undefined,
-                          orderCountOp: 'gte',
-                        };
-                      }
-                      return {
-                        ...current,
-                        orderCount: String(PREMIUM_PURCHASE_MIN),
-                        orderCountOp: 'gte',
-                      };
-                    });
-                    setPage(1);
-                  }}
-                  className={cn(
-                    'inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
-                    premiumActive
-                      ? 'border-primary bg-primary text-primary-foreground'
-                      : 'border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground',
-                  )}
-                  title="Customers with 10 or more orders"
-                >
-                  10+ orders
-                </button>
-              );
-            })()}
-          </div>
-        </div>
 
         <CustomerListToolbar
           search={search}

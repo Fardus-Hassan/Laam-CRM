@@ -492,19 +492,28 @@ export class CustomersService {
         label: s.label,
         count: statusCounts.get(s.slug) ?? 0,
       })),
-      purchaseSegments: purchaseRows
-        .filter(
-          (segment) =>
-            segment.displayMode === 'nested_tab' ||
-            segment.displayMode === 'sidebar_and_tab',
-        )
-        .map((segment) => ({
-          id: segment.slug,
-          label: segment.label,
-          count: allForSummary.filter((c) =>
-            this.matchesPurchaseSegment(c, segment),
+      purchaseSegments: [
+        {
+          id: 'never_delivered',
+          label: 'Never delivered',
+          count: allForSummary.filter(
+            (c) => c.orderCount >= 1 && c.deliveredCount === 0,
           ).length,
-        })),
+        },
+        ...purchaseRows
+          .filter(
+            (segment) =>
+              segment.displayMode === 'nested_tab' ||
+              segment.displayMode === 'sidebar_and_tab',
+          )
+          .map((segment) => ({
+            id: segment.slug,
+            label: segment.label,
+            count: allForSummary.filter((c) =>
+              this.matchesPurchaseSegment(c, segment),
+            ).length,
+          })),
+      ],
     };
   }
 
@@ -931,15 +940,25 @@ export class CustomersService {
     if (query.segment === 'high_risk') {
       and.push({ failedCount: { gte: 2 }, orderCount: { gte: 2 } });
     }
+    // Ordered at least once, but never delivered.
+    if (query.segment === 'never_delivered') {
+      and.push({ orderCount: { gte: 1 }, deliveredCount: 0 });
+    }
     // Legacy alias
     if (query.segment === 'premium') and.push({ status: 'premium' });
 
     // Dynamic purchase-count segments (1x / loyal / custom 10x…)
     if (
       query.segment &&
-      !['all', 'new', 'repeat', 'follow_up', 'high_risk', 'premium'].includes(
-        query.segment,
-      )
+      ![
+        'all',
+        'new',
+        'repeat',
+        'follow_up',
+        'high_risk',
+        'premium',
+        'never_delivered',
+      ].includes(query.segment)
     ) {
       await this.ensureDefaultPurchaseSegments(organizationId);
       const purchase = await this.prisma.orgCustomerPurchaseSegment.findFirst({
@@ -1312,6 +1331,7 @@ export class CustomersService {
       note?: string;
       status?: CustomerStatus;
       assignedAgentName?: string;
+      assignedAgentNames?: string[];
       followUpDue?: string;
     },
     actor?: ActorLabel,
@@ -1321,8 +1341,20 @@ export class CustomersService {
       throw new BadRequestException('No customers selected');
     }
 
+    const agentNames = [
+      ...new Set(
+        (payload.assignedAgentNames ?? [])
+          .map((name) => name.trim())
+          .filter(Boolean),
+      ),
+    ];
+    if (payload.assignedAgentName?.trim() && agentNames.length === 0) {
+      agentNames.push(payload.assignedAgentName.trim());
+    }
+
     let successCount = 0;
     let failedCount = 0;
+    let assignIndex = 0;
     for (const id of ids) {
       try {
         const existing = await this.prisma.customer.findFirst({
@@ -1340,13 +1372,19 @@ export class CustomersService {
               : payload.note.trim()
             : undefined;
 
+        const assignedAgentName =
+          agentNames.length > 0
+            ? agentNames[assignIndex % agentNames.length]
+            : payload.assignedAgentName;
+        if (agentNames.length > 0) assignIndex += 1;
+
         await this.update(
           organizationId,
           id,
           {
             ...(payload.status ? { status: payload.status } : {}),
-            ...(payload.assignedAgentName !== undefined
-              ? { assignedAgentName: payload.assignedAgentName }
+            ...(assignedAgentName !== undefined
+              ? { assignedAgentName }
               : {}),
             ...(payload.followUpDue !== undefined
               ? { hasFollowUp: true, followUpDue: payload.followUpDue }

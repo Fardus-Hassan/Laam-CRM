@@ -198,6 +198,12 @@ class BulkCustomersDto {
   @IsString()
   assignedAgentName?: string;
 
+  /** Equal-split assign — round-robin across customerIds by list order. */
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  assignedAgentNames?: string[];
+
   @IsOptional()
   @IsString()
   followUpDue?: string;

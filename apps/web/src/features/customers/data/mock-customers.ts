@@ -213,6 +213,9 @@ export function getMockCustomerById(id: string): CustomerDetail | undefined {
 
 function matchesSegment(customer: CustomerDetail, segmentId?: string): boolean {
   if (!segmentId || segmentId === 'all') return true;
+  if (segmentId === 'never_delivered') {
+    return customer.orderCount >= 1 && customer.deliveredCount === 0;
+  }
   const behavioral = MOCK_SEGMENTS.find((s) => s.id === segmentId);
   if (behavioral) return behavioral.match(customer);
   const purchase = MOCK_PURCHASE_SEGMENTS.find((s) => s.slug === segmentId);
@@ -354,15 +357,22 @@ export function filterMockCustomers(query: CustomerListQuery): CustomerListRespo
       withFollowUpCount,
     },
     segments: getCustomerSegmentCounts(),
-    purchaseSegments: MOCK_PURCHASE_SEGMENTS.filter(
-      (s) =>
-        s.isActive &&
-        (s.displayMode === 'nested_tab' || s.displayMode === 'sidebar_and_tab'),
-    ).map((segment) => ({
-      id: segment.slug,
-      label: segment.label,
-      count: store.filter((c) => matchesSegment(c, segment.slug)).length,
-    })),
+    purchaseSegments: [
+      {
+        id: 'never_delivered',
+        label: 'Never delivered',
+        count: store.filter((c) => matchesSegment(c, 'never_delivered')).length,
+      },
+      ...MOCK_PURCHASE_SEGMENTS.filter(
+        (s) =>
+          s.isActive &&
+          (s.displayMode === 'nested_tab' || s.displayMode === 'sidebar_and_tab'),
+      ).map((segment) => ({
+        id: segment.slug,
+        label: segment.label,
+        count: store.filter((c) => matchesSegment(c, segment.slug)).length,
+      })),
+    ],
     statuses: [
       {
         id: 'none',
@@ -624,9 +634,22 @@ export function bulkUpdateMockCustomers(payload: {
   note?: string;
   status?: CustomerStatus;
   assignedAgentName?: string;
+  assignedAgentNames?: string[];
   followUpDue?: string;
 }): { successCount: number; failedCount: number } {
+  const agentNames = [
+    ...new Set(
+      (payload.assignedAgentNames ?? [])
+        .map((name) => name.trim())
+        .filter(Boolean),
+    ),
+  ];
+  if (payload.assignedAgentName?.trim() && agentNames.length === 0) {
+    agentNames.push(payload.assignedAgentName.trim());
+  }
+
   let successCount = 0;
+  let assignIndex = 0;
   for (const id of payload.customerIds) {
     const customer = getMockCustomerById(id);
     if (!customer) continue;
@@ -635,10 +658,15 @@ export function bulkUpdateMockCustomers(payload: {
         ? `${customer.notes}\n${payload.note}`
         : payload.note
       : customer.notes;
+    const assignedAgentName =
+      agentNames.length > 0
+        ? agentNames[assignIndex % agentNames.length]
+        : payload.assignedAgentName;
+    if (agentNames.length > 0) assignIndex += 1;
     const updated = updateMockCustomer(customer.id, {
       notes,
       status: payload.status,
-      assignedAgentName: payload.assignedAgentName,
+      assignedAgentName,
       followUpDue: payload.followUpDue,
       hasFollowUp: payload.followUpDue ? true : customer.hasFollowUp,
     });

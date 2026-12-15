@@ -283,7 +283,7 @@ export function WebsiteIntegrationsSettingsPage() {
 
   return (
     <PageShell
-      title="Website / E-commerce"
+      title="Website / Online Store"
       description="Connect WooCommerce or custom shops. Orders ingest via secure token — full API body and step-by-step guide below."
     >
       <div className={ORDER_PAGE_GAP}>
