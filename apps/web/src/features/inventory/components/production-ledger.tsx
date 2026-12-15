@@ -161,7 +161,7 @@ export function ProductionLedger({
                           {formatCurrency(run.materialCost)}
                         </p>
                         <p className="text-[11px] text-muted-foreground">
-                          {formatCurrency(run.costPerUnit)}/unit avg
+                          {formatCurrency(run.costPerUnit)} / finished unit avg
                         </p>
                       </div>
                     </button>
