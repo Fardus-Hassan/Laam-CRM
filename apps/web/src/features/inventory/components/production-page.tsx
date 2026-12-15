@@ -37,6 +37,11 @@ import { inventoryApi } from '@/features/inventory/api/inventory-api';
 import { InventorySubNav } from '@/features/inventory/components/inventory-sub-nav';
 import { gramsFromVariant } from '@/features/inventory/lib/production-pack-size';
 import {
+  buildProductUsagePreview,
+  formatMaterialQty,
+  formatPackWeight,
+} from '@/features/inventory/lib/production-usage-preview';
+import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
 } from '@/features/orders/components/create-order/section-layout';
@@ -217,42 +222,6 @@ export function ProductionPage() {
     [variantPlans],
   );
 
-  const calcRows = React.useMemo(() => {
-    if (!totalUnits || !materialLines.length) return [];
-    return materialLines
-      .map((line) => {
-        const qty = Number(line.qty);
-        if (!Number.isFinite(qty) || qty <= 0) return null;
-        const perUnit = qty / totalUnits;
-        const unitCost = line.costPrice > 0 ? line.costPrice : 0;
-        const lineCost = money(qty * unitCost);
-        return {
-          name: line.name,
-          unit: line.unit,
-          qty,
-          perUnit,
-          unitCost,
-          lineCost,
-          byVariant: variantPlans
-            .filter((p) => Number(p.units) > 0)
-            .map((p) => ({
-              label: p.variantLabel,
-              units: Math.trunc(Number(p.units)),
-              need: perUnit * Math.trunc(Number(p.units)),
-            })),
-        };
-      })
-      .filter(Boolean) as Array<{
-      name: string;
-      unit: string;
-      qty: number;
-      perUnit: number;
-      unitCost: number;
-      lineCost: number;
-      byVariant: Array<{ label: string; units: number; need: number }>;
-    }>;
-  }, [materialLines, totalUnits, variantPlans]);
-
   const materialsTotalCost = React.useMemo(
     () =>
       materialLines.reduce((sum, line) => {
@@ -263,8 +232,24 @@ export function ProductionPage() {
     [materialLines],
   );
 
-  const avgCostPerUnit =
-    totalUnits > 0 && materialsTotalCost > 0 ? money(materialsTotalCost / totalUnits) : 0;
+  const usagePreview = React.useMemo(() => {
+    if (!productDetail || !totalUnits) return null;
+    return buildProductUsagePreview({
+      productName: productDetail.name,
+      materials: materialLines.map((line) => ({
+        name: line.name,
+        unit: line.unit,
+        qty: Number(line.qty),
+        unitCost: line.costPrice > 0 ? line.costPrice : 0,
+      })),
+      variants: variantPlans.map((plan) => ({
+        variantId: plan.variantId,
+        variantLabel: plan.variantLabel,
+        gramsPerUnit: plan.gramsPerUnit || 500,
+        units: Math.max(0, Math.trunc(Number(plan.units) || 0)),
+      })),
+    });
+  }, [productDetail, materialLines, variantPlans, totalUnits]);
 
   const floorValueAtCost = React.useMemo(
     () => floorAgg.reduce((sum, m) => sum + m.valueAtCost, 0),
@@ -919,70 +904,132 @@ export function ProductionPage() {
                 ) : null}
               </section>
 
-              {calcRows.length > 0 ? (
-                <section className="space-y-2 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.04] p-3 sm:p-4">
+              {usagePreview ? (
+                <section className="space-y-3 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.04] p-3 sm:p-4">
                   <div className="flex flex-wrap items-end justify-between gap-2">
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                       Usage &amp; cost preview
                     </p>
                     <div className="text-right text-[11px] text-muted-foreground">
                       <span className="font-semibold tabular-nums text-foreground">
-                        {formatCurrency(materialsTotalCost)}
+                        {formatCurrency(usagePreview.totalCost)}
                       </span>
-                      {avgCostPerUnit > 0 ? (
+                      {usagePreview.avgCostPerUnit > 0 ? (
                         <>
                           {' '}
-                          · avg {formatCurrency(avgCostPerUnit)} / finished unit
+                          · avg {formatCurrency(usagePreview.avgCostPerUnit)} / finished unit
                         </>
                       ) : null}
                     </div>
                   </div>
-                  <ul className="space-y-2">
-                    {calcRows.map((row) => (
-                      <li
-                        key={row.name}
-                        className="rounded-lg border border-border/40 bg-background/70 px-3 py-2 text-sm"
-                      >
-                        <div className="flex flex-wrap items-baseline justify-between gap-2">
-                          <span className="font-medium">{row.name}</span>
+
+                  {/* Whole product — all RM/PM for this batch */}
+                  <div className="rounded-xl border border-border/50 bg-background/80 p-3 sm:p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold tracking-tight">
+                          {usagePreview.productName}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          Whole product · {usagePreview.totalUnits} finished unit
+                          {usagePreview.totalUnits === 1 ? '' : 's'}
+                        </p>
+                      </div>
+                      <div className="text-right text-[11px]">
+                        <div className="font-semibold tabular-nums text-foreground">
+                          Weight {formatPackWeight(usagePreview.totalGrams)}
+                        </div>
+                        <div className="mt-0.5 text-muted-foreground">
+                          Cost {formatCurrency(usagePreview.totalCost)}
+                        </div>
+                      </div>
+                    </div>
+                    <ul className="mt-3 space-y-1.5 border-t border-border/40 pt-3">
+                      {usagePreview.materials.map((m) => (
+                        <li
+                          key={m.name}
+                          className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-sm"
+                        >
+                          <span className="min-w-0 font-medium">{m.name}</span>
                           <span className="text-[11px] tabular-nums text-muted-foreground">
-                            {row.qty} {(row.unit ?? '').toUpperCase()}
-                            {row.unitCost > 0 ? (
+                            {formatMaterialQty(m.qty, m.unit)}
+                            {m.unitCost > 0 ? (
                               <>
                                 {' '}
-                                × {formatCurrency(row.unitCost)} ={' '}
+                                × {formatCurrency(m.unitCost)} ={' '}
                                 <span className="font-semibold text-foreground">
-                                  {formatCurrency(row.lineCost)}
+                                  {formatCurrency(m.lineCost)}
                                 </span>
                               </>
                             ) : null}
                           </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  {/* Per-variant grid */}
+                  {usagePreview.variants.length > 0 ? (
+                    <div
+                      className={cn(
+                        'grid gap-3',
+                        usagePreview.variants.length === 1
+                          ? 'grid-cols-1'
+                          : 'grid-cols-1 sm:grid-cols-2',
+                      )}
+                    >
+                      {usagePreview.variants.map((v) => (
+                        <div
+                          key={v.variantId}
+                          className="rounded-xl border border-border/50 bg-background/70 p-3 sm:p-3.5"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold tracking-tight">
+                                {v.variantLabel}
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                {v.units} pcs · pack {formatPackWeight(v.gramsPerUnit)}
+                              </p>
+                            </div>
+                            <div className="text-right text-[11px]">
+                              <div className="font-semibold tabular-nums text-foreground">
+                                Weight {formatPackWeight(v.totalGrams)}
+                              </div>
+                              <div className="mt-0.5 text-muted-foreground">
+                                {formatCurrency(v.cost)}
+                                {v.costPerUnit > 0 ? (
+                                  <> · {formatCurrency(v.costPerUnit)}/pc</>
+                                ) : null}
+                              </div>
+                            </div>
+                          </div>
+                          <p className="mt-2.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                            RM/PM for this variant
+                          </p>
+                          <ul className="mt-1.5 space-y-1">
+                            {v.materials.map((m) => (
+                              <li
+                                key={m.name}
+                                className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-[12px]"
+                              >
+                                <span className="min-w-0 text-muted-foreground">{m.name}</span>
+                                <span className="tabular-nums">
+                                  <span className="font-medium text-foreground">
+                                    {formatMaterialQty(m.qty, m.unit)}
+                                  </span>
+                                  <span className="text-muted-foreground">
+                                    {' '}
+                                    · {formatMaterialQty(m.perUnit, m.unit)}/pc
+                                  </span>
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
                         </div>
-                        <div className="mt-1 text-[11px] text-muted-foreground">
-                          <span className="tabular-nums font-medium text-foreground">
-                            {row.perUnit.toFixed(4)}
-                          </span>{' '}
-                          {(row.unit ?? '').trim()
-                            ? `${(row.unit ?? '').toUpperCase()} `
-                            : ''}
-                          / finished unit
-                        </div>
-                        <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-                          {row.byVariant.map((v) => (
-                            <span key={v.label}>
-                              {v.label}:{' '}
-                              <span className="tabular-nums font-medium text-foreground">
-                                {v.need.toFixed(3)}
-                              </span>
-                              {(row.unit ?? '').trim()
-                                ? ` ${(row.unit ?? '').toUpperCase()}`
-                                : ''}
-                            </span>
-                          ))}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
+                      ))}
+                    </div>
+                  ) : null}
                 </section>
               ) : null}
 
@@ -1012,9 +1059,9 @@ export function ProductionPage() {
                   <p className="text-[11px] text-muted-foreground">Batch cost at material rates</p>
                   <p className="font-semibold tabular-nums">
                     {materialsTotalCost > 0 ? formatCurrency(materialsTotalCost) : '—'}
-                    {avgCostPerUnit > 0 ? (
+                    {usagePreview && usagePreview.avgCostPerUnit > 0 ? (
                       <span className="ml-2 text-xs font-normal text-muted-foreground">
-                        ({formatCurrency(avgCostPerUnit)} / unit × {totalUnits})
+                        ({formatCurrency(usagePreview.avgCostPerUnit)} / unit × {totalUnits})
                       </span>
                     ) : null}
                   </p>

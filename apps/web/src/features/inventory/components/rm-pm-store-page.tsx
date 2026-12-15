@@ -902,7 +902,7 @@ export function RmPmStorePage() {
         title="Delete material?"
         description={
           deleteTarget
-            ? `Delete “${deleteTarget.name}”? It will be archived and removed from the store list.`
+            ? `Delete “${deleteTarget.name}”? Unused materials can be removed. If it was purchased or used in production, delete is blocked — deactivate instead.`
             : ''
         }
         confirmLabel="Delete"
