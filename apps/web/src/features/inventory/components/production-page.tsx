@@ -932,7 +932,7 @@ export function ProductionPage() {
                       {avgCostPerUnit > 0 ? (
                         <>
                           {' '}
-                          · avg {formatCurrency(avgCostPerUnit)}/unit
+                          · avg {formatCurrency(avgCostPerUnit)} / finished unit
                         </>
                       ) : null}
                     </div>
@@ -959,7 +959,13 @@ export function ProductionPage() {
                           </span>
                         </div>
                         <div className="mt-1 text-[11px] text-muted-foreground">
-                          {row.perUnit.toFixed(4)} / finished unit
+                          <span className="tabular-nums font-medium text-foreground">
+                            {row.perUnit.toFixed(4)}
+                          </span>{' '}
+                          {(row.unit ?? '').trim()
+                            ? `${(row.unit ?? '').toUpperCase()} `
+                            : ''}
+                          / finished unit
                         </div>
                         <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
                           {row.byVariant.map((v) => (
@@ -967,8 +973,10 @@ export function ProductionPage() {
                               {v.label}:{' '}
                               <span className="tabular-nums font-medium text-foreground">
                                 {v.need.toFixed(3)}
-                              </span>{' '}
-                              {(row.unit ?? '').toUpperCase()}
+                              </span>
+                              {(row.unit ?? '').trim()
+                                ? ` ${(row.unit ?? '').toUpperCase()}`
+                                : ''}
                             </span>
                           ))}
                         </div>
