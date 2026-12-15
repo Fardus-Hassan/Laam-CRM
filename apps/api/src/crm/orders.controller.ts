@@ -972,7 +972,12 @@ export class OrdersController {
   }
 
   @Get('meta/routing-config')
-  @RequirePermissions('orders.assign', 'settings.manage')
+  @RequirePermissions(
+    'orders.assign',
+    'settings.manage',
+    'orders.confirm',
+    'courier.manage',
+  )
   @ApiOperation({
     summary: 'Get org default routing config for order/courier assignment',
   })
