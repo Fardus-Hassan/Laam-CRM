@@ -401,23 +401,13 @@ export function hasPermission(
 
 /**
  * Production HR model:
- * - *.self = employee self-service (own data only)
+ * - *.self = employee self-service (own data only) — grant explicitly on the role
  * - *.view / *.manage = HR / manager org scope
- * Implications keep stale custom roles and HR roles working without a DB migration.
+ * Hierarchy only: manage → view → self for the same module (never dashboard.view → *.self).
  */
 export function applyHrPermissionImplications(
   effective: Set<Permission>,
 ): Set<Permission> {
-  // HR view/manage always includes self-service for the same module.
-  if (effective.has('attendance.view') || effective.has('attendance.manage')) {
-    effective.add('attendance.self');
-  }
-  if (effective.has('leave.view') || effective.has('leave.manage')) {
-    effective.add('leave.self');
-  }
-  if (effective.has('payroll.view') || effective.has('payroll.manage')) {
-    effective.add('payroll.self');
-  }
   // Manage implies view.
   if (effective.has('attendance.manage')) {
     effective.add('attendance.view');
@@ -428,11 +418,14 @@ export function applyHrPermissionImplications(
   if (effective.has('payroll.manage')) {
     effective.add('payroll.view');
   }
-  // Authenticated CRM users with dashboard access get employee self-service
-  // unless explicitly denied (legacy custom roles without *.self grants).
-  if (effective.has('dashboard.view')) {
+  // HR view/manage includes self-service for the same module.
+  if (effective.has('attendance.view') || effective.has('attendance.manage')) {
     effective.add('attendance.self');
+  }
+  if (effective.has('leave.view') || effective.has('leave.manage')) {
     effective.add('leave.self');
+  }
+  if (effective.has('payroll.view') || effective.has('payroll.manage')) {
     effective.add('payroll.self');
   }
   return effective;
