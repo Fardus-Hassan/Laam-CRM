@@ -925,8 +925,11 @@ export class OrdersService {
       scope === 'order' ? cfg.orderAssigneeUserId : cfg.courierAssigneeUserId;
 
     const mode = this.normalizeRoutingMode(override?.mode ?? configuredMode);
+    // Empty override teamIds must not wipe org defaults (`[] ?? configured` stays []).
     const teamIds = this.normalizeTeamIds(
-      override?.teamIds ?? configuredTeamIds,
+      override?.teamIds != null && override.teamIds.length > 0
+        ? override.teamIds
+        : configuredTeamIds,
     );
     const explicitUserId =
       override?.assigneeUserId?.trim() || configuredUserId || null;
@@ -2573,11 +2576,21 @@ export class OrdersService {
               data: { fulfillmentWarehouseId: warehouseId },
             });
           }
-          const courierOverride = {
-            mode: payload.assignmentMode,
-            teamIds: payload.routingTeamIds,
-            assigneeUserId: payload.routingUserId,
-          };
+          const hasRoutingOverride = Boolean(
+            payload.assignmentMode ||
+              (payload.routingTeamIds && payload.routingTeamIds.length > 0) ||
+              payload.routingUserId?.trim(),
+          );
+          const courierOverride = hasRoutingOverride
+            ? {
+                mode: payload.assignmentMode,
+                teamIds:
+                  payload.routingTeamIds && payload.routingTeamIds.length > 0
+                    ? payload.routingTeamIds
+                    : undefined,
+                assigneeUserId: payload.routingUserId,
+              }
+            : undefined;
           if (courier === 'pathao') {
             await this.bookWithPathao(
               organizationId,

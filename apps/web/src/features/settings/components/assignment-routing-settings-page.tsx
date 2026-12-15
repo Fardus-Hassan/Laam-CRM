@@ -560,7 +560,7 @@ export function AssignmentRoutingSettingsPage() {
   return (
     <PageShell
       title="Assignment routing"
-      description="Default sales assignment for website ingest and logistic assignment at courier booking. Anyone with Settings manage or Orders assign can edit — they do not need to be on a pool team."
+      description="Default sales assignment for website ingest and logistic assignment when booking Pathao/Carrybee. Warehouse can submit courier without Users access — they use the Logistic defaults below."
       breadcrumbs={[
         { label: 'Settings', href: '/dashboard/settings' },
         { label: 'Assignment routing' },
@@ -581,7 +581,7 @@ export function AssignmentRoutingSettingsPage() {
           />
           <RoutingRuleCard
             title="Logistic (courier KPI)"
-            hint="Who gets the order at Pathao/Carrybee book. Return ratio uses this person, not sales."
+            hint="Who gets the order at Pathao/Carrybee book (bulk Submit and single book). Set team pool once here so Warehouse can submit without picking teams each time. Return ratio uses this person, not sales."
             value={courierRouting}
             teams={teams}
             users={users}

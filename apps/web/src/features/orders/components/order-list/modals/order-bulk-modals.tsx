@@ -24,6 +24,7 @@ import type { TableExportFormat } from '@/lib/export-csv';
 import { useOrderMutations } from '@/features/orders/hooks/use-order-mutations';
 import { OrderStatusDialog } from '@/features/orders/components/shared/order-status-dialog';
 import { orderSmsApi, smsSettingsApi } from '@/features/settings/api/sms-settings-api';
+import { usePermissions } from '@/features/auth/hooks/use-permissions';
 import { rbacApi } from '@/features/rbac/api/rbac-api';
 import { ordersApi } from '@/features/orders/api/orders-api';
 
@@ -47,6 +48,9 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
   const { bulkAction, bulkSetFollowUp, isLoading } = useOrderMutations();
   const { run } = useBulkProgress();
   const reportBrand = useReportBrand('Order export');
+  const { can } = usePermissions();
+  /** Warehouse bookers often lack Users access — they use org Logistic defaults. */
+  const canPickCourierTeams = can('users.view');
   const [smsTemplates, setSmsTemplates] = React.useState<
     Array<{ id: string; label: string; message: string }>
   >([]);
@@ -64,11 +68,16 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
   const [courierMode, setCourierMode] = React.useState<'auto_split' | 'specific_member'>('auto_split');
   const [courierTeamIds, setCourierTeamIds] = React.useState<string[]>([]);
   const [courierMemberId, setCourierMemberId] = React.useState('');
+  const [courierDefaultsOk, setCourierDefaultsOk] = React.useState(false);
+  const [courierDefaultsLabel, setCourierDefaultsLabel] = React.useState('');
+  const [courierDefaultsLoading, setCourierDefaultsLoading] = React.useState(false);
 
   React.useEffect(() => {
     if (state?.type === 'courier') {
       setCourierWarehouseId('');
       setCourierMemberId('');
+      setCourierDefaultsOk(false);
+      setCourierDefaultsLabel('');
     }
     if (state?.type === 'transfer') {
       setTransferMode('members');
@@ -103,24 +112,54 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
   React.useEffect(() => {
     if (state?.type !== 'courier') return;
     let cancelled = false;
-    void Promise.all([rbacApi.listTeams(''), rbacApi.listUsers(''), ordersApi.getRoutingConfig()])
-      .then(([orgTeams, users, cfg]) => {
+    setCourierDefaultsLoading(true);
+
+    void (async () => {
+      try {
+        const cfg = await ordersApi.getRoutingConfig();
+        if (cancelled) return;
+        const rule = cfg.courierRouting;
+        setCourierMode(rule.mode);
+        setCourierTeamIds(rule.teamIds ?? []);
+        setCourierMemberId(rule.assigneeUserId ?? '');
+        const ok =
+          rule.mode === 'specific_member'
+            ? Boolean(rule.assigneeUserId?.trim())
+            : (rule.teamIds?.length ?? 0) > 0;
+        setCourierDefaultsOk(ok);
+        setCourierDefaultsLabel(
+          rule.mode === 'specific_member'
+            ? 'Specific member (org default)'
+            : `Auto-split · ${(rule.teamIds?.length ?? 0)} team(s) (org default)`,
+        );
+      } catch {
+        if (cancelled) return;
+        setCourierDefaultsOk(false);
+        setCourierDefaultsLabel('');
+      } finally {
+        if (!cancelled) setCourierDefaultsLoading(false);
+      }
+
+      if (!canPickCourierTeams) return;
+      try {
+        const [orgTeams, users] = await Promise.all([
+          rbacApi.listTeams(''),
+          rbacApi.listUsers(''),
+        ]);
         if (cancelled) return;
         setTeams(orgTeams);
         setTeamUsers(users.filter((u) => u.status === 'active'));
-        setCourierMode(cfg.courierRouting.mode);
-        setCourierTeamIds(cfg.courierRouting.teamIds);
-        setCourierMemberId(cfg.courierRouting.assigneeUserId ?? '');
-      })
-      .catch(() => {
+      } catch {
         if (cancelled) return;
         setTeams([]);
         setTeamUsers([]);
-      });
+      }
+    })();
+
     return () => {
       cancelled = true;
     };
-  }, [state?.type]);
+  }, [state?.type, canPickCourierTeams]);
 
   const courierMemberOptions = React.useMemo(() => {
     if (courierTeamIds.length === 0) return [];
@@ -281,6 +320,23 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
       toast.error('Select a fulfillment warehouse before booking courier');
       return;
     }
+
+    const useOrgDefaults = !canPickCourierTeams;
+    if (useOrgDefaults) {
+      if (!courierDefaultsOk) {
+        toast.error(
+          'Set Logistic (courier KPI) teams in Settings → Assignment routing, then try again',
+        );
+        return;
+      }
+    } else if (courierTeamIds.length === 0) {
+      toast.error('Select at least one team, or save Logistic defaults in Assignment routing');
+      return;
+    } else if (courierMode === 'specific_member' && !courierMemberId) {
+      toast.error('Select a specific member');
+      return;
+    }
+
     try {
       if (state.orderIds.length > 1) onClose();
       await bulkAction({
@@ -288,9 +344,15 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
         orderIds: state.orderIds,
         courier,
         fulfillmentWarehouseId: courierWarehouseId.trim(),
-        assignmentMode: courierMode,
-        routingTeamIds: courierTeamIds,
-        routingUserId: courierMode === 'specific_member' ? courierMemberId : undefined,
+        // Omit routing overrides so server uses OrgRoutingConfig.courierRouting.
+        ...(useOrgDefaults
+          ? {}
+          : {
+              assignmentMode: courierMode,
+              routingTeamIds: courierTeamIds,
+              routingUserId:
+                courierMode === 'specific_member' ? courierMemberId : undefined,
+            }),
       });
       onSuccess?.();
       onClose();
@@ -441,59 +503,83 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
               onChange={setCourierWarehouseId}
               disabled={isLoading}
             />
-            <FormField label="Routing mode">
-              <FormSearchSelect
-                value={courierMode}
-                onChange={(v) =>
-                  setCourierMode(v === 'specific_member' ? 'specific_member' : 'auto_split')
-                }
-                searchable={false}
-                options={[
-                  { value: 'auto_split', label: 'Auto split selected team members' },
-                  { value: 'specific_member', label: 'Assign specific member' },
-                ]}
-              />
-            </FormField>
-            <FormField label="Team pool (one or more)">
-              <div className="max-h-32 space-y-1 overflow-y-auto rounded-md border p-2">
-                {teams.map((team) => {
-                  const checked = courierTeamIds.includes(team.id);
-                  return (
-                    <label
-                      key={team.id}
-                      className="flex items-center gap-2 rounded px-1 py-1 text-sm hover:bg-muted/40"
-                    >
-                      <input
-                        type="checkbox"
-                        className="size-4"
-                        checked={checked}
-                        onChange={() =>
-                          setCourierTeamIds((current) =>
-                            checked
-                              ? current.filter((id) => id !== team.id)
-                              : [...current, team.id],
-                          )
-                        }
-                      />
-                      <span>{team.name}</span>
-                    </label>
-                  );
-                })}
-                {teams.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">No teams found.</p>
+            {canPickCourierTeams ? (
+              <>
+                <FormField label="Routing mode">
+                  <FormSearchSelect
+                    value={courierMode}
+                    onChange={(v) =>
+                      setCourierMode(v === 'specific_member' ? 'specific_member' : 'auto_split')
+                    }
+                    searchable={false}
+                    options={[
+                      { value: 'auto_split', label: 'Auto split selected team members' },
+                      { value: 'specific_member', label: 'Assign specific member' },
+                    ]}
+                  />
+                </FormField>
+                <FormField label="Team pool (one or more)">
+                  <div className="max-h-32 space-y-1 overflow-y-auto rounded-md border p-2">
+                    {teams.map((team) => {
+                      const checked = courierTeamIds.includes(team.id);
+                      return (
+                        <label
+                          key={team.id}
+                          className="flex items-center gap-2 rounded px-1 py-1 text-sm hover:bg-muted/40"
+                        >
+                          <input
+                            type="checkbox"
+                            className="size-4"
+                            checked={checked}
+                            onChange={() =>
+                              setCourierTeamIds((current) =>
+                                checked
+                                  ? current.filter((id) => id !== team.id)
+                                  : [...current, team.id],
+                              )
+                            }
+                          />
+                          <span>{team.name}</span>
+                        </label>
+                      );
+                    })}
+                    {teams.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        No teams found. Create them on Users, or set Logistic defaults in
+                        Assignment routing.
+                      </p>
+                    ) : null}
+                  </div>
+                </FormField>
+                {courierMode === 'specific_member' ? (
+                  <FormField label="Specific member">
+                    <FormSearchSelect
+                      value={courierMemberId}
+                      onChange={setCourierMemberId}
+                      options={courierMemberOptions}
+                      placeholder="Select member"
+                    />
+                  </FormField>
                 ) : null}
+              </>
+            ) : (
+              <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm">
+                <p className="font-medium text-foreground">Logistic assignment</p>
+                {courierDefaultsLoading ? (
+                  <p className="mt-1 text-xs text-muted-foreground">Loading org defaults…</p>
+                ) : courierDefaultsOk ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Using {courierDefaultsLabel}. Change this in Settings → Assignment
+                    routing (Logistic courier KPI) — no Users access needed for Warehouse.
+                  </p>
+                ) : (
+                  <p className="mt-1 text-xs text-destructive">
+                    Org logistic defaults are not set. Ask an admin to configure Settings →
+                    Assignment routing → Logistic (courier KPI).
+                  </p>
+                )}
               </div>
-            </FormField>
-            {courierMode === 'specific_member' ? (
-              <FormField label="Specific member">
-                <FormSearchSelect
-                  value={courierMemberId}
-                  onChange={setCourierMemberId}
-                  options={courierMemberOptions}
-                  placeholder="Select member"
-                />
-              </FormField>
-            ) : null}
+            )}
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
@@ -505,8 +591,10 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
               disabled={
                 isLoading ||
                 !courierWarehouseId.trim() ||
-                courierTeamIds.length === 0 ||
-                (courierMode === 'specific_member' && !courierMemberId)
+                (canPickCourierTeams
+                  ? courierTeamIds.length === 0 ||
+                    (courierMode === 'specific_member' && !courierMemberId)
+                  : courierDefaultsLoading || !courierDefaultsOk)
               }
             >
               Confirm submit
