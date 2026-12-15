@@ -525,19 +525,11 @@ export function resolveUserPermissions(user: {
 
 /**
  * Production HR model (kept in sync with @laam/types):
- * - *.self = employee self-service (own data only)
+ * - *.self = employee self-service (own data only) — grant explicitly on the role
  * - *.view / *.manage = HR / manager org scope
+ * Hierarchy only: manage → view → self (never dashboard.view → *.self).
  */
 function applyHrPermissionImplications(effective: Set<Permission>): void {
-  if (effective.has('attendance.view') || effective.has('attendance.manage')) {
-    effective.add('attendance.self');
-  }
-  if (effective.has('leave.view') || effective.has('leave.manage')) {
-    effective.add('leave.self');
-  }
-  if (effective.has('payroll.view') || effective.has('payroll.manage')) {
-    effective.add('payroll.self');
-  }
   if (effective.has('attendance.manage')) {
     effective.add('attendance.view');
   }
@@ -547,11 +539,13 @@ function applyHrPermissionImplications(effective: Set<Permission>): void {
   if (effective.has('payroll.manage')) {
     effective.add('payroll.view');
   }
-  // Authenticated CRM users with dashboard access get employee self-service
-  // unless explicitly denied (legacy custom roles without *.self grants).
-  if (effective.has('dashboard.view')) {
+  if (effective.has('attendance.view') || effective.has('attendance.manage')) {
     effective.add('attendance.self');
+  }
+  if (effective.has('leave.view') || effective.has('leave.manage')) {
     effective.add('leave.self');
+  }
+  if (effective.has('payroll.view') || effective.has('payroll.manage')) {
     effective.add('payroll.self');
   }
 }
