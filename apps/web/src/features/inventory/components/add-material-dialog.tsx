@@ -36,6 +36,9 @@ type AddMaterialDialogProps = {
 
 async function resolveMaterialCategory(kind: MaterialKind) {
   const cats = await orgCategoriesApi.list('product');
+  const bySlug = cats.find((c) => c.slug === kind);
+  if (bySlug) return bySlug;
+
   const match = cats.find((c) =>
     kind === 'packaging'
       ? isPackagingCategorySlug(c.slug, c.label)
@@ -43,12 +46,12 @@ async function resolveMaterialCategory(kind: MaterialKind) {
   );
   if (match) return match;
 
+  // Creates or restores soft-deleted default category (slug unique even when archived).
   return orgCategoriesApi.upsert({
     kind: 'product',
     slug: kind,
     label: kind === 'packaging' ? 'Packaging' : 'Raw material',
     isActive: true,
-    isSystem: true,
     sortOrder: kind === 'packaging' ? 2 : 1,
   });
 }

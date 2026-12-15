@@ -31,5 +31,17 @@ export function isRawMaterialCategorySlug(
   slug?: string | null,
   label?: string | null,
 ): boolean {
-  return isMaterialCategorySlug(slug, label) && !isPackagingCategorySlug(slug, label);
+  if (isPackagingCategorySlug(slug, label)) return false;
+  if (isMaterialCategorySlug(slug, label)) return true;
+  const s = (slug ?? '').trim().toLowerCase();
+  const l = (label ?? '').trim().toLowerCase();
+  // Common live aliases (e.g. raw_material1, “RM”, “Raw materials”).
+  return (
+    s === 'rm' ||
+    s.startsWith('rm_') ||
+    s.startsWith('raw') ||
+    l === 'rm' ||
+    l.includes('raw materials') ||
+    l.includes('raw-material')
+  );
 }
