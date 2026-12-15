@@ -52,7 +52,6 @@ import { PrismaService } from '../prisma/prisma.service';
 import { cashAccountForPaymentMethod } from './accounting-coa';
 import { AccountingService } from './accounting.service';
 import { InventoryAdvancedService } from './inventory-advanced.service';
-import { InventoryCatalogService } from './inventory-catalog.service';
 import {
   type Actor,
   isUniqueConstraintError,
@@ -100,7 +99,6 @@ function roundMoney(value: number): number {
 export class InventoryOperationsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly catalog: InventoryCatalogService,
     private readonly advanced: InventoryAdvancedService,
     private readonly uom: InventoryUomService,
     private readonly accounting: AccountingService,
