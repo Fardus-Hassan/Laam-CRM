@@ -225,17 +225,21 @@ export function OrderFormOptionsSettingsPage() {
                     Used when staff click Order on the customer list or create an order from
                     customer details. Staff can still change it on the form.
                   </p>
-                  <FormField label="Default order source" hint="Leave as “Ask on form” to keep current behavior.">
+                  <FormField
+                    label="Default order source"
+                    hint="System default is TeleSales. Used when staff click Order on Customers."
+                  >
                     <FormSelect
                       searchable={false}
                       disabled={busy || loading}
-                      value={customerCreateSource}
+                      value={customerCreateSource || 'telesales'}
                       onChange={(next) => void handleSaveCustomerCreateSource(next)}
                       options={[
-                        { value: '', label: 'Ask on form (or last order source)' },
+                        { value: 'telesales', label: 'TeleSales (system default)' },
                         ...rows
-                          .filter((row) => row.isActive)
+                          .filter((row) => row.isActive && row.value !== 'telesales')
                           .map((row) => ({ value: row.value, label: row.label })),
+                        { value: '', label: 'Ask on form (or last order source)' },
                       ]}
                       placeholder="Select source"
                     />

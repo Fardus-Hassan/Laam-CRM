@@ -268,6 +268,9 @@ function validateForm(state: CreateOrderFormState): CreateOrderValidationErrors 
   if (!state.mobile.trim()) errors.mobile = 'Mobile number is required';
   if (!state.name.trim()) errors.name = 'Customer name is required';
   if (!state.address.trim()) errors.address = 'Address is required';
+  if (!state.district.trim() || state.district.trim().toLowerCase() === 'unknown') {
+    errors.district = 'District is required';
+  }
   if (state.lineItems.length === 0) errors.lineItems = 'Add at least one product';
   if (!state.orderDate) errors.orderDate = 'Order date is required';
   if (!state.orderSource) errors.orderSource = 'Order source is required';

@@ -2,6 +2,7 @@ export type { AddressLocation } from '../../../../packages/types/src/lib/address
 export {
   addressFieldMatches,
   districtForForm,
+  hasUsableDistrict,
   isUnknownPlace,
   listDistrictOptions,
   listPathaoCityOptions,

@@ -46,6 +46,7 @@ export const CONTACT_SOURCE_LABELS: Record<OrderSource, string> = {
   call: 'Phone',
   ecommerce: 'Online Store',
   walk_in: 'Walk-in',
+  telesales: 'TeleSales',
 };
 
 export function getContactPageCopy() {

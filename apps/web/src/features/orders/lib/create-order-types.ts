@@ -111,6 +111,7 @@ export type CreateOrderValidationErrors = Partial<
     | 'mobile'
     | 'name'
     | 'address'
+    | 'district'
     | 'lineItems'
     | 'discountValue'
     | 'shipping'

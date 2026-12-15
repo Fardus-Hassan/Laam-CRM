@@ -96,6 +96,7 @@ export const LEAD_SOURCE_LABELS: Record<OrderSource, string> = {
   call: 'Inbound Call',
   ecommerce: 'Online Store',
   walk_in: 'Walk-in',
+  telesales: 'TeleSales',
 };
 
 export const LEAD_STATUS_LABELS: Record<LeadStatus, string> = {
