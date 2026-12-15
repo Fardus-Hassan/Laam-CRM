@@ -33,13 +33,37 @@ export function useCustomerMutations() {
   const bulkAction = React.useCallback(
     async (payload: Parameters<typeof customersApi.bulkAction>[0]) => {
       const ids = [...new Set(payload.customerIds.filter(Boolean))];
+      const agentNames = [
+        ...new Set(
+          (payload.assignedAgentNames ?? [])
+            .map((name) => name.trim())
+            .filter(Boolean),
+        ),
+      ];
+      if (payload.assignedAgentName?.trim() && agentNames.length === 0) {
+        agentNames.push(payload.assignedAgentName.trim());
+      }
+      const isAssign = agentNames.length > 0;
       setIsLoading(true);
       try {
         if (ids.length > 1) {
           const progress = await run({
-            title: 'Updating customers',
-            items: ids,
-            work: (id) => assertBulkItem(customersApi.bulkAction({ ...payload, customerIds: [id] })),
+            title: isAssign ? 'Assign to agents' : 'Updating customers',
+            items: ids.map((id, index) => ({
+              id,
+              assignedAgentName: isAssign
+                ? agentNames[index % agentNames.length]!
+                : payload.assignedAgentName,
+            })),
+            work: (item) =>
+              assertBulkItem(
+                customersApi.bulkAction({
+                  ...payload,
+                  customerIds: [item.id],
+                  assignedAgentName: item.assignedAgentName,
+                  assignedAgentNames: undefined,
+                }),
+              ),
           });
           invalidateCustomerQueryCaches();
           return {
@@ -48,7 +72,12 @@ export function useCustomerMutations() {
             message: progress.summary,
           };
         }
-        const result = await customersApi.bulkAction({ ...payload, customerIds: ids });
+        const result = await customersApi.bulkAction({
+          ...payload,
+          customerIds: ids,
+          assignedAgentName: isAssign ? agentNames[0] : payload.assignedAgentName,
+          assignedAgentNames: isAssign && agentNames.length > 1 ? agentNames : undefined,
+        });
         toast.success(result.message ?? `Updated ${result.successCount} customer(s)`);
         invalidateCustomerQueryCaches();
         return result;

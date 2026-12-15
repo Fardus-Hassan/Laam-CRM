@@ -1,10 +1,11 @@
 'use client';
 
 import * as React from 'react';
-import type { CustomerStatus } from '@laam/types';
+import type { CustomerStatus, OrgTeam, TenantUser } from '@laam/types';
 import { toast } from 'sonner';
 
 import { FormField } from '@/components/form/form-field';
+import { FormInput } from '@/components/form/form-input';
 import { FormSearchSelect } from '@/components/form/form-search-select';
 import { FormTextarea } from '@/components/form/form-textarea';
 import { Button } from '@/components/ui/button';
@@ -18,7 +19,7 @@ import {
 import type { CustomerBulkActionId } from '@/features/customers/config/customer-bulk-actions';
 import { useCustomerMutations } from '@/features/customers/hooks/use-customer-mutations';
 import { followupsApi } from '@/features/followups/api/followups-api';
-import { useAgentOptions } from '@/features/rbac/hooks/use-agent-options';
+import { rbacApi } from '@/features/rbac/api/rbac-api';
 
 type CustomerBulkModalState =
   | { type: 'note'; customerIds: string[] }
@@ -46,11 +47,76 @@ type CustomerBulkModalsProps = {
 
 export function CustomerBulkModals({ state, onClose, onSuccess }: CustomerBulkModalsProps) {
   const { bulkAction, isLoading } = useCustomerMutations();
-  const { agents } = useAgentOptions();
   const [note, setNote] = React.useState('');
   const [followUpDate, setFollowUpDate] = React.useState('');
-  const [employee, setEmployee] = React.useState('');
   const [smsMessage, setSmsMessage] = React.useState('');
+
+  const [transferMode, setTransferMode] = React.useState<'auto_split' | 'members'>('members');
+  const [transferTeamIds, setTransferTeamIds] = React.useState<string[]>([]);
+  const [transferMemberIds, setTransferMemberIds] = React.useState<string[]>([]);
+  const [transferMemberQuery, setTransferMemberQuery] = React.useState('');
+  const [teamUsers, setTeamUsers] = React.useState<TenantUser[]>([]);
+  const [teams, setTeams] = React.useState<OrgTeam[]>([]);
+
+  React.useEffect(() => {
+    if (state?.type === 'transfer') {
+      setTransferMode('members');
+      setTransferTeamIds([]);
+      setTransferMemberIds([]);
+      setTransferMemberQuery('');
+    }
+  }, [state]);
+
+  React.useEffect(() => {
+    if (state?.type !== 'transfer') return;
+    let cancelled = false;
+    void Promise.all([rbacApi.listTeams(''), rbacApi.listUsers('')])
+      .then(([orgTeams, users]) => {
+        if (cancelled) return;
+        setTeams(orgTeams);
+        setTeamUsers(users.filter((u) => u.status === 'active'));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setTeams([]);
+        setTeamUsers([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [state?.type]);
+
+  const transferTeamMembers = React.useMemo(() => {
+    if (transferTeamIds.length === 0) return [];
+    return teamUsers.filter((u) => u.teamId && transferTeamIds.includes(u.teamId));
+  }, [teamUsers, transferTeamIds]);
+
+  const transferFilteredMembers = React.useMemo(() => {
+    const q = transferMemberQuery.trim().toLowerCase();
+    const list = [...teamUsers].sort((a, b) => a.name.localeCompare(b.name));
+    if (!q) return list;
+    return list.filter(
+      (u) =>
+        u.name.toLowerCase().includes(q) ||
+        (u.email?.toLowerCase().includes(q) ?? false),
+    );
+  }, [teamUsers, transferMemberQuery]);
+
+  const transferPreview = React.useMemo(() => {
+    const customerCount = state?.type === 'transfer' ? state.customerIds.length : 0;
+    const memberCount =
+      transferMode === 'auto_split' ? transferTeamMembers.length : transferMemberIds.length;
+    if (customerCount === 0 || memberCount === 0) return null;
+    const base = Math.floor(customerCount / memberCount);
+    const rem = customerCount % memberCount;
+    if (memberCount === 1) {
+      return `${customerCount} customer${customerCount === 1 ? '' : 's'} → 1 member`;
+    }
+    if (rem === 0) {
+      return `${customerCount} customers → ~${base} each across ${memberCount} members`;
+    }
+    return `${customerCount} customers → ${base}–${base + 1} each across ${memberCount} members (equal split)`;
+  }, [state, transferMode, transferTeamMembers.length, transferMemberIds.length]);
 
   if (!state) return null;
 
@@ -89,12 +155,45 @@ export function CustomerBulkModals({ state, onClose, onSuccess }: CustomerBulkMo
     onClose();
   }
 
-  async function handleTransfer() {
-    if (state?.type !== 'transfer' || !employee) {
-      toast.error('Select an agent');
+  async function handleTransferSubmit() {
+    if (state?.type !== 'transfer') return;
+
+    let selected: TenantUser[] = [];
+    if (transferMode === 'auto_split') {
+      if (transferTeamIds.length === 0) {
+        toast.error('Select at least one team');
+        return;
+      }
+      selected = transferTeamMembers;
+      if (selected.length === 0) {
+        toast.error('Selected team(s) have no active members');
+        return;
+      }
+    } else {
+      if (transferMemberIds.length === 0) {
+        toast.error('Select at least one member');
+        return;
+      }
+      selected = teamUsers.filter((u) => transferMemberIds.includes(u.id));
+      if (selected.length === 0) {
+        toast.error('Select at least one member');
+        return;
+      }
+    }
+
+    const assignedAgentNames = selected.map((u) => u.name.trim()).filter(Boolean);
+    if (assignedAgentNames.length === 0) {
+      toast.error('Select at least one member');
       return;
     }
-    await bulkAction({ customerIds: state.customerIds, assignedAgentName: employee });
+
+    if (state.customerIds.length > 1) onClose();
+    await bulkAction({
+      customerIds: state.customerIds,
+      assignedAgentNames,
+      assignedAgentName:
+        assignedAgentNames.length === 1 ? assignedAgentNames[0] : undefined,
+    });
     onSuccess?.();
     onClose();
   }
@@ -151,24 +250,159 @@ export function CustomerBulkModals({ state, onClose, onSuccess }: CustomerBulkMo
       </Dialog>
 
       <Dialog open={state.type === 'transfer'} onOpenChange={(open) => !open && onClose()}>
-        <DialogContent>
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Transfer agent</DialogTitle>
+            <DialogTitle>
+              Assign to {state.type === 'transfer' ? state.customerIds.length : 0} customer
+              {state.type === 'transfer' && state.customerIds.length === 1 ? '' : 's'}
+            </DialogTitle>
           </DialogHeader>
-          <FormField label="Agent">
-            <FormSearchSelect
-              value={employee}
-              onChange={setEmployee}
-              options={agents.map((name) => ({ value: name, label: name }))}
-              placeholder="Select agent…"
-            />
-          </FormField>
+          <div className="space-y-3">
+            <FormField label="How to assign">
+              <FormSearchSelect
+                value={transferMode}
+                onChange={(v) => setTransferMode(v === 'auto_split' ? 'auto_split' : 'members')}
+                searchable={false}
+                options={[
+                  { value: 'members', label: 'Select members (equal split)' },
+                  { value: 'auto_split', label: 'Auto split by team' },
+                ]}
+              />
+            </FormField>
+
+            {transferMode === 'auto_split' ? (
+              <FormField label="Teams" required>
+                <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border p-2">
+                  {teams.map((team) => {
+                    const checked = transferTeamIds.includes(team.id);
+                    const count = teamUsers.filter((u) => u.teamId === team.id).length;
+                    return (
+                      <label
+                        key={team.id}
+                        className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1.5 text-sm hover:bg-muted/50"
+                      >
+                        <input
+                          type="checkbox"
+                          className="size-4 accent-primary"
+                          checked={checked}
+                          onChange={() =>
+                            setTransferTeamIds((current) =>
+                              checked
+                                ? current.filter((id) => id !== team.id)
+                                : [...current, team.id],
+                            )
+                          }
+                        />
+                        <span className="min-w-0 flex-1 truncate">{team.name}</span>
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          {count} member{count === 1 ? '' : 's'}
+                        </span>
+                      </label>
+                    );
+                  })}
+                  {teams.length === 0 ? (
+                    <p className="px-1 py-2 text-xs text-muted-foreground">
+                      No teams yet. Create teams in Settings → Users / Teams.
+                    </p>
+                  ) : null}
+                </div>
+              </FormField>
+            ) : (
+              <FormField label="Members" required>
+                <div className="space-y-2 rounded-md border p-2">
+                  <FormInput
+                    value={transferMemberQuery}
+                    onChange={(e) => setTransferMemberQuery(e.target.value)}
+                    placeholder="Search by name or email"
+                    className="h-8"
+                  />
+                  <div className="flex items-center justify-between gap-2 px-0.5 text-xs text-muted-foreground">
+                    <span>
+                      {transferMemberIds.length} selected
+                      {teamUsers.length ? ` · ${teamUsers.length} active` : ''}
+                    </span>
+                    {transferMemberIds.length > 0 ? (
+                      <button
+                        type="button"
+                        className="text-foreground underline-offset-2 hover:underline"
+                        onClick={() => setTransferMemberIds([])}
+                      >
+                        Clear
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className="max-h-44 space-y-0.5 overflow-y-auto">
+                    {transferFilteredMembers.map((user) => {
+                      const checked = transferMemberIds.includes(user.id);
+                      return (
+                        <label
+                          key={user.id}
+                          className="flex cursor-pointer items-start gap-2 rounded px-1.5 py-1.5 text-sm hover:bg-muted/50"
+                        >
+                          <input
+                            type="checkbox"
+                            className="mt-0.5 size-4 shrink-0 accent-primary"
+                            checked={checked}
+                            onChange={() =>
+                              setTransferMemberIds((current) =>
+                                checked
+                                  ? current.filter((id) => id !== user.id)
+                                  : [...current, user.id],
+                              )
+                            }
+                          />
+                          <span className="min-w-0">
+                            <span className="block truncate font-medium leading-tight">
+                              {user.name}
+                            </span>
+                            {user.email ? (
+                              <span className="block truncate text-xs text-muted-foreground">
+                                {user.email}
+                              </span>
+                            ) : null}
+                          </span>
+                        </label>
+                      );
+                    })}
+                    {transferFilteredMembers.length === 0 ? (
+                      <p className="px-1 py-2 text-xs text-muted-foreground">
+                        {teamUsers.length === 0
+                          ? 'No active users. Add members in Settings → Users.'
+                          : 'No match for this search.'}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              </FormField>
+            )}
+
+            {transferPreview ? (
+              <p className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+                {transferPreview}
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                {transferMode === 'auto_split'
+                  ? 'Customers are shared evenly across active members of the selected teams.'
+                  : 'Pick one member for all customers, or several — customers split evenly.'}
+              </p>
+            )}
+          </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="button" disabled={isLoading} onClick={() => void handleTransfer()}>
-              Transfer
+            <Button
+              type="button"
+              onClick={() => void handleTransferSubmit()}
+              disabled={
+                isLoading ||
+                (transferMode === 'auto_split'
+                  ? transferTeamIds.length === 0 || transferTeamMembers.length === 0
+                  : transferMemberIds.length === 0)
+              }
+            >
+              Assign to
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -211,6 +445,7 @@ export function runCustomerBulkAction(
       status?: CustomerStatus;
       note?: string;
       assignedAgentName?: string;
+      assignedAgentNames?: string[];
       followUpDue?: string;
     }) => Promise<unknown>;
     exportRows: () => void;

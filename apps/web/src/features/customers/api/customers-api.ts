@@ -56,6 +56,8 @@ export type CustomersApi = {
     note?: string;
     status?: CustomerStatus;
     assignedAgentName?: string;
+    /** Equal-split assign across selected members (round-robin by list order). */
+    assignedAgentNames?: string[];
     followUpDue?: string;
   }) => Promise<{ successCount: number; failedCount: number; message?: string }>;
   backfillFromOrders: () => Promise<{ created: number; linked: number }>;

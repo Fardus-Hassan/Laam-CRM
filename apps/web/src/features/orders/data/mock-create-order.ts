@@ -75,8 +75,10 @@ export const MOCK_ORDER_STATUSES = [
 ];
 
 export const MOCK_SOURCES = [
+  { value: 'telesales', label: 'TeleSales' },
   { value: 'facebook', label: 'Facebook' },
   { value: 'website', label: 'Website' },
+  { value: 'ecommerce', label: 'Online Store' },
   { value: 'call', label: 'Call' },
   { value: 'walk_in', label: 'Walk-in' },
 ];

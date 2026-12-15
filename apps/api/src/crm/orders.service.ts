@@ -476,7 +476,7 @@ const DEFAULT_SOURCES: OrderFormOptionDto[] = [
   { value: 'telesales', label: 'TeleSales' },
   { value: 'facebook', label: 'Facebook' },
   { value: 'website', label: 'Website' },
-  { value: 'ecommerce', label: 'E-commerce' },
+  { value: 'ecommerce', label: 'Online Store' },
   { value: 'call', label: 'Call' },
   { value: 'walk_in', label: 'Walk-in' },
 ];
@@ -1540,6 +1540,17 @@ export class OrdersService {
         value: DEFAULT_ORDER_SOURCE,
         label: 'TeleSales',
       },
+    });
+
+    // Keep ecommerce source label aligned with dashboard ("Online Store").
+    await this.prisma.orderFormOption.updateMany({
+      where: {
+        organizationId,
+        kind: 'source',
+        value: 'ecommerce',
+        NOT: { label: 'Online Store' },
+      },
+      data: { label: 'Online Store' },
     });
   }
 

@@ -416,7 +416,7 @@ export function IntegrationsSettingsPage() {
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="text-lg">🛒</span>
-                    <CardTitle className="text-sm">Website / E-commerce</CardTitle>
+                    <CardTitle className="text-sm">Website / Online Store</CardTitle>
                   </div>
                   <StatusBadge status={websiteStatus} />
                 </div>

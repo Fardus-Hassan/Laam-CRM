@@ -572,7 +572,7 @@ export function AssignmentRoutingSettingsPage() {
         <div className={ORDER_PAGE_GAP}>
           <RoutingRuleCard
             title="Sales (order KPI)"
-            hint="Who gets website / ecommerce orders at ingest. Confirm later freezes this person for order count and CS/US."
+            hint="Who gets website / Online Store orders at ingest. Confirm later freezes this person for order count and CS/US."
             value={orderRouting}
             teams={teams}
             users={users}
