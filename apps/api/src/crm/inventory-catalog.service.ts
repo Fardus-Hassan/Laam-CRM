@@ -419,6 +419,16 @@ export class InventoryCatalogService {
       })),
       skipDuplicates: true,
     });
+    // Soft-deleted seeds still block unique slug — restore so RM/PM add can resolve them.
+    await this.prisma.orgCategory.updateMany({
+      where: {
+        organizationId,
+        kind: 'product',
+        slug: { in: PRODUCT_CATEGORY_SEEDS.map((seed) => seed.slug) },
+        deletedAt: { not: null },
+      },
+      data: { deletedAt: null, isActive: true },
+    });
   }
 
   async listCategories(
@@ -501,6 +511,39 @@ export class InventoryCatalogService {
       }
     }
 
+    // Reuse active or soft-deleted row with the same slug (unique still holds after archive).
+    const prior = await this.prisma.orgCategory.findFirst({
+      where: { organizationId, kind: input.kind, slug },
+    });
+    if (prior) {
+      const row = await this.prisma.$transaction(async (tx) => {
+        const updated = await tx.orgCategory.update({
+          where: { id: prior.id },
+          data: {
+            label,
+            description:
+              input.description === undefined
+                ? undefined
+                : input.description?.trim() || null,
+            sortOrder: input.sortOrder ?? prior.sortOrder,
+            isActive: input.isActive ?? true,
+            deletedAt: null,
+          },
+        });
+        await this.logActivity(tx, organizationId, {
+          entityType: 'category',
+          entityId: updated.id,
+          action: prior.deletedAt ? 'restored' : 'updated',
+          label: prior.deletedAt
+            ? `Category "${updated.label}" restored`
+            : `Category "${updated.label}" updated`,
+          actor,
+        });
+        return updated;
+      });
+      return this.toCategory(row);
+    }
+
     try {
       const row = await this.prisma.$transaction(async (tx) => {
         const created = await tx.orgCategory.create({
@@ -527,10 +570,28 @@ export class InventoryCatalogService {
       });
       return this.toCategory(row);
     } catch (error) {
-      if (isUniqueConstraintError(error)) {
+      if (!isUniqueConstraintError(error)) throw error;
+      // Race / soft-deleted row: reclaim instead of failing RM/PM add.
+      const raced = await this.prisma.orgCategory.findFirst({
+        where: { organizationId, kind: input.kind, slug },
+      });
+      if (!raced) {
         throw new ConflictException('A category with this slug already exists');
       }
-      throw error;
+      const row = await this.prisma.orgCategory.update({
+        where: { id: raced.id },
+        data: {
+          label,
+          description:
+            input.description === undefined
+              ? undefined
+              : input.description?.trim() || null,
+          sortOrder: input.sortOrder ?? raced.sortOrder,
+          isActive: input.isActive ?? true,
+          deletedAt: null,
+        },
+      });
+      return this.toCategory(row);
     }
   }
 
