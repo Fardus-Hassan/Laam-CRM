@@ -317,14 +317,6 @@ export function BulkPrintPage() {
                   {missing.length > 8 ? ` (+${missing.length - 8} more)` : ''}
                 </p>
               ) : null}
-              <CrmDataTable
-                columns={PREVIEW_COLUMNS}
-                data={previewRows}
-                getRowId={(row) => row.id}
-                showPagination={false}
-                showToolbar={false}
-                manualPagination={false}
-              />
               <div className="flex flex-wrap gap-2">
                 <Button type="button" variant="outline" onClick={() => setStep(1)}>
                   Back
@@ -349,6 +341,14 @@ export function BulkPrintPage() {
                       : 'Print / Save PDF'}
                 </Button>
               </div>
+              <CrmDataTable
+                columns={PREVIEW_COLUMNS}
+                data={previewRows}
+                getRowId={(row) => row.id}
+                showPagination={false}
+                showToolbar={false}
+                manualPagination={false}
+              />
             </CardContent>
           </Card>
         ) : null}
