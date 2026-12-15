@@ -77,7 +77,9 @@ export function QuickActionBar() {
           const [taskRes, fuRes, invRes] = await Promise.all([
             tasksApi.listTasks({ filter: 'today', page: 1, pageSize: 1 }),
             followupsApi.listFollowups({ queue: 1, filter: 'today', page: 1, pageSize: 1 }),
-            inventoryApi.listProducts({ page: 1, pageSize: 1, filter: 'low_stock' }).catch(() => null),
+            inventoryApi
+              .listProducts({ page: 1, pageSize: 1, filter: 'low_stock', catalog: 'sellable' })
+              .catch(() => null),
           ]);
           if (cancelled) return;
           setTasks(taskRes.summary?.todayCount ?? taskRes.total ?? 0);

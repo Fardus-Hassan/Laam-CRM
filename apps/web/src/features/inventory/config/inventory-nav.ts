@@ -126,7 +126,7 @@ export const INVENTORY_SUB_NAV: InventorySubNavItem[] = [
     title: 'Purchase approval',
     href: '/dashboard/inventory/purchase-approval',
     icon: ClipboardCheck,
-    permissions: ['inventory.approve', 'inventory.purchase'],
+    permissions: ['inventory.approve'],
   },
   {
     id: 'purchase-returns',

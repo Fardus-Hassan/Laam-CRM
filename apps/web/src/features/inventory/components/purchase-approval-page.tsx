@@ -902,7 +902,7 @@ export function PurchaseApprovalPage() {
                   >
                     Close
                   </Button>
-                  <Can permission={['inventory.approve', 'inventory.purchase']}>
+                  <Can permission="inventory.approve">
                     <Button
                       type="button"
                       disabled={busy || !canApprove}

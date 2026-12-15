@@ -73,9 +73,20 @@ function loadSnapshot(): Promise<Snapshot> {
     return Promise.resolve(snapshot);
   }
 
+  // Match Products page (sellable FG only) — RM/PM low stock belongs on Store.
   inflight = Promise.all([
-    inventoryApi.listProducts({ page: 1, pageSize: 8, filter: 'low_stock' }),
-    inventoryApi.listProducts({ page: 1, pageSize: 8, filter: 'out_of_stock' }),
+    inventoryApi.listProducts({
+      page: 1,
+      pageSize: 8,
+      filter: 'low_stock',
+      catalog: 'sellable',
+    }),
+    inventoryApi.listProducts({
+      page: 1,
+      pageSize: 8,
+      filter: 'out_of_stock',
+      catalog: 'sellable',
+    }),
   ])
     .then(([low, out]) => {
       const count =

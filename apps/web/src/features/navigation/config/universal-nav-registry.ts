@@ -323,7 +323,7 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
               id: 'inv-purchase-approval',
               title: 'Purchase approval',
               url: '/dashboard/inventory/purchase-approval',
-              permissions: pv('inventory.approve', 'inventory.purchase'),
+              permissions: pv('inventory.approve'),
               badge: badges.purchaseApprovals,
             },
             {

@@ -101,13 +101,5 @@ export function notificationTypesForPermissions(
   if (!types.includes('leave_update') && canSeeLeaveUpdates(set)) {
     types.push('leave_update');
   }
-  // Legacy custom roles may still have purchase without approve.
-  if (
-    set.has('inventory.purchase') &&
-    !set.has('inventory.approve')
-  ) {
-    if (!types.includes('purchase_approval')) types.push('purchase_approval');
-    if (!types.includes('purchase_approved')) types.push('purchase_approved');
-  }
   return types;
 }

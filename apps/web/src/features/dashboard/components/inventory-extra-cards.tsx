@@ -295,7 +295,7 @@ export function InventoryOverdueApprovalsCard() {
   const href = '/dashboard/inventory/purchase-approval';
   const waiting = data.overdueApprovals > 0;
   return (
-    <Can permission={['inventory.view', 'inventory.approve', 'inventory.purchase']}>
+    <Can permission="inventory.approve">
       <DashboardChartFrame
         loading={loading}
         title="Overdue approvals"
