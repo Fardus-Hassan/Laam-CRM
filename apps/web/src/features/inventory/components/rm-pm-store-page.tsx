@@ -11,10 +11,15 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   Boxes,
+  MoreHorizontal,
   Package,
   PackagePlus,
+  Pencil,
+  Power,
+  PowerOff,
   RefreshCw,
   Search,
+  Trash2,
   Warehouse,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -27,6 +32,14 @@ import { FormInput } from '@/components/form/form-input';
 import { PageShell } from '@/components/layout/page-shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { inventoryApi } from '@/features/inventory/api/inventory-api';
 import {
   AddMaterialDialog,
@@ -39,7 +52,7 @@ import { formatCurrency, formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 type StoreTab = MaterialKind;
-type StockFilterId = 'all' | 'low_stock' | 'out_of_stock' | 'in_stock';
+type StockFilterId = 'all' | 'low_stock' | 'out_of_stock' | 'in_stock' | 'deactivated';
 
 type DayQty = {
   opening: number;
@@ -60,7 +73,12 @@ const STOCK_FILTERS: { id: StockFilterId; label: string }[] = [
   { id: 'in_stock', label: 'Healthy' },
   { id: 'low_stock', label: 'Low' },
   { id: 'out_of_stock', label: 'Out' },
+  { id: 'deactivated', label: 'Deactivated' },
 ];
+
+function isActiveMaterial(item: InventoryProductListItem) {
+  return item.status === 'active';
+}
 
 function useDebounced(value: string, ms = 300) {
   const [debounced, setDebounced] = React.useState(value);
@@ -270,12 +288,22 @@ function MaterialTable({
   dayByProduct,
   loading,
   resetKey,
+  showingDeactivated,
+  onEdit,
+  onToggleActive,
+  onDelete,
+  busyId,
 }: {
   kind: MaterialKind;
   items: InventoryProductListItem[];
   dayByProduct: Map<string, DayQty>;
   loading: boolean;
   resetKey: string;
+  showingDeactivated: boolean;
+  onEdit: (item: InventoryProductListItem) => void;
+  onToggleActive: (item: InventoryProductListItem) => void;
+  onDelete: (item: InventoryProductListItem) => void;
+  busyId: string | null;
 }) {
   const paging = useClientPagedRows(items, {
     initialPageSize: 10,
@@ -296,8 +324,20 @@ function MaterialTable({
     return (
       <div className="flex min-h-[20rem] items-center justify-center p-8">
         <EmptyState
-          title={kind === 'packaging' ? 'No packaging yet' : 'No raw materials yet'}
-          description="Add with name, unit & image. Quantity fills when a purchase is approved."
+          title={
+            showingDeactivated
+              ? kind === 'packaging'
+                ? 'No deactivated packaging'
+                : 'No deactivated raw materials'
+              : kind === 'packaging'
+                ? 'No packaging yet'
+                : 'No raw materials yet'
+          }
+          description={
+            showingDeactivated
+              ? 'Deactivated items appear here. Activate one to use it again in the store.'
+              : 'Add with name, unit & image. Quantity fills when a purchase is approved.'
+          }
           compact
         />
       </div>
@@ -307,7 +347,7 @@ function MaterialTable({
   return (
     <>
       <div className="custom-scrollbar max-h-[min(64vh,38rem)] overflow-auto">
-        <table className="w-full min-w-[54rem] text-sm">
+        <table className="w-full min-w-[58rem] text-sm">
           <thead className="sticky top-0 z-10 border-b bg-muted/40 backdrop-blur supports-[backdrop-filter]:bg-muted/30">
             <tr className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
               <th className="px-4 py-3 font-semibold sm:px-5">Material</th>
@@ -316,7 +356,10 @@ function MaterialTable({
               <th className="px-3 py-3 font-semibold">Today issue</th>
               <th className="px-3 py-3 font-semibold">Unit cost</th>
               <th className="px-3 py-3 font-semibold">On hand</th>
-              <th className="px-3 py-3 pr-4 font-semibold sm:pr-5">Value</th>
+              <th className="px-3 py-3 font-semibold">Value</th>
+              <th className="px-3 py-3 pr-4 text-right font-semibold sm:pr-5">
+                <span className="sr-only">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -326,10 +369,15 @@ function MaterialTable({
               const cost = unitCostDisplay(day);
               const onHandValue =
                 cost.amount != null ? Math.round(day.total * cost.amount * 100) / 100 : undefined;
+              const active = isActiveMaterial(item);
+              const rowBusy = busyId === item.id;
               return (
                 <tr
                   key={item.id}
-                  className="border-b border-border/40 transition-colors last:border-0 hover:bg-muted/20"
+                  className={cn(
+                    'border-b border-border/40 transition-colors last:border-0 hover:bg-muted/20',
+                    !active && 'opacity-80',
+                  )}
                 >
                   <td className="px-4 py-3.5 sm:px-5">
                     <div className="flex min-w-0 items-center gap-3">
@@ -349,6 +397,9 @@ function MaterialTable({
                         </div>
                         <div className="mt-0.5 text-xs text-muted-foreground">
                           Unit: {(unit ?? '—').toUpperCase()}
+                          {!active ? (
+                            <span className="ml-2 text-amber-700 dark:text-amber-400">· Deactivated</span>
+                          ) : null}
                         </div>
                       </div>
                     </div>
@@ -390,7 +441,7 @@ function MaterialTable({
                   <td className="px-3 py-3.5 whitespace-nowrap">
                     {qtyWithUnit(day.total, unit, 'text-foreground')}
                   </td>
-                  <td className="px-3 py-3.5 pr-4 whitespace-nowrap sm:pr-5">
+                  <td className="px-3 py-3.5 whitespace-nowrap">
                     {onHandValue != null ? (
                       <span className="font-semibold tabular-nums tracking-tight">
                         {formatCurrency(onHandValue)}
@@ -398,6 +449,60 @@ function MaterialTable({
                     ) : (
                       <span className="text-muted-foreground">—</span>
                     )}
+                  </td>
+                  <td className="px-3 py-3.5 pr-4 text-right sm:pr-5">
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-8"
+                          disabled={rowBusy}
+                          aria-label={`Actions for ${item.name}`}
+                        >
+                          <MoreHorizontal className="size-4" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-44">
+                        <Can permission="inventory.edit">
+                          <DropdownMenuItem
+                            disabled={rowBusy}
+                            onSelect={() => onEdit(item)}
+                          >
+                            <Pencil className="size-3.5" />
+                            Edit
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            disabled={rowBusy}
+                            onSelect={() => onToggleActive(item)}
+                          >
+                            {active ? (
+                              <>
+                                <PowerOff className="size-3.5" />
+                                Deactivate
+                              </>
+                            ) : (
+                              <>
+                                <Power className="size-3.5" />
+                                Activate
+                              </>
+                            )}
+                          </DropdownMenuItem>
+                        </Can>
+                        <Can permission="inventory.delete">
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            disabled={rowBusy}
+                            className="text-destructive focus:text-destructive"
+                            onSelect={() => onDelete(item)}
+                          >
+                            <Trash2 className="size-3.5" />
+                            Delete
+                          </DropdownMenuItem>
+                        </Can>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </td>
                 </tr>
               );
@@ -432,15 +537,18 @@ export function RmPmStorePage() {
   const [dayByProduct, setDayByProduct] = React.useState<Map<string, DayQty>>(new Map());
   const [loading, setLoading] = React.useState(true);
   const [addOpen, setAddOpen] = React.useState(false);
+  const [editProduct, setEditProduct] = React.useState<InventoryProductListItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = React.useState<InventoryProductListItem | null>(null);
+  const [busyId, setBusyId] = React.useState<string | null>(null);
   const [issueOpen, setIssueOpen] = React.useState(false);
 
   const load = React.useCallback(() => {
     setLoading(true);
     void Promise.all([
+      // No status filter — client splits active vs deactivated (All hides inactive).
       inventoryApi.listProducts({
         page: 1,
         pageSize: 200,
-        filter: 'active',
         search: debouncedSearch.trim() || undefined,
         catalog: 'materials',
       }),
@@ -471,36 +579,81 @@ export function RmPmStorePage() {
     [items, tab],
   );
 
+  const activeTabItems = React.useMemo(
+    () => tabItems.filter(isActiveMaterial),
+    [tabItems],
+  );
+
+  const deactivatedTabItems = React.useMemo(
+    () => tabItems.filter((item) => !isActiveMaterial(item)),
+    [tabItems],
+  );
+
   const filtered = React.useMemo(() => {
-    if (stockFilter === 'all') return tabItems;
-    return tabItems.filter((item) => item.stockStatus === stockFilter);
-  }, [tabItems, stockFilter]);
+    if (stockFilter === 'deactivated') return deactivatedTabItems;
+    if (stockFilter === 'all') return activeTabItems;
+    return activeTabItems.filter((item) => item.stockStatus === stockFilter);
+  }, [activeTabItems, deactivatedTabItems, stockFilter]);
 
   const tabSummary = React.useMemo(
-    () => sumDayQty(tabItems, dayByProduct),
-    [tabItems, dayByProduct],
+    () => sumDayQty(activeTabItems, dayByProduct),
+    [activeTabItems, dayByProduct],
   );
 
   const filterCounts = React.useMemo(
     () => ({
-      all: tabItems.length,
-      in_stock: tabItems.filter((i) => i.stockStatus === 'in_stock').length,
-      low_stock: tabItems.filter((i) => i.stockStatus === 'low_stock').length,
-      out_of_stock: tabItems.filter((i) => i.stockStatus === 'out_of_stock').length,
+      all: activeTabItems.length,
+      in_stock: activeTabItems.filter((i) => i.stockStatus === 'in_stock').length,
+      low_stock: activeTabItems.filter((i) => i.stockStatus === 'low_stock').length,
+      out_of_stock: activeTabItems.filter((i) => i.stockStatus === 'out_of_stock').length,
+      deactivated: deactivatedTabItems.length,
     }),
-    [tabItems],
+    [activeTabItems, deactivatedTabItems],
   );
 
   const rmCount = React.useMemo(
-    () => items.filter((item) => matchesTab(item.category, 'raw_material')).length,
+    () =>
+      items.filter((item) => matchesTab(item.category, 'raw_material') && isActiveMaterial(item))
+        .length,
     [items],
   );
   const pmCount = React.useMemo(
-    () => items.filter((item) => matchesTab(item.category, 'packaging')).length,
+    () =>
+      items.filter((item) => matchesTab(item.category, 'packaging') && isActiveMaterial(item))
+        .length,
     [items],
   );
 
   const isPm = tab === 'packaging';
+
+  async function handleToggleActive(item: InventoryProductListItem) {
+    const next = isActiveMaterial(item) ? 'inactive' : 'active';
+    setBusyId(item.id);
+    try {
+      await inventoryApi.updateProduct(item.id, { status: next });
+      toast.success(next === 'active' ? 'Material activated' : 'Material deactivated');
+      load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not update status');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleDeleteConfirm() {
+    if (!deleteTarget) return;
+    setBusyId(deleteTarget.id);
+    try {
+      await inventoryApi.deleteProduct(deleteTarget.id);
+      toast.success('Material deleted');
+      setDeleteTarget(null);
+      load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not delete material');
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   return (
     <PageShell
@@ -529,14 +682,21 @@ export function RmPmStorePage() {
                 variant="outline"
                 size="sm"
                 onClick={() => setIssueOpen(true)}
-                disabled={loading || !tabItems.some((i) => i.stock > 0)}
+                disabled={loading || !activeTabItems.some((i) => i.stock > 0)}
               >
                 <ArrowUpFromLine className="size-3.5" />
                 Issue to production
               </Button>
             </Can>
             <Can permission="inventory.create">
-              <Button type="button" size="sm" onClick={() => setAddOpen(true)}>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  setEditProduct(null);
+                  setAddOpen(true);
+                }}
+              >
                 <PackagePlus className="size-3.5" />
                 Add {isPm ? 'packaging' : 'raw material'}
               </Button>
@@ -694,6 +854,14 @@ export function RmPmStorePage() {
               dayByProduct={dayByProduct}
               loading={loading}
               resetKey={`${tab}-${stockFilter}-${debouncedSearch}-${filtered.length}`}
+              showingDeactivated={stockFilter === 'deactivated'}
+              busyId={busyId}
+              onEdit={(item) => {
+                setEditProduct(item);
+                setAddOpen(true);
+              }}
+              onToggleActive={(item) => void handleToggleActive(item)}
+              onDelete={setDeleteTarget}
             />
           </CardContent>
         </Card>
@@ -703,8 +871,12 @@ export function RmPmStorePage() {
         <AddMaterialDialog
           open
           kind={tab}
+          editProduct={editProduct}
           onOpenChange={(open) => {
-            if (!open) setAddOpen(false);
+            if (!open) {
+              setAddOpen(false);
+              setEditProduct(null);
+            }
           }}
           onCreated={load}
         />
@@ -713,7 +885,7 @@ export function RmPmStorePage() {
       {issueOpen ? (
         <IssueStoreMaterialsDialog
           open
-          materials={tabItems}
+          materials={activeTabItems}
           kindLabel={isPm ? 'packaging' : 'raw materials'}
           onOpenChange={(open) => {
             if (!open) setIssueOpen(false);
@@ -721,6 +893,23 @@ export function RmPmStorePage() {
           onIssued={load}
         />
       ) : null}
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title="Delete material?"
+        description={
+          deleteTarget
+            ? `Delete “${deleteTarget.name}”? It will be archived and removed from the store list.`
+            : ''
+        }
+        confirmLabel="Delete"
+        destructive
+        loading={busyId === deleteTarget?.id}
+        onConfirm={handleDeleteConfirm}
+      />
     </PageShell>
   );
 }
