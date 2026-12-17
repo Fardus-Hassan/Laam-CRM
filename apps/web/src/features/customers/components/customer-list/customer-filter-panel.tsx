@@ -395,7 +395,12 @@ export function CustomerFilterPanel({
         setDistrictOptions(opts.districts ?? []);
         setStatusOptions(opts.statuses ?? []);
         setSourceOptions(opts.sources ?? []);
-        setTagOptions(opts.customerTags ?? []);
+        setTagOptions(
+          (opts.customerTags ?? []).map((t) => ({
+            value: t.label,
+            label: t.label,
+          })),
+        );
       })
       .catch(() => {
         if (!cancelled) {

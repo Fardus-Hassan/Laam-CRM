@@ -118,5 +118,14 @@ export function useCustomerDetailMutations(
     [customerId, onUpdated, updateCustomer],
   );
 
-  return { isLoading, saveNotes, changeStatus, updateCustomer };
+  const saveTags = React.useCallback(
+    async (tags: string[]) => {
+      if (!customerId) return;
+      const updated = await updateCustomer(customerId, { tags });
+      onUpdated?.(updated);
+    },
+    [customerId, onUpdated, updateCustomer],
+  );
+
+  return { isLoading, saveNotes, changeStatus, saveTags, updateCustomer };
 }

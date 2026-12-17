@@ -39,6 +39,7 @@ import { CustomerFollowUpControl } from '@/features/customers/components/shared/
 import { CustomerStatusBadge } from '@/features/customers/components/shared/customer-status-badge';
 import { CustomerSmsDialog } from '@/features/customers/components/shared/customer-sms-dialog';
 import { CustomerStatusDialog } from '@/features/customers/components/shared/customer-status-dialog';
+import { CustomerTagsEditor } from '@/features/customers/components/shared/customer-tags-editor';
 import { formatCustomerDate } from '@/features/customers/components/customer-list/customer-table-columns';
 import { useCustomerDetailMutations } from '@/features/customers/hooks/use-customer-mutations';
 import { customerCreateOrderHref } from '@/features/customers/lib/customer-create-order-href';
@@ -76,9 +77,12 @@ export function CustomerDetailView({
     [onCustomerUpdated],
   );
 
-  const { saveNotes, changeStatus } = useCustomerDetailMutations(customer.id, (updated) => {
-    if (updated) handleUpdated(updated);
-  });
+  const { saveNotes, changeStatus, saveTags, isLoading } = useCustomerDetailMutations(
+    customer.id,
+    (updated) => {
+      if (updated) handleUpdated(updated);
+    },
+  );
 
   React.useEffect(() => {
     setCustomer(initial);
@@ -314,17 +318,13 @@ export function CustomerDetailView({
                   <CardTitle className="text-sm font-semibold">Tags</CardTitle>
                 </CardHeader>
                 <CardContent className={ORDER_SECTION_BODY_CLASS}>
-                  {customer.tags.length ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      {customer.tags.map((tag) => (
-                        <Badge key={tag} variant="secondary" className="font-normal">
-                          {tag}
-                        </Badge>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-sm text-muted-foreground">No tags</p>
-                  )}
+                  <CustomerTagsEditor
+                    tags={customer.tags}
+                    disabled={isLoading}
+                    onSave={async (tags) => {
+                      await saveTags(tags);
+                    }}
+                  />
                 </CardContent>
               </Card>
 

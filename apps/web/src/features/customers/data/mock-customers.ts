@@ -606,21 +606,57 @@ export function updateMockCustomer(
   const prev = mockCustomerStore[index];
   const noteChanged =
     patch.notes !== undefined && patch.notes !== (prev.notes ?? '');
-  const activities = noteChanged
-    ? [
+  let activities = prev.activities;
+  if (noteChanged) {
+    activities = [
+      {
+        id: `${prev.id}-note-${Date.now()}`,
+        label: 'Note updated',
+        description: notes?.trim() || undefined,
+        timestamp: new Date().toISOString(),
+      },
+      ...activities,
+    ];
+  }
+  const nextTags =
+    patch.tags !== undefined
+      ? [
+          ...new Map(
+            patch.tags
+              .map((t) => t.trim().replace(/\s+/g, ' ').slice(0, 40))
+              .filter(Boolean)
+              .map((t) => [t.toLowerCase(), t] as const),
+          ).values(),
+        ].slice(0, 20)
+      : undefined;
+  if (nextTags !== undefined) {
+    const prevKeys = new Set(prev.tags.map((t) => t.toLowerCase()));
+    const nextKeys = new Set(nextTags.map((t) => t.toLowerCase()));
+    const changed =
+      prev.tags.length !== nextTags.length ||
+      nextTags.some((t) => !prevKeys.has(t.toLowerCase()));
+    if (changed) {
+      const added = nextTags.filter((t) => !prevKeys.has(t.toLowerCase()));
+      const removed = prev.tags.filter((t) => !nextKeys.has(t.toLowerCase()));
+      const parts: string[] = [];
+      if (added.length) parts.push(`Added ${added.join(', ')}`);
+      if (removed.length) parts.push(`Removed ${removed.join(', ')}`);
+      activities = [
         {
-          id: `${prev.id}-note-${Date.now()}`,
-          label: 'Note updated',
-          description: notes?.trim() || undefined,
+          id: `${prev.id}-tags-${Date.now()}`,
+          label: 'Tags updated',
+          description: parts.join(' · ') || (nextTags.length ? nextTags.join(', ') : 'Cleared tags'),
           timestamp: new Date().toISOString(),
         },
-        ...prev.activities,
-      ]
-    : prev.activities;
+        ...activities,
+      ];
+    }
+  }
   const updated: CustomerDetail = {
     ...prev,
     ...patch,
     notes,
+    tags: nextTags ?? prev.tags,
     hasNotes: Boolean(notes?.trim()),
     lastNotePreview: notes?.trim() || undefined,
     activities,
