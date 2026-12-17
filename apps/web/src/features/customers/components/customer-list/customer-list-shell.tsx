@@ -5,7 +5,6 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import type { CustomerListItem, CustomerStatus } from '@laam/types';
 import { toast } from 'sonner';
 
-import { CrmPageActions } from '@/features/crm/components/crm-page-actions';
 import { EmptyState } from '@/components/layout/empty-state';
 import { PageShell } from '@/components/layout/page-shell';
 import { Button } from '@/components/ui/button';
@@ -183,8 +182,6 @@ export function CustomerListShell() {
       description="Everyday modhu & khejur buyers — mobile-first list with orders and courier score."
     >
       <div className={cn(ORDER_PAGE_GAP, 'min-w-0')}>
-        <CrmPageActions moduleId="companies" />
-
         {summaryLoading ? (
           <div className="flex gap-2">
             <Skeleton className="h-8 w-24" />
