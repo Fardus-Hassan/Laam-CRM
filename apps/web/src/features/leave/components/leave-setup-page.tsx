@@ -563,19 +563,29 @@ export function LeaveSetupPage() {
                         size="sm"
                         variant="outline"
                         disabled={busyId === h.id}
-                        onClick={() =>
-                          void leaveApi
-                            .deleteHoliday(h.id)
-                            .then(() => {
+                        onClick={() => {
+                          void (async () => {
+                            const ok = await confirm({
+                              title: `Remove “${h.name}”?`,
+                              description:
+                                'This holiday will be deleted from the calendar.',
+                              confirmLabel: 'Remove',
+                              destructive: true,
+                            });
+                            if (!ok) return;
+                            try {
+                              await leaveApi.deleteHoliday(h.id);
                               toast.success('Holiday removed');
-                              return refresh();
-                            })
-                            .catch((e) =>
+                              await refresh();
+                            } catch (e) {
                               toast.error(
-                                e instanceof Error ? e.message : 'Delete failed',
-                              ),
-                            )
-                        }
+                                e instanceof Error
+                                  ? e.message
+                                  : 'Delete failed',
+                              );
+                            }
+                          })();
+                        }}
                       >
                         Remove
                       </Button>

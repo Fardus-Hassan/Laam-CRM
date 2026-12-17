@@ -17,6 +17,7 @@ import { PageShell } from '@/components/layout/page-shell';
 import { FormField } from '@/components/form/form-field';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
 import {
   CorrectionRequestDialog,
   MyCorrectionRequestsCard,
@@ -41,6 +42,7 @@ import {
 import { cn } from '@/lib/utils';
 
 export function MyAttendancePage() {
+  const { confirm, confirmDialog } = useConfirmDialog();
   const [yearMonth, setYearMonth] = React.useState(currentYearMonth);
   const [profile, setProfile] = React.useState<AttendanceEmployee | null>(null);
   const [summary, setSummary] = React.useState<AttendancePeriodSummary | null>(
@@ -240,6 +242,14 @@ export function MyAttendancePage() {
                   setRequestOpen(true);
                 }}
                 onCancel={async (id) => {
+                  const ok = await confirm({
+                    title: 'Withdraw correction request?',
+                    description:
+                      'This request will be cancelled. You can submit a new one later.',
+                    confirmLabel: 'Withdraw',
+                    destructive: true,
+                  });
+                  if (!ok) return;
                   setCorrectionBusyId(id);
                   try {
                     await attendanceApi.cancelCorrectionRequest(id);
@@ -286,6 +296,7 @@ export function MyAttendancePage() {
         }}
         onSaved={refresh}
       />
+      {confirmDialog}
     </PageShell>
   );
 }

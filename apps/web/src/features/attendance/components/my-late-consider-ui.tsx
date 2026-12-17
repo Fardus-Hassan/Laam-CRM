@@ -25,6 +25,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
 import {
@@ -124,6 +125,7 @@ export function MyLateConsiderCard({
   /** Hide header apply button when opened from elsewhere. */
   hideApplyButton?: boolean;
 }) {
+  const { confirm, confirmDialog } = useConfirmDialog();
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
   const open = applyOpen ?? uncontrolledOpen;
   const setOpen = onApplyOpenChange ?? setUncontrolledOpen;
@@ -245,6 +247,14 @@ export function MyLateConsiderCard({
   }
 
   async function handleCancel(id: string) {
+    const ok = await confirm({
+      title: 'Withdraw late-consider request?',
+      description:
+        'This request will be cancelled. You can submit a new one later.',
+      confirmLabel: 'Withdraw',
+      destructive: true,
+    });
+    if (!ok) return;
     try {
       await attendanceApi.cancelMyLateConsideration(id);
       toast.success('Request withdrawn');
@@ -467,6 +477,7 @@ export function MyLateConsiderCard({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {confirmDialog}
     </>
   );
 }
