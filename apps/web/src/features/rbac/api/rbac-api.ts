@@ -48,6 +48,7 @@ export type RbacApi = {
       presetId?: string;
       dashboardTemplate?: CustomRole['dashboardTemplate'];
       orderAccess?: CustomRole['orderAccess'];
+      customerAccess?: CustomRole['customerAccess'];
     },
   ) => Promise<CustomRole>;
   updateRole: (
@@ -56,7 +57,12 @@ export type RbacApi = {
     patch: Partial<
       Pick<
         CustomRole,
-        'name' | 'description' | 'permissions' | 'dashboardTemplate' | 'orderAccess'
+        | 'name'
+        | 'description'
+        | 'permissions'
+        | 'dashboardTemplate'
+        | 'orderAccess'
+        | 'customerAccess'
       >
     >,
   ) => Promise<CustomRole | null>;
@@ -131,6 +137,7 @@ export function createHttpRbacApi(): RbacApi {
           permissions: input.permissions,
           dashboardTemplate: input.dashboardTemplate,
           orderAccess: input.orderAccess,
+          customerAccess: input.customerAccess,
         }),
       });
     },

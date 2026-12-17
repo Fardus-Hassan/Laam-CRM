@@ -12,6 +12,7 @@ import type { AuthSession, DashboardTemplate, OtpChallengeResponse } from '@laam
 import { ROLE_DASHBOARD_TEMPLATE } from '@laam/types';
 
 import { PermissionResolverService } from '../common/permission-resolver.service';
+import { customerAccessFromRoleRow } from '../common/customer-access-acl';
 import { orderAccessFromRoleRow } from '../common/order-access-acl';
 import { isEmailMockMode } from '../common/tenant.util';
 import {
@@ -43,6 +44,7 @@ type UserWithOrg = {
     restrictOrderAccess?: boolean;
     allowedOrderAccessSlugs?: string[];
     orderAssignedOnly?: boolean;
+    customerAssignedOnly?: boolean;
   } | null;
   organization: {
     id: string;
@@ -667,6 +669,10 @@ export class AuthService {
       systemRole === 'org_admin' || systemRole === 'super_admin'
         ? { restricted: false, allowedSlugs: [] as string[] }
         : orderAccessFromRoleRow(user.customRole ?? null);
+    const customerAccess =
+      systemRole === 'org_admin' || systemRole === 'super_admin'
+        ? { assignedOnly: false }
+        : customerAccessFromRoleRow(user.customRole ?? null);
     const customTemplate = user.customRole?.dashboardTemplate;
     const knownTemplates = new Set<string>([
       'platform',
@@ -713,6 +719,7 @@ export class AuthService {
         permissionDenies: user.permissionDenies as AuthSession['user']['permissionDenies'],
         permissions,
         orderAccess,
+        customerAccess,
       },
       organization: {
         id: organization.id,

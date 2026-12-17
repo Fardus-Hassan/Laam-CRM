@@ -55,15 +55,22 @@ export function useCustomerMutations() {
                 ? agentNames[index % agentNames.length]!
                 : payload.assignedAgentName,
             })),
-            work: (item) =>
-              assertBulkItem(
+            work: (item) => {
+              const userIds = (payload.assignedUserIds ?? []).filter(Boolean);
+              const assignedUserId =
+                isAssign && userIds.length > 0
+                  ? userIds[ids.indexOf(item.id) % userIds.length]
+                  : undefined;
+              return assertBulkItem(
                 customersApi.bulkAction({
                   ...payload,
                   customerIds: [item.id],
                   assignedAgentName: item.assignedAgentName,
                   assignedAgentNames: undefined,
+                  assignedUserIds: assignedUserId ? [assignedUserId] : undefined,
                 }),
-              ),
+              );
+            },
           });
           invalidateCustomerQueryCaches();
           return {

@@ -182,7 +182,8 @@ export function CustomerBulkModals({ state, onClose, onSuccess }: CustomerBulkMo
     }
 
     const assignedAgentNames = selected.map((u) => u.name.trim()).filter(Boolean);
-    if (assignedAgentNames.length === 0) {
+    const assignedUserIds = selected.map((u) => u.id).filter(Boolean);
+    if (assignedAgentNames.length === 0 || assignedUserIds.length === 0) {
       toast.error('Select at least one member');
       return;
     }
@@ -191,6 +192,7 @@ export function CustomerBulkModals({ state, onClose, onSuccess }: CustomerBulkMo
     await bulkAction({
       customerIds: state.customerIds,
       assignedAgentNames,
+      assignedUserIds,
       assignedAgentName:
         assignedAgentNames.length === 1 ? assignedAgentNames[0] : undefined,
     });

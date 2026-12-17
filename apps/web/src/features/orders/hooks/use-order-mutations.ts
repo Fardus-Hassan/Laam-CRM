@@ -190,8 +190,10 @@ export function useOrderDetailMutations(order: OrderDetail | null, onUpdated?: (
     async (status: string, fulfillmentWarehouseId?: string, followUpDate?: string) => {
       if (!order) return;
       if (isUnknownPlace(order.district)) {
-        toast.error('District is required. Set District on the order, then change status.');
-        throw new Error('District is required');
+        // Caller (e.g. OrderStatusDialog) shows the toast once from this error.
+        throw new Error(
+          'District is required. Set District on the order, then change status.',
+        );
       }
       const updated = await updateOrder(order.id, {
         status: status as OrderDetail['status'],

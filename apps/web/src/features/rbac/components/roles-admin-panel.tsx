@@ -2,12 +2,17 @@
 
 import * as React from 'react';
 import type { CustomRole, Permission, PermissionPreset } from '@laam/types';
-import { DASHBOARD_TEMPLATE_LABELS, UNRESTRICTED_ORDER_ACCESS } from '@laam/types';
+import {
+  DASHBOARD_TEMPLATE_LABELS,
+  UNRESTRICTED_CUSTOMER_ACCESS,
+  UNRESTRICTED_ORDER_ACCESS,
+} from '@laam/types';
 import { Copy, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { FormSearchSelect } from '@/components/form/form-search-select';
 import { PermissionMatrix } from '@/features/rbac/components/permission-matrix';
+import { CustomerAccessMatrix } from '@/features/rbac/components/customer-access-matrix';
 import { OrderAccessMatrix } from '@/features/rbac/components/order-access-matrix';
 import { rbacApi } from '@/features/rbac/api/rbac-api';
 import { useAuth } from '@/features/auth/hooks/use-auth';
@@ -37,6 +42,9 @@ export function RolesAdminPanel() {
   const [draftPermissions, setDraftPermissions] = React.useState<Permission[]>([]);
   const [draftOrderAccess, setDraftOrderAccess] = React.useState(
     UNRESTRICTED_ORDER_ACCESS,
+  );
+  const [draftCustomerAccess, setDraftCustomerAccess] = React.useState(
+    UNRESTRICTED_CUSTOMER_ACCESS,
   );
   const [createName, setCreateName] = React.useState('');
   const [createPresetId, setCreatePresetId] = React.useState('');
@@ -72,6 +80,7 @@ export function RolesAdminPanel() {
       setDraftDescription(selected.description ?? '');
       setDraftPermissions([...selected.permissions]);
       setDraftOrderAccess(selected.orderAccess ?? UNRESTRICTED_ORDER_ACCESS);
+      setDraftCustomerAccess(selected.customerAccess ?? UNRESTRICTED_CUSTOMER_ACCESS);
       setSavePresetName(`${selected.name} preset`);
     }
   }, [selected]);
@@ -120,6 +129,7 @@ export function RolesAdminPanel() {
       description: draftDescription.trim() || undefined,
       permissions: draftPermissions,
       orderAccess: draftOrderAccess,
+      customerAccess: draftCustomerAccess,
     });
     await refresh();
     toast.success('Role saved');
@@ -147,6 +157,7 @@ export function RolesAdminPanel() {
       permissions: [...selected.permissions],
       dashboardTemplate: selected.dashboardTemplate,
       orderAccess: selected.orderAccess ?? UNRESTRICTED_ORDER_ACCESS,
+      customerAccess: selected.customerAccess ?? UNRESTRICTED_CUSTOMER_ACCESS,
     });
     await refresh();
     setSelectedId(created.id);
@@ -447,6 +458,12 @@ export function RolesAdminPanel() {
                 <OrderAccessMatrix
                   value={draftOrderAccess}
                   onChange={setDraftOrderAccess}
+                  disabled={selected.isSystem || !canManage}
+                />
+
+                <CustomerAccessMatrix
+                  value={draftCustomerAccess}
+                  onChange={setDraftCustomerAccess}
                   disabled={selected.isSystem || !canManage}
                 />
               </>

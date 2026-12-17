@@ -18,6 +18,18 @@ export const UNRESTRICTED_ORDER_ACCESS: OrderAccessAcl = {
   allowedSlugs: [],
 };
 
+/** Per-role customer list visibility. */
+export const customerAccessAclSchema = z.object({
+  /** Only customers assigned to this member. */
+  assignedOnly: z.boolean().default(false),
+});
+
+export type CustomerAccessAcl = z.infer<typeof customerAccessAclSchema>;
+
+export const UNRESTRICTED_CUSTOMER_ACCESS: CustomerAccessAcl = {
+  assignedOnly: false,
+};
+
 /**
  * Queue pages (e.g. pendings / Call confirm) and their child status slugs
  * (e.g. pending) are treated as the same inbox for ACL checks.
@@ -47,6 +59,7 @@ export const customRoleSchema = z.object({
   permissions: z.array(permissionSchema),
   dashboardTemplate: dashboardTemplateSchema.optional(),
   orderAccess: orderAccessAclSchema.default(UNRESTRICTED_ORDER_ACCESS),
+  customerAccess: customerAccessAclSchema.default(UNRESTRICTED_CUSTOMER_ACCESS),
   isSystem: z.boolean().default(false),
   createdAt: z.string().optional(),
   updatedAt: z.string().optional(),

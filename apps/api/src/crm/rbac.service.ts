@@ -573,6 +573,9 @@ export class RbacService {
         allowedSlugs?: string[];
         assignedOnly?: boolean;
       };
+      customerAccess?: {
+        assignedOnly?: boolean;
+      };
     },
   ): Promise<CustomRole> {
     const name = input.name.trim();
@@ -598,6 +601,7 @@ export class RbacService {
         restrictOrderAccess: orderAccess.restricted,
         allowedOrderAccessSlugs: orderAccess.allowedSlugs,
         orderAssignedOnly: Boolean(orderAccess.assignedOnly),
+        customerAssignedOnly: Boolean(input.customerAccess?.assignedOnly),
       },
     });
 
@@ -615,6 +619,9 @@ export class RbacService {
       orderAccess?: {
         restricted?: boolean;
         allowedSlugs?: string[];
+        assignedOnly?: boolean;
+      };
+      customerAccess?: {
         assignedOnly?: boolean;
       };
     },
@@ -643,6 +650,12 @@ export class RbacService {
       patch.orderAccess === undefined
         ? null
         : normalizeOrderAccess(patch.orderAccess);
+    const customerAccess =
+      patch.customerAccess === undefined
+        ? null
+        : {
+            assignedOnly: Boolean(patch.customerAccess.assignedOnly),
+          };
 
     const updated = await this.prisma.customRole.update({
       where: { id: roleId },
@@ -663,6 +676,11 @@ export class RbacService {
               restrictOrderAccess: orderAccess.restricted,
               allowedOrderAccessSlugs: orderAccess.allowedSlugs,
               orderAssignedOnly: Boolean(orderAccess.assignedOnly),
+            }
+          : {}),
+        ...(customerAccess
+          ? {
+              customerAssignedOnly: customerAccess.assignedOnly,
             }
           : {}),
       },
@@ -1001,6 +1019,7 @@ export class RbacService {
     restrictOrderAccess?: boolean | null;
     allowedOrderAccessSlugs?: string[] | null;
     orderAssignedOnly?: boolean | null;
+    customerAssignedOnly?: boolean | null;
     createdAt: Date;
     updatedAt: Date;
   }): CustomRole {
@@ -1012,6 +1031,9 @@ export class RbacService {
       permissions: normalizePermissions(row.permissions),
       dashboardTemplate: normalizeDashboardTemplate(row.dashboardTemplate),
       orderAccess: orderAccessFromRoleRow(row),
+      customerAccess: {
+        assignedOnly: Boolean(row.customerAssignedOnly),
+      },
       isSystem: false,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
