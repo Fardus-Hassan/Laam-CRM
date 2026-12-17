@@ -156,7 +156,7 @@ export function ContactBulkModals({ state, onClose, onSuccess }: ContactBulkModa
       <Dialog open onOpenChange={(open) => !open && onClose()}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Transfer {state.contactIds.length} contact(s)</DialogTitle>
+            <DialogTitle>Assign to {state.contactIds.length} contact(s)</DialogTitle>
           </DialogHeader>
           <FormField label="Assign to">
             <FormSearchSelect
@@ -171,7 +171,7 @@ export function ContactBulkModals({ state, onClose, onSuccess }: ContactBulkModa
               Cancel
             </Button>
             <Button type="button" disabled={isLoading} onClick={() => void handleTransfer()}>
-              Transfer
+              Assign to
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -25,7 +25,7 @@ function orderBulkTitle(action: string) {
     case 'status_change':
       return 'Changing status';
     case 'transfer_employee':
-      return 'Transferring orders';
+      return 'Assign to agents';
     case 'courier_submit':
       return 'Booking courier';
     case 'courier_cancel':

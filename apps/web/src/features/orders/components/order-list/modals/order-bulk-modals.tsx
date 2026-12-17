@@ -607,7 +607,7 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              Transfer {state.type === 'transfer' ? state.orderIds.length : 0} order
+              Assign to {state.type === 'transfer' ? state.orderIds.length : 0} order
               {state.type === 'transfer' && state.orderIds.length === 1 ? '' : 's'}
             </DialogTitle>
           </DialogHeader>
@@ -756,7 +756,7 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
                   : transferMemberIds.length === 0)
               }
             >
-              Transfer
+              Assign to
             </Button>
           </DialogFooter>
         </DialogContent>

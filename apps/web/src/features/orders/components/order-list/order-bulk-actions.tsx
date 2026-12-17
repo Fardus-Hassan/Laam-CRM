@@ -291,7 +291,7 @@ export function OrderBulkActions({
           {actionButtons}
           {selectedCount > 0 ? (
             <div className="grid gap-3 sm:grid-cols-2">
-              <FormField label="Quick transfer">
+              <FormField label="Quick assign">
                 <FormSearchSelect
                   value=""
                   onChange={(employeeUserId) => {
@@ -311,7 +311,7 @@ export function OrderBulkActions({
                   }}
                   options={transferOptions}
                   placeholder={
-                    transferOptions.length === 0 ? 'No active users' : 'Transfer to…'
+                    transferOptions.length === 0 ? 'No active users' : 'Assign to…'
                   }
                 />
               </FormField>
