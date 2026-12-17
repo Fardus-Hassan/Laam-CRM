@@ -1,7 +1,9 @@
 import {
   addDaysToYmd,
+  chunkArray,
   dhakaHour,
   dhakaYmd,
+  HOLD_IN_CHUNK,
   isFollowUpDueOnOrBefore,
   shouldRunEodRevert,
   utcDateOnlyFromYmd,
@@ -43,5 +45,17 @@ describe('order-hold-workflow date helpers', () => {
     expect(shouldRunEodRevert(eod, null)).toBe(true);
     expect(shouldRunEodRevert(eod, '2026-08-24')).toBe(false);
     expect(shouldRunEodRevert(new Date('2026-08-24T16:00:00.000Z'), null)).toBe(false);
+  });
+
+  it('chunks ids under the Postgres bind limit', () => {
+    expect(HOLD_IN_CHUNK).toBeLessThan(32767);
+    expect(chunkArray([], 5)).toEqual([]);
+    expect(chunkArray([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
+    expect(chunkArray(['a', 'b'], 5000)).toEqual([['a', 'b']]);
+    const big = Array.from({ length: 12_001 }, (_, i) => i);
+    const parts = chunkArray(big, HOLD_IN_CHUNK);
+    expect(parts).toHaveLength(3);
+    expect(parts[0]).toHaveLength(HOLD_IN_CHUNK);
+    expect(parts[2]).toHaveLength(2001);
   });
 });

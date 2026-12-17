@@ -12,7 +12,9 @@ import { OrgOrderStatusesService } from './org-order-statuses.service';
 import { OrdersService } from './orders.service';
 import {
   addDaysToYmd,
+  chunkArray,
   dhakaYmd,
+  HOLD_IN_CHUNK,
   HOLD_SCAN_MS,
   shouldRunEodRevert,
   utcDateOnlyFromYmd,
@@ -88,6 +90,10 @@ export class OrderHoldWorkflowService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Due date reached: Hold → Hold Followup (call center queue for today).
+   *
+   * Start from Hold orders (usually small), then match due follow-ups in
+   * chunks. Loading every open follow-up first blew past Postgres' 32767 bind
+   * limit when tens of thousands of orphan rows existed.
    */
   private async promoteDueHoldOrders(): Promise<number> {
     const todayYmd = dhakaYmd();
@@ -95,39 +101,45 @@ export class OrderHoldWorkflowService implements OnModuleInit, OnModuleDestroy {
     let promoted = 0;
 
     try {
-      const dueFollowups = await this.prisma.followup.findMany({
-        where: {
-          orderId: { not: null },
-          skipped: false,
-          followupStatus: { notIn: ['done', 'converted'] },
-          scheduleDate: { lte: dueOnOrBefore },
-        },
-        select: { organizationId: true, orderId: true },
-      });
-      if (dueFollowups.length === 0) return 0;
-
-      const orderIds = [
-        ...new Set(
-          dueFollowups
-            .map((row) => row.orderId)
-            .filter((id): id is string => Boolean(id)),
-        ),
-      ];
       const holdOrders = await this.prisma.order.findMany({
         where: {
-          id: { in: orderIds },
           status: 'hold',
           deletedAt: null,
         },
         select: { id: true, organizationId: true, orderNumber: true },
       });
+      if (holdOrders.length === 0) return 0;
 
-      const orgIds = [...new Set(holdOrders.map((order) => order.organizationId))];
+      const holdIds = holdOrders.map((order) => order.id);
+      const dueOrderIds = new Set<string>();
+      for (const chunk of chunkArray(holdIds, HOLD_IN_CHUNK)) {
+        const dueRows = await this.prisma.followup.findMany({
+          where: {
+            orderId: { in: chunk },
+            skipped: false,
+            followupStatus: { notIn: ['done', 'converted'] },
+            scheduleDate: { lte: dueOnOrBefore },
+          },
+          select: { orderId: true },
+        });
+        for (const row of dueRows) {
+          if (row.orderId) dueOrderIds.add(row.orderId);
+        }
+      }
+      if (dueOrderIds.size === 0) return 0;
+
+      const dueHoldOrders = holdOrders.filter((order) =>
+        dueOrderIds.has(order.id),
+      );
+
+      const orgIds = [
+        ...new Set(dueHoldOrders.map((order) => order.organizationId)),
+      ];
       for (const organizationId of orgIds) {
         await this.orgOrderStatuses.ensureSeeded(organizationId);
       }
 
-      for (const order of holdOrders) {
+      for (const order of dueHoldOrders) {
         try {
           await this.orders.updateStatus(
             order.organizationId,
