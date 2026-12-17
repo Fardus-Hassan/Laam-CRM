@@ -110,7 +110,7 @@ export function LeadBulkModals({ state, onClose, onSuccess }: LeadBulkModalsProp
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {state.type === 'transfer' ? 'Transfer' : 'Assign'} agent —{' '}
+              Assign to —{' '}
               {state.type === 'assign' || state.type === 'transfer' ? state.leadIds.length : 0}{' '}
               leads
             </DialogTitle>

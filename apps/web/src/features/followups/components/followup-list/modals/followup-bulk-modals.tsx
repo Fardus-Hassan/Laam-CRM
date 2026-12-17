@@ -146,7 +146,7 @@ export function FollowupBulkModals({ state, onClose, onSuccess }: FollowupBulkMo
       <Dialog open onOpenChange={(open) => !open && onClose()}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Transfer ({state.followupIds.length})</DialogTitle>
+            <DialogTitle>Assign to ({state.followupIds.length})</DialogTitle>
           </DialogHeader>
           <FormField label="Assign to">
             <FormSearchSelect
@@ -161,7 +161,7 @@ export function FollowupBulkModals({ state, onClose, onSuccess }: FollowupBulkMo
               Cancel
             </Button>
             <Button type="button" disabled={isLoading} onClick={() => void handleTransfer()}>
-              Transfer
+              Assign to
             </Button>
           </DialogFooter>
         </DialogContent>

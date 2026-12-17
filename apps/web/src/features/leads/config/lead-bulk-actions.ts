@@ -21,7 +21,7 @@ export type LeadBulkActionDefinition = {
 
 export const LEAD_BULK_ACTIONS: LeadBulkActionDefinition[] = [
   { id: 'assign', label: 'Assign agent', requiresSelection: true, permission: 'leads.assign' },
-  { id: 'transfer', label: 'Transfer agent', requiresSelection: true, variant: 'secondary', permission: 'leads.assign' },
+  { id: 'transfer', label: 'Assign to', requiresSelection: true, variant: 'secondary', permission: 'leads.assign' },
   { id: 'confirm', label: 'Confirm lead', requiresSelection: true, permission: 'leads.edit' },
   { id: 'mark_contacted', label: 'Mark contacted', requiresSelection: true, variant: 'outline', permission: 'leads.edit' },
   { id: 'mark_qualified', label: 'Mark qualified', requiresSelection: true, variant: 'outline', permission: 'leads.edit' },
