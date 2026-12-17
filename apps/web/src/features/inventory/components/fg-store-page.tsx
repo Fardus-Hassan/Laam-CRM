@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { CrmDataTablePagination } from '@/components/data-table/crm-data-table-pagination';
+import { useClientPagedRows } from '@/components/data-table/use-client-paged-rows';
 import { FormField } from '@/components/form/form-field';
 import { FormInput } from '@/components/form/form-input';
 import { EmptyState } from '@/components/layout/empty-state';
@@ -231,6 +233,11 @@ export function FgStorePage() {
     );
   }, [lines, debouncedSearch]);
 
+  const paging = useClientPagedRows(groups, {
+    initialPageSize: 25,
+    resetKey: `${date}|${debouncedSearch.trim().toLowerCase()}`,
+  });
+
   const summary = React.useMemo(
     () =>
       groups.reduce(
@@ -382,7 +389,7 @@ export function FgStorePage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {groups.map((group) => {
+                    {paging.pageRows.map((group) => {
                       const multi = group.variants.length > 1;
                       return (
                         <React.Fragment key={group.productId}>
@@ -463,6 +470,20 @@ export function FgStorePage() {
                 </table>
               </div>
             )}
+            {paging.showPagination ? (
+              <div className="border-t px-2 py-2">
+                <CrmDataTablePagination
+                  page={paging.page}
+                  pageSize={paging.pageSize}
+                  total={paging.total}
+                  pageSizeOptions={paging.pageSizeOptions}
+                  onPageChange={paging.setPage}
+                  onPageSizeChange={paging.setPageSize}
+                  showRangeSummary
+                  className="border-0 bg-transparent px-2 py-0 shadow-none"
+                />
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       </div>
