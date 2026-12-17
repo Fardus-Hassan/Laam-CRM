@@ -34,6 +34,7 @@ type FgProductGroup = {
   productId: string;
   productName: string;
   productSku: string;
+  imageUrl?: string;
   opening: number;
   productionIn: number;
   courierOut: number;
@@ -76,6 +77,7 @@ function groupByProduct(lines: StoreLedgerLine[]): FgProductGroup[] {
         productId: line.productId,
         productName: line.productName,
         productSku: line.productSku,
+        imageUrl: line.imageUrl,
         opening: line.opening,
         productionIn: line.productionIn,
         courierOut: line.courierOut,
@@ -88,6 +90,7 @@ function groupByProduct(lines: StoreLedgerLine[]): FgProductGroup[] {
       });
       continue;
     }
+    if (!prev.imageUrl && line.imageUrl) prev.imageUrl = line.imageUrl;
     prev.opening += line.opening;
     prev.productionIn += line.productionIn;
     prev.courierOut += line.courierOut;
@@ -396,8 +399,19 @@ export function FgStorePage() {
                           <tr className="border-b border-border/50 bg-muted/15">
                             <td className="px-4 py-3.5 sm:px-5">
                               <div className="flex min-w-0 items-center gap-3">
-                                <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border bg-background text-muted-foreground">
-                                  <Package className="size-4" />
+                                <div className="size-10 shrink-0 overflow-hidden rounded-xl border bg-muted">
+                                  {group.imageUrl ? (
+                                    // eslint-disable-next-line @next/next/no-img-element -- catalog / CDN URLs
+                                    <img
+                                      src={group.imageUrl}
+                                      alt=""
+                                      className="size-full object-cover"
+                                    />
+                                  ) : (
+                                    <div className="flex size-full items-center justify-center text-muted-foreground">
+                                      <Package className="size-4" />
+                                    </div>
+                                  )}
                                 </div>
                                 <div className="min-w-0">
                                   <div className="truncate text-[15px] font-semibold tracking-tight">
