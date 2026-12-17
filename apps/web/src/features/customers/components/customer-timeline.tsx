@@ -32,6 +32,7 @@ type TimelineItem = {
   timestamp: string;
   kind: TimelineKind;
   href?: string;
+  actorName?: string;
 };
 
 type CustomerTimelineProps = {
@@ -121,6 +122,7 @@ export function CustomerTimeline({ phone, activities }: CustomerTimelineProps) {
         timestamp: a.timestamp,
         kind,
         href: kind === 'order' ? orderHrefFromLabel(a.label) : undefined,
+        actorName: a.actorName,
       };
     });
 
@@ -198,12 +200,13 @@ export function CustomerTimeline({ phone, activities }: CustomerTimelineProps) {
                         </Badge>
                       </div>
                       {item.description ? (
-                        <p className="line-clamp-1 text-xs text-muted-foreground">
+                        <p className="line-clamp-2 text-xs text-muted-foreground">
                           {item.description}
                         </p>
                       ) : null}
                       <p className="text-xs tabular-nums text-muted-foreground">
                         {formatDateTime(item.timestamp)}
+                        {item.actorName ? ` · ${item.actorName}` : ''}
                       </p>
                     </div>
                   </li>

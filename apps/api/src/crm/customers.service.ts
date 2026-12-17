@@ -36,6 +36,7 @@ type CustomerActivityJson = {
 };
 
 const NOTE_UPDATED_LABEL = 'Note updated';
+const TAGS_UPDATED_LABEL = 'Tags updated';
 
 function parseCustomerActivities(value: unknown): CustomerActivityJson[] {
   if (!Array.isArray(value)) return [];
@@ -53,6 +54,39 @@ function parseCustomerActivities(value: unknown): CustomerActivityJson[] {
     }));
 }
 
+function normalizeCustomerTags(tags: string[] | undefined): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of tags ?? []) {
+    const tag = raw.trim().replace(/\s+/g, ' ');
+    if (!tag) continue;
+    const key = tag.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(tag.slice(0, 40));
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+function tagsChanged(prev: string[], next: string[]): boolean {
+  if (prev.length !== next.length) return true;
+  const prevKeys = new Set(prev.map((t) => t.toLowerCase()));
+  return next.some((t) => !prevKeys.has(t.toLowerCase()));
+}
+
+function describeTagChange(prev: string[], next: string[]): string {
+  const prevKeys = new Set(prev.map((t) => t.toLowerCase()));
+  const nextKeys = new Set(next.map((t) => t.toLowerCase()));
+  const added = next.filter((t) => !prevKeys.has(t.toLowerCase()));
+  const removed = prev.filter((t) => !nextKeys.has(t.toLowerCase()));
+  const parts: string[] = [];
+  if (added.length) parts.push(`Added ${added.join(', ')}`);
+  if (removed.length) parts.push(`Removed ${removed.join(', ')}`);
+  if (parts.length) return parts.join(' · ');
+  return next.length ? next.join(', ') : 'Cleared tags';
+}
+
 function appendNoteActivity(
   existing: CustomerActivityJson[],
   note: string | null | undefined,
@@ -66,6 +100,22 @@ function appendNoteActivity(
     actorName: actor?.name,
   };
   return [...existing, next].slice(-100);
+}
+
+function appendTagActivity(
+  existing: CustomerActivityJson[],
+  prev: string[],
+  next: string[],
+  actor?: ActorLabel,
+): CustomerActivityJson[] {
+  const entry: CustomerActivityJson = {
+    id: `tags-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    label: TAGS_UPDATED_LABEL,
+    description: describeTagChange(prev, next),
+    timestamp: new Date().toISOString(),
+    actorName: actor?.name,
+  };
+  return [...existing, entry].slice(-100);
 }
 
 const DELIVERED_STATUSES = new Set([
@@ -1282,6 +1332,17 @@ export class CustomersService {
       );
     }
 
+    const nextTags =
+      patch.tags !== undefined ? normalizeCustomerTags(patch.tags) : undefined;
+    if (nextTags !== undefined && tagsChanged(existing.tags ?? [], nextTags)) {
+      nextActivities = appendTagActivity(
+        nextActivities ?? existingActivities,
+        existing.tags ?? [],
+        nextTags,
+        actor,
+      );
+    }
+
     const updated = await this.prisma.customer.update({
       where: { id },
       data: {
@@ -1303,9 +1364,7 @@ export class CustomersService {
         ...(nextActivities
           ? { activities: nextActivities as unknown as Prisma.InputJsonValue }
           : {}),
-        ...(patch.tags !== undefined
-          ? { tags: patch.tags.map((t) => t.trim()).filter(Boolean) }
-          : {}),
+        ...(nextTags !== undefined ? { tags: nextTags } : {}),
         ...(patch.status !== undefined ? { status: patch.status } : {}),
         ...(patch.source !== undefined ? { source: patch.source?.trim() || null } : {}),
         ...(patch.assignedAgentName !== undefined
