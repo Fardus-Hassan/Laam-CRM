@@ -1182,6 +1182,8 @@ export const storeLedgerLineSchema = z.object({
   productId: z.string(),
   productName: z.string(),
   productSku: z.string(),
+  /** Product catalog image when available. */
+  imageUrl: z.string().optional(),
   variantId: z.string(),
   variantLabel: z.string(),
   variantSku: z.string(),
