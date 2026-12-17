@@ -40,6 +40,15 @@ export const sessionUserSchema = z.object({
       assignedOnly: z.boolean().optional(),
     })
     .optional(),
+  /**
+   * Effective customer list ACL from the user's custom role.
+   * Missing / assignedOnly false = see all customers (subject to `companies.view`).
+   */
+  customerAccess: z
+    .object({
+      assignedOnly: z.boolean(),
+    })
+    .optional(),
 });
 
 export type SessionUser = z.infer<typeof sessionUserSchema>;

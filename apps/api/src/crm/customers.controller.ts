@@ -204,6 +204,12 @@ class BulkCustomersDto {
   @IsString({ each: true })
   assignedAgentNames?: string[];
 
+  /** Equal-split assign — user ids aligned with assignedAgentNames order. */
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  assignedUserIds?: string[];
+
   @IsOptional()
   @IsString()
   followUpDue?: string;
@@ -217,16 +223,30 @@ export class CustomersController {
     private readonly permissions: PermissionResolverService,
   ) {}
 
+  private async customerListScope(user: AuthUserPayload) {
+    const access = await this.permissions.resolveCustomerAccessForUserId(user.userId);
+    return {
+      assignedOnly: access.assignedOnly,
+      userId: user.userId,
+      userName: user.name,
+    };
+  }
+
   @Get()
   @RequirePermissions('companies.view')
   @ApiOperation({ summary: 'List customers' })
-  list(@CurrentUser() user: AuthUserPayload, @Query() query: CustomerListQueryRaw) {
+  async list(@CurrentUser() user: AuthUserPayload, @Query() query: CustomerListQueryRaw) {
     this.customers.requireOrg(user.organizationId);
     const part = (query as { part?: string }).part;
-    return this.customers.list(user.organizationId!, {
-      ...parseCustomerListQuery(query),
-      ...(part === 'rows' || part === 'summary' ? { part } : {}),
-    });
+    const scope = await this.customerListScope(user);
+    return this.customers.list(
+      user.organizationId!,
+      {
+        ...parseCustomerListQuery(query),
+        ...(part === 'rows' || part === 'summary' ? { part } : {}),
+      },
+      scope,
+    );
   }
 
   @Get('export')
@@ -239,11 +259,16 @@ export class CustomersController {
     @Query() query: CustomerListQueryRaw,
   ) {
     this.customers.requireOrg(user.organizationId);
-    const csv = await this.customers.exportCsv(user.organizationId!, {
-      ...parseCustomerListQuery(query),
-      page: 1,
-      pageSize: 5000,
-    });
+    const scope = await this.customerListScope(user);
+    const csv = await this.customers.exportCsv(
+      user.organizationId!,
+      {
+        ...parseCustomerListQuery(query),
+        page: 1,
+        pageSize: 5000,
+      },
+      scope,
+    );
     res.setHeader(
       'Content-Disposition',
       `attachment; filename="customers-export-${Date.now()}.csv"`,
@@ -299,10 +324,12 @@ export class CustomersController {
   async get(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
     this.customers.requireOrg(user.organizationId);
     const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    const scope = await this.customerListScope(user);
     return this.customers.get(
       user.organizationId!,
       id,
       orderAccessWhere(acl, user.userId),
+      scope,
     );
   }
 

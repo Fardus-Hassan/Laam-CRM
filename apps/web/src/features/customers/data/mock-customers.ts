@@ -596,7 +596,18 @@ export function mergeCustomers(primaryId: string, duplicateIds: string[]): Custo
 
 export function updateMockCustomer(
   customerId: string,
-  patch: Partial<Pick<CustomerDetail, 'notes' | 'tags' | 'status' | 'hasFollowUp' | 'followUpDue' | 'assignedAgentName'>>,
+  patch: Partial<
+    Pick<
+      CustomerDetail,
+      | 'notes'
+      | 'tags'
+      | 'status'
+      | 'hasFollowUp'
+      | 'followUpDue'
+      | 'assignedAgentName'
+      | 'assignedUserId'
+    >
+  >,
 ): CustomerDetail | null {
   const index = mockCustomerStore.findIndex((c) => c.id === customerId || c.customerNumber === customerId);
   if (index < 0) return null;
@@ -671,6 +682,7 @@ export function bulkUpdateMockCustomers(payload: {
   status?: CustomerStatus;
   assignedAgentName?: string;
   assignedAgentNames?: string[];
+  assignedUserIds?: string[];
   followUpDue?: string;
 }): { successCount: number; failedCount: number } {
   const agentNames = [
@@ -683,6 +695,9 @@ export function bulkUpdateMockCustomers(payload: {
   if (payload.assignedAgentName?.trim() && agentNames.length === 0) {
     agentNames.push(payload.assignedAgentName.trim());
   }
+  const agentUserIds = [
+    ...new Set((payload.assignedUserIds ?? []).map((id) => id.trim()).filter(Boolean)),
+  ];
 
   let successCount = 0;
   let assignIndex = 0;
@@ -698,11 +713,16 @@ export function bulkUpdateMockCustomers(payload: {
       agentNames.length > 0
         ? agentNames[assignIndex % agentNames.length]
         : payload.assignedAgentName;
-    if (agentNames.length > 0) assignIndex += 1;
+    const assignedUserId =
+      agentUserIds.length > 0
+        ? agentUserIds[assignIndex % agentUserIds.length]
+        : undefined;
+    if (agentNames.length > 0 || agentUserIds.length > 0) assignIndex += 1;
     const updated = updateMockCustomer(customer.id, {
       notes,
       status: payload.status,
       assignedAgentName,
+      assignedUserId,
       followUpDue: payload.followUpDue,
       hasFollowUp: payload.followUpDue ? true : customer.hasFollowUp,
     });

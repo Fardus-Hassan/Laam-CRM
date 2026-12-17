@@ -68,6 +68,7 @@ export const customerListItemSchema = z.object({
   hasFollowUp: z.boolean().optional(),
   followUpDue: z.string().optional(),
   assignedAgentName: z.string().optional(),
+  assignedUserId: z.string().optional(),
   lastOrderAt: z.string().optional(),
 });
 
@@ -183,6 +184,7 @@ export type CreateCustomerPayload = z.infer<typeof createCustomerPayloadSchema>;
 export const updateCustomerPayloadSchema = createCustomerPayloadSchema.partial().extend({
   hasFollowUp: z.boolean().optional(),
   followUpDue: z.string().nullable().optional(),
+  assignedUserId: z.string().nullable().optional(),
 });
 
 export type UpdateCustomerPayload = z.infer<typeof updateCustomerPayloadSchema>;

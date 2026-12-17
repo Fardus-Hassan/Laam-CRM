@@ -26,6 +26,13 @@ import { splitCsv } from './customer-list-query.util';
 import { CourierPhoneHistoryService } from './courier-phone-history.service';
 import { addressFieldMatches, needlesForDistrict } from './address-location';
 import { normalizeBdPhone } from './phone.util';
+import { assignedCustomersWhere } from '../common/customer-access-acl';
+
+export type CustomerListScope = {
+  assignedOnly?: boolean;
+  userId?: string;
+  userName?: string;
+};
 
 type CustomerActivityJson = {
   id: string;
@@ -423,6 +430,7 @@ export class CustomersService {
   async list(
     organizationId: string,
     query: CustomerListQuery & { part?: 'rows' | 'summary' },
+    scope?: CustomerListScope,
   ): Promise<CustomerListResponse> {
     const page = Math.max(1, query.page ?? 1);
     const pageSize = Math.min(1000, Math.max(1, query.pageSize ?? 20));
@@ -439,7 +447,7 @@ export class CustomersService {
 
     await this.ensureDefaultStatuses(organizationId);
     await this.ensureDefaultPurchaseSegments(organizationId);
-    const where = await this.buildListWhere(organizationId, query);
+    const where = await this.buildListWhere(organizationId, query, scope);
     const part = query.part;
     const statusRows = await this.prisma.orgCustomerStatus.findMany({
       where: { organizationId, deletedAt: null, isActive: true },
@@ -570,13 +578,18 @@ export class CustomersService {
   async exportCsv(
     organizationId: string,
     query: CustomerListQuery,
+    scope?: CustomerListScope,
   ): Promise<string> {
     await this.ensureDefaultStatuses(organizationId);
-    const where = await this.buildListWhere(organizationId, {
-      ...query,
-      page: 1,
-      pageSize: 5000,
-    });
+    const where = await this.buildListWhere(
+      organizationId,
+      {
+        ...query,
+        page: 1,
+        pageSize: 5000,
+      },
+      scope,
+    );
     const statusRows = await this.prisma.orgCustomerStatus.findMany({
       where: { organizationId, deletedAt: null },
     });
@@ -958,6 +971,7 @@ export class CustomersService {
   private async buildListWhere(
     organizationId: string,
     query: CustomerListQuery,
+    scope?: CustomerListScope,
   ): Promise<Prisma.CustomerWhereInput> {
     const search = query.search?.trim();
     const createdFrom = parseDayStart(query.createdFrom);
@@ -983,6 +997,12 @@ export class CustomersService {
     const orderSources = splitCsv(query.orderSources);
 
     const and: Prisma.CustomerWhereInput[] = [];
+
+    if (scope?.assignedOnly && scope.userId) {
+      and.push(
+        assignedCustomersWhere(scope.userId, scope.userName) as Prisma.CustomerWhereInput,
+      );
+    }
 
     if (query.segment === 'new') and.push({ orderCount: { lt: 2 } });
     if (query.segment === 'follow_up') and.push({ hasFollowUp: true });
@@ -1230,6 +1250,7 @@ export class CustomersService {
     id: string,
     /** Role order ACL — limits the order history shown on the profile. */
     orderAccessFilters: Record<string, unknown>[] = [],
+    scope?: CustomerListScope,
   ): Promise<CustomerDetail> {
     const row = await this.prisma.customer.findFirst({
       where: {
@@ -1238,6 +1259,14 @@ export class CustomersService {
       },
     });
     if (!row) throw new NotFoundException('Customer not found');
+    if (scope?.assignedOnly && scope.userId) {
+      const allowed = assignedCustomersWhere(scope.userId, scope.userName);
+      const visible = await this.prisma.customer.findFirst({
+        where: { id: row.id, organizationId, ...(allowed as Prisma.CustomerWhereInput) },
+        select: { id: true },
+      });
+      if (!visible) throw new NotFoundException('Customer not found');
+    }
     await this.refreshStats(organizationId, row.id);
     const fresh = await this.prisma.customer.findFirstOrThrow({
       where: { id: row.id },
@@ -1370,6 +1399,9 @@ export class CustomersService {
         ...(patch.assignedAgentName !== undefined
           ? { assignedAgentName: patch.assignedAgentName?.trim() || null }
           : {}),
+        ...(patch.assignedUserId !== undefined
+          ? { assignedUserId: patch.assignedUserId?.trim() || null }
+          : {}),
         ...(patch.hasFollowUp !== undefined ? { hasFollowUp: patch.hasFollowUp } : {}),
         ...(patch.followUpDue !== undefined
           ? {
@@ -1391,6 +1423,7 @@ export class CustomersService {
       status?: CustomerStatus;
       assignedAgentName?: string;
       assignedAgentNames?: string[];
+      assignedUserIds?: string[];
       followUpDue?: string;
     },
     actor?: ActorLabel,
@@ -1410,6 +1443,13 @@ export class CustomersService {
     if (payload.assignedAgentName?.trim() && agentNames.length === 0) {
       agentNames.push(payload.assignedAgentName.trim());
     }
+    const agentUserIds = [
+      ...new Set(
+        (payload.assignedUserIds ?? [])
+          .map((id) => id.trim())
+          .filter(Boolean),
+      ),
+    ];
 
     let successCount = 0;
     let failedCount = 0;
@@ -1435,7 +1475,11 @@ export class CustomersService {
           agentNames.length > 0
             ? agentNames[assignIndex % agentNames.length]
             : payload.assignedAgentName;
-        if (agentNames.length > 0) assignIndex += 1;
+        const assignedUserId =
+          agentUserIds.length > 0
+            ? agentUserIds[assignIndex % agentUserIds.length]
+            : undefined;
+        if (agentNames.length > 0 || agentUserIds.length > 0) assignIndex += 1;
 
         await this.update(
           organizationId,
@@ -1445,6 +1489,7 @@ export class CustomersService {
             ...(assignedAgentName !== undefined
               ? { assignedAgentName }
               : {}),
+            ...(assignedUserId !== undefined ? { assignedUserId } : {}),
             ...(payload.followUpDue !== undefined
               ? { hasFollowUp: true, followUpDue: payload.followUpDue }
               : {}),
@@ -1724,6 +1769,7 @@ export class CustomersService {
       hasFollowUp: row.hasFollowUp,
       followUpDue: row.followUpDue?.toISOString(),
       assignedAgentName: row.assignedAgentName ?? undefined,
+      assignedUserId: row.assignedUserId ?? undefined,
       lastOrderAt: row.lastOrderAt?.toISOString(),
     };
   }

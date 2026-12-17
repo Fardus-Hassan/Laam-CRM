@@ -181,6 +181,12 @@ class CreateRoleDto {
     allowedSlugs?: string[];
     assignedOnly?: boolean;
   };
+
+  @IsOptional()
+  @IsObject()
+  customerAccess?: {
+    assignedOnly?: boolean;
+  };
 }
 
 class UpdateRoleDto {
@@ -217,6 +223,12 @@ class UpdateRoleDto {
   orderAccess?: {
     restricted?: boolean;
     allowedSlugs?: string[];
+    assignedOnly?: boolean;
+  };
+
+  @IsOptional()
+  @IsObject()
+  customerAccess?: {
     assignedOnly?: boolean;
   };
 }

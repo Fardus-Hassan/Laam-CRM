@@ -1,11 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import type { OrderAccessAcl, Permission, UserRole } from '@laam/types';
+import type { CustomerAccessAcl, OrderAccessAcl, Permission, UserRole } from '@laam/types';
+import { UNRESTRICTED_CUSTOMER_ACCESS } from '@laam/types';
 
 import {
   isValidPermission,
   resolveUserPermissions,
   hasPermission,
 } from './effective-permissions';
+import { customerAccessFromRoleRow } from './customer-access-acl';
 import {
   orderAccessFromRoleRow,
   UNRESTRICTED_ORDER_ACCESS,
@@ -73,6 +75,22 @@ export class PermissionResolverService {
       return { ...UNRESTRICTED_ORDER_ACCESS };
     }
     return orderAccessFromRoleRow(user.customRole);
+  }
+
+  async resolveCustomerAccessForUserId(userId: string): Promise<CustomerAccessAcl> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        customRole: {
+          select: { customerAssignedOnly: true },
+        },
+      },
+    });
+    if (!user) return { ...UNRESTRICTED_CUSTOMER_ACCESS };
+    if (user.systemRole === 'org_admin' || user.systemRole === 'super_admin') {
+      return { ...UNRESTRICTED_CUSTOMER_ACCESS };
+    }
+    return customerAccessFromRoleRow(user.customRole);
   }
 
   async userHasPermission(
