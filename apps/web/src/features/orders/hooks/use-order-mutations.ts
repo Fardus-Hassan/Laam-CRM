@@ -9,11 +9,7 @@ import type {
   OrderDetail,
   UpdateOrderPayload,
 } from '@laam/types';
-import {
-  hasUsableDistrict,
-  isInboundEcommerceOrder,
-  isPendingLikeStatus,
-} from '@laam/types';
+import { isUnknownPlace } from '@laam/types';
 import { toast } from 'sonner';
 
 import {
@@ -193,19 +189,9 @@ export function useOrderDetailMutations(order: OrderDetail | null, onUpdated?: (
   const changeStatus = React.useCallback(
     async (status: string, fulfillmentWarehouseId?: string, followUpDate?: string) => {
       if (!order) return;
-      if (
-        isPendingLikeStatus(order.status) &&
-        !isPendingLikeStatus(status) &&
-        !isInboundEcommerceOrder({
-          source: order.source,
-          websiteStoreId: order.websiteStoreId,
-        }) &&
-        !hasUsableDistrict(order.district, order.shippingArea)
-      ) {
-        toast.error(
-          'District is required before leaving Pending. Set District on the order, then change status.',
-        );
-        throw new Error('District is required before leaving Pending');
+      if (isUnknownPlace(order.district)) {
+        toast.error('District is required. Set District on the order, then change status.');
+        throw new Error('District is required');
       }
       const updated = await updateOrder(order.id, {
         status: status as OrderDetail['status'],

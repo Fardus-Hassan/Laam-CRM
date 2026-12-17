@@ -37,7 +37,6 @@ import {
   INCOMPLETE_ORDER_STATUS,
   incompleteReasonSchema,
   isInboundEcommerceOrder,
-  isPendingLikeStatus,
   isSurveyCompletedOrderTag,
   orgStatusRoutingRuleSchema,
   SURVEY_COMPLETED_ORDER_TAG,
@@ -4665,18 +4664,10 @@ export class OrdersService {
       return this.getById(organizationId, existing.id);
     }
 
-    // Leaving Pending in CRM requires District — Woo/e-com orders are exempt.
-    if (
-      isPendingLikeStatus(prev) &&
-      !isPendingLikeStatus(status) &&
-      !isInboundEcommerceOrder({
-        source: existing.source,
-        websiteStoreId: existing.websiteStoreId,
-      }) &&
-      !hasUsableDistrict(existing.district, existing.shippingArea)
-    ) {
+    // District field must be set (Unknown counts as empty) before any status change.
+    if (isUnknownPlace(existing.district)) {
       throw new BadRequestException(
-        'District is required before leaving Pending. Set District on the order, then change status.',
+        'District is required. Set District on the order, then change status.',
       );
     }
 
