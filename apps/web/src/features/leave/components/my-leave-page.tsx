@@ -30,6 +30,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
 import {
   AttendanceMonthPicker,
   currentYearMonth,
@@ -89,6 +90,7 @@ async function fetchMyRequestsByFilter(
 export function MyLeavePage() {
   const searchParams = useSearchParams();
   const printOrg = useLeavePrintOrg();
+  const { confirm, confirmDialog } = useConfirmDialog();
   const [yearMonth, setYearMonth] = React.useState(currentYearMonth);
   const [types, setTypes] = React.useState<LeaveType[]>([]);
   const [balances, setBalances] = React.useState<LeaveBalance[]>([]);
@@ -478,10 +480,22 @@ export function MyLeavePage() {
                                           variant="ghost"
                                           className="size-8 text-destructive hover:text-destructive"
                                           aria-label="Cancel"
-                                          onClick={() =>
-                                            void leaveApi
-                                              .cancelMyRequest(r.id)
-                                              .then(() => {
+                                          onClick={() => {
+                                            void (async () => {
+                                              const ok = await confirm({
+                                                title: 'Cancel this leave?',
+                                                description:
+                                                  r.status === 'approved'
+                                                    ? 'Approved leave will be cancelled and balance restored.'
+                                                    : 'This application will be withdrawn. You can apply again later.',
+                                                confirmLabel: 'Cancel leave',
+                                                destructive: true,
+                                              });
+                                              if (!ok) return;
+                                              try {
+                                                await leaveApi.cancelMyRequest(
+                                                  r.id,
+                                                );
                                                 toast.success(
                                                   r.status === 'approved'
                                                     ? 'Leave cancelled — balance restored'
@@ -490,16 +504,16 @@ export function MyLeavePage() {
                                                 if (editingRequestId === r.id) {
                                                   resetRequestForm();
                                                 }
-                                                return refresh();
-                                              })
-                                              .catch((e) =>
+                                                await refresh();
+                                              } catch (e) {
                                                 toast.error(
                                                   e instanceof Error
                                                     ? e.message
                                                     : 'Cancel failed',
-                                                ),
-                                              )
-                                          }
+                                                );
+                                              }
+                                            })();
+                                          }}
                                         >
                                           <X className="size-3.5" />
                                         </Button>
@@ -639,6 +653,7 @@ export function MyLeavePage() {
           </>
         )}
       </div>
+      {confirmDialog}
     </PageShell>
   );
 }

@@ -49,6 +49,7 @@ import { PageShell } from '@/components/layout/page-shell';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/hooks/use-auth';
@@ -293,6 +294,7 @@ export function MyProfilePage() {
   const { user, roleLabel } = useAuth();
   const { can } = usePermissions();
   const hasHrAccess = can('attendance.self');
+  const { confirm, confirmDialog } = useConfirmDialog();
 
   const [employee, setEmployee] = React.useState<AttendanceEmployee | null>(
     null,
@@ -601,6 +603,14 @@ export function MyProfilePage() {
   }
 
   async function handleCancel(id: string) {
+    const ok = await confirm({
+      title: 'Cancel this profile request?',
+      description:
+        'The pending change request will be withdrawn. You can submit again later.',
+      confirmLabel: 'Cancel request',
+      destructive: true,
+    });
+    if (!ok) return;
     setCancellingId(id);
     try {
       await selfServiceApi.cancelMyRequest(id);
@@ -1430,6 +1440,7 @@ export function MyProfilePage() {
           </div>
         ) : null}
       </div>
+      {confirmDialog}
     </PageShell>
   );
 }
