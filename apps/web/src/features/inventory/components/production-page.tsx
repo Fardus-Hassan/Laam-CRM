@@ -15,6 +15,7 @@ import {
   Factory,
   Loader2,
   Package,
+  Pencil,
   Plus,
   RefreshCw,
   Save,
@@ -33,6 +34,7 @@ import { PageShell } from '@/components/layout/page-shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
 import { inventoryApi } from '@/features/inventory/api/inventory-api';
 import { InventorySubNav } from '@/features/inventory/components/inventory-sub-nav';
 import { gramsFromVariant } from '@/features/inventory/lib/production-pack-size';
@@ -138,6 +140,7 @@ function aggregateFloor(items: ProductionFloorLine[]) {
 type ProductionTab = 'issued' | 'make';
 
 export function ProductionPage() {
+  const { confirm, confirmDialog } = useConfirmDialog();
   const [tab, setTab] = React.useState<ProductionTab>('issued');
   const [loading, setLoading] = React.useState(true);
   const [floorItems, setFloorItems] = React.useState<ProductionFloorLine[]>([]);
@@ -442,29 +445,59 @@ export function ProductionPage() {
     const payload = buildPayload();
     if (!payload) return;
     const name = recipeName.trim() || `${productDetail?.name ?? 'Product'} setup`;
+    const body = {
+      name,
+      outputProductId: payload.outputProductId,
+      outputQty: payload.outputs.reduce((s, o) => s + o.units, 0),
+      status: 'active' as const,
+      inputs: payload.rawMaterials.map((r) => ({
+        productId: r.productId,
+        productName: r.name,
+        quantity: r.quantity,
+        unit: r.unit,
+      })),
+      outputs: payload.outputs,
+    };
     setSaving(true);
     try {
-      const total = payload.outputs.reduce((s, o) => s + o.units, 0);
-      await inventoryApi.createMixerRecipe({
-        name,
-        outputProductId: payload.outputProductId,
-        outputQty: total,
-        status: 'active',
-        inputs: payload.rawMaterials.map((r) => ({
-          productId: r.productId,
-          productName: r.name,
-          quantity: r.quantity,
-          unit: r.unit,
-        })),
-        outputs: payload.outputs,
-      });
-      toast.success('Setup saved for reuse');
+      if (recipeId) {
+        await inventoryApi.updateMixerRecipe(recipeId, body);
+        toast.success('Setup updated');
+      } else {
+        const created = await inventoryApi.createMixerRecipe(body);
+        setRecipeId(created.id);
+        toast.success('Setup saved for reuse');
+      }
       setRecipeName(name);
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not save setup');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const onDeleteSetup = async (recipe: MixerRecipeListItem) => {
+    const ok = await confirm({
+      title: `Delete setup “${recipe.name}”?`,
+      description: 'This saved setup will be removed. You can save a new one anytime.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (!ok) return;
+    setActingId(recipe.id);
+    try {
+      await inventoryApi.deleteMixerRecipe(recipe.id);
+      if (recipeId === recipe.id) {
+        setRecipeId('');
+        setRecipeName('');
+      }
+      toast.success('Setup deleted');
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not delete setup');
+    } finally {
+      setActingId(null);
     }
   };
 
@@ -1075,7 +1108,7 @@ export function ProductionPage() {
                       onClick={() => void onSaveSetup()}
                     >
                       <Save className="size-3.5" />
-                      Save setup
+                      {recipeId ? 'Update setup' : 'Save setup'}
                     </Button>
                   </Can>
                   <Can permission="inventory.mixer">
@@ -1164,22 +1197,49 @@ export function ProductionPage() {
                 ) : (
                   <ul className="max-h-64 space-y-1 overflow-y-auto">
                     {recipes.map((recipe) => (
-                      <li key={recipe.id}>
+                      <li
+                        key={recipe.id}
+                        className={cn(
+                          'flex items-center gap-1 rounded-lg px-1.5 py-1 transition-colors',
+                          recipeId === recipe.id
+                            ? 'bg-primary/10 ring-1 ring-primary/25'
+                            : 'hover:bg-muted/40',
+                        )}
+                      >
                         <button
                           type="button"
-                          className={cn(
-                            'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors',
-                            recipeId === recipe.id
-                              ? 'bg-primary/10 text-foreground ring-1 ring-primary/25'
-                              : 'hover:bg-muted/40',
-                          )}
+                          className="min-w-0 flex-1 truncate px-1 py-1.5 text-left text-sm font-medium"
                           onClick={() => applyRecipe(recipe.id)}
+                          title="Load setup"
                         >
-                          <span className="min-w-0 truncate font-medium">{recipe.name}</span>
-                          <span className="shrink-0 text-[11px] text-muted-foreground">
+                          {recipe.name}
+                          <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">
                             {recipe.inputCount} mat
                           </span>
                         </button>
+                        <Can permission="inventory.mixer">
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            className="size-7 shrink-0"
+                            title="Edit setup"
+                            onClick={() => applyRecipe(recipe.id)}
+                          >
+                            <Pencil className="size-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            className="size-7 shrink-0 text-destructive hover:text-destructive"
+                            title="Delete setup"
+                            disabled={actingId === recipe.id}
+                            onClick={() => void onDeleteSetup(recipe)}
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </Can>
                       </li>
                     ))}
                   </ul>
@@ -1190,6 +1250,7 @@ export function ProductionPage() {
         </div>
         )}
       </div>
+      {confirmDialog}
     </PageShell>
   );
 }
