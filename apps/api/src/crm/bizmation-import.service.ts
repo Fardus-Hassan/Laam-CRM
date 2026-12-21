@@ -22,6 +22,7 @@ import { clampPageSize } from '../common/pagination';
 import { databaseIsWritable } from '../prisma/database-role';
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret, encryptSecret } from './credentials-crypto.util';
+import { OrdersService } from './orders.service';
 import { normalizeBdPhone } from './phone.util';
 
 const BIZ_BASE = 'https://api.bizmation.io/api/public/v1';
@@ -83,7 +84,10 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
   private pumping = false;
   private lastBizRequestAt = 0;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly orders: OrdersService,
+  ) {}
 
   onModuleInit() {
     this.timer = setInterval(() => {
@@ -669,9 +673,15 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
     if (!phone || phone.length < 10) {
       throw new BadRequestException('Customer phone missing or invalid');
     }
-    const orderNumber = `BZ-${preview.bizOrderId}`;
+    const bizExternalId = String(preview.bizOrderId);
     const existing = await this.prisma.order.findFirst({
-      where: { organizationId, orderNumber },
+      where: {
+        organizationId,
+        OR: [
+          { websiteStoreId: null, externalOrderId: bizExternalId },
+          { orderNumber: `BZ-${preview.bizOrderId}` },
+        ],
+      },
       select: { id: true, customerId: true },
     });
     if (existing) {
@@ -799,72 +809,96 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
     const subtotal = lineRows.reduce((sum, row) => sum + row.lineTotal, 0);
     const consignmentId = asString(courier.consignment_id) || null;
 
-    const created = await this.prisma.order.create({
-      data: {
-        organizationId,
-        orderNumber,
-        status: preview.statusTo,
-        customerName: name,
-        customerPhone: phone,
-        customerEmail: email,
-        altMobile,
-        customerNote: note,
-        notes: internalNotes,
-        courierNote: trackingLink,
-        customerId: customer.id,
-        source,
-        itemsCount: lineRows.reduce((sum, row) => sum + row.quantity, 0) || 1,
-        subtotal,
-        discount,
-        deliveryCharge,
-        amount: amount || subtotal + deliveryCharge - discount,
-        paidAmount,
-        paymentStatus,
-        shippingArea: area || district || 'Unknown',
-        shippingAddress: address || null,
-        district: district || null,
-        courierProvider: asString(courier.name) || null,
-        courierConsignmentId: consignmentId,
-        courierTrackingCode: consignmentId,
-        courierStatus: asString(courier.status) || null,
-        externalOrderId: String(preview.bizOrderId),
-        externalStatus: preview.statusFrom || null,
-        createdAt: createdAt ?? undefined,
-        lineItems: lineRows.length
-          ? { create: lineRows }
-          : {
-              create: [
-                {
-                  organizationId,
-                  productName: 'Imported item',
-                  quantity: 1,
-                  unitPrice: amount,
-                  lineTotal: amount,
-                },
-              ],
+    const created = await this.prisma.$transaction(async (tx) => {
+      const again = await tx.order.findFirst({
+        where: {
+          organizationId,
+          OR: [
+            { websiteStoreId: null, externalOrderId: bizExternalId },
+            { orderNumber: `BZ-${preview.bizOrderId}` },
+          ],
+        },
+        select: { id: true, customerId: true },
+      });
+      if (again) return { skipped: true as const, order: again };
+      const orderNumber = await this.orders.nextOrderNumber(organizationId, tx);
+      const createdOrder = await tx.order.create({
+        data: {
+          organizationId,
+          orderNumber,
+          status: preview.statusTo,
+          customerName: name,
+          customerPhone: phone,
+          customerEmail: email,
+          altMobile,
+          customerNote: note,
+          notes: internalNotes,
+          courierNote: trackingLink,
+          customerId: customer.id,
+          source,
+          itemsCount: lineRows.reduce((sum, row) => sum + row.quantity, 0) || 1,
+          subtotal,
+          discount,
+          deliveryCharge,
+          amount: amount || subtotal + deliveryCharge - discount,
+          paidAmount,
+          paymentStatus,
+          shippingArea: area || district || 'Unknown',
+          shippingAddress: address || null,
+          district: district || null,
+          courierProvider: asString(courier.name) || null,
+          courierConsignmentId: consignmentId,
+          courierTrackingCode: consignmentId,
+          courierStatus: asString(courier.status) || null,
+          externalOrderId: String(preview.bizOrderId),
+          externalStatus: preview.statusFrom || null,
+          createdAt: createdAt ?? undefined,
+          lineItems: lineRows.length
+            ? { create: lineRows }
+            : {
+                create: [
+                  {
+                    organizationId,
+                    productName: 'Imported item',
+                    quantity: 1,
+                    unitPrice: amount,
+                    lineTotal: amount,
+                  },
+                ],
+              },
+          activities: {
+            create: {
+              organizationId,
+              type: 'note',
+              label: 'Imported from Bizmation',
+              description: [
+                `Bizmation order ${asString(order.order_no) || preview.bizOrderId}`,
+                cancelReturnReason ? `Reason: ${cancelReturnReason}` : null,
+                trackingLink ? `Track: ${trackingLink}` : null,
+              ]
+                .filter(Boolean)
+                .join(' · '),
+              actorName: 'Bizmation import',
             },
-        activities: {
-          create: {
-            organizationId,
-            type: 'note',
-            label: 'Imported from Bizmation',
-            description: [
-              `Bizmation order ${asString(order.order_no) || preview.bizOrderId}`,
-              cancelReturnReason ? `Reason: ${cancelReturnReason}` : null,
-              trackingLink ? `Track: ${trackingLink}` : null,
-            ]
-              .filter(Boolean)
-              .join(' · '),
-            actorName: 'Bizmation import',
           },
         },
-      },
+      });
+      return { skipped: false as const, order: createdOrder };
     });
+
+    if (created.skipped) {
+      return {
+        skipped: true,
+        orderId: created.order.id,
+        customerId: created.order.customerId,
+        preview,
+      };
+    }
 
     await this.refreshCustomerStats(organizationId, customer.id);
     return {
       skipped: false,
-      orderId: created.id,
+      orderId: created.order.id,
       customerId: customer.id,
       preview,
     };
