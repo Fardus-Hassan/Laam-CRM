@@ -9,6 +9,8 @@ import {
   CRM_PAGE_SIZE_OPTIONS,
   CrmDataTablePagination,
 } from '@/components/data-table';
+import { FormField } from '@/components/form/form-field';
+import { FormSearchSelect } from '@/components/form/form-search-select';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -425,43 +427,28 @@ export function BizmationImportPanel() {
             </label>
           </div>
 
-          <div className="space-y-2">
-            <p className="text-xs font-medium">Import mode</p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => setMode('manual')}
-                className={cn(
-                  'rounded-md border p-3 text-left transition-colors',
-                  mode === 'manual'
-                    ? 'border-primary bg-primary/5'
-                    : 'hover:bg-muted/40',
-                )}
-              >
-                <p className="text-sm font-medium">Manual</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Pull &amp; stage first. You review, map products, then merge.
-                  Best for the first run.
-                </p>
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('auto')}
-                className={cn(
-                  'rounded-md border p-3 text-left transition-colors',
-                  mode === 'auto'
-                    ? 'border-primary bg-primary/5'
-                    : 'hover:bg-muted/40',
-                )}
-              >
-                <p className="text-sm font-medium">Auto</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Writes orders into Laam as each id is fetched. Use after
-                  product map is ready.
-                </p>
-              </button>
-            </div>
-          </div>
+          <FormField
+            label="Import mode"
+            hint="Manual: stage first, then merge. Auto: write orders as they are fetched."
+          >
+            <FormSearchSelect
+              value={mode}
+              onChange={(v) => setMode(v === 'auto' ? 'auto' : 'manual')}
+              searchable={false}
+              options={[
+                {
+                  value: 'manual',
+                  label: 'Manual',
+                  description: 'Stage first — review, map products, then merge',
+                },
+                {
+                  value: 'auto',
+                  label: 'Auto',
+                  description: 'Write into Laam as each order id is fetched',
+                },
+              ]}
+            />
+          </FormField>
 
           <Collapsible open={mapsOpen} onOpenChange={setMapsOpen}>
             <CollapsibleTrigger asChild>
@@ -509,49 +496,53 @@ export function BizmationImportPanel() {
                       ))}
                     </div>
                   </div>
-                  <div className="space-y-1">
+                  <div className="space-y-2">
                     <p className="text-xs font-medium">Status map (Bizmation → Laam)</p>
                     <p className="text-[11px] text-muted-foreground">
-                      Pick from your Laam order statuses.
+                      Same searchable dropdown as Customers filters — pick a Laam
+                      status for each Bizmation status.
                     </p>
-                    <div className="max-h-64 space-y-1 overflow-y-auto pr-1">
+                    <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
                       {Object.entries(config.statusMap).map(([key, value]) => (
-                        <label key={key} className="flex items-center gap-2 text-xs">
-                          <span
-                            className="w-36 shrink-0 truncate text-muted-foreground"
-                            title={key}
-                          >
-                            {key}
-                          </span>
-                          <select
-                            className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2"
+                        <FormField key={key} label={key} className="gap-1">
+                          <FormSearchSelect
                             value={value}
-                            onChange={(e) =>
+                            onChange={(next) =>
                               setConfig({
                                 ...config,
                                 statusMap: {
                                   ...config.statusMap,
-                                  [key]: e.target.value,
+                                  [key]: next,
                                 },
                               })
                             }
-                          >
-                            {!value ? (
-                              <option value="">— Select status —</option>
-                            ) : null}
-                            {laamStatuses.map((s) => (
-                              <option key={s.slug} value={s.slug}>
-                                {s.label}
-                                {s.labelBn ? ` (${s.labelBn})` : ''} · {s.slug}
-                              </option>
-                            ))}
-                            {statusMapExtras.includes(value) ? (
-                              <option value={value}>
-                                Current: {value} (not in status list)
-                              </option>
-                            ) : null}
-                          </select>
-                        </label>
+                            placeholder={
+                              laamStatuses.length
+                                ? 'Select Laam status'
+                                : 'No statuses'
+                            }
+                            searchPlaceholder="Search statuses…"
+                            portal
+                            options={[
+                              ...laamStatuses.map((s) => ({
+                                value: s.slug,
+                                label: s.labelBn
+                                  ? `${s.label} (${s.labelBn})`
+                                  : s.label,
+                                description: s.slug,
+                              })),
+                              ...(statusMapExtras.includes(value)
+                                ? [
+                                    {
+                                      value,
+                                      label: `Current: ${value}`,
+                                      description: 'Not in status list',
+                                    },
+                                  ]
+                                : []),
+                            ]}
+                          />
+                        </FormField>
                       ))}
                     </div>
                   </div>
@@ -654,7 +645,7 @@ export function BizmationImportPanel() {
         <StepHeader
           step={3}
           title="Map products & variants"
-          hint="Match Bizmation items to your Laam catalog. Unmapped lines still import as text."
+          hint="Match Bizmation items to main (sellable) Laam products — RM/PM are hidden. Unmapped lines still import as text."
           badge={
             bizProducts.length ? (
               <Badge variant={mappedDraftCount ? 'success' : 'warning'}>
@@ -733,12 +724,22 @@ export function BizmationImportPanel() {
                           </div>
                         </td>
                         <td className="px-2 py-1.5 tabular-nums">{row.seenCount}</td>
-                        <td className="px-2 py-1.5">
-                          <select
-                            className="h-8 w-full max-w-[220px] rounded-md border bg-background px-2"
+                        <td className="px-2 py-1.5 min-w-[240px]">
+                          <FormSearchSelect
                             value={mapped?.productId ?? ''}
-                            onChange={(e) => {
-                              const productId = e.target.value;
+                            placeholder="Unmapped"
+                            searchPlaceholder="Search main products…"
+                            emptyMessage="No main products found"
+                            portal
+                            options={[
+                              { value: '', label: 'Unmapped' },
+                              ...catalog.map((p) => ({
+                                value: p.id,
+                                label: p.name,
+                                description: p.sku || undefined,
+                              })),
+                            ]}
+                            onChange={(productId) => {
                               if (!productId) {
                                 setRowMap(row.key, null);
                                 return;
@@ -750,14 +751,7 @@ export function BizmationImportPanel() {
                                   p?.variants.length === 1 ? p.variants[0]!.id : null,
                               });
                             }}
-                          >
-                            <option value="">— Unmapped —</option>
-                            {catalog.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name}
-                              </option>
-                            ))}
-                          </select>
+                          />
                           {!mapped?.productId && row.suggested?.productId ? (
                             <button
                               type="button"
@@ -768,25 +762,29 @@ export function BizmationImportPanel() {
                             </button>
                           ) : null}
                         </td>
-                        <td className="px-2 py-1.5">
-                          <select
-                            className="h-8 w-full max-w-[180px] rounded-md border bg-background px-2"
+                        <td className="px-2 py-1.5 min-w-[200px]">
+                          <FormSearchSelect
                             value={mapped?.variantId ?? ''}
+                            placeholder="No variant"
+                            searchPlaceholder="Search variants…"
+                            emptyMessage="No variants"
+                            portal
                             disabled={!mapped?.productId || variants.length === 0}
-                            onChange={(e) =>
+                            options={[
+                              { value: '', label: 'No variant' },
+                              ...variants.map((v) => ({
+                                value: v.id,
+                                label: v.label,
+                                description: v.sku || undefined,
+                              })),
+                            ]}
+                            onChange={(variantId) =>
                               setRowMap(row.key, {
                                 productId: mapped?.productId ?? '',
-                                variantId: e.target.value || null,
+                                variantId: variantId || null,
                               })
                             }
-                          >
-                            <option value="">— No variant —</option>
-                            {variants.map((v) => (
-                              <option key={v.id} value={v.id}>
-                                {v.label}
-                              </option>
-                            ))}
-                          </select>
+                          />
                         </td>
                         <td className="px-2 py-1.5">
                           <Badge variant={linked ? 'success' : 'outline'}>

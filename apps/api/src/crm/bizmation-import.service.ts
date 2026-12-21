@@ -10,6 +10,7 @@ import {
   DEFAULT_BIZMATION_STATUS_MAP,
   bizmationProductKey,
   bizmationProductNameKey,
+  isMaterialCategorySlug,
   type BizmationFieldMap,
   type BizmationImportMode,
   type BizmationProductMap,
@@ -221,8 +222,25 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    // Sellable / main catalog only — exclude RM/PM material categories.
+    const materialCats = await this.prisma.orgCategory.findMany({
+      where: { organizationId, kind: 'product', deletedAt: null },
+      select: { id: true, slug: true, label: true },
+    });
+    const materialIds = materialCats
+      .filter((c) => isMaterialCategorySlug(c.slug, c.label))
+      .map((c) => c.id);
     const catalog = await this.prisma.product.findMany({
-      where: { organizationId, deletedAt: null, status: 'active' },
+      where: {
+        organizationId,
+        deletedAt: null,
+        status: 'active',
+        ...(materialIds.length
+          ? {
+              OR: [{ categoryId: null }, { categoryId: { notIn: materialIds } }],
+            }
+          : {}),
+      },
       select: {
         id: true,
         name: true,
@@ -231,6 +249,7 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
           select: { id: true, label: true, sku: true },
         },
       },
+      orderBy: { name: 'asc' },
       take: 2000,
     });
 

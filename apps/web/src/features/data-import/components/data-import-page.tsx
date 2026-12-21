@@ -5,6 +5,8 @@ import type { ImportEntityType, ImportJobResult } from '@laam/types';
 import { Download, FileUp, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { FormField } from '@/components/form/form-field';
+import { FormSearchSelect } from '@/components/form/form-search-select';
 import { PageShell } from '@/components/layout/page-shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -165,24 +167,25 @@ export function DataImportPage() {
       description="Migrate customers and orders from your existing CRM — supports 10,000–20,000 rows per file."
     >
       <div className={ORDER_PAGE_GAP}>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant={tab === 'bizmation' ? 'default' : 'outline'}
-            onClick={() => setTab('bizmation')}
-          >
-            Bizmation range
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={tab === 'csv' ? 'default' : 'outline'}
-            onClick={() => setTab('csv')}
-          >
-            CSV upload
-          </Button>
-        </div>
+        <FormField label="Import method">
+          <FormSearchSelect
+            value={tab}
+            onChange={(v) => setTab(v === 'csv' ? 'csv' : 'bizmation')}
+            searchable={false}
+            options={[
+              {
+                value: 'bizmation',
+                label: 'Bizmation range',
+                description: 'Pull orders by order_id from Bizmation API',
+              },
+              {
+                value: 'csv',
+                label: 'CSV upload',
+                description: 'Import customers or orders from a CSV file',
+              },
+            ]}
+          />
+        </FormField>
         {tab === 'bizmation' ? <BizmationImportPanel /> : null}
         {tab === 'csv' ? (
         <>
@@ -201,24 +204,24 @@ export function DataImportPage() {
           </Card>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          {ENTITY_OPTIONS.map((opt) => (
-            <Button
-              key={opt.id}
-              type="button"
-              size="sm"
-              variant={entityType === opt.id ? 'default' : 'outline'}
-              onClick={() => {
-                setEntityType(opt.id);
-                setFileName(null);
-                setFileText(null);
-                setResult(null);
-              }}
-            >
-              {opt.label}
-            </Button>
-          ))}
-        </div>
+        <FormField label="Entity">
+          <FormSearchSelect
+            value={entityType}
+            onChange={(v) => {
+              const next = (v === 'orders' ? 'orders' : 'customers') as ImportEntityType;
+              setEntityType(next);
+              setFileName(null);
+              setFileText(null);
+              setResult(null);
+            }}
+            searchable={false}
+            options={ENTITY_OPTIONS.map((opt) => ({
+              value: opt.id,
+              label: opt.label,
+              description: opt.description,
+            }))}
+          />
+        </FormField>
 
         <Card className={ORDER_CARD_CLASS}>
           <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
