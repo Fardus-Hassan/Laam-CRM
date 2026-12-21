@@ -32,6 +32,7 @@ import {
   type BizmationImportConfig,
   type BizmationImportJob,
   type BizmationProductMapEntry,
+  type BizmationStagedFilter,
   type BizmationStagedItem,
 } from '@/features/data-import/api/bizmation-import-api';
 import { orderStatusConfigApi } from '@/features/orders/api/order-status-config-api';
@@ -119,6 +120,7 @@ function stagedBadgeVariant(
   if (status === 'staged') return 'warning';
   if (status === 'failed') return 'danger';
   if (status === 'skipped') return 'secondary';
+  if (status === 'missing') return 'warning';
   return 'outline';
 }
 
@@ -185,9 +187,13 @@ export function BizmationImportPanel() {
   const [staged, setStaged] = React.useState<BizmationStagedItem[]>([]);
   const [stagedPage, setStagedPage] = React.useState(1);
   const [stagedTotal, setStagedTotal] = React.useState(0);
+  const [stagedFilteredTotal, setStagedFilteredTotal] = React.useState(0);
   const [stagedPageSize, setStagedPageSize] = React.useState(() =>
     clampCrmPageSize(50, 50),
   );
+  const [stagedFilter, setStagedFilter] =
+    React.useState<BizmationStagedFilter>('all');
+  const [singleOrderId, setSingleOrderId] = React.useState('');
   const [selected, setSelected] = React.useState<string[]>([]);
   const [saving, setSaving] = React.useState(false);
   const [discovering, setDiscovering] = React.useState(false);
@@ -210,13 +216,19 @@ export function BizmationImportPanel() {
 
   const loadStaged = React.useCallback(
     async (jobId: string, page: number) => {
-      const result = await bizmationImportApi.listStaged(jobId, page, stagedPageSize);
+      const result = await bizmationImportApi.listStaged(
+        jobId,
+        page,
+        stagedPageSize,
+        stagedFilter,
+      );
       setStaged(result.items);
-      setStagedTotal(result.total);
+      setStagedTotal(result.unfilteredTotal ?? result.total);
+      setStagedFilteredTotal(result.total);
       setStagedPage(result.page);
       return result;
     },
-    [stagedPageSize],
+    [stagedPageSize, stagedFilter],
   );
 
   const refresh = React.useCallback(async () => {
@@ -335,7 +347,11 @@ export function BizmationImportPanel() {
         ? null
         : formatPullEta(etaSeconds);
   const mappedDraftCount = Object.values(draftMap).filter((e) => e?.productId).length;
-  const mergeable = staged.filter((r) => r.status === 'staged' || r.status === 'failed');
+  const mergeable = staged.filter(
+    (r) =>
+      (r.status === 'staged' || r.status === 'failed') &&
+      Boolean(r.preview),
+  );
   const canMerge = mode === 'manual' || mergeable.length > 0;
   const connected = Boolean(config?.hasCredentials);
 
@@ -462,6 +478,32 @@ export function BizmationImportPanel() {
       await refresh();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not start range');
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  async function startSingleOrder() {
+    const orderId = Number(singleOrderId);
+    if (!Number.isFinite(orderId) || orderId < 1) {
+      toast.error('Enter a valid Bizmation order_id');
+      return;
+    }
+    setStarting(true);
+    try {
+      const job = await bizmationImportApi.startJob({
+        fromId: orderId,
+        toId: orderId,
+        mode,
+      });
+      setActiveJob(job);
+      setSelected([]);
+      setStagedPage(1);
+      setStagedFilter('all');
+      toast.success(`Importing order ${orderId} (${job.mode})`);
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not import that order');
     } finally {
       setStarting(false);
     }
@@ -647,6 +689,31 @@ export function BizmationImportPanel() {
             ) : null}
           </div>
 
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-[11px] text-muted-foreground">
+              One order_id
+              <Input
+                className="mt-1 h-8 w-28"
+                name="biz-single-order-id"
+                inputMode="numeric"
+                autoComplete="nope"
+                placeholder="e.g. 12045"
+                value={singleOrderId}
+                onChange={(e) => setSingleOrderId(e.target.value)}
+              />
+            </label>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8"
+              disabled={!connected || starting || jobRunning}
+              onClick={() => void startSingleOrder()}
+            >
+              Import one
+            </Button>
+          </div>
+
           {!connected ? (
             <p className="text-[11px] text-amber-700 dark:text-amber-400">
               Open Connect to save Bizmation tokens first.
@@ -655,14 +722,14 @@ export function BizmationImportPanel() {
 
           {activeJob ? (
             <div className="space-y-2 rounded-md border bg-muted/15 p-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 pr-12 text-xs">
-                <p className="font-medium">
+              <div className="flex items-center justify-between gap-2 pr-12 text-xs">
+                <p className="min-w-0 truncate font-medium">
                   {activeJob.fromId}–{activeJob.toId}
                   <span className="ml-1.5 font-normal text-muted-foreground">
                     · {activeJob.mode}
                   </span>
                 </p>
-                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                <div className="flex shrink-0 items-center justify-end gap-1.5">
                   {etaLabel ? (
                     <span
                       className={cn(
@@ -984,13 +1051,50 @@ export function BizmationImportPanel() {
                   : 'Auto writes mapped orders as ids are fetched.'}
               </p>
             </div>
-            {stagedTotal ? (
-              <Badge variant="secondary">{stagedTotal.toLocaleString()} staged</Badge>
-            ) : null}
+            <div className="flex flex-wrap items-center gap-2">
+              <FormSearchSelect
+                className="h-8 min-w-[10.5rem]"
+                value={stagedFilter}
+                onChange={(v) => {
+                  setStagedFilter(
+                    v === 'unmapped' ||
+                      v === 'imported' ||
+                      v === 'skipped' ||
+                      v === 'failed' ||
+                      v === 'missing' ||
+                      v === 'staged'
+                      ? v
+                      : 'all',
+                  );
+                  setStagedPage(1);
+                  setSelected([]);
+                }}
+                searchable={false}
+                options={[
+                  { value: 'all', label: 'All orders' },
+                  { value: 'unmapped', label: 'Needs mapping' },
+                  { value: 'skipped', label: 'Skipped' },
+                  { value: 'failed', label: 'Failed' },
+                  { value: 'missing', label: 'Missing' },
+                  { value: 'imported', label: 'Imported' },
+                  { value: 'staged', label: 'Waiting' },
+                ]}
+              />
+              {stagedTotal ? (
+                <Badge variant="secondary">
+                  {stagedFilteredTotal.toLocaleString()}
+                  {stagedFilter === 'all' ? ' staged' : ` ${stagedFilter}`}
+                </Badge>
+              ) : null}
+            </div>
           </div>
 
           {!stagedTotal && !staged.length ? (
             <p className="text-[11px] text-muted-foreground">Nothing staged yet.</p>
+          ) : !staged.length ? (
+            <p className="text-[11px] text-muted-foreground">
+              No orders match this filter.
+            </p>
           ) : (
             <>
               {canMerge ? (
@@ -1042,6 +1146,7 @@ export function BizmationImportPanel() {
                               checked={selected.includes(row.id)}
                               disabled={
                                 merging ||
+                                !row.preview ||
                                 (row.status !== 'staged' && row.status !== 'failed')
                               }
                               onChange={(e) =>
@@ -1091,7 +1196,7 @@ export function BizmationImportPanel() {
               <CrmDataTablePagination
                 page={stagedPage}
                 pageSize={stagedPageSize}
-                total={stagedTotal}
+                total={stagedFilteredTotal}
                 pageSizeOptions={[...CRM_PAGE_SIZE_OPTIONS]}
                 onPageChange={(page) => setStagedPage(Math.max(1, page))}
                 onPageSizeChange={(size) => {
