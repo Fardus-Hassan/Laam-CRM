@@ -13,6 +13,7 @@ import { Progress } from '@/components/ui/progress';
 import { dataImportApi } from '@/features/data-import/api/data-import-api';
 import { getImportStats } from '@/features/data-import/data/import-store';
 import { downloadTemplateCsv } from '@/features/data-import/lib/parse-csv';
+import { BizmationImportPanel } from '@/features/data-import/components/bizmation-import-panel';
 import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
@@ -99,6 +100,7 @@ const ENTITY_OPTIONS: {
 ];
 
 export function DataImportPage() {
+  const [tab, setTab] = React.useState<'csv' | 'bizmation'>('bizmation');
   const [entityType, setEntityType] = React.useState<ImportEntityType>('customers');
   const [fileName, setFileName] = React.useState<string | null>(null);
   const [fileText, setFileText] = React.useState<string | null>(null);
@@ -163,6 +165,27 @@ export function DataImportPage() {
       description="Migrate customers and orders from your existing CRM — supports 10,000–20,000 rows per file."
     >
       <div className={ORDER_PAGE_GAP}>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant={tab === 'bizmation' ? 'default' : 'outline'}
+            onClick={() => setTab('bizmation')}
+          >
+            Bizmation range
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={tab === 'csv' ? 'default' : 'outline'}
+            onClick={() => setTab('csv')}
+          >
+            CSV upload
+          </Button>
+        </div>
+        {tab === 'bizmation' ? <BizmationImportPanel /> : null}
+        {tab === 'csv' ? (
+        <>
         <div className="grid gap-3 sm:grid-cols-2">
           <Card className={ORDER_CARD_CLASS}>
             <CardContent className={ORDER_SECTION_BODY_CLASS}>
@@ -319,6 +342,8 @@ export function DataImportPage() {
             <p>4. When API is connected (`NEXT_PUBLIC_USE_API=true`), the same screen posts to `/crm/import/customers` and `/crm/import/orders`.</p>
           </CardContent>
         </Card>
+        </>
+        ) : null}
       </div>
     </PageShell>
   );

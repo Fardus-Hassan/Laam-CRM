@@ -43,6 +43,7 @@ export * from './lib/presence.js';
 export * from './lib/campaigns.js';
 export * from './lib/automations.js';
 export * from './lib/data-import.js';
+export * from './lib/bizmation-import.js';
 export * from './lib/knowledge.js';
 export * from './lib/deals.js';
 export * from './lib/org-categories.js';

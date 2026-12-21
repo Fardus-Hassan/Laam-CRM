@@ -1,0 +1,1115 @@
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
+import {
+  DEFAULT_BIZMATION_FIELD_MAP,
+  DEFAULT_BIZMATION_STATUS_MAP,
+  bizmationProductKey,
+  bizmationProductNameKey,
+  type BizmationFieldMap,
+  type BizmationImportMode,
+  type BizmationProductMap,
+  type BizmationProductMapEntry,
+} from '@laam/types';
+import type { Prisma } from '@prisma/client';
+
+import { databaseIsWritable } from '../prisma/database-role';
+import { PrismaService } from '../prisma/prisma.service';
+import { decryptSecret, encryptSecret } from './credentials-crypto.util';
+import { normalizeBdPhone } from './phone.util';
+
+const BIZ_BASE = 'https://api.bizmation.io/api/public/v1';
+/** Stay under Bizmation's 120/min limit. */
+const RATE_PER_MINUTE = 110;
+const MIN_REQUEST_GAP_MS = Math.ceil(60_000 / RATE_PER_MINUTE);
+/** How many order_ids to process per pump tick (each call still paced). */
+const SLICE_SIZE = 10;
+/** Cap missing-id samples stored on the job (count stays exact). */
+const MISSING_IDS_SAMPLE_MAX = 500;
+
+type BizOrder = Record<string, unknown>;
+
+type Creds = { accessToken: string; apiToken: string };
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function readPath(root: unknown, path: string): unknown {
+  if (!path.trim()) return undefined;
+  let cur: unknown = root;
+  for (const part of path.split('.')) {
+    if (!cur || typeof cur !== 'object') return undefined;
+    cur = (cur as Record<string, unknown>)[part];
+  }
+  return cur;
+}
+
+function asString(value: unknown): string {
+  if (value == null) return '';
+  return String(value).trim();
+}
+
+function asNumber(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function maskToken(value: string | undefined): string | null {
+  if (!value) return null;
+  if (value.length <= 4) return '****';
+  return `****${value.slice(-4)}`;
+}
+
+function parseBizDate(raw: string): Date | null {
+  if (!raw) return null;
+  const iso = raw.includes('T') ? raw : raw.replace(' ', 'T') + '+06:00';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+@Injectable()
+export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(BizmationImportService.name);
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private pumping = false;
+  private lastBizRequestAt = 0;
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  onModuleInit() {
+    this.timer = setInterval(() => {
+      void this.pumpJobs();
+    }, MIN_REQUEST_GAP_MS);
+    this.timer.unref?.();
+  }
+
+  onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  async getConfig(organizationId: string) {
+    const row = await this.ensureConfig(organizationId);
+    const creds = this.readCreds(row.credentialsEnc);
+    return {
+      mode: row.mode as BizmationImportMode,
+      fieldMap: this.mergeFieldMap(row.fieldMap),
+      statusMap: this.mergeStatusMap(row.statusMap),
+      productMap: this.mergeProductMap(row.productMap),
+      hasCredentials: Boolean(creds),
+      accessTokenMasked: maskToken(creds?.accessToken),
+      apiTokenMasked: maskToken(creds?.apiToken),
+    };
+  }
+
+  async saveConfig(
+    organizationId: string,
+    input: {
+      mode?: BizmationImportMode;
+      fieldMap?: Partial<BizmationFieldMap>;
+      statusMap?: Record<string, string>;
+      productMap?: BizmationProductMap;
+      accessToken?: string;
+      apiToken?: string;
+    },
+  ) {
+    const row = await this.ensureConfig(organizationId);
+    const current = this.readCreds(row.credentialsEnc);
+    let credentialsEnc = row.credentialsEnc;
+    if (input.accessToken?.trim() || input.apiToken?.trim()) {
+      const next: Creds = {
+        accessToken: input.accessToken?.trim() || current?.accessToken || '',
+        apiToken: input.apiToken?.trim() || current?.apiToken || '',
+      };
+      if (!next.accessToken || !next.apiToken) {
+        throw new BadRequestException('Both Bizmation tokens are required');
+      }
+      credentialsEnc = encryptSecret(JSON.stringify(next));
+    }
+    await this.prisma.bizmationImportConfig.update({
+      where: { id: row.id },
+      data: {
+        mode: input.mode ?? row.mode,
+        fieldMap: {
+          ...this.mergeFieldMap(row.fieldMap),
+          ...(input.fieldMap ?? {}),
+        },
+        statusMap: {
+          ...this.mergeStatusMap(row.statusMap),
+          ...(input.statusMap ?? {}),
+        },
+        ...(input.productMap !== undefined
+          ? { productMap: this.mergeProductMap(input.productMap) }
+          : {}),
+        credentialsEnc,
+      },
+    });
+    return this.getConfig(organizationId);
+  }
+
+  /**
+   * Unique Bizmation products/variants seen in staged (or sample-fetched) orders,
+   * with current map + auto-suggested Laam catalog matches.
+   */
+  async discoverProducts(organizationId: string, jobId?: string) {
+    const config = await this.ensureConfig(organizationId);
+    const productMap = this.mergeProductMap(config.productMap);
+
+    const stagedWhere: Prisma.BizmationStagedOrderWhereInput = {
+      organizationId,
+      ...(jobId ? { jobId } : {}),
+    };
+    const staged = await this.prisma.bizmationStagedOrder.findMany({
+      where: stagedWhere,
+      select: { payload: true },
+      take: 5000,
+      orderBy: { createdAt: 'desc' },
+    });
+
+    type Disc = {
+      key: string;
+      nameKey: string;
+      bizProductId: number | null;
+      bizVariationId: number | null;
+      title: string;
+      variation: string;
+      sku: string;
+      seenCount: number;
+      mapped: BizmationProductMapEntry | null;
+      suggested: BizmationProductMapEntry | null;
+    };
+    const byKey = new Map<string, Disc>();
+
+    for (const row of staged) {
+      const order = asRecord(row.payload);
+      const items = Array.isArray(order.items) ? order.items : [];
+      for (const raw of items) {
+        const item = asRecord(raw);
+        const title = asString(item.title) || 'Item';
+        const variation = asString(item.variation);
+        const sku = asString(item.sku);
+        const bizProductId = item.product_id == null ? null : Number(item.product_id);
+        const bizVariationId =
+          item.variation_id == null ? null : Number(item.variation_id);
+        const key = bizmationProductKey(bizProductId, bizVariationId);
+        const nameKey = bizmationProductNameKey(title, variation);
+        const existing = byKey.get(key);
+        if (existing) {
+          existing.seenCount += 1;
+          continue;
+        }
+        byKey.set(key, {
+          key,
+          nameKey,
+          bizProductId: Number.isFinite(bizProductId) ? bizProductId : null,
+          bizVariationId: Number.isFinite(bizVariationId) ? bizVariationId : null,
+          title,
+          variation,
+          sku,
+          seenCount: 1,
+          mapped: productMap[key] ?? productMap[nameKey] ?? null,
+          suggested: null,
+        });
+      }
+    }
+
+    const catalog = await this.prisma.product.findMany({
+      where: { organizationId, deletedAt: null, status: 'active' },
+      select: {
+        id: true,
+        name: true,
+        sku: true,
+        variants: {
+          select: { id: true, label: true, sku: true },
+        },
+      },
+      take: 2000,
+    });
+
+    const items = [...byKey.values()].map((row) => {
+      if (!row.mapped) {
+        row.suggested = this.suggestCatalogMatch(row, catalog);
+      }
+      return row;
+    });
+    items.sort((a, b) => b.seenCount - a.seenCount || a.title.localeCompare(b.title));
+
+    return {
+      total: items.length,
+      mappedCount: items.filter((i) => i.mapped).length,
+      items,
+      catalog: catalog.map((p) => ({
+        id: p.id,
+        name: p.name,
+        sku: p.sku,
+        variants: p.variants.map((v) => ({
+          id: v.id,
+          label: v.label,
+          sku: v.sku,
+        })),
+      })),
+    };
+  }
+
+  async startJob(
+    organizationId: string,
+    input: { fromId: number; toId: number; mode?: BizmationImportMode },
+  ) {
+    const fromId = Math.floor(input.fromId);
+    const toId = Math.floor(input.toId);
+    if (!Number.isFinite(fromId) || !Number.isFinite(toId) || fromId < 1 || toId < fromId) {
+      throw new BadRequestException('Give a valid order_id range, e.g. 1–100000');
+    }
+    const config = await this.ensureConfig(organizationId);
+    if (!this.readCreds(config.credentialsEnc)) {
+      throw new BadRequestException('Save Bizmation tokens first');
+    }
+    const busy = await this.prisma.bizmationImportJob.findFirst({
+      where: {
+        organizationId,
+        status: { in: ['queued', 'running'] },
+      },
+    });
+    if (busy) {
+      throw new BadRequestException('A range job is already running');
+    }
+    const mode = input.mode ?? (config.mode as BizmationImportMode);
+    const job = await this.prisma.bizmationImportJob.create({
+      data: {
+        organizationId,
+        fromId,
+        toId,
+        mode,
+        status: 'queued',
+        nextId: fromId,
+      },
+    });
+    void this.pumpJobs();
+    return this.mapJob(job);
+  }
+
+  async listJobs(organizationId: string) {
+    const rows = await this.prisma.bizmationImportJob.findMany({
+      where: { organizationId },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    });
+    return rows.map((row) => this.mapJob(row));
+  }
+
+  async getJob(organizationId: string, jobId: string) {
+    const job = await this.prisma.bizmationImportJob.findFirst({
+      where: { id: jobId, organizationId },
+    });
+    if (!job) throw new BadRequestException('Job not found');
+    return this.mapJob(job);
+  }
+
+  async listStaged(
+    organizationId: string,
+    jobId: string,
+    page = 1,
+    pageSize = 50,
+  ) {
+    const take = Math.min(100, Math.max(1, pageSize));
+    const skip = (Math.max(1, page) - 1) * take;
+    const where = { organizationId, jobId };
+    const [total, rows] = await Promise.all([
+      this.prisma.bizmationStagedOrder.count({ where }),
+      this.prisma.bizmationStagedOrder.findMany({
+        where,
+        orderBy: { bizOrderId: 'asc' },
+        skip,
+        take,
+      }),
+    ]);
+    return {
+      total,
+      page: Math.max(1, page),
+      pageSize: take,
+      items: rows.map((row) => ({
+        id: row.id,
+        bizOrderId: row.bizOrderId,
+        status: row.status,
+        preview: row.preview,
+        error: row.error,
+        crmOrderId: row.crmOrderId,
+      })),
+    };
+  }
+
+  async mergeSelected(organizationId: string, stagedIds: string[]) {
+    const ids = [...new Set(stagedIds.map((id) => id.trim()).filter(Boolean))];
+    if (!ids.length) throw new BadRequestException('Select at least one staged order');
+    if (ids.length > 200) {
+      throw new BadRequestException('Merge at most 200 orders at a time');
+    }
+    const config = await this.ensureConfig(organizationId);
+    const fieldMap = this.mergeFieldMap(config.fieldMap);
+    const statusMap = this.mergeStatusMap(config.statusMap);
+    const productMap = this.mergeProductMap(config.productMap);
+    let imported = 0;
+    let skipped = 0;
+    let failed = 0;
+    for (const id of ids) {
+      const row = await this.prisma.bizmationStagedOrder.findFirst({
+        where: { id, organizationId },
+      });
+      if (!row || row.status === 'imported') {
+        skipped += 1;
+        continue;
+      }
+      try {
+        const result = await this.applyOrder(
+          organizationId,
+          row.payload as BizOrder,
+          fieldMap,
+          statusMap,
+          productMap,
+        );
+        await this.prisma.bizmationStagedOrder.update({
+          where: { id: row.id },
+          data: {
+            status: result.skipped ? 'skipped' : 'imported',
+            crmOrderId: result.orderId,
+            crmCustomerId: result.customerId,
+            error: null,
+            preview: result.preview as Prisma.InputJsonValue,
+          },
+        });
+        if (result.skipped) skipped += 1;
+        else imported += 1;
+      } catch (err) {
+        failed += 1;
+        await this.prisma.bizmationStagedOrder.update({
+          where: { id: row.id },
+          data: {
+            status: 'failed',
+            error: err instanceof Error ? err.message : String(err),
+          },
+        });
+      }
+    }
+    return { imported, skipped, failed };
+  }
+
+  private async pumpJobs() {
+    if (this.pumping) return;
+    if (!(await databaseIsWritable(this.prisma))) return;
+    this.pumping = true;
+    try {
+      const job = await this.prisma.bizmationImportJob.findFirst({
+        where: { status: { in: ['queued', 'running'] } },
+        orderBy: { createdAt: 'asc' },
+      });
+      if (!job) return;
+      await this.runJobSlice(job.id);
+    } catch (err) {
+      this.logger.error(
+        `Bizmation import pump failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    } finally {
+      this.pumping = false;
+    }
+  }
+
+  private async runJobSlice(jobId: string) {
+    const job = await this.prisma.bizmationImportJob.findUnique({
+      where: { id: jobId },
+    });
+    if (!job || (job.status !== 'queued' && job.status !== 'running')) return;
+    const config = await this.ensureConfig(job.organizationId);
+    const creds = this.readCreds(config.credentialsEnc);
+    if (!creds) {
+      await this.prisma.bizmationImportJob.update({
+        where: { id: job.id },
+        data: { status: 'failed', lastError: 'Missing Bizmation tokens', finishedAt: new Date() },
+      });
+      return;
+    }
+    await this.prisma.bizmationImportJob.update({
+      where: { id: job.id },
+      data: { status: 'running' },
+    });
+
+    const fieldMap = this.mergeFieldMap(config.fieldMap);
+    const statusMap = this.mergeStatusMap(config.statusMap);
+    const productMap = this.mergeProductMap(config.productMap);
+    let nextId = job.nextId;
+    let fetched = job.fetchedCount;
+    let missing = job.missingCount;
+    let failed = job.failedCount;
+    let imported = job.importedCount;
+    let skipped = job.skippedCount;
+    const missingIds = Array.isArray(job.missingIds)
+      ? [...(job.missingIds as number[])]
+      : [];
+
+    const sliceEnd = Math.min(job.toId, nextId + SLICE_SIZE - 1);
+    while (nextId <= sliceEnd) {
+      try {
+        const order = await this.fetchOrder(creds, nextId);
+        if (!order) {
+          missing += 1;
+          if (missingIds.length < MISSING_IDS_SAMPLE_MAX) {
+            missingIds.push(nextId);
+          }
+        } else {
+          fetched += 1;
+          const preview = this.buildPreview(order, fieldMap, statusMap);
+          const staged = await this.prisma.bizmationStagedOrder.upsert({
+            where: {
+              organizationId_bizOrderId: {
+                organizationId: job.organizationId,
+                bizOrderId: nextId,
+              },
+            },
+            create: {
+              organizationId: job.organizationId,
+              jobId: job.id,
+              bizOrderId: nextId,
+              payload: order as Prisma.InputJsonValue,
+              preview: preview as Prisma.InputJsonValue,
+              status: 'staged',
+            },
+            update: {
+              jobId: job.id,
+              payload: order as Prisma.InputJsonValue,
+              preview: preview as Prisma.InputJsonValue,
+              status: 'staged',
+              error: null,
+            },
+          });
+          if (job.mode === 'auto') {
+            try {
+              const result = await this.applyOrder(
+                job.organizationId,
+                order,
+                fieldMap,
+                statusMap,
+                productMap,
+              );
+              await this.prisma.bizmationStagedOrder.update({
+                where: { id: staged.id },
+                data: {
+                  status: result.skipped ? 'skipped' : 'imported',
+                  crmOrderId: result.orderId,
+                  crmCustomerId: result.customerId,
+                },
+              });
+              if (result.skipped) skipped += 1;
+              else imported += 1;
+            } catch (err) {
+              failed += 1;
+              await this.prisma.bizmationStagedOrder.update({
+                where: { id: staged.id },
+                data: {
+                  status: 'failed',
+                  error: err instanceof Error ? err.message : String(err),
+                },
+              });
+            }
+          }
+        }
+      } catch (err) {
+        failed += 1;
+        this.logger.warn(
+          `Bizmation order ${nextId} failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+      nextId += 1;
+    }
+
+    const done = nextId > job.toId;
+    await this.prisma.bizmationImportJob.update({
+      where: { id: job.id },
+      data: {
+        nextId,
+        fetchedCount: fetched,
+        missingCount: missing,
+        failedCount: failed,
+        importedCount: imported,
+        skippedCount: skipped,
+        missingIds,
+        status: done ? 'completed' : 'running',
+        finishedAt: done ? new Date() : null,
+      },
+    });
+  }
+
+  private async paceBizRequest() {
+    const elapsed = Date.now() - this.lastBizRequestAt;
+    if (elapsed < MIN_REQUEST_GAP_MS) {
+      await sleep(MIN_REQUEST_GAP_MS - elapsed);
+    }
+    this.lastBizRequestAt = Date.now();
+  }
+
+  private async fetchOrder(creds: Creds, orderId: number): Promise<BizOrder | null> {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await this.paceBizRequest();
+      const res = await fetch(`${BIZ_BASE}/orders?order_id=${orderId}`, {
+        headers: {
+          Authorization: `Bearer ${creds.accessToken}`,
+          'X-Api-Token': creds.apiToken,
+          Accept: 'application/json',
+        },
+      });
+      const remaining = Number(res.headers.get('x-ratelimit-remaining') ?? '999');
+      if (res.status === 429 || remaining <= 2) {
+        const retry = Number(res.headers.get('retry-after') ?? '3');
+        await sleep(Math.max(MIN_REQUEST_GAP_MS, retry * 1000));
+        if (res.status === 429) continue;
+      }
+      if (res.status === 404) return null;
+      const json = (await res.json().catch(() => null)) as
+        | { success?: boolean; data?: unknown; message?: string }
+        | null;
+      if (res.status === 404 || json?.message === 'Order not found!') return null;
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.message || `Bizmation HTTP ${res.status}`);
+      }
+      const data = json.data;
+      if (Array.isArray(data) && data[0] && typeof data[0] === 'object') {
+        return data[0] as BizOrder;
+      }
+      if (data && typeof data === 'object' && !Array.isArray(data)) {
+        return data as BizOrder;
+      }
+      return null;
+    }
+    throw new Error('Bizmation rate limit retries exhausted');
+  }
+
+  private buildPreview(
+    order: BizOrder,
+    fieldMap: BizmationFieldMap,
+    statusMap: Record<string, string>,
+  ) {
+    const phone = normalizeBdPhone(asString(readPath(order, fieldMap.customerPhone)));
+    const bizStatus = asString(readPath(order, fieldMap.status));
+    return {
+      bizOrderId: asNumber(order.order_id),
+      orderNo: asString(order.order_no),
+      customerName: asString(readPath(order, fieldMap.customerName)),
+      customerPhone: phone,
+      statusFrom: bizStatus,
+      statusTo: statusMap[bizStatus] || 'pending',
+      grandTotal: asNumber(readPath(order, fieldMap.grandTotal)),
+      createdAt: asString(readPath(order, fieldMap.createdAt)),
+    };
+  }
+
+  private async applyOrder(
+    organizationId: string,
+    order: BizOrder,
+    fieldMap: BizmationFieldMap,
+    statusMap: Record<string, string>,
+    productMap: BizmationProductMap,
+  ) {
+    const preview = this.buildPreview(order, fieldMap, statusMap);
+    const phone = preview.customerPhone;
+    if (!phone || phone.length < 10) {
+      throw new BadRequestException('Customer phone missing or invalid');
+    }
+    const orderNumber = `BZ-${preview.bizOrderId}`;
+    const existing = await this.prisma.order.findFirst({
+      where: { organizationId, orderNumber },
+      select: { id: true, customerId: true },
+    });
+    if (existing) {
+      return {
+        skipped: true,
+        orderId: existing.id,
+        customerId: existing.customerId,
+        preview,
+      };
+    }
+
+    const name =
+      asString(readPath(order, fieldMap.customerName)) || 'Unknown customer';
+    const address = asString(readPath(order, fieldMap.address));
+    const area = asString(readPath(order, fieldMap.area));
+    const district = asString(readPath(order, fieldMap.district));
+    const email = asString(readPath(order, fieldMap.customerEmail)) || null;
+    const altMobile = asString(readPath(order, fieldMap.altMobile)) || null;
+    const source = asString(readPath(order, fieldMap.source)) || 'bizmation';
+    const note = asString(readPath(order, fieldMap.note)) || null;
+    const cancelReturnReason =
+      asString(readPath(order, fieldMap.cancelReturnReason)) || null;
+    const trackingLink = asString(readPath(order, fieldMap.trackingLink)) || null;
+    const createdAt = parseBizDate(asString(readPath(order, fieldMap.createdAt)));
+    const deliveryCharge = asNumber(readPath(order, fieldMap.deliveryCharge));
+    const discount = asNumber(readPath(order, fieldMap.discount));
+    const amount = asNumber(readPath(order, fieldMap.grandTotal));
+    const paidAmount = asNumber(readPath(order, fieldMap.paidAmount));
+    const amounts = asRecord(order.amounts);
+    const codCharge = asNumber(amounts.cod_charge);
+    const dueAmount = asNumber(amounts.due_amount);
+    const courier = asRecord(order.courier);
+    const courierPaidAt = asString(courier.paid_at) || null;
+    const paymentStatus =
+      paidAmount > 0 && amount > 0 && paidAmount >= amount
+        ? 'paid'
+        : paidAmount > 0
+          ? 'partial'
+          : 'cod';
+
+    // Existing Order.notes — extra Bizmation bits with no dedicated columns.
+    const noteParts: string[] = [];
+    if (cancelReturnReason) {
+      noteParts.push(`Cancel/return reason: ${cancelReturnReason}`);
+    }
+    if (codCharge > 0) {
+      noteParts.push(`COD charge: ${codCharge}`);
+    }
+    if (dueAmount > 0) {
+      noteParts.push(`Due amount: ${dueAmount}`);
+    }
+    if (courierPaidAt) {
+      noteParts.push(`Courier paid at: ${courierPaidAt}`);
+    }
+    const internalNotes = noteParts.length ? noteParts.join('\n') : null;
+
+    let customer = await this.prisma.customer.findFirst({
+      where: { organizationId, phoneNormalized: phone },
+    });
+    if (!customer) {
+      const count = await this.prisma.customer.count({ where: { organizationId } });
+      customer = await this.prisma.customer.create({
+        data: {
+          organizationId,
+          customerNumber: `CUS-${String(count + 1).padStart(5, '0')}`,
+          phoneNormalized: phone,
+          phone,
+          name,
+          email,
+          altMobile,
+          district: district || null,
+          area: area || null,
+          address: address || null,
+          source,
+        },
+      });
+    }
+
+    const items = Array.isArray(order.items) ? order.items : [];
+    const lineRows: Array<{
+      organizationId: string;
+      productId: string | null;
+      variantId: string | null;
+      productName: string;
+      variationLabel: string | null;
+      sku: string | null;
+      quantity: number;
+      returnedQuantity: number;
+      unitPrice: number;
+      discount: number;
+      lineTotal: number;
+    }> = [];
+    for (const raw of items) {
+      const item = asRecord(raw);
+      const qty = Math.max(1, Math.round(asNumber(item.quantity) || 1));
+      const unitPrice = asNumber(item.unit_price);
+      const lineDiscount = asNumber(item.discount);
+      const isFree = Boolean(item.is_free);
+      const baseName = asString(item.title) || 'Item';
+      const productName =
+        isFree && !/\bfree\b/i.test(baseName) ? `${baseName} (Free)` : baseName;
+      const variationLabel = asString(item.variation) || null;
+      const sku = asString(item.sku) || null;
+      const linked = await this.resolveLineCatalog(organizationId, productMap, item, {
+        productName: baseName,
+        variationLabel,
+        sku,
+      });
+      lineRows.push({
+        organizationId,
+        productId: linked.productId,
+        variantId: linked.variantId,
+        productName,
+        variationLabel,
+        sku: linked.sku || sku,
+        quantity: qty,
+        returnedQuantity: Math.max(0, Math.round(asNumber(item.returned_quantity))),
+        unitPrice: isFree ? 0 : unitPrice,
+        discount: lineDiscount,
+        lineTotal: isFree
+          ? 0
+          : asNumber(item.total) || qty * unitPrice - lineDiscount,
+      });
+    }
+    const subtotal = lineRows.reduce((sum, row) => sum + row.lineTotal, 0);
+    const consignmentId = asString(courier.consignment_id) || null;
+
+    const created = await this.prisma.order.create({
+      data: {
+        organizationId,
+        orderNumber,
+        status: preview.statusTo,
+        customerName: name,
+        customerPhone: phone,
+        customerEmail: email,
+        altMobile,
+        customerNote: note,
+        notes: internalNotes,
+        courierNote: trackingLink,
+        customerId: customer.id,
+        source,
+        itemsCount: lineRows.reduce((sum, row) => sum + row.quantity, 0) || 1,
+        subtotal,
+        discount,
+        deliveryCharge,
+        amount: amount || subtotal + deliveryCharge - discount,
+        paidAmount,
+        paymentStatus,
+        shippingArea: area || district || 'Unknown',
+        shippingAddress: address || null,
+        district: district || null,
+        courierProvider: asString(courier.name) || null,
+        courierConsignmentId: consignmentId,
+        courierTrackingCode: consignmentId,
+        courierStatus: asString(courier.status) || null,
+        externalOrderId: String(preview.bizOrderId),
+        externalStatus: preview.statusFrom || null,
+        createdAt: createdAt ?? undefined,
+        lineItems: lineRows.length
+          ? { create: lineRows }
+          : {
+              create: [
+                {
+                  organizationId,
+                  productName: 'Imported item',
+                  quantity: 1,
+                  unitPrice: amount,
+                  lineTotal: amount,
+                },
+              ],
+            },
+        activities: {
+          create: {
+            organizationId,
+            type: 'note',
+            label: 'Imported from Bizmation',
+            description: [
+              `Bizmation order ${asString(order.order_no) || preview.bizOrderId}`,
+              cancelReturnReason ? `Reason: ${cancelReturnReason}` : null,
+              trackingLink ? `Track: ${trackingLink}` : null,
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            actorName: 'Bizmation import',
+          },
+        },
+      },
+    });
+
+    await this.refreshCustomerStats(organizationId, customer.id);
+    return {
+      skipped: false,
+      orderId: created.id,
+      customerId: customer.id,
+      preview,
+    };
+  }
+
+  private async refreshCustomerStats(organizationId: string, customerId: string) {
+    const orders = await this.prisma.order.findMany({
+      where: {
+        organizationId,
+        customerId,
+        deletedAt: null,
+        status: { not: 'incomplete' },
+      },
+      select: { status: true, amount: true, createdAt: true, orderDate: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    const deliveredStatuses = new Set([
+      'delivered',
+      'completed',
+      'partial_delivered',
+    ]);
+    const failedStatuses = new Set([
+      'failed',
+      'returned',
+      'pending_return',
+      'cancelled',
+    ]);
+    const delivered = orders.filter((o) => deliveredStatuses.has(o.status)).length;
+    const failed = orders.filter((o) => failedStatuses.has(o.status)).length;
+    const spent = orders
+      .filter((o) => deliveredStatuses.has(o.status))
+      .reduce((sum, o) => sum + o.amount, 0);
+    const dates = orders
+      .map((o) => o.orderDate ?? o.createdAt)
+      .sort((a, b) => a.getTime() - b.getTime());
+    await this.prisma.customer.update({
+      where: { id: customerId },
+      data: {
+        orderCount: orders.length,
+        deliveredCount: delivered,
+        failedCount: failed,
+        totalSpent: spent,
+        firstOrderAt: dates[0] ?? null,
+        lastOrderAt: dates[dates.length - 1] ?? null,
+      },
+    });
+  }
+
+  private async ensureConfig(organizationId: string) {
+    const existing = await this.prisma.bizmationImportConfig.findUnique({
+      where: { organizationId },
+    });
+    if (existing) return existing;
+    return this.prisma.bizmationImportConfig.create({
+      data: {
+        organizationId,
+        mode: 'manual',
+        fieldMap: DEFAULT_BIZMATION_FIELD_MAP,
+        statusMap: DEFAULT_BIZMATION_STATUS_MAP,
+      },
+    });
+  }
+
+  private readCreds(enc: string | null): Creds | null {
+    if (!enc) return null;
+    try {
+      const parsed = JSON.parse(decryptSecret(enc)) as Creds;
+      if (!parsed.accessToken || !parsed.apiToken) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  private mergeFieldMap(raw: unknown): BizmationFieldMap {
+    return { ...DEFAULT_BIZMATION_FIELD_MAP, ...asRecord(raw) } as BizmationFieldMap;
+  }
+
+  private mergeStatusMap(raw: unknown): Record<string, string> {
+    return { ...DEFAULT_BIZMATION_STATUS_MAP, ...(asRecord(raw) as Record<string, string>) };
+  }
+
+  private mergeProductMap(raw: unknown): BizmationProductMap {
+    const src = asRecord(raw);
+    const out: BizmationProductMap = {};
+    for (const [key, value] of Object.entries(src)) {
+      const entry = asRecord(value);
+      const productId = asString(entry.productId);
+      if (!key.trim() || !productId) continue;
+      const variantId = asString(entry.variantId);
+      out[key] = {
+        productId,
+        variantId: variantId || null,
+      };
+    }
+    return out;
+  }
+
+  private suggestCatalogMatch(
+    row: {
+      title: string;
+      variation: string;
+      sku: string;
+    },
+    catalog: Array<{
+      id: string;
+      name: string;
+      sku: string;
+      variants: Array<{ id: string; label: string; sku: string }>;
+    }>,
+  ): BizmationProductMapEntry | null {
+    const sku = row.sku.trim().toLowerCase();
+    if (sku) {
+      for (const product of catalog) {
+        const variant = product.variants.find((v) => v.sku.toLowerCase() === sku);
+        if (variant) {
+          return { productId: product.id, variantId: variant.id };
+        }
+        if (product.sku.toLowerCase() === sku) {
+          return {
+            productId: product.id,
+            variantId: product.variants[0]?.id ?? null,
+          };
+        }
+      }
+    }
+
+    const title = row.title.trim().toLowerCase();
+    const variation = row.variation.trim().toLowerCase();
+    const byName = catalog.filter((p) => p.name.trim().toLowerCase() === title);
+    if (byName.length === 1) {
+      const product = byName[0]!;
+      if (variation) {
+        const variant =
+          product.variants.find((v) => v.label.trim().toLowerCase() === variation) ??
+          null;
+        if (variant) {
+          return { productId: product.id, variantId: variant.id };
+        }
+      }
+      return {
+        productId: product.id,
+        variantId: product.variants.length === 1 ? product.variants[0]!.id : null,
+      };
+    }
+
+    // Partial: title contains product name or vice versa (single hit only).
+    const fuzzy = catalog.filter((p) => {
+      const n = p.name.trim().toLowerCase();
+      return n && (title.includes(n) || n.includes(title));
+    });
+    if (fuzzy.length === 1) {
+      const product = fuzzy[0]!;
+      const variant = variation
+        ? product.variants.find((v) => v.label.trim().toLowerCase() === variation)
+        : product.variants.length === 1
+          ? product.variants[0]
+          : undefined;
+      return {
+        productId: product.id,
+        variantId: variant?.id ?? null,
+      };
+    }
+    return null;
+  }
+
+  private async resolveLineCatalog(
+    organizationId: string,
+    productMap: BizmationProductMap,
+    item: Record<string, unknown>,
+    text: { productName: string; variationLabel: string | null; sku: string | null },
+  ): Promise<{ productId: string | null; variantId: string | null; sku: string | null }> {
+    const key = bizmationProductKey(
+      item.product_id as string | number,
+      item.variation_id as string | number,
+    );
+    const nameKey = bizmationProductNameKey(text.productName, text.variationLabel);
+    const mapped = productMap[key] ?? productMap[nameKey];
+    if (mapped?.productId) {
+      const product = await this.prisma.product.findFirst({
+        where: { id: mapped.productId, organizationId, deletedAt: null },
+        select: { id: true },
+      });
+      if (product) {
+        let variant: { id: string; sku: string } | null = null;
+        if (mapped.variantId) {
+          variant = await this.prisma.productVariant.findFirst({
+            where: {
+              id: mapped.variantId,
+              organizationId,
+              productId: product.id,
+            },
+            select: { id: true, sku: true },
+          });
+        }
+        return {
+          productId: product.id,
+          variantId: variant?.id ?? null,
+          sku: variant?.sku ?? text.sku,
+        };
+      }
+    }
+
+    if (text.sku) {
+      const bySku = await this.prisma.productVariant.findFirst({
+        where: {
+          organizationId,
+          sku: { equals: text.sku, mode: 'insensitive' },
+          product: { deletedAt: null },
+        },
+        select: { id: true, productId: true, sku: true },
+      });
+      if (bySku) {
+        return {
+          productId: bySku.productId,
+          variantId: bySku.id,
+          sku: bySku.sku,
+        };
+      }
+    }
+
+    const byName = await this.prisma.product.findFirst({
+      where: {
+        organizationId,
+        deletedAt: null,
+        name: { equals: text.productName, mode: 'insensitive' },
+      },
+      select: {
+        id: true,
+        variants: {
+          select: { id: true, label: true, sku: true },
+        },
+      },
+    });
+    if (byName) {
+      const label = (text.variationLabel ?? '').trim().toLowerCase();
+      const variant = label
+        ? byName.variants.find((v) => v.label.trim().toLowerCase() === label)
+        : byName.variants.length === 1
+          ? byName.variants[0]
+          : undefined;
+      return {
+        productId: byName.id,
+        variantId: variant?.id ?? null,
+        sku: variant?.sku ?? text.sku,
+      };
+    }
+
+    return { productId: null, variantId: null, sku: text.sku };
+  }
+
+  private mapJob(job: {
+    id: string;
+    fromId: number;
+    toId: number;
+    mode: string;
+    status: string;
+    nextId: number;
+    fetchedCount: number;
+    missingCount: number;
+    failedCount: number;
+    importedCount: number;
+    skippedCount: number;
+    missingIds: unknown;
+    lastError: string | null;
+    createdAt: Date;
+    finishedAt: Date | null;
+  }) {
+    const total = job.toId - job.fromId + 1;
+    const processed = Math.min(total, Math.max(0, job.nextId - job.fromId));
+    return {
+      id: job.id,
+      fromId: job.fromId,
+      toId: job.toId,
+      mode: job.mode,
+      status: job.status,
+      nextId: job.nextId,
+      processed,
+      total,
+      fetchedCount: job.fetchedCount,
+      missingCount: job.missingCount,
+      failedCount: job.failedCount,
+      importedCount: job.importedCount,
+      skippedCount: job.skippedCount,
+      missingIds: Array.isArray(job.missingIds) ? job.missingIds : [],
+      missingIdsTruncated:
+        job.missingCount >
+        (Array.isArray(job.missingIds) ? job.missingIds.length : 0),
+      lastError: job.lastError,
+      createdAt: job.createdAt.toISOString(),
+      finishedAt: job.finishedAt?.toISOString() ?? null,
+    };
+  }
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}

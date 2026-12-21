@@ -1,0 +1,166 @@
+import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
+import { Type } from 'class-transformer';
+import {
+  IsArray,
+  IsIn,
+  IsInt,
+  IsObject,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+} from 'class-validator';
+
+import {
+  CurrentUser,
+  RequirePermissions,
+  type AuthUserPayload,
+} from '../common/decorators';
+import { BizmationImportService } from './bizmation-import.service';
+
+class SaveBizmationConfigDto {
+  @IsOptional()
+  @IsIn(['auto', 'manual'])
+  mode?: 'auto' | 'manual';
+
+  @IsOptional()
+  @IsObject()
+  fieldMap?: Record<string, string>;
+
+  @IsOptional()
+  @IsObject()
+  statusMap?: Record<string, string>;
+
+  @IsOptional()
+  @IsObject()
+  productMap?: Record<string, { productId: string; variantId?: string | null }>;
+
+  @IsOptional()
+  @IsString()
+  accessToken?: string;
+
+  @IsOptional()
+  @IsString()
+  apiToken?: string;
+}
+
+class DiscoverProductsQueryDto {
+  @IsOptional()
+  @IsString()
+  jobId?: string;
+}
+
+class StartBizmationJobDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  fromId!: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  toId!: number;
+
+  @IsOptional()
+  @IsIn(['auto', 'manual'])
+  mode?: 'auto' | 'manual';
+}
+
+class MergeBizmationDto {
+  @IsArray()
+  @IsString({ each: true })
+  ids!: string[];
+}
+
+class StagedQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  pageSize?: number;
+}
+
+@Controller('crm/bizmation-import')
+export class BizmationImportController {
+  constructor(private readonly imports: BizmationImportService) {}
+
+  private org(user: AuthUserPayload) {
+    if (!user.organizationId) {
+      throw new Error('Organization required');
+    }
+    return user.organizationId;
+  }
+
+  @Get('config')
+  @RequirePermissions('settings.manage')
+  getConfig(@CurrentUser() user: AuthUserPayload) {
+    return this.imports.getConfig(this.org(user));
+  }
+
+  @Put('config')
+  @RequirePermissions('settings.manage')
+  saveConfig(
+    @CurrentUser() user: AuthUserPayload,
+    @Body() body: SaveBizmationConfigDto,
+  ) {
+    return this.imports.saveConfig(this.org(user), body);
+  }
+
+  @Get('products')
+  @RequirePermissions('settings.manage')
+  discoverProducts(
+    @CurrentUser() user: AuthUserPayload,
+    @Query() query: DiscoverProductsQueryDto,
+  ) {
+    return this.imports.discoverProducts(this.org(user), query.jobId);
+  }
+
+  @Get('jobs')
+  @RequirePermissions('settings.manage')
+  listJobs(@CurrentUser() user: AuthUserPayload) {
+    return this.imports.listJobs(this.org(user));
+  }
+
+  @Post('jobs')
+  @RequirePermissions('settings.manage')
+  startJob(
+    @CurrentUser() user: AuthUserPayload,
+    @Body() body: StartBizmationJobDto,
+  ) {
+    return this.imports.startJob(this.org(user), body);
+  }
+
+  @Get('jobs/:id')
+  @RequirePermissions('settings.manage')
+  getJob(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
+    return this.imports.getJob(this.org(user), id);
+  }
+
+  @Get('jobs/:id/staged')
+  @RequirePermissions('settings.manage')
+  listStaged(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Query() query: StagedQueryDto,
+  ) {
+    return this.imports.listStaged(
+      this.org(user),
+      id,
+      query.page,
+      query.pageSize,
+    );
+  }
+
+  @Post('merge')
+  @RequirePermissions('settings.manage')
+  merge(@CurrentUser() user: AuthUserPayload, @Body() body: MergeBizmationDto) {
+    return this.imports.mergeSelected(this.org(user), body.ids ?? []);
+  }
+}
