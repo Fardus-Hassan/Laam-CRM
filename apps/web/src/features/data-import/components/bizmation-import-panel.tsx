@@ -110,8 +110,8 @@ export function BizmationImportPanel() {
   const [accessToken, setAccessToken] = React.useState('');
   const [apiToken, setApiToken] = React.useState('');
   const [mode, setMode] = React.useState<'auto' | 'manual'>('manual');
-  const [fromId, setFromId] = React.useState('1');
-  const [toId, setToId] = React.useState('40');
+  const [fromId, setFromId] = React.useState('');
+  const [toId, setToId] = React.useState('');
   const [jobs, setJobs] = React.useState<BizmationImportJob[]>([]);
   const [activeJob, setActiveJob] = React.useState<BizmationImportJob | null>(null);
   const [staged, setStaged] = React.useState<BizmationStagedItem[]>([]);
@@ -324,11 +324,17 @@ export function BizmationImportPanel() {
   }
 
   async function startRange() {
+    const from = Number(fromId);
+    const to = Number(toId);
+    if (!Number.isFinite(from) || !Number.isFinite(to) || from < 1 || to < from) {
+      toast.error('Enter a valid From / To order_id range');
+      return;
+    }
     setStarting(true);
     try {
       const job = await bizmationImportApi.startJob({
-        fromId: Number(fromId),
-        toId: Number(toId),
+        fromId: from,
+        toId: to,
         mode,
       });
       setActiveJob(job);
@@ -421,6 +427,7 @@ export function BizmationImportPanel() {
               <Input
                 className="mt-1 h-8 w-24"
                 inputMode="numeric"
+                placeholder="e.g. 1"
                 value={fromId}
                 onChange={(e) => setFromId(e.target.value)}
               />
@@ -430,6 +437,7 @@ export function BizmationImportPanel() {
               <Input
                 className="mt-1 h-8 w-24"
                 inputMode="numeric"
+                placeholder="e.g. 40"
                 value={toId}
                 onChange={(e) => setToId(e.target.value)}
               />
@@ -899,6 +907,7 @@ export function BizmationImportPanel() {
         <SheetContent
           side="right"
           className="flex w-full flex-col overflow-hidden sm:max-w-md"
+          onOpenAutoFocus={(e) => e.preventDefault()}
         >
           <SheetHeader>
             <SheetTitle className="flex items-center gap-2">
@@ -977,6 +986,7 @@ export function BizmationImportPanel() {
         <SheetContent
           side="right"
           className="flex w-full flex-col overflow-hidden sm:max-w-lg"
+          onOpenAutoFocus={(e) => e.preventDefault()}
         >
           <SheetHeader>
             <SheetTitle>Field & status maps</SheetTitle>
