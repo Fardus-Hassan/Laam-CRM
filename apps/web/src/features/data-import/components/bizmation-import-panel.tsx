@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { Link2, Settings2, SlidersHorizontal } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -122,6 +123,27 @@ function stagedBadgeVariant(
   if (status === 'skipped') return 'secondary';
   if (status === 'missing') return 'warning';
   return 'outline';
+}
+
+function crmOrderHref(row: BizmationStagedItem): string | null {
+  if (!row.crmOrderNumber) return null;
+  if (row.crmOrderDeleted) {
+    return `/dashboard/recycle-bin?type=order&q=${encodeURIComponent(row.crmOrderNumber)}`;
+  }
+  return `/dashboard/orders/${encodeURIComponent(row.crmOrderNumber)}`;
+}
+
+function StagedCrmLink({ row }: { row: BizmationStagedItem }) {
+  const href = crmOrderHref(row);
+  if (!href || !row.crmOrderNumber) return null;
+  return (
+    <Link
+      href={href}
+      className="font-medium text-foreground underline-offset-2 hover:underline"
+    >
+      {row.crmOrderNumber}
+    </Link>
+  );
 }
 
 function HeaderSelectCheckbox({
@@ -1046,9 +1068,11 @@ export function BizmationImportPanel() {
                 {canMerge ? 'Review & merge' : 'Import progress'}
               </p>
               <p className="text-[11px] text-muted-foreground">
-                {canMerge
-                  ? 'Use the header checkbox to select rows, then merge.'
-                  : 'Auto writes mapped orders as ids are fetched.'}
+                {stagedFilter === 'skipped'
+                  ? 'Skipped means this Bizmation order is already in Laam. Open the Laam order to check it. The existing order was not changed.'
+                  : canMerge
+                    ? 'Use the header checkbox to select rows, then merge.'
+                    : 'Auto writes mapped orders as ids are fetched.'}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1114,7 +1138,7 @@ export function BizmationImportPanel() {
               ) : null}
 
               <div className="max-h-[min(70vh,36rem)] overflow-auto rounded-md border text-xs">
-                <table className="w-full min-w-[520px]">
+                <table className="w-full min-w-[640px]">
                   <thead>
                     <tr className="sticky top-0 border-b bg-muted/70 text-left backdrop-blur">
                       {canMerge ? (
@@ -1132,6 +1156,7 @@ export function BizmationImportPanel() {
                       <th className="px-2 py-1.5">ID</th>
                       <th className="px-2 py-1.5">Customer</th>
                       <th className="px-2 py-1.5">Status</th>
+                      <th className="px-2 py-1.5">Laam order</th>
                       <th className="px-2 py-1.5">State</th>
                     </tr>
                   </thead>
@@ -1178,9 +1203,32 @@ export function BizmationImportPanel() {
                           </span>
                         </td>
                         <td className="px-2 py-1">
+                          {row.crmOrderNumber ? (
+                            <div className="space-y-0.5">
+                              <StagedCrmLink row={row} />
+                              {row.crmOrderDeleted ? (
+                                <p className="text-[11px] text-muted-foreground">
+                                  Recycle bin
+                                </p>
+                              ) : null}
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </td>
+                        <td className="px-2 py-1">
                           <Badge variant={stagedBadgeVariant(row.status)}>
                             {row.status}
                           </Badge>
+                          {row.status === 'skipped' ? (
+                            <p className="mt-0.5 max-w-[16rem] text-[11px] text-muted-foreground">
+                              {row.skipReason === 'already_in_recycle_bin'
+                                ? 'Already in Laam, now in the recycle bin. Existing order was not updated.'
+                                : row.skipReason === 'already_in_laam_unresolved'
+                                  ? 'Already in Laam, but the matching order could not be found.'
+                                  : 'Already in Laam. Existing order was not updated.'}
+                            </p>
+                          ) : null}
                           {row.error ? (
                             <p className="mt-0.5 text-[11px] text-destructive">
                               {row.error}

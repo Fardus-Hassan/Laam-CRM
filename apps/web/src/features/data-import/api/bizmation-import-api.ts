@@ -48,6 +48,14 @@ export type BizmationStagedItem = {
     grandTotal?: number;
   } | null;
   error: string | null;
+  crmOrderId?: string | null;
+  crmOrderNumber?: string | null;
+  crmOrderDeleted?: boolean;
+  skipReason?:
+    | 'already_in_laam'
+    | 'already_in_recycle_bin'
+    | 'already_in_laam_unresolved'
+    | null;
 };
 
 export type BizmationStagedFilter =
