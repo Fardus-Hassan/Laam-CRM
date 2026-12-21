@@ -99,13 +99,15 @@ export const bizmationImportApi = {
     }),
   getJob: (id: string) =>
     apiRequest<BizmationImportJob>(`/crm/bizmation-import/jobs/${id}`),
-  listStaged: (id: string, page = 1) =>
+  listStaged: (id: string, page = 1, pageSize = 50) =>
     apiRequest<{
       total: number;
       page: number;
       pageSize: number;
       items: BizmationStagedItem[];
-    }>(`/crm/bizmation-import/jobs/${id}/staged?page=${page}&pageSize=50`),
+    }>(
+      `/crm/bizmation-import/jobs/${id}/staged?page=${page}&pageSize=${pageSize}`,
+    ),
   merge: (ids: string[]) =>
     apiRequest<{ imported: number; skipped: number; failed: number }>(
       '/crm/bizmation-import/merge',
