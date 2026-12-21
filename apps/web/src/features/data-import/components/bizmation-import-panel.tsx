@@ -134,6 +134,11 @@ export function BizmationImportPanel() {
   const [mapsOpen, setMapsOpen] = React.useState(false);
   const [starting, setStarting] = React.useState(false);
   const [stopping, setStopping] = React.useState(false);
+  const [merging, setMerging] = React.useState(false);
+  const [mergeProgress, setMergeProgress] = React.useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const [laamStatuses, setLaamStatuses] = React.useState<OrderStatusConfig[]>([]);
 
   const loadStaged = React.useCallback(
@@ -367,10 +372,28 @@ export function BizmationImportPanel() {
   }
 
   async function mergeSelected() {
+    const ids = [...selected];
+    if (!ids.length || merging) return;
+    const batchSize = 200;
+    setMerging(true);
+    setMergeProgress({ done: 0, total: ids.length });
+    let imported = 0;
+    let skipped = 0;
+    let failed = 0;
     try {
-      const result = await bizmationImportApi.merge(selected);
+      for (let i = 0; i < ids.length; i += batchSize) {
+        const chunk = ids.slice(i, i + batchSize);
+        const result = await bizmationImportApi.merge(chunk);
+        imported += result.imported;
+        skipped += result.skipped;
+        failed += result.failed;
+        setMergeProgress({
+          done: Math.min(ids.length, i + chunk.length),
+          total: ids.length,
+        });
+      }
       toast.success(
-        `Merged ${result.imported} · skipped ${result.skipped} · failed ${result.failed}`,
+        `Merged ${imported} · skipped ${skipped} · failed ${failed}`,
       );
       setSelected([]);
       if (activeJob) {
@@ -378,6 +401,12 @@ export function BizmationImportPanel() {
       }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Merge failed');
+      if (activeJob) {
+        await loadStaged(activeJob.id, stagedPage).catch(() => undefined);
+      }
+    } finally {
+      setMerging(false);
+      setMergeProgress(null);
     }
   }
 
@@ -837,7 +866,7 @@ export function BizmationImportPanel() {
                     size="sm"
                     variant="outline"
                     className="h-8"
-                    disabled={!mergeable.length}
+                    disabled={!mergeable.length || merging}
                     onClick={selectAllMergeable}
                   >
                     Select page ({mergeable.length})
@@ -846,10 +875,12 @@ export function BizmationImportPanel() {
                     type="button"
                     size="sm"
                     className="h-8"
-                    disabled={!selected.length}
+                    disabled={!selected.length || merging}
                     onClick={() => void mergeSelected()}
                   >
-                    Merge ({selected.length})
+                    {merging && mergeProgress
+                      ? `Merging ${mergeProgress.done}/${mergeProgress.total}`
+                      : `Merge (${selected.length})`}
                   </Button>
                 </div>
               ) : null}
