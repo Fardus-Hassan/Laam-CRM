@@ -387,6 +387,9 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
           preview: null,
           error: 'Order not found in Bizmation',
           crmOrderId: null,
+          crmOrderNumber: null,
+          crmOrderDeleted: false,
+          skipReason: null,
         })),
       };
     }
@@ -414,15 +417,113 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
       unfilteredTotal,
       page: safePage,
       pageSize: take,
-      items: rows.map((row) => ({
+      items: await this.withMatchedCrmOrders(organizationId, rows),
+    };
+  }
+
+  /**
+   * Skipped rows already store the matched CRM order. Resolve the live order
+   * number so Review can say which Laam order caused the skip, including one
+   * that now sits in the recycle bin.
+   */
+  private async withMatchedCrmOrders(
+    organizationId: string,
+    rows: Array<{
+      id: string;
+      bizOrderId: number;
+      status: string;
+      preview: Prisma.JsonValue;
+      error: string | null;
+      crmOrderId: string | null;
+    }>,
+  ) {
+    const crmIds = [
+      ...new Set(
+        rows
+          .filter((row) => row.status === 'skipped' || row.status === 'imported')
+          .map((row) => row.crmOrderId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    const skippedBizIds = rows
+      .filter((row) => row.status === 'skipped')
+      .map((row) => row.bizOrderId);
+    const orderSelect = {
+      id: true,
+      orderNumber: true,
+      deletedAt: true,
+      externalOrderId: true,
+      websiteStoreId: true,
+    } as const;
+
+    const [byId, byBiz] = await Promise.all([
+      crmIds.length
+        ? this.prisma.order.findMany({
+            where: { organizationId, id: { in: crmIds } },
+            select: orderSelect,
+          })
+        : Promise.resolve([]),
+      skippedBizIds.length
+        ? this.prisma.order.findMany({
+            where: {
+              organizationId,
+              OR: [
+                {
+                  websiteStoreId: null,
+                  externalOrderId: { in: skippedBizIds.map(String) },
+                },
+                {
+                  orderNumber: {
+                    in: skippedBizIds.map((id) => `BZ-${id}`),
+                  },
+                },
+              ],
+            },
+            select: orderSelect,
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const orderById = new Map(byId.map((order) => [order.id, order]));
+    const orderByBiz = new Map<string, (typeof byBiz)[number]>();
+    for (const order of byBiz) {
+      if (order.websiteStoreId == null && order.externalOrderId) {
+        if (!orderByBiz.has(order.externalOrderId)) {
+          orderByBiz.set(order.externalOrderId, order);
+        }
+      }
+      if (order.orderNumber.startsWith('BZ-')) {
+        const bizId = order.orderNumber.slice(3);
+        if (!orderByBiz.has(bizId)) orderByBiz.set(bizId, order);
+      }
+    }
+
+    return rows.map((row) => {
+      const matched =
+        (row.crmOrderId ? orderById.get(row.crmOrderId) : undefined) ??
+        (row.status === 'skipped'
+          ? orderByBiz.get(String(row.bizOrderId))
+          : undefined);
+      const deleted = Boolean(matched?.deletedAt);
+      return {
         id: row.id,
         bizOrderId: row.bizOrderId,
         status: row.status,
         preview: row.preview,
         error: row.error,
-        crmOrderId: row.crmOrderId,
-      })),
-    };
+        crmOrderId: matched?.id ?? row.crmOrderId,
+        crmOrderNumber: matched?.orderNumber ?? null,
+        crmOrderDeleted: deleted,
+        skipReason:
+          row.status !== 'skipped'
+            ? null
+            : !matched
+              ? 'already_in_laam_unresolved'
+              : deleted
+                ? 'already_in_recycle_bin'
+                : 'already_in_laam',
+      };
+    });
   }
 
   private async listMissingBizOrderIds(
