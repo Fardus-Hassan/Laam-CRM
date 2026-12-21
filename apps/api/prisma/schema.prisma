@@ -3457,6 +3457,8 @@ model BizmationImportConfig {
   statusMap        Json         @default("{}")
   /// Bizmation product/variant → Laam catalog: Record<key, { productId, variantId? }>
   productMap       Json         @default("{}")
+  /// Review inbox ignores jobs created at or before this time.
+  reviewClearedAt  DateTime?
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
 }

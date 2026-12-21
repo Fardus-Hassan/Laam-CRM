@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import {
   IsArray,
@@ -89,6 +89,10 @@ class StagedQueryDto {
   @IsOptional()
   @IsIn(['all', 'staged', 'unmapped', 'imported', 'skipped', 'failed', 'missing'])
   status?: 'all' | 'staged' | 'unmapped' | 'imported' | 'skipped' | 'failed' | 'missing';
+
+  @IsOptional()
+  @IsIn(['all', 'leftovers'])
+  inbox?: 'all' | 'leftovers';
 }
 
 @Controller('crm/bizmation-import')
@@ -124,6 +128,27 @@ export class BizmationImportController {
     @Query() query: DiscoverProductsQueryDto,
   ) {
     return this.imports.discoverProducts(this.org(user), query.jobId);
+  }
+
+  @Get('staged')
+  @RequirePermissions('settings.manage')
+  listReview(
+    @CurrentUser() user: AuthUserPayload,
+    @Query() query: StagedQueryDto,
+  ) {
+    return this.imports.listReview(
+      this.org(user),
+      query.page,
+      query.pageSize,
+      query.status,
+      query.inbox,
+    );
+  }
+
+  @Delete('staged')
+  @RequirePermissions('settings.manage')
+  clearReview(@CurrentUser() user: AuthUserPayload) {
+    return this.imports.clearReview(this.org(user));
   }
 
   @Get('jobs')
@@ -166,6 +191,7 @@ export class BizmationImportController {
       query.page,
       query.pageSize,
       query.status,
+      query.inbox,
     );
   }
 

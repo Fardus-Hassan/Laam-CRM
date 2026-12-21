@@ -170,7 +170,9 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
 
     const stagedWhere: Prisma.BizmationStagedOrderWhereInput = {
       organizationId,
-      ...(jobId ? { jobId } : {}),
+      ...(jobId
+        ? { jobId }
+        : { status: { in: ['staged', 'failed'] } }),
     };
     const staged = await this.prisma.bizmationStagedOrder.findMany({
       where: stagedWhere,
@@ -357,23 +359,39 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
     page = 1,
     pageSize = 50,
     status?: string,
+    inbox?: string,
   ) {
     const job = await this.prisma.bizmationImportJob.findFirst({
       where: { id: jobId, organizationId },
-      select: { id: true, fromId: true, toId: true, nextId: true },
+      select: { id: true },
     });
     if (!job) throw new BadRequestException('Job not found');
+    return this.listReview(organizationId, page, pageSize, status, inbox);
+  }
 
+  /**
+   * Review is org-wide. A later pull must not hide leftovers from an earlier job.
+   * Auto leftovers keep Missing, Skipped, Failed, and orders that still need mapping.
+   */
+  async listReview(
+    organizationId: string,
+    page = 1,
+    pageSize = 50,
+    status?: string,
+    inbox?: string,
+  ) {
     const take = clampPageSize(pageSize, 50);
     const safePage = Math.max(1, page);
     const skip = (safePage - 1) * take;
     const filter = (status ?? 'all').trim() || 'all';
+    const leftovers = (inbox ?? 'all').trim() === 'leftovers';
+    const inboxWhere = this.reviewStagedWhere(organizationId, 'all', leftovers);
     const unfilteredTotal = await this.prisma.bizmationStagedOrder.count({
-      where: { organizationId, jobId },
+      where: inboxWhere,
     });
 
     if (filter === 'missing') {
-      const missingIds = await this.listMissingBizOrderIds(organizationId, job);
+      const missingIds = await this.listMissingBizOrderIds(organizationId);
       const slice = missingIds.slice(skip, skip + take);
       return {
         total: missingIds.length,
@@ -381,7 +399,7 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
         page: safePage,
         pageSize: take,
         items: slice.map((bizOrderId) => ({
-          id: `missing-${job.id}-${bizOrderId}`,
+          id: `missing-${bizOrderId}`,
           bizOrderId,
           status: 'missing',
           preview: null,
@@ -394,15 +412,7 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
       };
     }
 
-    const where: Prisma.BizmationStagedOrderWhereInput = {
-      organizationId,
-      jobId,
-      ...(filter === 'unmapped'
-        ? { status: 'staged', error: { startsWith: 'Needs mapping' } }
-        : filter !== 'all'
-          ? { status: filter }
-          : {}),
-    };
+    const where = this.reviewStagedWhere(organizationId, filter, leftovers);
     const [total, rows] = await Promise.all([
       this.prisma.bizmationStagedOrder.count({ where }),
       this.prisma.bizmationStagedOrder.findMany({
@@ -418,6 +428,59 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
       page: safePage,
       pageSize: take,
       items: await this.withMatchedCrmOrders(organizationId, rows),
+    };
+  }
+
+  async clearReview(organizationId: string) {
+    const running = await this.prisma.bizmationImportJob.findFirst({
+      where: { organizationId, status: { in: ['queued', 'running'] } },
+      select: { id: true },
+    });
+    if (running) {
+      throw new BadRequestException('Stop the running pull before clearing Review');
+    }
+    await this.ensureConfig(organizationId);
+    const deleted = await this.prisma.bizmationStagedOrder.deleteMany({
+      where: { organizationId },
+    });
+    await this.prisma.bizmationImportConfig.update({
+      where: { organizationId },
+      data: { reviewClearedAt: new Date() },
+    });
+    this.logger.log(
+      `Cleared Bizmation Review for org ${organizationId}: ${deleted.count} staged rows`,
+    );
+    return { deleted: deleted.count };
+  }
+
+  private reviewStagedWhere(
+    organizationId: string,
+    filter: string,
+    leftovers: boolean,
+  ): Prisma.BizmationStagedOrderWhereInput {
+    if (filter === 'unmapped') {
+      return {
+        organizationId,
+        status: 'staged',
+        error: { startsWith: 'Needs mapping' },
+      };
+    }
+    if (
+      filter === 'staged' ||
+      filter === 'imported' ||
+      filter === 'skipped' ||
+      filter === 'failed'
+    ) {
+      return { organizationId, status: filter };
+    }
+    if (!leftovers) return { organizationId };
+    return {
+      organizationId,
+      OR: [
+        { status: 'skipped' },
+        { status: 'failed' },
+        { status: 'staged', error: { startsWith: 'Needs mapping' } },
+      ],
     };
   }
 
@@ -526,26 +589,31 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private async listMissingBizOrderIds(
-    organizationId: string,
-    job: { id: string; fromId: number; toId: number; nextId: number },
-  ) {
-    const processedEnd = Math.min(job.toId, job.nextId - 1);
-    if (processedEnd < job.fromId) return [];
-    const rows = await this.prisma.bizmationStagedOrder.findMany({
+  private async listMissingBizOrderIds(organizationId: string) {
+    const config = await this.ensureConfig(organizationId);
+    const jobs = await this.prisma.bizmationImportJob.findMany({
       where: {
         organizationId,
-        jobId: job.id,
-        bizOrderId: { gte: job.fromId, lte: processedEnd },
+        ...(config.reviewClearedAt
+          ? { createdAt: { gt: config.reviewClearedAt } }
+          : {}),
       },
+      select: { fromId: true, toId: true, nextId: true },
+    });
+    const rows = await this.prisma.bizmationStagedOrder.findMany({
+      where: { organizationId },
       select: { bizOrderId: true },
     });
     const found = new Set(rows.map((row) => row.bizOrderId));
-    const missing: number[] = [];
-    for (let id = job.fromId; id <= processedEnd; id += 1) {
-      if (!found.has(id)) missing.push(id);
+    const missing = new Set<number>();
+    for (const job of jobs) {
+      const processedEnd = Math.min(job.toId, job.nextId - 1);
+      if (processedEnd < job.fromId) continue;
+      for (let id = job.fromId; id <= processedEnd; id += 1) {
+        if (!found.has(id)) missing.add(id);
+      }
     }
-    return missing;
+    return [...missing].sort((a, b) => a - b);
   }
 
   async mergeSelected(organizationId: string, stagedIds: string[]) {
@@ -668,6 +736,20 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
         break;
       }
       try {
+        const existing = await this.prisma.bizmationStagedOrder.findUnique({
+          where: {
+            organizationId_bizOrderId: {
+              organizationId: job.organizationId,
+              bizOrderId: nextId,
+            },
+          },
+          select: { status: true },
+        });
+        if (existing?.status === 'imported' || existing?.status === 'skipped') {
+          skipped += 1;
+          nextId += 1;
+          continue;
+        }
         const order = await this.fetchOrder(creds, nextId);
         if (!order) {
           missing += 1;
