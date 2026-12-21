@@ -7759,7 +7759,7 @@ export class OrdersService {
    * Counts soft-deleted rows too — unique(organizationId, orderNumber) still
    * applies in the recycle bin, so reusing those numbers breaks Woo ingest.
    */
-  private async nextOrderNumber(
+  async nextOrderNumber(
     organizationId: string,
     db: Prisma.TransactionClient | PrismaService = this.prisma,
   ): Promise<string> {
@@ -7771,8 +7771,6 @@ export class OrdersService {
         CASE
           WHEN o."orderNumber" ~ '^[0-9]+$'
           THEN CAST(o."orderNumber" AS BIGINT)
-          WHEN o."orderNumber" ~ '-[0-9]+$'
-          THEN CAST(SUBSTRING(o."orderNumber" FROM '([0-9]+)$') AS BIGINT)
           ELSE NULL
         END
       ) AS "maxSeq"

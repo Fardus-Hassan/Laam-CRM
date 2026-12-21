@@ -445,7 +445,9 @@ export function BizmationImportPanel() {
               From
               <Input
                 className="mt-1 h-8 w-24"
+                name="biz-from-order-id"
                 inputMode="numeric"
+                autoComplete="nope"
                 placeholder="e.g. 1"
                 value={fromId}
                 onChange={(e) => setFromId(e.target.value)}
@@ -455,7 +457,9 @@ export function BizmationImportPanel() {
               To
               <Input
                 className="mt-1 h-8 w-24"
+                name="biz-to-order-id"
                 inputMode="numeric"
+                autoComplete="nope"
                 placeholder="e.g. 40"
                 value={toId}
                 onChange={(e) => setToId(e.target.value)}
@@ -961,6 +965,8 @@ export function BizmationImportPanel() {
             <FormField label="API Access Token">
               <Input
                 type="password"
+                name="biz-access-token"
+                autoComplete="new-password"
                 placeholder={connected ? '•••• keep saved' : 'Paste access token'}
                 value={accessToken}
                 onChange={(e) => setAccessToken(e.target.value)}
@@ -969,6 +975,8 @@ export function BizmationImportPanel() {
             <FormField label="API Token">
               <Input
                 type="password"
+                name="biz-api-token"
+                autoComplete="new-password"
                 placeholder={connected ? '•••• keep saved' : 'Paste API token'}
                 value={apiToken}
                 onChange={(e) => setApiToken(e.target.value)}
@@ -1035,6 +1043,8 @@ export function BizmationImportPanel() {
                       <FormField key={key} label={FIELD_LABELS[key] ?? key}>
                         <Input
                           className="font-mono text-[11px]"
+                          name={`biz-field-${key}`}
+                          autoComplete="off"
                           value={value}
                           onChange={(e) =>
                             setConfig({
