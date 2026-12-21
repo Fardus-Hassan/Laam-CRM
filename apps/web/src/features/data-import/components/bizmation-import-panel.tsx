@@ -23,12 +23,14 @@ import {
   type BizmationProductMapEntry,
   type BizmationStagedItem,
 } from '@/features/data-import/api/bizmation-import-api';
+import { orderStatusConfigApi } from '@/features/orders/api/order-status-config-api';
 import {
   ORDER_CARD_CLASS,
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { cn } from '@/lib/utils';
+import type { OrderStatusConfig } from '@laam/types';
 
 const FIELD_LABELS: Record<string, string> = {
   customerName: 'Customer name',
@@ -119,15 +121,24 @@ export function BizmationImportPanel() {
   );
   const [mapsOpen, setMapsOpen] = React.useState(false);
   const [starting, setStarting] = React.useState(false);
+  const [laamStatuses, setLaamStatuses] = React.useState<OrderStatusConfig[]>([]);
 
   const refresh = React.useCallback(async () => {
-    const [cfg, jobRows] = await Promise.all([
+    const [cfg, jobRows, statuses] = await Promise.all([
       bizmationImportApi.getConfig(),
       bizmationImportApi.listJobs(),
+      orderStatusConfigApi.list().catch(() => [] as OrderStatusConfig[]),
     ]);
     setConfig(cfg);
     setMode(cfg.mode);
     setJobs(jobRows);
+    setLaamStatuses(
+      [...statuses].sort(
+        (a, b) =>
+          (a.sidebarOrder ?? 0) - (b.sidebarOrder ?? 0) ||
+          a.label.localeCompare(b.label),
+      ),
+    );
     const running = jobRows.find((j) => j.status === 'queued' || j.status === 'running');
     const latest = running ?? jobRows[0] ?? null;
     setActiveJob(latest);
@@ -144,6 +155,15 @@ export function BizmationImportPanel() {
       toast.error(e instanceof Error ? e.message : 'Could not load Bizmation import'),
     );
   }, [refresh]);
+
+  const laamStatusSlugs = new Set(laamStatuses.map((s) => s.slug));
+  const statusMapExtras = [
+    ...new Set(
+      Object.values(config?.statusMap ?? {}).filter(
+        (slug) => slug && !laamStatusSlugs.has(slug),
+      ),
+    ),
+  ];
 
   React.useEffect(() => {
     if (!activeJob || (activeJob.status !== 'queued' && activeJob.status !== 'running')) {
@@ -451,14 +471,20 @@ export function BizmationImportPanel() {
                   </div>
                   <div className="space-y-1">
                     <p className="text-xs font-medium">Status map (Bizmation → Laam)</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Pick from your Laam order statuses.
+                    </p>
                     <div className="max-h-64 space-y-1 overflow-y-auto pr-1">
                       {Object.entries(config.statusMap).map(([key, value]) => (
                         <label key={key} className="flex items-center gap-2 text-xs">
-                          <span className="w-36 shrink-0 truncate text-muted-foreground">
+                          <span
+                            className="w-36 shrink-0 truncate text-muted-foreground"
+                            title={key}
+                          >
                             {key}
                           </span>
-                          <Input
-                            className="h-8"
+                          <select
+                            className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2"
                             value={value}
                             onChange={(e) =>
                               setConfig({
@@ -469,7 +495,22 @@ export function BizmationImportPanel() {
                                 },
                               })
                             }
-                          />
+                          >
+                            {!value ? (
+                              <option value="">— Select status —</option>
+                            ) : null}
+                            {laamStatuses.map((s) => (
+                              <option key={s.slug} value={s.slug}>
+                                {s.label}
+                                {s.labelBn ? ` (${s.labelBn})` : ''} · {s.slug}
+                              </option>
+                            ))}
+                            {statusMapExtras.includes(value) ? (
+                              <option value={value}>
+                                Current: {value} (not in status list)
+                              </option>
+                            ) : null}
+                          </select>
                         </label>
                       ))}
                     </div>
