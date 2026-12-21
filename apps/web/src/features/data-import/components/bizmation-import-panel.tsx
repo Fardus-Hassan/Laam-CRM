@@ -82,6 +82,33 @@ function stagedBadgeVariant(
   return 'outline';
 }
 
+function HeaderSelectCheckbox({
+  checked,
+  indeterminate,
+  disabled,
+  onChange,
+}: {
+  checked: boolean;
+  indeterminate: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const ref = React.useRef<HTMLInputElement>(null);
+  React.useEffect(() => {
+    if (ref.current) ref.current.indeterminate = indeterminate;
+  }, [indeterminate]);
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      aria-label="Select all rows in this table"
+      checked={checked}
+      disabled={disabled}
+      onChange={(e) => onChange(e.target.checked)}
+    />
+  );
+}
+
 function StatChip({
   label,
   value,
@@ -410,8 +437,15 @@ export function BizmationImportPanel() {
     }
   }
 
-  function selectAllMergeable() {
-    setSelected(mergeable.map((r) => r.id));
+  const mergeableIds = mergeable.map((r) => r.id);
+  const selectedMergeableCount = mergeableIds.filter((id) =>
+    selected.includes(id),
+  ).length;
+  const allMergeableSelected =
+    mergeableIds.length > 0 && selectedMergeableCount === mergeableIds.length;
+
+  function toggleSelectAll(checked: boolean) {
+    setSelected(checked ? mergeableIds : []);
   }
 
   return (
@@ -846,7 +880,7 @@ export function BizmationImportPanel() {
               </p>
               <p className="text-[11px] text-muted-foreground">
                 {mode === 'manual'
-                  ? 'Select staged rows on this page, then merge.'
+                  ? 'Use the header checkbox to select rows, then merge.'
                   : 'Auto writes as ids are fetched.'}
               </p>
             </div>
@@ -864,16 +898,6 @@ export function BizmationImportPanel() {
                   <Button
                     type="button"
                     size="sm"
-                    variant="outline"
-                    className="h-8"
-                    disabled={!mergeable.length || merging}
-                    onClick={selectAllMergeable}
-                  >
-                    Select page ({mergeable.length})
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
                     className="h-8"
                     disabled={!selected.length || merging}
                     onClick={() => void mergeSelected()}
@@ -885,11 +909,22 @@ export function BizmationImportPanel() {
                 </div>
               ) : null}
 
-              <div className="max-h-72 overflow-y-auto rounded-md border text-xs">
+              <div className="max-h-[min(70vh,36rem)] overflow-auto rounded-md border text-xs">
                 <table className="w-full min-w-[520px]">
                   <thead>
                     <tr className="sticky top-0 border-b bg-muted/70 text-left backdrop-blur">
-                      {mode === 'manual' ? <th className="px-2 py-1.5"> </th> : null}
+                      {mode === 'manual' ? (
+                        <th className="w-8 px-2 py-1.5">
+                          <HeaderSelectCheckbox
+                            checked={allMergeableSelected}
+                            indeterminate={
+                              selectedMergeableCount > 0 && !allMergeableSelected
+                            }
+                            disabled={!mergeable.length || merging}
+                            onChange={toggleSelectAll}
+                          />
+                        </th>
+                      ) : null}
                       <th className="px-2 py-1.5">ID</th>
                       <th className="px-2 py-1.5">Customer</th>
                       <th className="px-2 py-1.5">Status</th>
@@ -900,12 +935,15 @@ export function BizmationImportPanel() {
                     {staged.map((row) => (
                       <tr key={row.id} className="border-b border-border/50">
                         {mode === 'manual' ? (
-                          <td className="px-2 py-1">
+                          <td className="w-8 px-2 py-1">
                             <input
                               type="checkbox"
                               aria-label={`Select order ${row.bizOrderId}`}
                               checked={selected.includes(row.id)}
-                              disabled={row.status === 'imported'}
+                              disabled={
+                                merging ||
+                                (row.status !== 'staged' && row.status !== 'failed')
+                              }
                               onChange={(e) =>
                                 setSelected((prev) =>
                                   e.target.checked
