@@ -538,23 +538,39 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
           });
           if (job.mode === 'auto') {
             try {
-              const result = await this.applyOrder(
+              const unmapped = await this.findUnmappedLines(
                 job.organizationId,
                 order,
-                fieldMap,
-                statusMap,
                 productMap,
               );
-              await this.prisma.bizmationStagedOrder.update({
-                where: { id: staged.id },
-                data: {
-                  status: result.skipped ? 'skipped' : 'imported',
-                  crmOrderId: result.orderId,
-                  crmCustomerId: result.customerId,
-                },
-              });
-              if (result.skipped) skipped += 1;
-              else imported += 1;
+              if (unmapped.length) {
+                await this.prisma.bizmationStagedOrder.update({
+                  where: { id: staged.id },
+                  data: {
+                    status: 'staged',
+                    error: `Needs mapping: ${unmapped.join('; ')}`,
+                  },
+                });
+              } else {
+                const result = await this.applyOrder(
+                  job.organizationId,
+                  order,
+                  fieldMap,
+                  statusMap,
+                  productMap,
+                );
+                await this.prisma.bizmationStagedOrder.update({
+                  where: { id: staged.id },
+                  data: {
+                    status: result.skipped ? 'skipped' : 'imported',
+                    crmOrderId: result.orderId,
+                    crmCustomerId: result.customerId,
+                    error: null,
+                  },
+                });
+                if (result.skipped) skipped += 1;
+                else imported += 1;
+              }
             } catch (err) {
               failed += 1;
               await this.prisma.bizmationStagedOrder.update({
@@ -1063,6 +1079,39 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
       };
     }
     return null;
+  }
+
+  /** Auto mode holds an order when any line cannot link to a catalog product/variant. */
+  private async findUnmappedLines(
+    organizationId: string,
+    order: BizOrder,
+    productMap: BizmationProductMap,
+  ): Promise<string[]> {
+    const items = Array.isArray(order.items) ? order.items : [];
+    if (!items.length) return ['No line items'];
+    const missing: string[] = [];
+    for (const raw of items) {
+      const item = asRecord(raw);
+      const productName = asString(item.title) || 'Item';
+      const variationLabel = asString(item.variation) || null;
+      const sku = asString(item.sku) || null;
+      const linked = await this.resolveLineCatalog(organizationId, productMap, item, {
+        productName,
+        variationLabel,
+        sku,
+      });
+      const needsVariant =
+        Boolean(variationLabel?.trim()) ||
+        (item.variation_id != null &&
+          String(item.variation_id).trim() !== '' &&
+          String(item.variation_id) !== '0');
+      if (!linked.productId || (needsVariant && !linked.variantId)) {
+        missing.push(
+          variationLabel ? `${productName} / ${variationLabel}` : productName,
+        );
+      }
+    }
+    return missing;
   }
 
   private async resolveLineCatalog(
