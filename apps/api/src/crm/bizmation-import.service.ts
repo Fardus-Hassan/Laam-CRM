@@ -332,6 +332,21 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
     return this.mapJob(job);
   }
 
+  async stopJob(organizationId: string, jobId: string) {
+    const job = await this.prisma.bizmationImportJob.findFirst({
+      where: { id: jobId, organizationId },
+    });
+    if (!job) throw new BadRequestException('Job not found');
+    if (job.status !== 'queued' && job.status !== 'running') {
+      throw new BadRequestException('This pull is not running');
+    }
+    const updated = await this.prisma.bizmationImportJob.update({
+      where: { id: job.id },
+      data: { status: 'paused' },
+    });
+    return this.mapJob(updated);
+  }
+
   async listStaged(
     organizationId: string,
     jobId: string,
@@ -454,10 +469,11 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
       });
       return;
     }
-    await this.prisma.bizmationImportJob.update({
-      where: { id: job.id },
+    const marked = await this.prisma.bizmationImportJob.updateMany({
+      where: { id: job.id, status: { in: ['queued', 'running'] } },
       data: { status: 'running' },
     });
+    if (!marked.count) return;
 
     const fieldMap = this.mergeFieldMap(config.fieldMap);
     const statusMap = this.mergeStatusMap(config.statusMap);
@@ -473,7 +489,16 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
       : [];
 
     const sliceEnd = Math.min(job.toId, nextId + SLICE_SIZE - 1);
+    let stopped = false;
     while (nextId <= sliceEnd) {
+      const latest = await this.prisma.bizmationImportJob.findUnique({
+        where: { id: job.id },
+        select: { status: true },
+      });
+      if (!latest || (latest.status !== 'queued' && latest.status !== 'running')) {
+        stopped = true;
+        break;
+      }
       try {
         const order = await this.fetchOrder(creds, nextId);
         if (!order) {
@@ -547,7 +572,12 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
       nextId += 1;
     }
 
-    const done = nextId > job.toId;
+    const latest = await this.prisma.bizmationImportJob.findUnique({
+      where: { id: job.id },
+      select: { status: true },
+    });
+    const paused = stopped || latest?.status === 'paused';
+    const done = !paused && nextId > job.toId;
     await this.prisma.bizmationImportJob.update({
       where: { id: job.id },
       data: {
@@ -558,7 +588,7 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
         importedCount: imported,
         skippedCount: skipped,
         missingIds,
-        status: done ? 'completed' : 'running',
+        status: paused ? 'paused' : done ? 'completed' : 'running',
         finishedAt: done ? new Date() : null,
       },
     });

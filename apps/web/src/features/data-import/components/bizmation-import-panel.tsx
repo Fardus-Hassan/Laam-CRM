@@ -67,6 +67,7 @@ function jobBadgeVariant(
 ): 'default' | 'secondary' | 'success' | 'warning' | 'danger' | 'outline' {
   if (status === 'completed') return 'success';
   if (status === 'running' || status === 'queued') return 'warning';
+  if (status === 'paused') return 'outline';
   if (status === 'failed') return 'danger';
   return 'secondary';
 }
@@ -132,6 +133,7 @@ export function BizmationImportPanel() {
   const [connectOpen, setConnectOpen] = React.useState(false);
   const [mapsOpen, setMapsOpen] = React.useState(false);
   const [starting, setStarting] = React.useState(false);
+  const [stopping, setStopping] = React.useState(false);
   const [laamStatuses, setLaamStatuses] = React.useState<OrderStatusConfig[]>([]);
 
   const loadStaged = React.useCallback(
@@ -349,6 +351,21 @@ export function BizmationImportPanel() {
     }
   }
 
+  async function stopRange() {
+    if (!activeJob) return;
+    setStopping(true);
+    try {
+      const job = await bizmationImportApi.stopJob(activeJob.id);
+      setActiveJob(job);
+      toast.success(`Stopped ${job.fromId}–${job.toId}`);
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not stop pull');
+    } finally {
+      setStopping(false);
+    }
+  }
+
   async function mergeSelected() {
     try {
       const result = await bizmationImportApi.merge(selected);
@@ -417,7 +434,9 @@ export function BizmationImportPanel() {
               </p>
             </div>
             {activeJob ? (
-              <Badge variant={jobBadgeVariant(activeJob.status)}>{activeJob.status}</Badge>
+              <Badge variant={jobBadgeVariant(activeJob.status)}>
+                {activeJob.status === 'paused' ? 'stopped' : activeJob.status}
+              </Badge>
             ) : null}
           </div>
 
@@ -462,6 +481,18 @@ export function BizmationImportPanel() {
             >
               {starting ? 'Starting…' : jobRunning ? 'Running…' : `Start ${mode}`}
             </Button>
+            {jobRunning ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="destructive"
+                className="h-8"
+                disabled={stopping}
+                onClick={() => void stopRange()}
+              >
+                {stopping ? 'Stopping…' : 'Stop'}
+              </Button>
+            ) : null}
           </div>
 
           {!connected ? (
