@@ -99,6 +99,10 @@ export const bizmationImportApi = {
     }),
   getJob: (id: string) =>
     apiRequest<BizmationImportJob>(`/crm/bizmation-import/jobs/${id}`),
+  stopJob: (id: string) =>
+    apiRequest<BizmationImportJob>(`/crm/bizmation-import/jobs/${id}/stop`, {
+      method: 'POST',
+    }),
   listStaged: (id: string, page = 1, pageSize = 50) =>
     apiRequest<{
       total: number;

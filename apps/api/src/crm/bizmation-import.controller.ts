@@ -143,6 +143,12 @@ export class BizmationImportController {
     return this.imports.getJob(this.org(user), id);
   }
 
+  @Post('jobs/:id/stop')
+  @RequirePermissions('settings.manage')
+  stopJob(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
+    return this.imports.stopJob(this.org(user), id);
+  }
+
   @Get('jobs/:id/staged')
   @RequirePermissions('settings.manage')
   listStaged(
