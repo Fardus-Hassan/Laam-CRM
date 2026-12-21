@@ -138,6 +138,8 @@ import { EmployeeAssetService } from './employee-asset.service';
 import { EmployeeSelfServiceController } from './employee-self-service.controller';
 import { EmployeeSelfServiceService } from './employee-self-service.service';
 import { ZktecoAdmsController } from './zkteco-adms.controller';
+import { BizmationImportController } from './bizmation-import.controller';
+import { BizmationImportService } from './bizmation-import.service';
 
 @Module({
   imports: [AuthModule],
@@ -202,6 +204,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     StaffProductPurchaseController,
     EmployeeSelfServiceController,
     ZktecoAdmsController,
+    BizmationImportController,
   ],
   providers: [
     RbacService,
@@ -267,6 +270,7 @@ import { ZktecoAdmsController } from './zkteco-adms.controller';
     IncompleteOrdersService,
     WooAutoSyncService,
     WebsiteIngestLogService,
+    BizmationImportService,
     CouponsService,
     InventoryCatalogService,
     OrgOrderStatusesService,

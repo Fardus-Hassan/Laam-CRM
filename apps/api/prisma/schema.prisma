@@ -77,6 +77,9 @@ model Organization {
   billingInvoices          BillingInvoice[]
   billingPaymentMethods    BillingPaymentMethod[]
   websiteStores            WebsiteStore[]
+  bizmationImportConfig    BizmationImportConfig?
+  bizmationImportJobs      BizmationImportJob[]
+  bizmationStagedOrders    BizmationStagedOrder[]
   metaAdsSettings          MetaAdsSettings?
   metaAdsInsights          MetaAdsInsight[]
   tiktokAdsSettings        TikTokAdsSettings?
@@ -3439,4 +3442,72 @@ model MetaCapiDelivery {
   @@unique([organizationId, eventId])
   @@index([status, updatedAt])
   @@map("MetaCapiDeliveries")
+}
+
+/// Per-org Bizmation pull credentials + field/status mapping.
+model BizmationImportConfig {
+  id               String       @id @default(cuid())
+  organizationId   String       @unique
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// AES-GCM JSON: { accessToken, apiToken }
+  credentialsEnc   String?
+  /// auto | manual
+  mode             String       @default("manual")
+  fieldMap         Json         @default("{}")
+  statusMap        Json         @default("{}")
+  /// Bizmation product/variant → Laam catalog: Record<key, { productId, variantId? }>
+  productMap       Json         @default("{}")
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+}
+
+/// One Bizmation order_id range pull.
+model BizmationImportJob {
+  id               String       @id @default(cuid())
+  organizationId   String
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  fromId           Int
+  toId             Int
+  /// auto | manual
+  mode             String
+  /// queued | running | paused | completed | failed
+  status           String       @default("queued")
+  nextId           Int
+  fetchedCount     Int          @default(0)
+  missingCount     Int          @default(0)
+  failedCount      Int          @default(0)
+  importedCount    Int          @default(0)
+  skippedCount     Int          @default(0)
+  missingIds       Json         @default("[]")
+  lastError        String?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  finishedAt       DateTime?
+  stagedOrders     BizmationStagedOrder[]
+
+  @@index([organizationId, createdAt])
+  @@index([status, updatedAt])
+}
+
+/// Raw Bizmation order held before / after merge into CRM.
+model BizmationStagedOrder {
+  id               String       @id @default(cuid())
+  organizationId   String
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  jobId            String
+  job              BizmationImportJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  bizOrderId       Int
+  /// staged | imported | skipped | failed
+  status           String       @default("staged")
+  payload          Json
+  preview          Json?
+  error            String?
+  crmOrderId       String?
+  crmCustomerId    String?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  @@unique([organizationId, bizOrderId])
+  @@index([organizationId, jobId, status])
+  @@index([jobId, bizOrderId])
 }
