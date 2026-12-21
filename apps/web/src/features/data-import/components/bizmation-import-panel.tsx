@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { Link2, Settings2, SlidersHorizontal } from 'lucide-react';
 import { toast } from 'sonner';
 
 import {
@@ -13,14 +13,18 @@ import { FormField } from '@/components/form/form-field';
 import { FormSearchSelect } from '@/components/form/form-search-select';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible';
+import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
 import {
   bizmationImportApi,
   type BizmationCatalogOption,
@@ -34,7 +38,6 @@ import { orderStatusConfigApi } from '@/features/orders/api/order-status-config-
 import {
   ORDER_CARD_CLASS,
   ORDER_SECTION_BODY_CLASS,
-  ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { cn } from '@/lib/utils';
 import type { OrderStatusConfig } from '@laam/types';
@@ -59,35 +62,6 @@ const FIELD_LABELS: Record<string, string> = {
   createdAt: 'Created at',
 };
 
-function StepHeader({
-  step,
-  title,
-  hint,
-  badge,
-}: {
-  step: number;
-  title: string;
-  hint?: string;
-  badge?: React.ReactNode;
-}) {
-  return (
-    <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="space-y-1">
-          <CardTitle className="flex items-center gap-2 text-sm">
-            <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-semibold text-primary">
-              {step}
-            </span>
-            {title}
-          </CardTitle>
-          {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
-        </div>
-        {badge}
-      </div>
-    </CardHeader>
-  );
-}
-
 function jobBadgeVariant(
   status: string,
 ): 'default' | 'secondary' | 'success' | 'warning' | 'danger' | 'outline' {
@@ -105,6 +79,30 @@ function stagedBadgeVariant(
   if (status === 'failed') return 'danger';
   if (status === 'skipped') return 'secondary';
   return 'outline';
+}
+
+function StatChip({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: number;
+  tone?: 'default' | 'ok' | 'warn' | 'bad';
+}) {
+  return (
+    <div
+      className={cn(
+        'min-w-[4.5rem] flex-1 rounded-md border px-2.5 py-1.5',
+        tone === 'ok' && 'border-primary/30 bg-primary/5',
+        tone === 'warn' && 'border-amber-500/30 bg-amber-500/5',
+        tone === 'bad' && 'border-destructive/30 bg-destructive/5',
+      )}
+    >
+      <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className="text-sm font-semibold tabular-nums">{value.toLocaleString()}</p>
+    </div>
+  );
 }
 
 export function BizmationImportPanel() {
@@ -131,17 +129,14 @@ export function BizmationImportPanel() {
   const [draftMap, setDraftMap] = React.useState<Record<string, BizmationProductMapEntry>>(
     {},
   );
+  const [connectOpen, setConnectOpen] = React.useState(false);
   const [mapsOpen, setMapsOpen] = React.useState(false);
   const [starting, setStarting] = React.useState(false);
   const [laamStatuses, setLaamStatuses] = React.useState<OrderStatusConfig[]>([]);
 
   const loadStaged = React.useCallback(
     async (jobId: string, page: number) => {
-      const result = await bizmationImportApi.listStaged(
-        jobId,
-        page,
-        stagedPageSize,
-      );
+      const result = await bizmationImportApi.listStaged(jobId, page, stagedPageSize);
       setStaged(result.items);
       setStagedTotal(result.total);
       setStagedPage(result.page);
@@ -199,6 +194,7 @@ export function BizmationImportPanel() {
       ),
     ),
   ];
+
   React.useEffect(() => {
     if (!activeJob || (activeJob.status !== 'queued' && activeJob.status !== 'running')) {
       return;
@@ -215,15 +211,6 @@ export function BizmationImportPanel() {
     return () => clearInterval(t);
   }, [activeJob, loadStaged, stagedPage]);
 
-  function handleStagedPageChange(page: number) {
-    setStagedPage(Math.max(1, page));
-  }
-
-  function handleStagedPageSizeChange(size: number) {
-    setStagedPageSize(clampCrmPageSize(size, 50));
-    setStagedPage(1);
-  }
-
   const progressPct =
     activeJob && activeJob.total > 0
       ? Math.min(100, Math.round((activeJob.processed / activeJob.total) * 100))
@@ -231,6 +218,8 @@ export function BizmationImportPanel() {
   const mappedDraftCount = Object.values(draftMap).filter((e) => e?.productId).length;
   const mergeable = staged.filter((r) => r.status === 'staged' || r.status === 'failed');
   const connected = Boolean(config?.hasCredentials);
+  const jobRunning =
+    activeJob?.status === 'queued' || activeJob?.status === 'running';
 
   async function saveConfig() {
     setSaving(true);
@@ -247,6 +236,8 @@ export function BizmationImportPanel() {
       setAccessToken('');
       setApiToken('');
       toast.success('Connection & settings saved');
+      setConnectOpen(false);
+      setMapsOpen(false);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Save failed');
     } finally {
@@ -271,7 +262,7 @@ export function BizmationImportPanel() {
       toast.success(
         page.total
           ? `Found ${page.total} products (${page.mappedCount} already mapped)`
-          : 'No products yet — pull a range in step 3 first',
+          : 'No products yet — pull a range first',
       );
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not scan products');
@@ -372,488 +363,462 @@ export function BizmationImportPanel() {
   }
 
   return (
-    <div className="space-y-4">
-      <Card className={ORDER_CARD_CLASS}>
-        <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2')}>
-          <p className="text-sm font-medium">Bizmation → Laam migration</p>
-          <p className="text-xs text-muted-foreground">
-            Follow the steps below. ~110 order ids/minute. Tags/timeline are not
-            available from Bizmation&apos;s public API.
+    <div className="space-y-3">
+      {/* Compact toolbar */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="mr-auto min-w-0">
+          <p className="text-sm font-medium">Bizmation → Laam</p>
+          <p className="text-[11px] text-muted-foreground">
+            ~110 ids/min · pull → map products → {mode === 'manual' ? 'merge' : 'auto write'}
           </p>
-          <ol className="grid gap-1 text-xs text-muted-foreground sm:grid-cols-4">
-            <li className={cn(connected && 'text-foreground')}>1. Connect + mode</li>
-            <li>2. Pull range</li>
-            <li>3. Map products</li>
-            <li>{mode === 'manual' ? '4. Merge' : '4. Auto writes'}</li>
-          </ol>
-        </CardContent>
-      </Card>
+        </div>
+        <Badge variant={connected ? 'success' : 'warning'}>
+          {connected ? 'Connected' : 'Connect needed'}
+        </Badge>
+        <Badge variant="outline" className="capitalize">
+          {mode}
+        </Badge>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-8 gap-1.5"
+          onClick={() => setConnectOpen(true)}
+        >
+          <Link2 className="size-3.5" />
+          <span className="hidden sm:inline">Connect</span>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-8 gap-1.5"
+          onClick={() => setMapsOpen(true)}
+        >
+          <SlidersHorizontal className="size-3.5" />
+          <span className="hidden sm:inline">Field maps</span>
+        </Button>
+      </div>
 
+      {/* Pull + progress — primary surface */}
       <Card className={ORDER_CARD_CLASS}>
-        <StepHeader
-          step={1}
-          title="Connect Bizmation"
-          hint="Tokens are encrypted. Leave blank to keep the saved ones."
-          badge={
-            <Badge variant={connected ? 'success' : 'warning'}>
-              {connected ? 'Connected' : 'Tokens needed'}
-            </Badge>
-          }
-        />
         <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
-          {connected ? (
-            <p className="text-xs text-muted-foreground">
-              Saved: {config?.accessTokenMasked} / {config?.apiTokenMasked}
-            </p>
-          ) : null}
-          <div className="grid gap-2 sm:grid-cols-2">
-            <label className="space-y-1 text-xs">
-              <span className="text-muted-foreground">API Access Token</span>
-              <Input
-                type="password"
-                placeholder={connected ? '•••• leave blank to keep' : 'Paste access token'}
-                value={accessToken}
-                onChange={(e) => setAccessToken(e.target.value)}
-              />
-            </label>
-            <label className="space-y-1 text-xs">
-              <span className="text-muted-foreground">API Token</span>
-              <Input
-                type="password"
-                placeholder={connected ? '•••• leave blank to keep' : 'Paste API token'}
-                value={apiToken}
-                onChange={(e) => setApiToken(e.target.value)}
-              />
-            </label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-medium">Pull order_id range</p>
+              <p className="text-[11px] text-muted-foreground">
+                No size limit. Example test 1–40 · full history up to ~700k.
+              </p>
+            </div>
+            {activeJob ? (
+              <Badge variant={jobBadgeVariant(activeJob.status)}>{activeJob.status}</Badge>
+            ) : null}
           </div>
 
-          <FormField
-            label="Import mode"
-            hint="Manual: stage first, then merge. Auto: write orders as they are fetched."
-          >
-            <FormSearchSelect
-              value={mode}
-              onChange={(v) => setMode(v === 'auto' ? 'auto' : 'manual')}
-              searchable={false}
-              options={[
-                {
-                  value: 'manual',
-                  label: 'Manual',
-                  description: 'Stage first — review, map products, then merge',
-                },
-                {
-                  value: 'auto',
-                  label: 'Auto',
-                  description: 'Write into Laam as each order id is fetched',
-                },
-              ]}
-            />
-          </FormField>
-
-          <Collapsible open={mapsOpen} onOpenChange={setMapsOpen}>
-            <CollapsibleTrigger asChild>
-              <Button type="button" size="sm" variant="ghost" className="h-8 px-2">
-                {mapsOpen ? (
-                  <ChevronDown className="mr-1 h-3.5 w-3.5" />
-                ) : (
-                  <ChevronRight className="mr-1 h-3.5 w-3.5" />
-                )}
-                Advanced field &amp; status maps
-              </Button>
-            </CollapsibleTrigger>
-            <CollapsibleContent className="space-y-3 pt-2">
-              <p className="text-xs text-muted-foreground">
-                Defaults already match Bizmation&apos;s API. Change only if their
-                paths differ.
-              </p>
-              {config ? (
-                <div className="grid gap-4 lg:grid-cols-2">
-                  <div className="space-y-1">
-                    <p className="text-xs font-medium">Field map (Laam ← Bizmation path)</p>
-                    <div className="max-h-64 space-y-1 overflow-y-auto pr-1">
-                      {Object.entries(config.fieldMap).map(([key, value]) => (
-                        <label key={key} className="flex items-center gap-2 text-xs">
-                          <span
-                            className="w-36 shrink-0 truncate text-muted-foreground"
-                            title={key}
-                          >
-                            {FIELD_LABELS[key] ?? key}
-                          </span>
-                          <Input
-                            className="h-8 font-mono text-[11px]"
-                            value={value}
-                            onChange={(e) =>
-                              setConfig({
-                                ...config,
-                                fieldMap: {
-                                  ...config.fieldMap,
-                                  [key]: e.target.value,
-                                },
-                              })
-                            }
-                          />
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    <p className="text-xs font-medium">Status map (Bizmation → Laam)</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      Same searchable dropdown as Customers filters — pick a Laam
-                      status for each Bizmation status.
-                    </p>
-                    <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-                      {Object.entries(config.statusMap).map(([key, value]) => (
-                        <FormField key={key} label={key} className="gap-1">
-                          <FormSearchSelect
-                            value={value}
-                            onChange={(next) =>
-                              setConfig({
-                                ...config,
-                                statusMap: {
-                                  ...config.statusMap,
-                                  [key]: next,
-                                },
-                              })
-                            }
-                            placeholder={
-                              laamStatuses.length
-                                ? 'Select Laam status'
-                                : 'No statuses'
-                            }
-                            searchPlaceholder="Search statuses…"
-                            portal
-                            options={[
-                              ...laamStatuses.map((s) => ({
-                                value: s.slug,
-                                label: s.labelBn
-                                  ? `${s.label} (${s.labelBn})`
-                                  : s.label,
-                                description: s.slug,
-                              })),
-                              ...(statusMapExtras.includes(value)
-                                ? [
-                                    {
-                                      value,
-                                      label: `Current: ${value}`,
-                                      description: 'Not in status list',
-                                    },
-                                  ]
-                                : []),
-                            ]}
-                          />
-                        </FormField>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              ) : null}
-            </CollapsibleContent>
-          </Collapsible>
-
-          <Button type="button" size="sm" disabled={saving} onClick={() => void saveConfig()}>
-            {saving ? 'Saving…' : 'Save connection & mode'}
-          </Button>
-        </CardContent>
-      </Card>
-
-      <Card className={ORDER_CARD_CLASS}>
-        <StepHeader
-          step={2}
-          title="Pull order_id range"
-          hint="No size limit. Example test: 1–40. Full history can be 1–700000."
-          badge={
-            activeJob ? (
-              <Badge variant={jobBadgeVariant(activeJob.status)}>{activeJob.status}</Badge>
-            ) : null
-          }
-        />
-        <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
           <div className="flex flex-wrap items-end gap-2">
-            <label className="text-xs">
-              From order_id
+            <label className="text-[11px] text-muted-foreground">
+              From
               <Input
-                className="mt-1 h-8 w-28"
+                className="mt-1 h-8 w-24"
                 inputMode="numeric"
                 value={fromId}
                 onChange={(e) => setFromId(e.target.value)}
               />
             </label>
-            <label className="text-xs">
-              To order_id
+            <label className="text-[11px] text-muted-foreground">
+              To
               <Input
-                className="mt-1 h-8 w-28"
+                className="mt-1 h-8 w-24"
                 inputMode="numeric"
                 value={toId}
                 onChange={(e) => setToId(e.target.value)}
               />
             </label>
+            <FormField label="Mode" className="min-w-[9rem] flex-1 sm:flex-none">
+              <FormSearchSelect
+                value={mode}
+                onChange={(v) => setMode(v === 'auto' ? 'auto' : 'manual')}
+                searchable={false}
+                options={[
+                  { value: 'manual', label: 'Manual' },
+                  { value: 'auto', label: 'Auto' },
+                ]}
+              />
+            </FormField>
             <Button
               type="button"
               size="sm"
-              disabled={!connected || starting}
+              className="h-8"
+              disabled={!connected || starting || jobRunning}
               onClick={() => void startRange()}
             >
-              {starting ? 'Starting…' : `Start ${mode} pull`}
+              {starting ? 'Starting…' : jobRunning ? 'Running…' : `Start ${mode}`}
             </Button>
           </div>
+
           {!connected ? (
-            <p className="text-xs text-amber-700 dark:text-amber-400">
-              Save tokens in step 1 before starting a pull.
+            <p className="text-[11px] text-amber-700 dark:text-amber-400">
+              Open Connect to save Bizmation tokens first.
             </p>
           ) : null}
 
           {activeJob ? (
-            <div className="space-y-2 rounded-md border bg-muted/20 p-3">
+            <div className="space-y-2 rounded-md border bg-muted/15 p-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <p className="font-medium text-foreground">
-                  Job {activeJob.fromId}–{activeJob.toId} · {activeJob.mode}
+                <p className="font-medium">
+                  {activeJob.fromId}–{activeJob.toId}
+                  <span className="ml-1.5 font-normal text-muted-foreground">
+                    · {activeJob.mode}
+                  </span>
                 </p>
                 <p className="tabular-nums text-muted-foreground">
-                  {activeJob.processed}/{activeJob.total} ({progressPct}%)
+                  {activeJob.processed.toLocaleString()}/
+                  {activeJob.total.toLocaleString()} · {progressPct}%
                 </p>
               </div>
-              <Progress value={progressPct} className="h-2" />
-              <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
-                <span>Fetched {activeJob.fetchedCount}</span>
-                <span>Missing {activeJob.missingCount}</span>
-                <span>Imported {activeJob.importedCount}</span>
-                <span>Skipped {activeJob.skippedCount}</span>
-                <span>Failed {activeJob.failedCount}</span>
+              <Progress value={progressPct} className="h-1.5" />
+              <div className="flex flex-wrap gap-1.5">
+                <StatChip label="Fetched" value={activeJob.fetchedCount} tone="ok" />
+                <StatChip label="Missing" value={activeJob.missingCount} tone="warn" />
+                <StatChip label="Imported" value={activeJob.importedCount} tone="ok" />
+                <StatChip label="Skipped" value={activeJob.skippedCount} />
+                <StatChip label="Failed" value={activeJob.failedCount} tone="bad" />
+                <StatChip label="Staged" value={stagedTotal} />
               </div>
               {activeJob.lastError ? (
-                <p className="text-xs text-destructive">{activeJob.lastError}</p>
+                <p className="text-[11px] text-destructive">{activeJob.lastError}</p>
               ) : null}
               {activeJob.missingIds.length ? (
-                <p className="break-words text-xs text-muted-foreground">
-                  Missing sample: {activeJob.missingIds.slice(0, 40).join(', ')}
-                  {activeJob.missingIds.length > 40 ? '…' : ''}
+                <p className="break-words text-[11px] text-muted-foreground">
+                  Missing sample: {activeJob.missingIds.slice(0, 24).join(', ')}
+                  {activeJob.missingIds.length > 24 ? '…' : ''}
                 </p>
               ) : null}
             </div>
-          ) : null}
+          ) : (
+            <p className="text-[11px] text-muted-foreground">
+              No job yet — set a range and start.
+            </p>
+          )}
 
           {jobs.length > 1 ? (
-            <p className="text-xs text-muted-foreground">
-              Recent: {jobs.slice(0, 5).map((j) => `${j.fromId}-${j.toId}`).join(' · ')}
+            <p className="text-[11px] text-muted-foreground">
+              Recent: {jobs.slice(0, 4).map((j) => `${j.fromId}-${j.toId}`).join(' · ')}
             </p>
           ) : null}
         </CardContent>
       </Card>
 
+      {/* Product map — compact */}
       <Card className={ORDER_CARD_CLASS}>
-        <StepHeader
-          step={3}
-          title="Map products & variants"
-          hint="Match Bizmation items to main (sellable) Laam products — RM/PM are hidden. Unmapped lines still import as text."
-          badge={
-            bizProducts.length ? (
+        <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2.5')}>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-sm font-medium">Map products & variants</p>
+              <p className="text-[11px] text-muted-foreground">
+                Main catalog only (RM/PM hidden). Unmapped lines still import as text.
+              </p>
+            </div>
+            {bizProducts.length ? (
               <Badge variant={mappedDraftCount ? 'success' : 'warning'}>
-                {mappedDraftCount}/{bizProducts.length} mapped
+                {mappedDraftCount}/{bizProducts.length}
               </Badge>
-            ) : null
-          }
-        />
-        <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
-          <div className="flex flex-wrap gap-2">
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
             <Button
               type="button"
               size="sm"
               variant="outline"
-              disabled={discovering || !staged.length}
+              className="h-8"
+              disabled={discovering || !stagedTotal}
               onClick={() => void scanProducts()}
             >
-              {discovering ? 'Scanning…' : 'Scan products from pulled orders'}
+              {discovering ? 'Scanning…' : 'Scan'}
             </Button>
             <Button
               type="button"
               size="sm"
               variant="outline"
+              className="h-8"
               disabled={!bizProducts.length}
               onClick={applySuggestions}
             >
-              Apply suggestions
+              Suggestions
             </Button>
             <Button
               type="button"
               size="sm"
+              className="h-8"
               disabled={savingProducts || !bizProducts.length}
               onClick={() => void saveProductMap()}
             >
-              {savingProducts ? 'Saving…' : 'Save product map'}
+              {savingProducts ? 'Saving…' : 'Save map'}
             </Button>
           </div>
-          {!staged.length ? (
-            <p className="text-xs text-muted-foreground">
-              Pull a range first (step 2). Then scan to list unique products.
-            </p>
+
+          {!stagedTotal ? (
+            <p className="text-[11px] text-muted-foreground">Pull a range first, then Scan.</p>
           ) : null}
 
           {bizProducts.length ? (
-            <div className="max-h-96 overflow-auto rounded-md border text-xs">
-              <table className="w-full min-w-[720px]">
-                <thead>
-                  <tr className="sticky top-0 border-b bg-muted/60 text-left backdrop-blur">
-                    <th className="px-2 py-1.5">From Bizmation</th>
-                    <th className="px-2 py-1.5">Variant</th>
-                    <th className="px-2 py-1.5">Seen</th>
-                    <th className="px-2 py-1.5">→ Laam product</th>
-                    <th className="px-2 py-1.5">→ Variant</th>
-                    <th className="px-2 py-1.5">Link</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {bizProducts.map((row) => {
-                    const mapped = draftMap[row.key];
-                    const product = catalog.find((p) => p.id === mapped?.productId);
-                    const variants = product?.variants ?? [];
-                    const linked = Boolean(mapped?.productId);
-                    return (
-                      <tr key={row.key} className="border-b border-border/50 align-top">
-                        <td className="px-2 py-1.5">
-                          <div className="font-medium text-foreground">{row.title}</div>
-                          <div className="text-muted-foreground">
+            <>
+              {/* Mobile cards */}
+              <div className="space-y-2 md:hidden">
+                {bizProducts.map((row) => {
+                  const mapped = draftMap[row.key];
+                  const product = catalog.find((p) => p.id === mapped?.productId);
+                  const variants = product?.variants ?? [];
+                  const linked = Boolean(mapped?.productId);
+                  return (
+                    <div
+                      key={row.key}
+                      className="space-y-2 rounded-md border p-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium leading-snug">{row.title}</p>
+                          <p className="text-[11px] text-muted-foreground">
                             id {row.bizProductId ?? '—'}
-                            {row.sku ? ` · sku ${row.sku}` : ''}
-                          </div>
-                        </td>
-                        <td className="px-2 py-1.5">
-                          {row.variation || '—'}
-                          <div className="text-muted-foreground">
-                            var {row.bizVariationId ?? '—'}
-                          </div>
-                        </td>
-                        <td className="px-2 py-1.5 tabular-nums">{row.seenCount}</td>
-                        <td className="px-2 py-1.5 min-w-[240px]">
-                          <FormSearchSelect
-                            value={mapped?.productId ?? ''}
-                            placeholder="Unmapped"
-                            searchPlaceholder="Search main products…"
-                            emptyMessage="No main products found"
-                            portal
-                            options={[
-                              { value: '', label: 'Unmapped' },
-                              ...catalog.map((p) => ({
-                                value: p.id,
-                                label: p.name,
-                                description: p.sku || undefined,
-                              })),
-                            ]}
-                            onChange={(productId) => {
-                              if (!productId) {
-                                setRowMap(row.key, null);
-                                return;
+                            {row.variation ? ` · ${row.variation}` : ''}
+                            {' · '}seen {row.seenCount}
+                          </p>
+                        </div>
+                        <Badge variant={linked ? 'success' : 'outline'}>
+                          {linked ? 'Linked' : 'Text'}
+                        </Badge>
+                      </div>
+                      <FormSearchSelect
+                        value={mapped?.productId ?? ''}
+                        placeholder="Laam product"
+                        searchPlaceholder="Search products…"
+                        portal
+                        options={[
+                          { value: '', label: 'Unmapped' },
+                          ...catalog.map((p) => ({
+                            value: p.id,
+                            label: p.name,
+                            description: p.sku || undefined,
+                          })),
+                        ]}
+                        onChange={(productId) => {
+                          if (!productId) {
+                            setRowMap(row.key, null);
+                            return;
+                          }
+                          const p = catalog.find((c) => c.id === productId);
+                          setRowMap(row.key, {
+                            productId,
+                            variantId:
+                              p?.variants.length === 1 ? p.variants[0]!.id : null,
+                          });
+                        }}
+                      />
+                      <FormSearchSelect
+                        value={mapped?.variantId ?? ''}
+                        placeholder="Variant"
+                        searchPlaceholder="Search variants…"
+                        portal
+                        disabled={!mapped?.productId || variants.length === 0}
+                        options={[
+                          { value: '', label: 'No variant' },
+                          ...variants.map((v) => ({
+                            value: v.id,
+                            label: v.label,
+                            description: v.sku || undefined,
+                          })),
+                        ]}
+                        onChange={(variantId) =>
+                          setRowMap(row.key, {
+                            productId: mapped?.productId ?? '',
+                            variantId: variantId || null,
+                          })
+                        }
+                      />
+                      {!mapped?.productId && row.suggested?.productId ? (
+                        <button
+                          type="button"
+                          className="text-[11px] text-primary underline"
+                          onClick={() => setRowMap(row.key, row.suggested!)}
+                        >
+                          Use suggestion
+                        </button>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop dense table */}
+              <div className="hidden max-h-[28rem] overflow-auto rounded-md border md:block">
+                <table className="w-full min-w-[720px] text-xs">
+                  <thead>
+                    <tr className="sticky top-0 z-[1] border-b bg-muted/70 text-left backdrop-blur">
+                      <th className="px-2 py-1.5 font-medium">Bizmation</th>
+                      <th className="px-2 py-1.5 font-medium">Seen</th>
+                      <th className="px-2 py-1.5 font-medium">Laam product</th>
+                      <th className="px-2 py-1.5 font-medium">Variant</th>
+                      <th className="px-2 py-1.5 font-medium"> </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bizProducts.map((row) => {
+                      const mapped = draftMap[row.key];
+                      const product = catalog.find((p) => p.id === mapped?.productId);
+                      const variants = product?.variants ?? [];
+                      const linked = Boolean(mapped?.productId);
+                      return (
+                        <tr
+                          key={row.key}
+                          className="border-b border-border/50 align-top"
+                        >
+                          <td className="px-2 py-1.5">
+                            <p className="font-medium leading-snug">{row.title}</p>
+                            <p className="text-muted-foreground">
+                              {row.bizProductId ?? '—'}
+                              {row.variation ? ` · ${row.variation}` : ''}
+                              {row.sku ? ` · ${row.sku}` : ''}
+                            </p>
+                          </td>
+                          <td className="px-2 py-1.5 tabular-nums">{row.seenCount}</td>
+                          <td className="px-2 py-1.5 min-w-[220px]">
+                            <FormSearchSelect
+                              value={mapped?.productId ?? ''}
+                              placeholder="Unmapped"
+                              searchPlaceholder="Search…"
+                              portal
+                              options={[
+                                { value: '', label: 'Unmapped' },
+                                ...catalog.map((p) => ({
+                                  value: p.id,
+                                  label: p.name,
+                                  description: p.sku || undefined,
+                                })),
+                              ]}
+                              onChange={(productId) => {
+                                if (!productId) {
+                                  setRowMap(row.key, null);
+                                  return;
+                                }
+                                const p = catalog.find((c) => c.id === productId);
+                                setRowMap(row.key, {
+                                  productId,
+                                  variantId:
+                                    p?.variants.length === 1
+                                      ? p.variants[0]!.id
+                                      : null,
+                                });
+                              }}
+                            />
+                            {!mapped?.productId && row.suggested?.productId ? (
+                              <button
+                                type="button"
+                                className="mt-1 text-[11px] text-primary underline"
+                                onClick={() => setRowMap(row.key, row.suggested!)}
+                              >
+                                Suggestion
+                              </button>
+                            ) : null}
+                          </td>
+                          <td className="px-2 py-1.5 min-w-[160px]">
+                            <FormSearchSelect
+                              value={mapped?.variantId ?? ''}
+                              placeholder="No variant"
+                              searchPlaceholder="Search…"
+                              portal
+                              disabled={!mapped?.productId || variants.length === 0}
+                              options={[
+                                { value: '', label: 'No variant' },
+                                ...variants.map((v) => ({
+                                  value: v.id,
+                                  label: v.label,
+                                  description: v.sku || undefined,
+                                })),
+                              ]}
+                              onChange={(variantId) =>
+                                setRowMap(row.key, {
+                                  productId: mapped?.productId ?? '',
+                                  variantId: variantId || null,
+                                })
                               }
-                              const p = catalog.find((c) => c.id === productId);
-                              setRowMap(row.key, {
-                                productId,
-                                variantId:
-                                  p?.variants.length === 1 ? p.variants[0]!.id : null,
-                              });
-                            }}
-                          />
-                          {!mapped?.productId && row.suggested?.productId ? (
-                            <button
-                              type="button"
-                              className="mt-1 text-[11px] text-primary underline"
-                              onClick={() => setRowMap(row.key, row.suggested!)}
-                            >
-                              Use suggestion
-                            </button>
-                          ) : null}
-                        </td>
-                        <td className="px-2 py-1.5 min-w-[200px]">
-                          <FormSearchSelect
-                            value={mapped?.variantId ?? ''}
-                            placeholder="No variant"
-                            searchPlaceholder="Search variants…"
-                            emptyMessage="No variants"
-                            portal
-                            disabled={!mapped?.productId || variants.length === 0}
-                            options={[
-                              { value: '', label: 'No variant' },
-                              ...variants.map((v) => ({
-                                value: v.id,
-                                label: v.label,
-                                description: v.sku || undefined,
-                              })),
-                            ]}
-                            onChange={(variantId) =>
-                              setRowMap(row.key, {
-                                productId: mapped?.productId ?? '',
-                                variantId: variantId || null,
-                              })
-                            }
-                          />
-                        </td>
-                        <td className="px-2 py-1.5">
-                          <Badge variant={linked ? 'success' : 'outline'}>
-                            {linked ? 'Linked' : 'Text only'}
-                          </Badge>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                            />
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <Badge variant={linked ? 'success' : 'outline'}>
+                              {linked ? 'OK' : 'Text'}
+                            </Badge>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ) : stagedTotal ? (
+            <p className="text-[11px] text-muted-foreground">
+              {stagedTotal.toLocaleString()} staged — click Scan to list products.
+            </p>
           ) : null}
         </CardContent>
       </Card>
 
+      {/* Review / merge */}
       <Card className={ORDER_CARD_CLASS}>
-        <StepHeader
-          step={4}
-          title={mode === 'manual' ? 'Review & merge into Laam' : 'Imported orders (auto)'}
-          hint={
-            mode === 'manual'
-              ? 'Select staged rows, then merge into customers + orders.'
-              : 'Auto mode writes as it pulls. Staged list shows progress.'
-          }
-          badge={
-            stagedTotal ? (
-              <Badge variant="secondary">
-                {stagedTotal.toLocaleString()} staged
-              </Badge>
-            ) : null
-          }
-        />
-        <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
+        <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2.5')}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-medium">
+                {mode === 'manual' ? 'Review & merge' : 'Import progress'}
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                {mode === 'manual'
+                  ? 'Select staged rows on this page, then merge.'
+                  : 'Auto writes as ids are fetched.'}
+              </p>
+            </div>
+            {stagedTotal ? (
+              <Badge variant="secondary">{stagedTotal.toLocaleString()} staged</Badge>
+            ) : null}
+          </div>
+
           {!stagedTotal && !staged.length ? (
-            <p className="text-xs text-muted-foreground">
-              Nothing staged yet. Start a pull in step 2.
-            </p>
+            <p className="text-[11px] text-muted-foreground">Nothing staged yet.</p>
           ) : (
             <>
               {mode === 'manual' ? (
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-1.5">
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
+                    className="h-8"
                     disabled={!mergeable.length}
                     onClick={selectAllMergeable}
                   >
-                    Select page mergeable ({mergeable.length})
+                    Select page ({mergeable.length})
                   </Button>
                   <Button
                     type="button"
                     size="sm"
+                    className="h-8"
                     disabled={!selected.length}
                     onClick={() => void mergeSelected()}
                   >
-                    Merge selected ({selected.length})
+                    Merge ({selected.length})
                   </Button>
                 </div>
               ) : null}
-              <div className="max-h-80 overflow-y-auto rounded-md border text-xs">
-                <table className="w-full min-w-[560px]">
+
+              <div className="max-h-72 overflow-y-auto rounded-md border text-xs">
+                <table className="w-full min-w-[520px]">
                   <thead>
-                    <tr className="sticky top-0 border-b bg-muted/60 text-left backdrop-blur">
+                    <tr className="sticky top-0 border-b bg-muted/70 text-left backdrop-blur">
                       {mode === 'manual' ? <th className="px-2 py-1.5"> </th> : null}
-                      <th className="px-2 py-1.5">Order id</th>
+                      <th className="px-2 py-1.5">ID</th>
                       <th className="px-2 py-1.5">Customer</th>
-                      <th className="px-2 py-1.5">Status map</th>
+                      <th className="px-2 py-1.5">Status</th>
                       <th className="px-2 py-1.5">State</th>
                     </tr>
                   </thead>
@@ -861,7 +826,7 @@ export function BizmationImportPanel() {
                     {staged.map((row) => (
                       <tr key={row.id} className="border-b border-border/50">
                         {mode === 'manual' ? (
-                          <td className="px-2 py-1.5">
+                          <td className="px-2 py-1">
                             <input
                               type="checkbox"
                               aria-label={`Select order ${row.bizOrderId}`}
@@ -877,14 +842,16 @@ export function BizmationImportPanel() {
                             />
                           </td>
                         ) : null}
-                        <td className="px-2 py-1.5 tabular-nums">{row.bizOrderId}</td>
-                        <td className="px-2 py-1.5">
-                          {row.preview?.customerName || '—'}
+                        <td className="px-2 py-1 tabular-nums">{row.bizOrderId}</td>
+                        <td className="px-2 py-1">
+                          <span className="font-medium">
+                            {row.preview?.customerName || '—'}
+                          </span>
                           <div className="text-muted-foreground">
                             {row.preview?.customerPhone || '—'}
                           </div>
                         </td>
-                        <td className="px-2 py-1.5">
+                        <td className="px-2 py-1">
                           <span className="text-muted-foreground">
                             {row.preview?.statusFrom || '—'}
                           </span>
@@ -893,7 +860,7 @@ export function BizmationImportPanel() {
                             {row.preview?.statusTo || '—'}
                           </span>
                         </td>
-                        <td className="px-2 py-1.5">
+                        <td className="px-2 py-1">
                           <Badge variant={stagedBadgeVariant(row.status)}>
                             {row.status}
                           </Badge>
@@ -908,22 +875,199 @@ export function BizmationImportPanel() {
                   </tbody>
                 </table>
               </div>
-              <div className="border-t px-1 pt-2">
-                <CrmDataTablePagination
-                  page={stagedPage}
-                  pageSize={stagedPageSize}
-                  total={stagedTotal}
-                  pageSizeOptions={[...CRM_PAGE_SIZE_OPTIONS]}
-                  onPageChange={handleStagedPageChange}
-                  onPageSizeChange={handleStagedPageSizeChange}
-                  showRangeSummary
-                  className="border-0 bg-transparent px-2 py-0 shadow-none"
-                />
-              </div>
+
+              <CrmDataTablePagination
+                page={stagedPage}
+                pageSize={stagedPageSize}
+                total={stagedTotal}
+                pageSizeOptions={[...CRM_PAGE_SIZE_OPTIONS]}
+                onPageChange={(page) => setStagedPage(Math.max(1, page))}
+                onPageSizeChange={(size) => {
+                  setStagedPageSize(clampCrmPageSize(size, 50));
+                  setStagedPage(1);
+                }}
+                showRangeSummary
+                className="border-0 bg-transparent px-1 py-0 shadow-none"
+              />
             </>
           )}
         </CardContent>
       </Card>
+
+      {/* Connect sidebar */}
+      <Sheet open={connectOpen} onOpenChange={setConnectOpen}>
+        <SheetContent
+          side="right"
+          className="flex w-full flex-col overflow-hidden sm:max-w-md"
+        >
+          <SheetHeader>
+            <SheetTitle className="flex items-center gap-2">
+              <Settings2 className="size-4" />
+              Connect Bizmation
+            </SheetTitle>
+            <SheetDescription>
+              Tokens stay encrypted. Leave blank to keep saved ones.
+            </SheetDescription>
+          </SheetHeader>
+          <SheetBody className="custom-scrollbar flex-1 space-y-3 overflow-y-auto">
+            <Badge variant={connected ? 'success' : 'warning'}>
+              {connected ? 'Connected' : 'Tokens needed'}
+            </Badge>
+            {connected ? (
+              <p className="text-xs text-muted-foreground">
+                Saved: {config?.accessTokenMasked} / {config?.apiTokenMasked}
+              </p>
+            ) : null}
+            <FormField label="API Access Token">
+              <Input
+                type="password"
+                placeholder={connected ? '•••• keep saved' : 'Paste access token'}
+                value={accessToken}
+                onChange={(e) => setAccessToken(e.target.value)}
+              />
+            </FormField>
+            <FormField label="API Token">
+              <Input
+                type="password"
+                placeholder={connected ? '•••• keep saved' : 'Paste API token'}
+                value={apiToken}
+                onChange={(e) => setApiToken(e.target.value)}
+              />
+            </FormField>
+            <FormField
+              label="Default import mode"
+              hint="Used when starting a new range job."
+            >
+              <FormSearchSelect
+                value={mode}
+                onChange={(v) => setMode(v === 'auto' ? 'auto' : 'manual')}
+                searchable={false}
+                options={[
+                  {
+                    value: 'manual',
+                    label: 'Manual',
+                    description: 'Stage first, then merge',
+                  },
+                  {
+                    value: 'auto',
+                    label: 'Auto',
+                    description: 'Write as each id is fetched',
+                  },
+                ]}
+              />
+            </FormField>
+          </SheetBody>
+          <SheetFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setConnectOpen(false)}
+            >
+              Close
+            </Button>
+            <Button type="button" disabled={saving} onClick={() => void saveConfig()}>
+              {saving ? 'Saving…' : 'Save connection'}
+            </Button>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
+
+      {/* Field & status maps sidebar */}
+      <Sheet open={mapsOpen} onOpenChange={setMapsOpen}>
+        <SheetContent
+          side="right"
+          className="flex w-full flex-col overflow-hidden sm:max-w-lg"
+        >
+          <SheetHeader>
+            <SheetTitle>Field & status maps</SheetTitle>
+            <SheetDescription>
+              Defaults match Bizmation&apos;s API. Change only if paths differ.
+            </SheetDescription>
+          </SheetHeader>
+          <SheetBody className="custom-scrollbar flex-1 space-y-4 overflow-y-auto">
+            {config ? (
+              <>
+                <div className="space-y-2">
+                  <p className="text-xs font-medium">Field map</p>
+                  <div className="space-y-2">
+                    {Object.entries(config.fieldMap).map(([key, value]) => (
+                      <FormField key={key} label={FIELD_LABELS[key] ?? key}>
+                        <Input
+                          className="font-mono text-[11px]"
+                          value={value}
+                          onChange={(e) =>
+                            setConfig({
+                              ...config,
+                              fieldMap: {
+                                ...config.fieldMap,
+                                [key]: e.target.value,
+                              },
+                            })
+                          }
+                        />
+                      </FormField>
+                    ))}
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <p className="text-xs font-medium">Status map</p>
+                  <div className="space-y-2">
+                    {Object.entries(config.statusMap).map(([key, value]) => (
+                      <FormField key={key} label={key}>
+                        <FormSearchSelect
+                          value={value}
+                          onChange={(next) =>
+                            setConfig({
+                              ...config,
+                              statusMap: {
+                                ...config.statusMap,
+                                [key]: next,
+                              },
+                            })
+                          }
+                          placeholder={
+                            laamStatuses.length ? 'Select Laam status' : 'No statuses'
+                          }
+                          searchPlaceholder="Search statuses…"
+                          portal
+                          options={[
+                            ...laamStatuses.map((s) => ({
+                              value: s.slug,
+                              label: s.labelBn
+                                ? `${s.label} (${s.labelBn})`
+                                : s.label,
+                              description: s.slug,
+                            })),
+                            ...(statusMapExtras.includes(value)
+                              ? [
+                                  {
+                                    value,
+                                    label: `Current: ${value}`,
+                                    description: 'Not in status list',
+                                  },
+                                ]
+                              : []),
+                          ]}
+                        />
+                      </FormField>
+                    ))}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <p className="text-xs text-muted-foreground">Loading maps…</p>
+            )}
+          </SheetBody>
+          <SheetFooter>
+            <Button type="button" variant="outline" onClick={() => setMapsOpen(false)}>
+              Close
+            </Button>
+            <Button type="button" disabled={saving} onClick={() => void saveConfig()}>
+              {saving ? 'Saving…' : 'Save maps'}
+            </Button>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }
