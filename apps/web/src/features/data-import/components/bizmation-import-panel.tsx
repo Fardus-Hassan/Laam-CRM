@@ -251,6 +251,7 @@ export function BizmationImportPanel() {
       : 0;
   const mappedDraftCount = Object.values(draftMap).filter((e) => e?.productId).length;
   const mergeable = staged.filter((r) => r.status === 'staged' || r.status === 'failed');
+  const canMerge = mode === 'manual' || mergeable.length > 0;
   const connected = Boolean(config?.hasCredentials);
   const jobRunning =
     activeJob?.status === 'queued' || activeJob?.status === 'running';
@@ -455,7 +456,8 @@ export function BizmationImportPanel() {
         <div className="mr-auto min-w-0">
           <p className="text-sm font-medium">Bizmation → Laam</p>
           <p className="text-[11px] text-muted-foreground">
-            ~110 ids/min · pull → map products → {mode === 'manual' ? 'merge' : 'auto write'}
+            ~110 ids/min · pull → map products →{' '}
+            {mode === 'manual' ? 'merge' : 'auto write mapped orders'}
           </p>
         </div>
         <Badge variant={connected ? 'success' : 'warning'}>
@@ -622,7 +624,8 @@ export function BizmationImportPanel() {
             <div className="min-w-0">
               <p className="text-sm font-medium">Map products & variants</p>
               <p className="text-[11px] text-muted-foreground">
-                Main catalog only (RM/PM hidden). Unmapped lines still import as text.
+                Main catalog only (RM/PM hidden). Auto holds unmapped orders for
+                Review & merge; manual merge can still import unmapped lines as text.
               </p>
             </div>
             {bizProducts.length ? (
@@ -876,12 +879,12 @@ export function BizmationImportPanel() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="text-sm font-medium">
-                {mode === 'manual' ? 'Review & merge' : 'Import progress'}
+                {canMerge ? 'Review & merge' : 'Import progress'}
               </p>
               <p className="text-[11px] text-muted-foreground">
-                {mode === 'manual'
+                {canMerge
                   ? 'Use the header checkbox to select rows, then merge.'
-                  : 'Auto writes as ids are fetched.'}
+                  : 'Auto writes mapped orders as ids are fetched.'}
               </p>
             </div>
             {stagedTotal ? (
@@ -893,7 +896,7 @@ export function BizmationImportPanel() {
             <p className="text-[11px] text-muted-foreground">Nothing staged yet.</p>
           ) : (
             <>
-              {mode === 'manual' ? (
+              {canMerge ? (
                 <div className="flex flex-wrap gap-1.5">
                   <Button
                     type="button"
@@ -913,7 +916,7 @@ export function BizmationImportPanel() {
                 <table className="w-full min-w-[520px]">
                   <thead>
                     <tr className="sticky top-0 border-b bg-muted/70 text-left backdrop-blur">
-                      {mode === 'manual' ? (
+                      {canMerge ? (
                         <th className="w-8 px-2 py-1.5">
                           <HeaderSelectCheckbox
                             checked={allMergeableSelected}
@@ -934,7 +937,7 @@ export function BizmationImportPanel() {
                   <tbody>
                     {staged.map((row) => (
                       <tr key={row.id} className="border-b border-border/50">
-                        {mode === 'manual' ? (
+                        {canMerge ? (
                           <td className="w-8 px-2 py-1">
                             <input
                               type="checkbox"
