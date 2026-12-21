@@ -50,6 +50,15 @@ export type BizmationStagedItem = {
   error: string | null;
 };
 
+export type BizmationStagedFilter =
+  | 'all'
+  | 'staged'
+  | 'unmapped'
+  | 'imported'
+  | 'skipped'
+  | 'failed'
+  | 'missing';
+
 export type BizmationDiscoveredProduct = {
   key: string;
   nameKey: string;
@@ -105,14 +114,20 @@ export const bizmationImportApi = {
     apiRequest<BizmationImportJob>(`/crm/bizmation-import/jobs/${id}/stop`, {
       method: 'POST',
     }),
-  listStaged: (id: string, page = 1, pageSize = 50) =>
+  listStaged: (
+    id: string,
+    page = 1,
+    pageSize = 50,
+    status: BizmationStagedFilter = 'all',
+  ) =>
     apiRequest<{
       total: number;
+      unfilteredTotal?: number;
       page: number;
       pageSize: number;
       items: BizmationStagedItem[];
     }>(
-      `/crm/bizmation-import/jobs/${id}/staged?page=${page}&pageSize=${pageSize}`,
+      `/crm/bizmation-import/jobs/${id}/staged?page=${page}&pageSize=${pageSize}&status=${encodeURIComponent(status)}`,
     ),
   merge: (ids: string[]) =>
     apiRequest<{ imported: number; skipped: number; failed: number }>(

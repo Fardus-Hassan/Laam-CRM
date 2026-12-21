@@ -85,6 +85,10 @@ class StagedQueryDto {
   @Min(1)
   @Max(2000)
   pageSize?: number;
+
+  @IsOptional()
+  @IsIn(['all', 'staged', 'unmapped', 'imported', 'skipped', 'failed', 'missing'])
+  status?: 'all' | 'staged' | 'unmapped' | 'imported' | 'skipped' | 'failed' | 'missing';
 }
 
 @Controller('crm/bizmation-import')
@@ -161,6 +165,7 @@ export class BizmationImportController {
       id,
       query.page,
       query.pageSize,
+      query.status,
     );
   }
 

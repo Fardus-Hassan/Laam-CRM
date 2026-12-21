@@ -356,10 +356,50 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
     jobId: string,
     page = 1,
     pageSize = 50,
+    status?: string,
   ) {
+    const job = await this.prisma.bizmationImportJob.findFirst({
+      where: { id: jobId, organizationId },
+      select: { id: true, fromId: true, toId: true, nextId: true },
+    });
+    if (!job) throw new BadRequestException('Job not found');
+
     const take = clampPageSize(pageSize, 50);
-    const skip = (Math.max(1, page) - 1) * take;
-    const where = { organizationId, jobId };
+    const safePage = Math.max(1, page);
+    const skip = (safePage - 1) * take;
+    const filter = (status ?? 'all').trim() || 'all';
+    const unfilteredTotal = await this.prisma.bizmationStagedOrder.count({
+      where: { organizationId, jobId },
+    });
+
+    if (filter === 'missing') {
+      const missingIds = await this.listMissingBizOrderIds(organizationId, job);
+      const slice = missingIds.slice(skip, skip + take);
+      return {
+        total: missingIds.length,
+        unfilteredTotal,
+        page: safePage,
+        pageSize: take,
+        items: slice.map((bizOrderId) => ({
+          id: `missing-${job.id}-${bizOrderId}`,
+          bizOrderId,
+          status: 'missing',
+          preview: null,
+          error: 'Order not found in Bizmation',
+          crmOrderId: null,
+        })),
+      };
+    }
+
+    const where: Prisma.BizmationStagedOrderWhereInput = {
+      organizationId,
+      jobId,
+      ...(filter === 'unmapped'
+        ? { status: 'staged', error: { startsWith: 'Needs mapping' } }
+        : filter !== 'all'
+          ? { status: filter }
+          : {}),
+    };
     const [total, rows] = await Promise.all([
       this.prisma.bizmationStagedOrder.count({ where }),
       this.prisma.bizmationStagedOrder.findMany({
@@ -371,7 +411,8 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
     ]);
     return {
       total,
-      page: Math.max(1, page),
+      unfilteredTotal,
+      page: safePage,
       pageSize: take,
       items: rows.map((row) => ({
         id: row.id,
@@ -382,6 +423,28 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
         crmOrderId: row.crmOrderId,
       })),
     };
+  }
+
+  private async listMissingBizOrderIds(
+    organizationId: string,
+    job: { id: string; fromId: number; toId: number; nextId: number },
+  ) {
+    const processedEnd = Math.min(job.toId, job.nextId - 1);
+    if (processedEnd < job.fromId) return [];
+    const rows = await this.prisma.bizmationStagedOrder.findMany({
+      where: {
+        organizationId,
+        jobId: job.id,
+        bizOrderId: { gte: job.fromId, lte: processedEnd },
+      },
+      select: { bizOrderId: true },
+    });
+    const found = new Set(rows.map((row) => row.bizOrderId));
+    const missing: number[] = [];
+    for (let id = job.fromId; id <= processedEnd; id += 1) {
+      if (!found.has(id)) missing.push(id);
+    }
+    return missing;
   }
 
   async mergeSelected(organizationId: string, stagedIds: string[]) {
@@ -585,9 +648,30 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
         }
       } catch (err) {
         failed += 1;
-        this.logger.warn(
-          `Bizmation order ${nextId} failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        const message = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`Bizmation order ${nextId} failed: ${message}`);
+        await this.prisma.bizmationStagedOrder.upsert({
+          where: {
+            organizationId_bizOrderId: {
+              organizationId: job.organizationId,
+              bizOrderId: nextId,
+            },
+          },
+          create: {
+            organizationId: job.organizationId,
+            jobId: job.id,
+            bizOrderId: nextId,
+            payload: {},
+            preview: undefined,
+            status: 'failed',
+            error: message,
+          },
+          update: {
+            jobId: job.id,
+            status: 'failed',
+            error: message,
+          },
+        });
       }
       nextId += 1;
     }
