@@ -4,6 +4,11 @@ import * as React from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
 
+import {
+  clampCrmPageSize,
+  CRM_PAGE_SIZE_OPTIONS,
+  CrmDataTablePagination,
+} from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -110,6 +115,11 @@ export function BizmationImportPanel() {
   const [jobs, setJobs] = React.useState<BizmationImportJob[]>([]);
   const [activeJob, setActiveJob] = React.useState<BizmationImportJob | null>(null);
   const [staged, setStaged] = React.useState<BizmationStagedItem[]>([]);
+  const [stagedPage, setStagedPage] = React.useState(1);
+  const [stagedTotal, setStagedTotal] = React.useState(0);
+  const [stagedPageSize, setStagedPageSize] = React.useState(() =>
+    clampCrmPageSize(50, 50),
+  );
   const [selected, setSelected] = React.useState<string[]>([]);
   const [saving, setSaving] = React.useState(false);
   const [discovering, setDiscovering] = React.useState(false);
@@ -122,6 +132,21 @@ export function BizmationImportPanel() {
   const [mapsOpen, setMapsOpen] = React.useState(false);
   const [starting, setStarting] = React.useState(false);
   const [laamStatuses, setLaamStatuses] = React.useState<OrderStatusConfig[]>([]);
+
+  const loadStaged = React.useCallback(
+    async (jobId: string, page: number) => {
+      const result = await bizmationImportApi.listStaged(
+        jobId,
+        page,
+        stagedPageSize,
+      );
+      setStaged(result.items);
+      setStagedTotal(result.total);
+      setStagedPage(result.page);
+      return result;
+    },
+    [stagedPageSize],
+  );
 
   const refresh = React.useCallback(async () => {
     const [cfg, jobRows, statuses] = await Promise.all([
@@ -142,11 +167,10 @@ export function BizmationImportPanel() {
     const running = jobRows.find((j) => j.status === 'queued' || j.status === 'running');
     const latest = running ?? jobRows[0] ?? null;
     setActiveJob(latest);
-    if (latest) {
-      const page = await bizmationImportApi.listStaged(latest.id);
-      setStaged(page.items);
-    } else {
+    if (!latest) {
       setStaged([]);
+      setStagedTotal(0);
+      setStagedPage(1);
     }
   }, []);
 
@@ -156,6 +180,15 @@ export function BizmationImportPanel() {
     );
   }, [refresh]);
 
+  const activeJobId = activeJob?.id ?? null;
+
+  React.useEffect(() => {
+    if (!activeJobId) return;
+    void loadStaged(activeJobId, stagedPage).catch((e) =>
+      toast.error(e instanceof Error ? e.message : 'Could not load staged orders'),
+    );
+  }, [activeJobId, loadStaged, stagedPage]);
+
   const laamStatusSlugs = new Set(laamStatuses.map((s) => s.slug));
   const statusMapExtras = [
     ...new Set(
@@ -164,7 +197,6 @@ export function BizmationImportPanel() {
       ),
     ),
   ];
-
   React.useEffect(() => {
     if (!activeJob || (activeJob.status !== 'queued' && activeJob.status !== 'running')) {
       return;
@@ -172,15 +204,23 @@ export function BizmationImportPanel() {
     const t = setInterval(() => {
       void bizmationImportApi.getJob(activeJob.id).then(async (job) => {
         setActiveJob(job);
-        const page = await bizmationImportApi.listStaged(job.id);
-        setStaged(page.items);
+        await loadStaged(job.id, stagedPage);
         if (job.status !== 'queued' && job.status !== 'running') {
           setJobs(await bizmationImportApi.listJobs());
         }
       });
     }, 2000);
     return () => clearInterval(t);
-  }, [activeJob]);
+  }, [activeJob, loadStaged, stagedPage]);
+
+  function handleStagedPageChange(page: number) {
+    setStagedPage(Math.max(1, page));
+  }
+
+  function handleStagedPageSizeChange(size: number) {
+    setStagedPageSize(clampCrmPageSize(size, 50));
+    setStagedPage(1);
+  }
 
   const progressPct =
     activeJob && activeJob.total > 0
@@ -300,6 +340,7 @@ export function BizmationImportPanel() {
       });
       setActiveJob(job);
       setSelected([]);
+      setStagedPage(1);
       toast.success(`Started ${job.fromId}–${job.toId} (${job.mode})`);
       await refresh();
     } catch (e) {
@@ -317,8 +358,7 @@ export function BizmationImportPanel() {
       );
       setSelected([]);
       if (activeJob) {
-        const page = await bizmationImportApi.listStaged(activeJob.id);
-        setStaged(page.items);
+        await loadStaged(activeJob.id, stagedPage);
       }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Merge failed');
@@ -773,13 +813,15 @@ export function BizmationImportPanel() {
               : 'Auto mode writes as it pulls. Staged list shows progress.'
           }
           badge={
-            staged.length ? (
-              <Badge variant="secondary">{staged.length} in list</Badge>
+            stagedTotal ? (
+              <Badge variant="secondary">
+                {stagedTotal.toLocaleString()} staged
+              </Badge>
             ) : null
           }
         />
         <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
-          {!staged.length ? (
+          {!stagedTotal && !staged.length ? (
             <p className="text-xs text-muted-foreground">
               Nothing staged yet. Start a pull in step 2.
             </p>
@@ -794,7 +836,7 @@ export function BizmationImportPanel() {
                     disabled={!mergeable.length}
                     onClick={selectAllMergeable}
                   >
-                    Select all mergeable ({mergeable.length})
+                    Select page mergeable ({mergeable.length})
                   </Button>
                   <Button
                     type="button"
@@ -867,6 +909,18 @@ export function BizmationImportPanel() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+              <div className="border-t px-1 pt-2">
+                <CrmDataTablePagination
+                  page={stagedPage}
+                  pageSize={stagedPageSize}
+                  total={stagedTotal}
+                  pageSizeOptions={[...CRM_PAGE_SIZE_OPTIONS]}
+                  onPageChange={handleStagedPageChange}
+                  onPageSizeChange={handleStagedPageSizeChange}
+                  showRangeSummary
+                  className="border-0 bg-transparent px-2 py-0 shadow-none"
+                />
               </div>
             </>
           )}

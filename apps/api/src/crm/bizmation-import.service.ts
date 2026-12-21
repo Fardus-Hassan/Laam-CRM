@@ -17,6 +17,7 @@ import {
 } from '@laam/types';
 import type { Prisma } from '@prisma/client';
 
+import { clampPageSize } from '../common/pagination';
 import { databaseIsWritable } from '../prisma/database-role';
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret, encryptSecret } from './credentials-crypto.util';
@@ -318,7 +319,7 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
     page = 1,
     pageSize = 50,
   ) {
-    const take = Math.min(100, Math.max(1, pageSize));
+    const take = clampPageSize(pageSize, 50);
     const skip = (Math.max(1, page) - 1) * take;
     const where = { organizationId, jobId };
     const [total, rows] = await Promise.all([
