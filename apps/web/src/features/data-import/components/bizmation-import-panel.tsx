@@ -42,6 +42,46 @@ import {
 import { cn } from '@/lib/utils';
 import type { OrderStatusConfig } from '@laam/types';
 
+/** Matches the API pace: stay under Bizmation's 120/min cap. */
+const PULL_IDS_PER_MINUTE = 110;
+
+function formatPullEta(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return 'Almost done';
+  if (seconds < 10) return 'Almost done';
+  if (seconds < 60) {
+    const rounded = Math.max(10, Math.round(seconds / 5) * 5);
+    return `~${rounded} sec left`;
+  }
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  if (minutes < 60) return `~${minutes} min left`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `~${hours} hr ${rest} min left` : `~${hours} hr left`;
+}
+
+function estimatePullSecondsLeft(
+  job: BizmationImportJob,
+  now: number,
+  pace: { processed: number; at: number } | null,
+): number | null {
+  if (job.status !== 'queued' && job.status !== 'running') return null;
+  const remaining = Math.max(0, job.total - job.processed);
+  if (remaining <= 0) return 0;
+  const pacedPerSec = PULL_IDS_PER_MINUTE / 60;
+  let perSec = pacedPerSec;
+  if (pace && job.processed > pace.processed) {
+    const elapsedSec = (now - pace.at) / 1000;
+    if (elapsedSec >= 6) {
+      perSec = (job.processed - pace.processed) / elapsedSec;
+    }
+  } else if (job.createdAt && job.processed >= 8) {
+    const elapsedSec = (now - Date.parse(job.createdAt)) / 1000;
+    if (elapsedSec >= 8) perSec = job.processed / elapsedSec;
+  }
+  if (!Number.isFinite(perSec) || perSec < 0.2) perSec = pacedPerSec;
+  return remaining / perSec;
+}
+
 const FIELD_LABELS: Record<string, string> = {
   customerName: 'Customer name',
   customerPhone: 'Phone',
@@ -249,12 +289,55 @@ export function BizmationImportPanel() {
     activeJob && activeJob.total > 0
       ? Math.min(100, Math.round((activeJob.processed / activeJob.total) * 100))
       : 0;
+  const jobRunning =
+    activeJob?.status === 'queued' || activeJob?.status === 'running';
+  const [etaNow, setEtaNow] = React.useState(() => Date.now());
+  const paceRef = React.useRef<{
+    jobId: string;
+    processed: number;
+    at: number;
+  } | null>(null);
+  React.useEffect(() => {
+    if (!jobRunning) return;
+    const t = setInterval(() => setEtaNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [jobRunning]);
+  React.useEffect(() => {
+    if (!activeJob) {
+      paceRef.current = null;
+      return;
+    }
+    const pace = paceRef.current;
+    if (!pace || pace.jobId !== activeJob.id) {
+      paceRef.current = {
+        jobId: activeJob.id,
+        processed: activeJob.processed,
+        at: Date.now(),
+      };
+      return;
+    }
+    if (activeJob.processed > pace.processed && Date.now() - pace.at >= 20_000) {
+      paceRef.current = {
+        jobId: activeJob.id,
+        processed: activeJob.processed,
+        at: Date.now(),
+      };
+    }
+  }, [activeJob]);
+  const etaSeconds =
+    activeJob && jobRunning
+      ? estimatePullSecondsLeft(activeJob, etaNow, paceRef.current)
+      : null;
+  const etaLabel =
+    activeJob?.status === 'paused'
+      ? 'Paused'
+      : etaSeconds == null
+        ? null
+        : formatPullEta(etaSeconds);
   const mappedDraftCount = Object.values(draftMap).filter((e) => e?.productId).length;
   const mergeable = staged.filter((r) => r.status === 'staged' || r.status === 'failed');
   const canMerge = mode === 'manual' || mergeable.length > 0;
   const connected = Boolean(config?.hasCredentials);
-  const jobRunning =
-    activeJob?.status === 'queued' || activeJob?.status === 'running';
 
   async function saveConfig() {
     setSaving(true);
@@ -572,17 +655,31 @@ export function BizmationImportPanel() {
 
           {activeJob ? (
             <div className="space-y-2 rounded-md border bg-muted/15 p-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 pr-12 text-xs">
                 <p className="font-medium">
                   {activeJob.fromId}–{activeJob.toId}
                   <span className="ml-1.5 font-normal text-muted-foreground">
                     · {activeJob.mode}
                   </span>
                 </p>
-                <p className="tabular-nums text-muted-foreground">
-                  {activeJob.processed.toLocaleString()}/
-                  {activeJob.total.toLocaleString()} · {progressPct}%
-                </p>
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                  {etaLabel ? (
+                    <span
+                      className={cn(
+                        'shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums',
+                        activeJob.status === 'paused'
+                          ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+                          : 'bg-primary/10 text-primary',
+                      )}
+                    >
+                      {etaLabel}
+                    </span>
+                  ) : null}
+                  <p className="tabular-nums text-muted-foreground">
+                    {activeJob.processed.toLocaleString()}/
+                    {activeJob.total.toLocaleString()} · {progressPct}%
+                  </p>
+                </div>
               </div>
               <Progress value={progressPct} className="h-1.5" />
               <div className="flex flex-wrap gap-1.5">

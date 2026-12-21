@@ -31,6 +31,8 @@ export type BizmationImportJob = {
   skippedCount: number;
   missingIds: number[];
   lastError: string | null;
+  createdAt?: string;
+  finishedAt?: string | null;
 };
 
 export type BizmationStagedItem = {
