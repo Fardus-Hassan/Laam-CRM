@@ -123,10 +123,10 @@ export const bizmationImportApi = {
       method: 'POST',
     }),
   listStaged: (
-    id: string,
     page = 1,
     pageSize = 50,
     status: BizmationStagedFilter = 'all',
+    inbox: 'all' | 'leftovers' = 'all',
   ) =>
     apiRequest<{
       total: number;
@@ -135,8 +135,12 @@ export const bizmationImportApi = {
       pageSize: number;
       items: BizmationStagedItem[];
     }>(
-      `/crm/bizmation-import/jobs/${id}/staged?page=${page}&pageSize=${pageSize}&status=${encodeURIComponent(status)}`,
+      `/crm/bizmation-import/staged?page=${page}&pageSize=${pageSize}&status=${encodeURIComponent(status)}&inbox=${encodeURIComponent(inbox)}`,
     ),
+  clearReview: () =>
+    apiRequest<{ deleted: number }>('/crm/bizmation-import/staged', {
+      method: 'DELETE',
+    }),
   merge: (ids: string[]) =>
     apiRequest<{ imported: number; skipped: number; failed: number }>(
       '/crm/bizmation-import/merge',

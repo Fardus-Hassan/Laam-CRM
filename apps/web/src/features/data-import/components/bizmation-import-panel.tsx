@@ -12,6 +12,7 @@ import {
 } from '@/components/data-table';
 import { FormField } from '@/components/form/form-field';
 import { FormSearchSelect } from '@/components/form/form-search-select';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -230,19 +231,23 @@ export function BizmationImportPanel() {
   const [starting, setStarting] = React.useState(false);
   const [stopping, setStopping] = React.useState(false);
   const [merging, setMerging] = React.useState(false);
+  const [clearOpen, setClearOpen] = React.useState(false);
+  const [clearing, setClearing] = React.useState(false);
   const [mergeProgress, setMergeProgress] = React.useState<{
     done: number;
     total: number;
   } | null>(null);
   const [laamStatuses, setLaamStatuses] = React.useState<OrderStatusConfig[]>([]);
 
+  const reviewInbox = mode === 'auto' ? 'leftovers' : 'all';
+
   const loadStaged = React.useCallback(
-    async (jobId: string, page: number) => {
+    async (page: number) => {
       const result = await bizmationImportApi.listStaged(
-        jobId,
         page,
         stagedPageSize,
         stagedFilter,
+        reviewInbox,
       );
       setStaged(result.items);
       setStagedTotal(result.unfilteredTotal ?? result.total);
@@ -250,7 +255,7 @@ export function BizmationImportPanel() {
       setStagedPage(result.page);
       return result;
     },
-    [stagedPageSize, stagedFilter],
+    [stagedPageSize, stagedFilter, reviewInbox],
   );
 
   const refresh = React.useCallback(async () => {
@@ -272,11 +277,6 @@ export function BizmationImportPanel() {
     const running = jobRows.find((j) => j.status === 'queued' || j.status === 'running');
     const latest = running ?? jobRows[0] ?? null;
     setActiveJob(latest);
-    if (!latest) {
-      setStaged([]);
-      setStagedTotal(0);
-      setStagedPage(1);
-    }
   }, []);
 
   React.useEffect(() => {
@@ -285,14 +285,11 @@ export function BizmationImportPanel() {
     );
   }, [refresh]);
 
-  const activeJobId = activeJob?.id ?? null;
-
   React.useEffect(() => {
-    if (!activeJobId) return;
-    void loadStaged(activeJobId, stagedPage).catch((e) =>
+    void loadStaged(stagedPage).catch((e) =>
       toast.error(e instanceof Error ? e.message : 'Could not load staged orders'),
     );
-  }, [activeJobId, loadStaged, stagedPage]);
+  }, [loadStaged, stagedPage]);
 
   const laamStatusSlugs = new Set(laamStatuses.map((s) => s.slug));
   const statusMapExtras = [
@@ -310,7 +307,7 @@ export function BizmationImportPanel() {
     const t = setInterval(() => {
       void bizmationImportApi.getJob(activeJob.id).then(async (job) => {
         setActiveJob(job);
-        await loadStaged(job.id, stagedPage);
+        await loadStaged(stagedPage);
         if (job.status !== 'queued' && job.status !== 'running') {
           setJobs(await bizmationImportApi.listJobs());
         }
@@ -374,8 +371,37 @@ export function BizmationImportPanel() {
       (r.status === 'staged' || r.status === 'failed') &&
       Boolean(r.preview),
   );
-  const canMerge = mode === 'manual' || mergeable.length > 0;
+  const canMerge = mode === 'manual' || stagedTotal > 0;
   const connected = Boolean(config?.hasCredentials);
+
+  React.useEffect(() => {
+    if (mode !== 'auto') return;
+    if (stagedFilter === 'imported' || stagedFilter === 'staged') {
+      setStagedFilter('all');
+      setStagedPage(1);
+      setSelected([]);
+    }
+  }, [mode, stagedFilter]);
+
+  async function clearReview() {
+    setClearing(true);
+    try {
+      const result = await bizmationImportApi.clearReview();
+      setSelected([]);
+      setStagedPage(1);
+      setClearOpen(false);
+      await loadStaged(1);
+      toast.success(
+        result.deleted
+          ? `Cleared ${result.deleted} Review rows`
+          : 'Review is already empty',
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not clear Review');
+    } finally {
+      setClearing(false);
+    }
+  }
 
   async function saveConfig() {
     setSaving(true);
@@ -404,7 +430,7 @@ export function BizmationImportPanel() {
   async function scanProducts() {
     setDiscovering(true);
     try {
-      const page = await bizmationImportApi.discoverProducts(activeJob?.id);
+      const page = await bizmationImportApi.discoverProducts();
       setBizProducts(page.items);
       setCatalog(page.catalog);
       const next: Record<string, BizmationProductMapEntry> = {
@@ -571,14 +597,10 @@ export function BizmationImportPanel() {
         `Merged ${imported} · skipped ${skipped} · failed ${failed}`,
       );
       setSelected([]);
-      if (activeJob) {
-        await loadStaged(activeJob.id, stagedPage);
-      }
+      await loadStaged(stagedPage);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Merge failed');
-      if (activeJob) {
-        await loadStaged(activeJob.id, stagedPage).catch(() => undefined);
-      }
+      await loadStaged(stagedPage).catch(() => undefined);
     } finally {
       setMerging(false);
       setMergeProgress(null);
@@ -777,7 +799,7 @@ export function BizmationImportPanel() {
                 <StatChip label="Imported" value={activeJob.importedCount} tone="ok" />
                 <StatChip label="Skipped" value={activeJob.skippedCount} />
                 <StatChip label="Failed" value={activeJob.failedCount} tone="bad" />
-                <StatChip label="Staged" value={stagedTotal} />
+                <StatChip label="Review" value={stagedTotal} />
               </div>
               {activeJob.lastError ? (
                 <p className="text-[11px] text-destructive">{activeJob.lastError}</p>
@@ -1070,9 +1092,9 @@ export function BizmationImportPanel() {
               <p className="text-[11px] text-muted-foreground">
                 {stagedFilter === 'skipped'
                   ? 'Skipped means this Bizmation order is already in Laam. Open the Laam order to check it. The existing order was not changed.'
-                  : canMerge
-                    ? 'Use the header checkbox to select rows, then merge.'
-                    : 'Auto writes mapped orders as ids are fetched.'}
+                  : mode === 'auto'
+                    ? 'Auto keeps Missing, Skipped, Failed, and orders that still need mapping. A new pull does not remove earlier rows.'
+                    : 'Manual keeps every pulled order. Filter when you need to map or merge. A new pull does not remove earlier rows.'}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1094,27 +1116,55 @@ export function BizmationImportPanel() {
                   setSelected([]);
                 }}
                 searchable={false}
-                options={[
-                  { value: 'all', label: 'All orders' },
-                  { value: 'unmapped', label: 'Needs mapping' },
-                  { value: 'skipped', label: 'Skipped' },
-                  { value: 'failed', label: 'Failed' },
-                  { value: 'missing', label: 'Missing' },
-                  { value: 'imported', label: 'Imported' },
-                  { value: 'staged', label: 'Waiting' },
-                ]}
+                options={
+                  mode === 'auto'
+                    ? [
+                        { value: 'all', label: 'Needs attention' },
+                        { value: 'unmapped', label: 'Needs mapping' },
+                        { value: 'skipped', label: 'Skipped' },
+                        { value: 'failed', label: 'Failed' },
+                        { value: 'missing', label: 'Missing' },
+                      ]
+                    : [
+                        { value: 'all', label: 'All orders' },
+                        { value: 'unmapped', label: 'Needs mapping' },
+                        { value: 'skipped', label: 'Skipped' },
+                        { value: 'failed', label: 'Failed' },
+                        { value: 'missing', label: 'Missing' },
+                        { value: 'imported', label: 'Imported' },
+                        { value: 'staged', label: 'Waiting' },
+                      ]
+                }
               />
               {stagedTotal ? (
                 <Badge variant="secondary">
                   {stagedFilteredTotal.toLocaleString()}
-                  {stagedFilter === 'all' ? ' staged' : ` ${stagedFilter}`}
+                  {stagedFilter === 'all'
+                    ? mode === 'auto'
+                      ? ' leftover'
+                      : ' staged'
+                    : ` ${stagedFilter}`}
                 </Badge>
               ) : null}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8"
+                disabled={clearing || jobRunning}
+                onClick={() => setClearOpen(true)}
+              >
+                Clear Review
+              </Button>
             </div>
           </div>
 
           {!stagedTotal && !staged.length ? (
-            <p className="text-[11px] text-muted-foreground">Nothing staged yet.</p>
+            <p className="text-[11px] text-muted-foreground">
+              {mode === 'auto'
+                ? 'Nothing needs attention.'
+                : 'Nothing staged yet.'}
+            </p>
           ) : !staged.length ? (
             <p className="text-[11px] text-muted-foreground">
               No orders match this filter.
@@ -1258,6 +1308,17 @@ export function BizmationImportPanel() {
           )}
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={clearOpen}
+        onOpenChange={(open) => !open && !clearing && setClearOpen(false)}
+        title="Clear Review & merge?"
+        description="This deletes Review rows from the database. Orders already in Laam stay. Missing ids from earlier pulls will also leave this list. This cannot be undone."
+        confirmLabel="Clear Review"
+        destructive
+        loading={clearing}
+        onConfirm={() => clearReview()}
+      />
 
       {/* Connect sidebar */}
       <Sheet open={connectOpen} onOpenChange={setConnectOpen}>
