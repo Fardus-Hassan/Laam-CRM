@@ -10,11 +10,11 @@ export const metadata = {
     template: '%s',
   },
   description: 'Laam enterprise SaaS CRM',
-  // First paint before BrandDocumentMeta runs — square mark, never the Next “N”.
+  // First paint before BrandDocumentMeta runs — default mark, never the Next “N”.
   icons: {
     icon: [
-      { url: '/images/brand/favicon.png', type: 'image/png', sizes: '512x512' },
-      { url: '/favicon.png', type: 'image/png', sizes: '64x64' },
+      { url: '/images/brand/favicon.png', type: 'image/png', sizes: '900x686' },
+      { url: '/favicon.png', type: 'image/png', sizes: '900x686' },
     ],
     shortcut: '/images/brand/favicon.png',
     apple: '/images/brand/favicon.png',

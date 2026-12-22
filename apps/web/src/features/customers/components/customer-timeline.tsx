@@ -12,7 +12,7 @@ import {
 
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { CompactPager } from '@/components/ui/compact-pager';
+import { CrmDataTablePagination } from '@/components/data-table/crm-data-table-pagination';
 import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
@@ -21,7 +21,7 @@ import { supportApi } from '@/features/support/api/support-api';
 import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
-const TIMELINE_PAGE_SIZE = 6;
+const TIMELINE_PAGE_SIZE_OPTIONS = [5, 10, 25, 50];
 
 type TimelineKind = 'activity' | 'order' | 'followup' | 'ticket';
 
@@ -78,6 +78,7 @@ function orderHrefFromLabel(label: string): string | undefined {
 export function CustomerTimeline({ phone, activities }: CustomerTimelineProps) {
   const [tickets, setTickets] = React.useState<TimelineItem[]>([]);
   const [page, setPage] = React.useState(1);
+  const [pageSize, setPageSize] = React.useState(10);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -135,12 +136,9 @@ export function CustomerTimeline({ phone, activities }: CustomerTimelineProps) {
     setPage(1);
   }, [items.length, phone]);
 
-  const totalPages = Math.max(1, Math.ceil(items.length / TIMELINE_PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
   const safePage = Math.min(page, totalPages);
-  const pageItems = items.slice(
-    (safePage - 1) * TIMELINE_PAGE_SIZE,
-    safePage * TIMELINE_PAGE_SIZE,
-  );
+  const pageItems = items.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   return (
     <Card className="gap-0 py-0 shadow-none">
@@ -154,12 +152,12 @@ export function CustomerTimeline({ phone, activities }: CustomerTimelineProps) {
           ) : null}
         </CardTitle>
       </CardHeader>
-      <CardContent className={cn('space-y-2', ORDER_SECTION_BODY_CLASS)}>
+      <CardContent className={cn(items.length ? 'p-0' : ORDER_SECTION_BODY_CLASS)}>
         {!items.length ? (
           <p className="text-sm text-muted-foreground">No activity yet.</p>
         ) : (
           <>
-            <ul className="space-y-0">
+            <ul className="space-y-0 px-3 pt-2">
               {pageItems.map((item, index) => {
                 const meta = KIND_META[item.kind];
                 const Icon = meta.Icon;
@@ -213,15 +211,17 @@ export function CustomerTimeline({ phone, activities }: CustomerTimelineProps) {
                 );
               })}
             </ul>
-            {items.length > TIMELINE_PAGE_SIZE ? (
-              <CompactPager
-                page={safePage}
-                totalPages={totalPages}
-                totalItems={items.length}
-                pageSize={TIMELINE_PAGE_SIZE}
-                onPageChange={setPage}
-              />
-            ) : null}
+            <CrmDataTablePagination
+              page={safePage}
+              pageSize={pageSize}
+              total={items.length}
+              pageSizeOptions={TIMELINE_PAGE_SIZE_OPTIONS}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
           </>
         )}
       </CardContent>

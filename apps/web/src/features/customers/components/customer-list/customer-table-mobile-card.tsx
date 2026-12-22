@@ -61,7 +61,7 @@ export function CustomerTableMobileCard({
               />
             ) : null}
             <Link
-              href={`/dashboard/customers/${row.id}`}
+              href={`/dashboard/customers/${encodeURIComponent(row.customerNumber)}`}
               className="text-base font-semibold text-primary hover:underline"
             >
               #{row.customerNumber}

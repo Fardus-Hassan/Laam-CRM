@@ -1750,14 +1750,18 @@ export class CustomersService {
       customerNumber: row.customerNumber,
       name: row.name,
       phone: row.phone,
+      altMobile: row.altMobile?.trim() || undefined,
       email: row.email ?? undefined,
       area: row.area ?? undefined,
       district: row.district ?? undefined,
       address: row.address ?? undefined,
+      source: row.source?.trim() || undefined,
       createdAt: row.createdAt.toISOString(),
       orderCount: row.orderCount,
       deliveredCount: row.deliveredCount,
+      failedCount: row.failedCount,
       totalSpent: row.totalSpent,
+      firstOrderAt: row.firstOrderAt?.toISOString(),
       courierShop,
       courierScore,
       recentProducts: recentProducts.slice(0, 8),
@@ -1778,10 +1782,15 @@ export class CustomersService {
     row: Customer,
     orderAccessFilters: Record<string, unknown>[] = [],
   ): Promise<CustomerDetail> {
+    // Detail must return without waiting on a live courier lookup.
+    // Cached network stats are enough here; the page loads fresh history separately.
     let networkStats: { to: number; su: number; fa: number; percent: number } | undefined;
     try {
-      const history = await this.courierPhoneHistory.check(row.organizationId, row.phone);
-      networkStats = history.aggregate;
+      const cached = await this.courierPhoneHistory.loadCachedStatsByPhones(
+        row.organizationId,
+        [row.phone],
+      );
+      networkStats = cached.get(row.phone);
     } catch {
       networkStats = undefined;
     }
