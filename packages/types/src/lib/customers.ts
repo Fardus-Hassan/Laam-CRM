@@ -46,14 +46,18 @@ export const customerListItemSchema = z.object({
   customerNumber: z.string(),
   name: z.string(),
   phone: z.string(),
+  altMobile: z.string().optional(),
   email: z.string().email().optional(),
   area: z.string().optional(),
   district: z.string().optional(),
   address: z.string().optional(),
+  source: z.string().optional(),
   createdAt: z.string(),
   orderCount: z.number().int().nonnegative(),
   deliveredCount: z.number().int().nonnegative(),
+  failedCount: z.number().int().nonnegative().optional(),
   totalSpent: z.number().nonnegative(),
+  firstOrderAt: z.string().optional(),
   /** This shop (CRM) To/Co for courier column top row. */
   courierShop: courierShopStatsSchema.optional(),
   /** Network score (bottom row / filters). */

@@ -44,7 +44,7 @@ export default function CreateCustomerPage() {
         source: 'manual',
       });
       toast.success(`Customer ${customer.name} saved`);
-      router.push(`/dashboard/customers/${customer.id}`);
+      router.push(`/dashboard/customers/${encodeURIComponent(customer.customerNumber)}`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to save customer');
     } finally {
