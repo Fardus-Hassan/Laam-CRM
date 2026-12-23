@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import type {
   ChartPoint,
   EmployeeMetricRow,
@@ -1453,28 +1454,6 @@ export class ReportsService {
     const columns = availableStatuses.filter((row) => selectedSet.has(row.slug));
     const selectedStatuses = columns.map((row) => row.slug);
 
-    const orders =
-      selectedStatuses.length === 0
-        ? []
-        : await this.prisma.order.findMany({
-            where: {
-              organizationId,
-              deletedAt: null,
-              courierProvider: { not: null },
-              status: { in: selectedStatuses },
-            },
-            select: {
-              status: true,
-              courierProvider: true,
-              updatedAt: true,
-              activities: {
-                where: { label: { startsWith: 'Status changed to ' } },
-                orderBy: { createdAt: 'desc' },
-                select: { label: true, createdAt: true },
-              },
-            },
-          });
-
     const blank = () =>
       Object.fromEntries(selectedStatuses.map((slug) => [slug, 0])) as Record<
         string,
@@ -1482,16 +1461,53 @@ export class ReportsService {
       >;
     const byCourier = new Map<string, Record<string, number>>();
 
-    for (const order of orders) {
-      const provider = order.courierProvider?.trim().toLowerCase() ?? '';
-      if (!provider || !selectedSet.has(order.status)) continue;
-      const label = `Status changed to ${order.status}`;
-      const changedAt =
-        order.activities.find((activity) => activity.label === label)?.createdAt ??
-        order.updatedAt;
-      if (changedAt < from || changedAt > to) continue;
+    // Count in the database. Loading every current order and its status history
+    // times out once a shop has tens of thousands of delivered orders.
+    const grouped =
+      selectedStatuses.length === 0
+        ? []
+        : await this.prisma.$queryRaw<
+            Array<{ courier: string; status: string; count: number | bigint }>
+          >`
+            WITH current_orders AS (
+              SELECT
+                o.id,
+                o.status,
+                lower(btrim(o."courierProvider")) AS courier,
+                o."updatedAt"
+              FROM "Order" o
+              WHERE o."organizationId" = ${organizationId}
+                AND o."deletedAt" IS NULL
+                AND o."courierProvider" IS NOT NULL
+                AND btrim(o."courierProvider") <> ''
+                AND o.status IN (${Prisma.join(selectedStatuses)})
+            ),
+            latest_change AS (
+              SELECT DISTINCT ON (a."orderId")
+                a."orderId",
+                a."createdAt"
+              FROM "OrderActivity" a
+              INNER JOIN current_orders c ON c.id = a."orderId"
+              WHERE a."organizationId" = ${organizationId}
+                AND a.label = ('Status changed to ' || c.status)
+              ORDER BY a."orderId", a."createdAt" DESC
+            )
+            SELECT
+              c.courier,
+              c.status,
+              COUNT(*)::int AS count
+            FROM current_orders c
+            LEFT JOIN latest_change l ON l."orderId" = c.id
+            WHERE COALESCE(l."createdAt", c."updatedAt") >= ${from}
+              AND COALESCE(l."createdAt", c."updatedAt") <= ${to}
+            GROUP BY c.courier, c.status
+          `;
+
+    for (const row of grouped) {
+      const provider = row.courier?.trim().toLowerCase() ?? '';
+      if (!provider || !selectedSet.has(row.status)) continue;
       const counts = byCourier.get(provider) ?? blank();
-      counts[order.status] = (counts[order.status] ?? 0) + 1;
+      counts[row.status] = (counts[row.status] ?? 0) + Number(row.count);
       byCourier.set(provider, counts);
     }
 

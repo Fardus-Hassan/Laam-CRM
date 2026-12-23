@@ -7,6 +7,7 @@ function createPrismaMock() {
     order: {
       findMany: jest.fn().mockResolvedValue([]),
     },
+    $queryRaw: jest.fn().mockResolvedValue([]),
     orderItem: {
       findMany: jest.fn().mockResolvedValue([]),
     },
@@ -447,22 +448,11 @@ describe('ReportsService', () => {
       { slug: 'returned', label: 'Returned' },
       { slug: 'hold', label: 'On Hold' },
     ]);
-    const inRange = new Date('2026-12-23T08:00:00.000Z');
-    const order = (status: string, courierProvider: string, at = inRange) => ({
-      status,
-      courierProvider,
-      updatedAt: at,
-      activities: [{ label: `Status changed to ${status}`, createdAt: at }],
-    });
-    prisma.order.findMany.mockResolvedValue([
-      order('delivered', 'pathao'),
-      order('delivered', 'pathao'),
-      order('partial_delivered', 'pathao'),
-      order('returned', 'pathao'),
-      order('delivered', 'carrybee'),
-      order('hold', 'carrybee'),
-      order('delivered', 'carrybee', new Date('2026-12-01T08:00:00.000Z')),
-      order('delivered', ''),
+    prisma.$queryRaw.mockResolvedValue([
+      { courier: 'pathao', status: 'delivered', count: 2 },
+      { courier: 'pathao', status: 'partial_delivered', count: 1 },
+      { courier: 'pathao', status: 'returned', count: 1 },
+      { courier: 'carrybee', status: 'delivered', count: 1 },
     ]);
     const service = new ReportsService(prisma as never);
     const report = await service.getCourierReport(
