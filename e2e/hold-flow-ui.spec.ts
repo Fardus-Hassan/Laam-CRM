@@ -48,6 +48,8 @@ test.describe('Hold workflow — browser UI', () => {
     await pickComboboxOption(page, 'orderSource', /phone|website|facebook|manual/i);
     await pickComboboxOption(page, 'orderStatus', /^On Hold$/i);
     await expect(page.getByText('Hold follow-up date')).toBeVisible();
+    await page.getByText('Hold reason').locator('..').getByRole('button').first().click();
+    await page.getByRole('button', { name: 'Customer not reachable' }).click();
 
     const paymentLabel = (await page.locator('#paymentMethod').textContent())?.trim() ?? '';
     if (!paymentLabel || paymentLabel.toLowerCase().includes('select')) {
@@ -75,7 +77,9 @@ test.describe('Hold workflow — browser UI', () => {
     await expect(dialog).toBeVisible();
     await dialog.locator('button').filter({ hasText: /hold|pending|confirmed|search/i }).first().click();
     await dialog.getByPlaceholder(/search or create/i).fill('cancel');
-    await dialog.getByRole('button', { name: 'Canceled', exact: true }).click();
+    await dialog.getByRole('button', { name: /Cancel+ed/ }).click();
+    await dialog.getByText('Cancel reason').locator('..').getByRole('button').click();
+    await page.getByRole('button', { name: 'Customer cancelled' }).click();
     await dialog.getByRole('button', { name: 'Update status' }).click();
 
     await expect(page.getByText(/cancel/i).first()).toBeVisible({ timeout: 30_000 });

@@ -35,6 +35,26 @@ function createPrismaMock() {
     user: {
       findMany: jest.fn().mockResolvedValue([]),
     },
+    organization: {
+      findFirst: jest.fn().mockResolvedValue({
+        name: 'Laam',
+        phone: '',
+        settings: {
+          address: 'Dhaka',
+          district: 'Dhaka',
+          unreachableReportStatuses: ['no_response', 'good_but_no_response'],
+        },
+        branding: { logos: { light: '/logo.png' } },
+      }),
+      update: jest.fn().mockResolvedValue({}),
+    },
+    orgOrderStatus: {
+      findMany: jest.fn().mockResolvedValue([
+        { slug: 'no_response', label: 'No Response' },
+        { slug: 'good_but_no_response', label: 'Good But No Response' },
+        { slug: 'pending', label: 'Pending' },
+      ]),
+    },
     loginAudit: {
       findMany: jest.fn().mockResolvedValue([]),
     },
@@ -232,5 +252,174 @@ describe('ReportsService', () => {
     const rows = await service.getRankedProducts('org_1', 'low-stock', '30d');
     expect(rows[0]?.value).toBe(2);
     expect(rows[0]?.name).toBe('Low item');
+  });
+
+  it('groups cancelled orders by reason with percentage', async () => {
+    const prisma = createPrismaMock();
+    const inRange = new Date('2026-12-23T08:00:00.000Z');
+    prisma.order.findMany.mockResolvedValue([
+      {
+        statusReason: 'wrong_order',
+        statusReasonLabel: 'Wrong order',
+        updatedAt: inRange,
+        activities: [{ createdAt: inRange }],
+      },
+      {
+        statusReason: 'wrong_order',
+        statusReasonLabel: 'Wrong order',
+        updatedAt: inRange,
+        activities: [{ createdAt: inRange }],
+      },
+      {
+        statusReason: null,
+        statusReasonLabel: null,
+        updatedAt: inRange,
+        activities: [],
+      },
+      {
+        statusReason: 'customer_cancelled',
+        statusReasonLabel: 'Customer cancelled',
+        updatedAt: new Date('2026-12-01T08:00:00.000Z'),
+        activities: [{ createdAt: new Date('2026-12-01T08:00:00.000Z') }],
+      },
+    ]);
+    const service = new ReportsService(prisma as never);
+    const report = await service.getCancelledOrders(
+      'org_1',
+      new Date('2026-12-23T00:00:00.000Z'),
+      new Date('2026-12-23T23:59:59.999Z'),
+      { from: '2026-12-23', to: '2026-12-23' },
+    );
+
+    expect(report.total).toBe(3);
+    expect(report.rows[0]).toEqual({
+      serial: 1,
+      reason: 'Wrong order',
+      count: 2,
+      percentage: 66.7,
+    });
+    expect(report.rows[1]).toEqual({
+      serial: 2,
+      reason: 'No reason',
+      count: 1,
+      percentage: 33.3,
+    });
+    expect(report.organization.address).toBe('Dhaka');
+  });
+
+  it('groups on hold orders by reason with percentage', async () => {
+    const prisma = createPrismaMock();
+    const inRange = new Date('2026-12-23T08:00:00.000Z');
+    prisma.order.findMany.mockResolvedValue([
+      {
+        statusReason: 'payment_pending',
+        statusReasonLabel: 'Payment pending',
+        updatedAt: inRange,
+        activities: [{ createdAt: inRange }],
+      },
+      {
+        statusReason: 'payment_pending',
+        statusReasonLabel: 'Payment pending',
+        updatedAt: inRange,
+        activities: [{ createdAt: inRange }],
+      },
+      {
+        statusReason: null,
+        statusReasonLabel: null,
+        updatedAt: inRange,
+        activities: [],
+      },
+      {
+        statusReason: 'stock_check',
+        statusReasonLabel: 'Stock check',
+        updatedAt: new Date('2026-12-01T08:00:00.000Z'),
+        activities: [{ createdAt: new Date('2026-12-01T08:00:00.000Z') }],
+      },
+    ]);
+    const service = new ReportsService(prisma as never);
+    const report = await service.getOnHoldOrders(
+      'org_1',
+      new Date('2026-12-23T00:00:00.000Z'),
+      new Date('2026-12-23T23:59:59.999Z'),
+      { from: '2026-12-23', to: '2026-12-23' },
+    );
+
+    expect(prisma.order.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          organizationId: 'org_1',
+          status: { in: ['hold'] },
+        }),
+      }),
+    );
+    expect(report.total).toBe(3);
+    expect(report.rows[0]).toEqual({
+      serial: 1,
+      reason: 'Payment pending',
+      count: 2,
+      percentage: 66.7,
+    });
+    expect(report.rows[1]).toEqual({
+      serial: 2,
+      reason: 'No reason',
+      count: 1,
+      percentage: 33.3,
+    });
+  });
+
+  it('groups unreachable orders by the saved statuses', async () => {
+    const prisma = createPrismaMock();
+    const inRange = new Date('2026-12-23T08:00:00.000Z');
+    prisma.order.findMany.mockResolvedValue([
+      {
+        status: 'no_response',
+        updatedAt: inRange,
+        activities: [
+          { label: 'Status changed to no_response', createdAt: inRange },
+        ],
+      },
+      {
+        status: 'no_response',
+        updatedAt: inRange,
+        activities: [
+          { label: 'Status changed to no_response', createdAt: inRange },
+        ],
+      },
+      {
+        status: 'good_but_no_response',
+        updatedAt: new Date('2026-12-01T08:00:00.000Z'),
+        activities: [
+          {
+            label: 'Status changed to good_but_no_response',
+            createdAt: new Date('2026-12-01T08:00:00.000Z'),
+          },
+        ],
+      },
+    ]);
+    const service = new ReportsService(prisma as never);
+    const report = await service.getUnreachableOrders(
+      'org_1',
+      new Date('2026-12-23T00:00:00.000Z'),
+      new Date('2026-12-23T23:59:59.999Z'),
+      { from: '2026-12-23', to: '2026-12-23' },
+    );
+
+    expect(report.total).toBe(2);
+    expect(report.selectedStatuses).toEqual([
+      'no_response',
+      'good_but_no_response',
+    ]);
+    expect(report.rows[0]).toEqual({
+      serial: 1,
+      reason: 'No Response',
+      count: 2,
+      percentage: 100,
+    });
+    expect(report.rows[1]).toEqual({
+      serial: 2,
+      reason: 'Good But No Response',
+      count: 0,
+      percentage: 0,
+    });
   });
 });

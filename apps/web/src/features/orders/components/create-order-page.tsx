@@ -45,7 +45,7 @@ function toYmd(date: Date): string {
 
 export function CreateOrderPage() {
   const searchParams = useSearchParams();
-  const form = useCreateOrderForm();
+  const form = useCreateOrderForm({ requireStatusReason: true });
   const { createOrder, checkDuplicate, isLoading } = useOrderMutations();
   const [duplicate, setDuplicate] = React.useState<{
     orderNumber: string;
@@ -208,6 +208,7 @@ export function CreateOrderPage() {
         form.state.orderStatus.trim().toLowerCase() === 'hold' && form.state.holdFollowUpDate
           ? toYmd(form.state.holdFollowUpDate)
           : undefined,
+      statusReason: form.state.statusReason.trim() || undefined,
       paymentMethod: form.state.paymentMethod,
       paymentStatus:
         form.state.paymentMethod === 'paid'

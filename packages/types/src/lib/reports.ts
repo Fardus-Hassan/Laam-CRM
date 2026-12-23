@@ -200,3 +200,54 @@ export const reportQuerySchema = z.object({
 });
 
 export type ReportQuery = z.infer<typeof reportQuerySchema>;
+
+export const cancelledOrderReasonRowSchema = z.object({
+  serial: z.number().int().positive(),
+  reason: z.string(),
+  count: z.number().int().nonnegative(),
+  percentage: z.number().nonnegative(),
+});
+
+export type CancelledOrderReasonRow = z.infer<typeof cancelledOrderReasonRowSchema>;
+
+export const cancelledOrdersReportSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  total: z.number().int().nonnegative(),
+  rows: z.array(cancelledOrderReasonRowSchema),
+  organization: z.object({
+    name: z.string(),
+    address: z.string(),
+    district: z.string(),
+    phone: z.string(),
+    logoUrl: z.string().nullable(),
+  }),
+});
+
+export type CancelledOrdersReport = z.infer<typeof cancelledOrdersReportSchema>;
+
+export const onHoldOrdersReportSchema = cancelledOrdersReportSchema;
+
+export type OnHoldOrdersReport = z.infer<typeof onHoldOrdersReportSchema>;
+
+export const unreachableStatusOptionSchema = z.object({
+  slug: z.string(),
+  label: z.string(),
+});
+
+export type UnreachableStatusOption = z.infer<typeof unreachableStatusOptionSchema>;
+
+export const unreachableOrdersReportSchema = cancelledOrdersReportSchema.extend({
+  selectedStatuses: z.array(z.string()),
+  availableStatuses: z.array(unreachableStatusOptionSchema),
+});
+
+export type UnreachableOrdersReport = z.infer<typeof unreachableOrdersReportSchema>;
+
+export const saveUnreachableStatusesPayloadSchema = z.object({
+  statuses: z.array(z.string()),
+});
+
+export type SaveUnreachableStatusesPayload = z.infer<
+  typeof saveUnreachableStatusesPayloadSchema
+>;

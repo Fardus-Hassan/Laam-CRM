@@ -79,6 +79,7 @@ function createInitialState(): CreateOrderFormState {
     selectedVariationId: '',
     orderStatus: '',
     holdFollowUpDate: null,
+    statusReason: '',
     paymentMethod: 'cod',
     attachments: [],
     courierNote: '',
@@ -263,7 +264,10 @@ function reducer(state: CreateOrderFormState, action: FormAction): CreateOrderFo
   }
 }
 
-function validateForm(state: CreateOrderFormState): CreateOrderValidationErrors {
+function validateForm(
+  state: CreateOrderFormState,
+  requireStatusReason: boolean,
+): CreateOrderValidationErrors {
   const errors: CreateOrderValidationErrors = {};
   if (!state.mobile.trim()) errors.mobile = 'Mobile number is required';
   if (!state.name.trim()) errors.name = 'Customer name is required';
@@ -278,6 +282,15 @@ function validateForm(state: CreateOrderFormState): CreateOrderValidationErrors 
   if (state.orderStatus.trim().toLowerCase() === 'hold' && !state.holdFollowUpDate) {
     errors.holdFollowUpDate = 'Hold follow-up date is required';
   }
+  const reasonStatus = state.orderStatus.trim().toLowerCase();
+  if (
+    requireStatusReason &&
+    (reasonStatus === 'hold' || reasonStatus === 'cancelled' || reasonStatus === 'canceled') &&
+    !state.statusReason.trim()
+  ) {
+    errors.statusReason =
+      reasonStatus === 'hold' ? 'Hold reason is required' : 'Cancel reason is required';
+  }
   if (!state.paymentMethod) errors.paymentMethod = 'Payment method is required';
   return errors;
 }
@@ -289,6 +302,8 @@ const EMPTY_OPTIONS: OrderFormOptionsResponse = {
   districts: [],
   orderTags: [],
   customerTags: [],
+  cancelReasons: [],
+  holdReasons: [],
   pathaoCities: [],
   pathaoZones: [],
   defaultCourierNote: '',
@@ -315,7 +330,7 @@ function mapDetailToCatalog(
   };
 }
 
-export function useCreateOrderForm() {
+export function useCreateOrderForm(config?: { requireStatusReason?: boolean }) {
   const [state, dispatch] = React.useReducer(reducer, undefined, createInitialState);
   const [errors, setErrors] = React.useState<CreateOrderValidationErrors>({});
   const [options, setOptions] = React.useState<OrderFormOptionsResponse>(EMPTY_OPTIONS);
@@ -515,10 +530,10 @@ export function useCreateOrderForm() {
   }, []);
 
   const validate = React.useCallback(() => {
-    const nextErrors = validateForm(state);
+    const nextErrors = validateForm(state, Boolean(config?.requireStatusReason));
     setErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
-  }, [state]);
+  }, [state, config?.requireStatusReason]);
 
   const clearFieldError = React.useCallback((field: keyof CreateOrderValidationErrors) => {
     setErrors((current) => {

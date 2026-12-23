@@ -130,6 +130,8 @@ export type OrderFormOptionsResponse = {
   districts: OrderFormOptionDto[];
   orderTags: OrderFormOptionDto[];
   customerTags: OrderFormOptionDto[];
+  cancelReasons: OrderFormOptionDto[];
+  holdReasons: OrderFormOptionDto[];
   pathaoCities: OrderFormOptionDto[];
   pathaoZones: OrderFormOptionDto[];
   defaultCourierNote: string;
@@ -187,6 +189,8 @@ export type CreateOrderInput = CreateOrderPayload & {
   clientIp?: string;
   /** Only used when status is `incomplete`. */
   incompleteReason?: string;
+  /** Required for CRM creates when status is hold or cancelled. */
+  statusReason?: string;
   /** Raw status slug in the source shop (Woo). */
   externalStatus?: string;
   pathaoCity?: string;
@@ -233,6 +237,7 @@ export type UpdateOrderInput = {
   source?: string;
   status?: string;
   followUpDate?: string;
+  statusReason?: string;
   paymentStatus?: PaymentStatus;
   paymentMethod?: string;
   deliveryCharge?: number;
@@ -470,6 +475,35 @@ const DEFAULT_PAYMENT_METHODS: OrderFormOptionDto[] = [
   { value: 'card', label: 'Card' },
   { value: 'paid', label: 'Already Paid' },
 ];
+
+const DEFAULT_CANCEL_REASONS: OrderFormOptionDto[] = [
+  { value: 'customer_cancelled', label: 'Customer cancelled' },
+  { value: 'wrong_order', label: 'Wrong order' },
+  { value: 'duplicate_order', label: 'Duplicate order' },
+  { value: 'out_of_stock', label: 'Out of stock' },
+  { value: 'fake_order', label: 'Fake or suspicious order' },
+  { value: 'price_issue', label: 'Price issue' },
+  { value: 'delivery_delay', label: 'Delivery delay' },
+  { value: 'other', label: 'Other' },
+];
+
+const DEFAULT_HOLD_REASONS: OrderFormOptionDto[] = [
+  { value: 'customer_unreachable', label: 'Customer not reachable' },
+  { value: 'customer_requested', label: 'Customer asked to wait' },
+  { value: 'address_confirmation', label: 'Address confirmation needed' },
+  { value: 'payment_pending', label: 'Payment pending' },
+  { value: 'stock_check', label: 'Stock check' },
+  { value: 'other', label: 'Other' },
+];
+
+function statusReasonKind(
+  status: string,
+): 'hold_reason' | 'cancel_reason' | null {
+  const slug = status.trim().toLowerCase();
+  if (slug === 'hold') return 'hold_reason';
+  if (slug === 'cancelled' || slug === 'canceled') return 'cancel_reason';
+  return null;
+}
 
 const DEFAULT_SOURCES: OrderFormOptionDto[] = [
   { value: 'telesales', label: 'TeleSales' },
@@ -1469,6 +1503,8 @@ export class OrdersService {
       'customer_tag',
       DEFAULT_CUSTOMER_TAGS.map((name) => ({ value: name, label: name })),
     );
+    addKind('cancel_reason', DEFAULT_CANCEL_REASONS);
+    addKind('hold_reason', DEFAULT_HOLD_REASONS);
 
     if (!kinds.has('default_courier_note')) {
       rows.push({
@@ -1599,6 +1635,8 @@ export class OrdersService {
       districts: listDistrictOptions(),
       orderTags: pick('order_tag'),
       customerTags: pick('customer_tag'),
+      cancelReasons: pick('cancel_reason'),
+      holdReasons: pick('hold_reason'),
       pathaoCities: listPathaoCityOptions(),
       pathaoZones: listPathaoZoneOptions(),
       defaultCourierNote: noteRow?.label ?? '',
@@ -1676,14 +1714,24 @@ export class OrdersService {
 
   async createFormOption(
     organizationId: string,
-    input: { kind: string; value: string; label: string; sortOrder?: number },
+    input: { kind: string; value?: string; label: string; sortOrder?: number },
   ) {
     await this.ensureFormOptions(organizationId);
     const kind = input.kind.trim();
-    const value = input.value.trim().replace(/\s+/g, '_').toLowerCase();
     const label = input.label.trim();
+    const requested = (input.value ?? '').trim().replace(/\s+/g, '_').toLowerCase();
+    const fromLabel = label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    const generated = fromLabel
+      ? /^[a-z]/.test(fromLabel)
+        ? fromLabel
+        : `n_${fromLabel}`
+      : 'option';
+    const value = requested || generated;
     if (!kind || !value || !label) {
-      throw new BadRequestException('kind, value, and label are required');
+      throw new BadRequestException('kind and label are required');
     }
     if (kind === 'district') {
       throw new BadRequestException('Districts are the fixed Bangladesh list');
@@ -2143,12 +2191,19 @@ export class OrdersService {
     orderIds: string[],
     followUpDate: string,
     actor: ActorLabel,
+    statusReason?: string,
   ): Promise<{ successCount: number; failedCount: number; message: string }> {
     const ids = [...new Set(orderIds.map((id) => id.trim()).filter(Boolean))];
     if (ids.length === 0) {
       throw new BadRequestException('orderIds required');
     }
     const { noteLine } = this.parseFollowUpDateOrThrow(followUpDate);
+    const holdReason = await this.resolveStatusReason(
+      organizationId,
+      'hold',
+      statusReason,
+      true,
+    );
     const dueYmd = followUpDate.trim().slice(0, 10);
     const todayYmd = dhakaYmd();
     const dueNow = dueYmd <= todayYmd;
@@ -2180,12 +2235,16 @@ export class OrdersService {
             data: {
               notes,
               skipFollowup: false,
+              statusReason: holdReason?.value ?? null,
+              statusReasonLabel: holdReason?.label ?? null,
               activities: {
                 create: {
                   organizationId,
                   type: 'note',
                   label: 'Follow-up scheduled',
-                  description: noteLine,
+                  description: holdReason
+                    ? `${noteLine} · ${holdReason.label}`
+                    : noteLine,
                   actorUserId: actor.userId ?? null,
                   actorName: actor.name ?? null,
                 },
@@ -2195,6 +2254,8 @@ export class OrdersService {
         } else {
           await this.updateStatus(organizationId, order.id, 'hold', actor, {
             followUpDate: dueYmd,
+            statusReason: holdReason?.value,
+            requireStatusReason: true,
           });
         }
 
@@ -2244,6 +2305,38 @@ export class OrdersService {
         'followUpDate is required when status is Hold',
       );
     }
+  }
+
+  private async resolveStatusReason(
+    organizationId: string,
+    status: string,
+    raw: string | undefined,
+    required: boolean,
+  ): Promise<{ value: string; label: string } | null> {
+    const kind = statusReasonKind(status);
+    if (!kind) return null;
+    const value = raw?.trim().toLowerCase() ?? '';
+    if (!value) {
+      if (!required) return null;
+      throw new BadRequestException(
+        kind === 'hold_reason'
+          ? 'Select a hold reason'
+          : 'Select a cancel reason',
+      );
+    }
+    await this.ensureFormOptions(organizationId);
+    const row = await this.prisma.orderFormOption.findFirst({
+      where: { organizationId, kind, value, isActive: true },
+      select: { value: true, label: true },
+    });
+    if (!row) {
+      throw new BadRequestException(
+        kind === 'hold_reason'
+          ? 'Select a valid hold reason'
+          : 'Select a valid cancel reason',
+      );
+    }
+    return row;
   }
 
   private parseFollowUpDateOrThrow(followUpDate: string): {
@@ -2333,6 +2426,7 @@ export class OrdersService {
       orderIds: string[];
       status?: string;
       followUpDate?: string;
+      statusReason?: string;
       employeeName?: string;
       employeeUserId?: string;
       /** Multi-member pool for equal / least-load transfer. */
@@ -2363,6 +2457,12 @@ export class OrdersService {
         await this.assertActiveWarehouse(organizationId, warehouseOverride);
       }
       this.assertHoldRequiresFollowUpDate(status, payload.followUpDate);
+      const bulkStatusReason = await this.resolveStatusReason(
+        organizationId,
+        status,
+        payload.statusReason,
+        true,
+      );
       let successCount = 0;
       let failedCount = 0;
       const errors: string[] = [];
@@ -2371,6 +2471,8 @@ export class OrdersService {
           await this.updateStatus(organizationId, orderId, status, actor, {
             fulfillmentWarehouseId: warehouseOverride,
             followUpDate: payload.followUpDate,
+            statusReason: bulkStatusReason?.value,
+            requireStatusReason: true,
           });
           successCount += 1;
         } catch (e) {
@@ -4202,6 +4304,12 @@ export class OrdersService {
       throw new BadRequestException(`Invalid order status: ${status}`);
     }
     this.assertHoldRequiresFollowUpDate(status, input.followUpDate);
+    const createdStatusReason = await this.resolveStatusReason(
+      organizationId,
+      status,
+      input.statusReason,
+      !inboundWebsite,
+    );
     // Website/Woo ingest always uses website|ecommerce; allow even if org
     // dropdown was seeded without those values (common on older tenants).
     const inboundSystemSource =
@@ -4381,6 +4489,8 @@ export class OrdersService {
           organizationId,
           orderNumber,
           status,
+          statusReason: createdStatusReason?.value ?? null,
+          statusReasonLabel: createdStatusReason?.label ?? null,
           customerId: customer.id,
           customerName: input.customerName.trim(),
           customerPhone: input.customerPhone.trim(),
@@ -4633,6 +4743,9 @@ export class OrdersService {
     options?: {
       fulfillmentWarehouseId?: string;
       followUpDate?: string;
+      statusReason?: string;
+      /** Staff status changes must pick a Cancelled / On Hold reason. */
+      requireStatusReason?: boolean;
       /** When moving into Incomplete (defaults to the previous reason, else `manual`). */
       incompleteReason?: string;
       /** Leaving Incomplete: `customer` when the shopper submitted on the website. */
@@ -4673,6 +4786,13 @@ export class OrdersService {
 
     const incompleteSettings = await readIncompleteSettings(this.prisma, organizationId);
     const conversionExclude = new Set(incompleteSettings.excludeStatusSlugs);
+
+    const resolvedStatusReason = await this.resolveStatusReason(
+      organizationId,
+      status,
+      options?.statusReason,
+      Boolean(options?.requireStatusReason),
+    );
 
     // Cancelling a booked order must cancel the remote consignment first.
     if (status === 'cancelled' && existing.courierConsignmentId) {
@@ -4887,6 +5007,30 @@ export class OrdersService {
         where: { id: existing.id },
         data: {
           status,
+          ...(() => {
+            const kind = statusReasonKind(status);
+            if (!kind) {
+              return { statusReason: null, statusReasonLabel: null };
+            }
+            if (resolvedStatusReason) {
+              return {
+                statusReason: resolvedStatusReason.value,
+                statusReasonLabel: resolvedStatusReason.label,
+              };
+            }
+            const prevKind = statusReasonKind(prev);
+            if (prevKind === kind) {
+              return {
+                statusReason:
+                  (existing as { statusReason?: string | null }).statusReason ??
+                  null,
+                statusReasonLabel:
+                  (existing as { statusReasonLabel?: string | null })
+                    .statusReasonLabel ?? null,
+              };
+            }
+            return { statusReason: null, statusReasonLabel: null };
+          })(),
           ...this.incompleteTrackingPatch(
             existing,
             status,
@@ -4946,6 +5090,9 @@ export class OrdersService {
                         : shouldCut && cutWarehouseId
                           ? `${prev} → ${status} · stock from warehouse`
                           : `${prev} → ${status}`) +
+                      (resolvedStatusReason
+                        ? ` · ${resolvedStatusReason.label}`
+                        : '') +
                       (statusRouted
                         ? ` · auto-assigned to ${statusRouted.userName}`
                         : ''),
@@ -5747,6 +5894,7 @@ export class OrdersService {
         ([key, value]) =>
           key === 'status' ||
           key === 'followUpDate' ||
+          key === 'statusReason' ||
           key === 'fulfillmentWarehouseId' ||
           value === undefined,
       );
@@ -5771,6 +5919,8 @@ export class OrdersService {
         {
           fulfillmentWarehouseId: input.fulfillmentWarehouseId ?? undefined,
           followUpDate: input.followUpDate,
+          statusReason: input.statusReason,
+          requireStatusReason: true,
         },
       );
     }
@@ -6705,7 +6855,11 @@ export class OrdersService {
         updated.id,
         input.status,
         actor,
-        { followUpDate: input.followUpDate },
+        {
+          followUpDate: input.followUpDate,
+          statusReason: input.statusReason,
+          requireStatusReason: true,
+        },
       );
       await this.orderPayments.ensureForOrder(
         organizationId,
@@ -8124,6 +8278,11 @@ export class OrdersService {
       updatedAt: row.updatedAt.toISOString(),
       followUpDueAt: dates?.followUpDueAt,
       followUpSetAt: dates?.followUpSetAt,
+      statusReason:
+        (row as { statusReason?: string | null }).statusReason ?? undefined,
+      statusReasonLabel:
+        (row as { statusReasonLabel?: string | null }).statusReasonLabel ??
+        undefined,
       courierBookedAt: row.courierBookedAt
         ? row.courierBookedAt.toISOString()
         : undefined,

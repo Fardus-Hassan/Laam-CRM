@@ -70,6 +70,7 @@ export type OrdersApi = {
   bulkSetFollowUp: (
     orderIds: string[],
     followUpDate: string,
+    statusReason: string,
   ) => Promise<BulkActionResult>;
   getCourierTracking: (orderId: string) => Promise<OrderCourierTracking>;
   getCourierLiveTracking: (orderId: string) => Promise<CourierLiveTracking>;
@@ -167,9 +168,9 @@ export function createMockOrdersApi(): OrdersApi {
       await delay(250);
       return bulkUpdateMockOrders(payload);
     },
-    async bulkSetFollowUp(orderIds, followUpDate) {
+    async bulkSetFollowUp(orderIds, followUpDate, statusReason) {
       await delay(200);
-      return bulkSetFollowUp(orderIds, followUpDate);
+      return bulkSetFollowUp(orderIds, followUpDate, statusReason);
     },
     async getCourierTracking(orderId) {
       await delay(80);
@@ -213,6 +214,14 @@ export function createMockOrdersApi(): OrdersApi {
         districts: MOCK_DISTRICTS.map((d) => ({ value: d, label: d })),
         orderTags: MOCK_ORDER_TAGS.map((t) => ({ value: t, label: t })),
         customerTags: MOCK_ORDER_TAGS.map((t) => ({ value: t, label: t })),
+        cancelReasons: [
+          { value: 'customer_cancelled', label: 'Customer cancelled' },
+          { value: 'other', label: 'Other' },
+        ],
+        holdReasons: [
+          { value: 'customer_unreachable', label: 'Customer not reachable' },
+          { value: 'other', label: 'Other' },
+        ],
         pathaoCities: [
           { value: 'Dhaka', label: 'Dhaka' },
           { value: 'Chittagong', label: 'Chittagong' },
@@ -490,14 +499,14 @@ export function createHttpOrdersApi(): OrdersApi {
         body: JSON.stringify(payload),
       });
     },
-    async bulkSetFollowUp(orderIds, followUpDate) {
+    async bulkSetFollowUp(orderIds, followUpDate, statusReason) {
       const { apiRequest } = await import('@/lib/api/client');
       const { crmEndpoints } = await import('@/lib/api/endpoints');
       return apiRequest<BulkActionResult>(
         `${crmEndpoints.orders}/bulk/follow-up`,
         {
           method: 'POST',
-          body: JSON.stringify({ orderIds, followUpDate }),
+          body: JSON.stringify({ orderIds, followUpDate, statusReason }),
         },
       );
     },

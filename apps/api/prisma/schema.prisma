@@ -708,6 +708,10 @@ model Order {
   organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   orderNumber        String
   status             String
+  /// Selected cancel/hold reason slug from Order form options.
+  statusReason       String?
+  /// Label snapshot so a later rename/delete still shows the chosen reason.
+  statusReasonLabel  String?
   customerName       String
   customerPhone      String
   customerEmail      String?
@@ -1202,7 +1206,7 @@ model OrderFormOption {
   id             String       @id @default(uuid())
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  kind           String // status | payment_method | source | district | order_tag | customer_tag | default_courier_note | default_shipping | customer_create_source
+  kind           String // status | payment_method | source | district | order_tag | customer_tag | cancel_reason | hold_reason | default_courier_note | default_shipping | customer_create_source
   value          String
   label          String
   sortOrder      Int          @default(0)

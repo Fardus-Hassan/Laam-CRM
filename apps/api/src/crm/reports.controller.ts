@@ -6,10 +6,13 @@ import {
   Get,
   Param,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsIn,
   IsNumber,
   IsOptional,
@@ -29,6 +32,7 @@ import {
   resolveBusinessTimeZone,
   zonedEndOfDay,
   zonedStartOfDay,
+  zonedYmd,
 } from '../common/zoned-date-range';
 import { ReportsService, type ReportPeriodInput } from './reports.service';
 
@@ -53,6 +57,27 @@ class PeriodQuery {
 }
 
 const MAX_CUSTOM_REPORT_DAYS = 3660;
+
+class SaveUnreachableStatusesDto {
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  statuses!: string[];
+}
+
+class CancelledOrdersQuery {
+  @IsOptional()
+  @IsString()
+  from?: string;
+
+  @IsOptional()
+  @IsString()
+  to?: string;
+
+  @IsOptional()
+  @IsString()
+  tz?: string;
+}
 
 class MonthQuery {
   @IsOptional()
@@ -126,6 +151,96 @@ export class ReportsController {
       );
     }
     return { from, to };
+  }
+
+  private reasonReportRange(query: CancelledOrdersQuery, reportName: string) {
+    const timeZone = resolveBusinessTimeZone(query.tz);
+    const today = zonedYmd(new Date(), timeZone);
+    const todayText = `${today.y}-${String(today.m).padStart(2, '0')}-${String(today.d).padStart(2, '0')}`;
+    const fromText = query.from?.trim() || todayText;
+    const toText = query.to?.trim() || fromText;
+    const fromDay = parseCalendarDay(fromText, timeZone);
+    const toDay = parseCalendarDay(toText, timeZone);
+    if (!fromDay || !toDay) {
+      throw new BadRequestException(
+        `${reportName} needs from and to dates (YYYY-MM-DD).`,
+      );
+    }
+    const from = zonedStartOfDay(fromDay, timeZone);
+    const to = zonedEndOfDay(toDay, timeZone);
+    if (from > to) {
+      throw new BadRequestException('From must be on or before To.');
+    }
+    if (to.getTime() - from.getTime() > MAX_CUSTOM_REPORT_DAYS * 86_400_000) {
+      throw new BadRequestException(
+        `Pick a range of up to ${MAX_CUSTOM_REPORT_DAYS} days.`,
+      );
+    }
+    return { from, to, fromText, toText };
+  }
+
+  @Get('cancelled-orders')
+  @RequirePermissions('reports.view')
+  @ApiOperation({ summary: 'Cancelled orders grouped by reason' })
+  getCancelledOrders(
+    @CurrentUser() user: AuthUserPayload,
+    @Query() query: CancelledOrdersQuery,
+  ) {
+    this.reports.requireOrg(user.organizationId);
+    const range = this.reasonReportRange(query, 'Cancelled orders report');
+    return this.reports.getCancelledOrders(user.organizationId!, range.from, range.to, {
+      from: range.fromText,
+      to: range.toText,
+    });
+  }
+
+  @Get('on-hold-orders')
+  @RequirePermissions('reports.view')
+  @ApiOperation({ summary: 'On hold orders grouped by reason' })
+  getOnHoldOrders(
+    @CurrentUser() user: AuthUserPayload,
+    @Query() query: CancelledOrdersQuery,
+  ) {
+    this.reports.requireOrg(user.organizationId);
+    const range = this.reasonReportRange(query, 'On hold orders report');
+    return this.reports.getOnHoldOrders(user.organizationId!, range.from, range.to, {
+      from: range.fromText,
+      to: range.toText,
+    });
+  }
+
+  @Get('unreachable-orders')
+  @RequirePermissions('reports.view')
+  @ApiOperation({ summary: 'Unreachable orders grouped by selected status' })
+  getUnreachableOrders(
+    @CurrentUser() user: AuthUserPayload,
+    @Query() query: CancelledOrdersQuery,
+  ) {
+    this.reports.requireOrg(user.organizationId);
+    const range = this.reasonReportRange(query, 'Unreachable orders report');
+    return this.reports.getUnreachableOrders(
+      user.organizationId!,
+      range.from,
+      range.to,
+      {
+        from: range.fromText,
+        to: range.toText,
+      },
+    );
+  }
+
+  @Put('unreachable-orders/statuses')
+  @RequirePermissions('settings.manage')
+  @ApiOperation({ summary: 'Save statuses counted in the unreachable report' })
+  saveUnreachableStatuses(
+    @CurrentUser() user: AuthUserPayload,
+    @Body() body: SaveUnreachableStatusesDto,
+  ) {
+    this.reports.requireOrg(user.organizationId);
+    return this.reports.saveUnreachableStatuses(
+      user.organizationId!,
+      body.statuses ?? [],
+    );
   }
 
   @Get('summary')

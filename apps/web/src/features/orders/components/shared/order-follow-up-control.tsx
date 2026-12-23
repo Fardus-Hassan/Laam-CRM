@@ -11,6 +11,8 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { FormInput } from '@/components/form/form-input';
+import { FormSelect } from '@/components/form/form-select';
+import { ordersApi } from '@/features/orders/api/orders-api';
 import { useOrderMutations } from '@/features/orders/hooks/use-order-mutations';
 import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -86,6 +88,8 @@ export function OrderFollowUpControl({
   const { bulkSetFollowUp } = useOrderMutations();
   const [open, setOpen] = React.useState(false);
   const [date, setDate] = React.useState(() => toDateInputValue(followUpDueAt));
+  const [holdReason, setHoldReason] = React.useState('');
+  const [holdReasons, setHoldReasons] = React.useState<Array<{ value: string; label: string }>>([]);
   const [saving, setSaving] = React.useState(false);
 
   const tone = getFollowUpTone(followUpDueAt);
@@ -94,14 +98,20 @@ export function OrderFollowUpControl({
   React.useEffect(() => {
     if (open) {
       setDate(toDateInputValue(followUpDueAt));
+      setHoldReason('');
+      void ordersApi
+        .getFormOptions()
+        .then((options) => setHoldReasons(options.holdReasons ?? []))
+        .catch(() => setHoldReasons([]));
     }
   }, [open, followUpDueAt]);
 
   async function handleSave() {
     if (!date.trim()) return;
+    if (!holdReason.trim()) return;
     setSaving(true);
     try {
-      await bulkSetFollowUp([orderId], date.trim());
+      await bulkSetFollowUp([orderId], date.trim(), holdReason.trim());
       const iso = new Date(`${date.trim()}T12:00:00`).toISOString();
       onSaved?.(iso);
       setOpen(false);
@@ -199,10 +209,21 @@ export function OrderFollowUpControl({
         />
       </div>
 
+      <div className="space-y-1.5">
+        <label className="text-xs font-medium text-muted-foreground">Hold reason</label>
+        <FormSelect
+          value={holdReason}
+          onChange={setHoldReason}
+          options={holdReasons}
+          placeholder={holdReasons.length ? 'Select reason' : 'Add a reason in Order form options'}
+          disabled={saving}
+        />
+      </div>
+
       <Button
         type="button"
         className="w-full"
-        disabled={saving || !date.trim()}
+        disabled={saving || !date.trim() || !holdReason.trim()}
         onClick={() => void handleSave()}
       >
         {saving ? (

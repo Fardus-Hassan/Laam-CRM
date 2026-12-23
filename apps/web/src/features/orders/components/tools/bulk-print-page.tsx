@@ -250,7 +250,11 @@ export function BulkPrintPage() {
 
   async function handleBulkStatusChange(
     status: string,
-    meta?: { fulfillmentWarehouseId?: string; followUpDate?: string },
+    meta?: {
+      fulfillmentWarehouseId?: string;
+      followUpDate?: string;
+      statusReason?: string;
+    },
   ) {
     const orderIds = orders.map((o) => o.id);
     if (orderIds.length === 0) return;
@@ -262,6 +266,7 @@ export function BulkPrintPage() {
         ? { fulfillmentWarehouseId: meta.fulfillmentWarehouseId }
         : {}),
       ...(meta?.followUpDate ? { followUpDate: meta.followUpDate } : {}),
+      ...(meta?.statusReason ? { statusReason: meta.statusReason } : {}),
     });
     setOrders((prev) => prev.map((o) => ({ ...o, status: status as OrderDetail['status'] })));
   }

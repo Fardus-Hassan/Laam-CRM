@@ -8,6 +8,7 @@ import { assertBulkItem, useBulkProgress } from '@/components/bulk-progress/bulk
 import { FormField } from '@/components/form/form-field';
 import { FormInput } from '@/components/form/form-input';
 import { FormSearchSelect } from '@/components/form/form-search-select';
+import { FormSelect } from '@/components/form/form-select';
 import { FormTextarea } from '@/components/form/form-textarea';
 import { Button } from '@/components/ui/button';
 import {
@@ -64,6 +65,8 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
   const [teamUsers, setTeamUsers] = React.useState<TenantUser[]>([]);
   const [teams, setTeams] = React.useState<OrgTeam[]>([]);
   const [followUpDate, setFollowUpDate] = React.useState('');
+  const [holdReason, setHoldReason] = React.useState('');
+  const [holdReasons, setHoldReasons] = React.useState<Array<{ value: string; label: string }>>([]);
   const [courierWarehouseId, setCourierWarehouseId] = React.useState('');
   const [courierMode, setCourierMode] = React.useState<'auto_split' | 'specific_member'>('auto_split');
   const [courierTeamIds, setCourierTeamIds] = React.useState<string[]>([]);
@@ -84,6 +87,13 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
       setTransferTeamIds([]);
       setTransferMemberIds([]);
       setTransferMemberQuery('');
+    }
+    if (state?.type === 'followup') {
+      setHoldReason('');
+      void ordersApi
+        .getFormOptions()
+        .then((options) => setHoldReasons(options.holdReasons ?? []))
+        .catch(() => setHoldReasons([]));
     }
   }, [state]);
 
@@ -288,7 +298,11 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
 
   async function handleStatusSubmit(
     nextStatus: string,
-    meta?: { fulfillmentWarehouseId?: string; followUpDate?: string },
+    meta?: {
+      fulfillmentWarehouseId?: string;
+      followUpDate?: string;
+      statusReason?: string;
+    },
   ) {
     if (state?.type !== 'status') return;
     if (!nextStatus.trim()) {
@@ -304,6 +318,7 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
         ? { fulfillmentWarehouseId: meta.fulfillmentWarehouseId }
         : {}),
       ...(meta?.followUpDate ? { followUpDate: meta.followUpDate } : {}),
+      ...(meta?.statusReason ? { statusReason: meta.statusReason } : {}),
     });
     onSuccess?.();
     onClose();
@@ -413,8 +428,12 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
       toast.error('Select a follow-up date');
       return;
     }
+    if (!holdReason.trim()) {
+      toast.error('Select a hold reason');
+      return;
+    }
     if (state.orderIds.length > 1) onClose();
-    await bulkSetFollowUp(state.orderIds, followUpDate);
+    await bulkSetFollowUp(state.orderIds, followUpDate, holdReason.trim());
     onSuccess?.();
     if (state.orderIds.length <= 1) onClose();
   }
@@ -779,11 +798,23 @@ export function OrderBulkModals({ state, selectedRows = [], onClose, onSuccess }
               onChange={(e) => setFollowUpDate(e.target.value)}
             />
           </FormField>
+          <FormField label="Hold reason" required>
+            <FormSelect
+              value={holdReason}
+              onChange={setHoldReason}
+              options={holdReasons}
+              placeholder={holdReasons.length ? 'Select reason' : 'Add a reason in Order form options'}
+            />
+          </FormField>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="button" onClick={() => void handleFollowUpSubmit()} disabled={isLoading}>
+            <Button
+              type="button"
+              onClick={() => void handleFollowUpSubmit()}
+              disabled={isLoading || !followUpDate || !holdReason.trim()}
+            >
               Set follow-up
             </Button>
           </DialogFooter>

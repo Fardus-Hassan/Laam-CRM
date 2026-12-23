@@ -384,7 +384,11 @@ async function main() {
       'CRM-manual create has no CS/US flag',
     );
 
-    const held = await req('PATCH', `/crm/orders/${pending.id}`, token, { status: 'hold' });
+    const held = await req('PATCH', `/crm/orders/${pending.id}`, token, {
+      status: 'hold',
+      followUpDate: new Date().toISOString().slice(0, 10),
+      statusReason: 'other',
+    });
     if (held.ok) {
       assert(!held.json.orderCreditedAt, 'Hold does not freeze sales credit');
     } else {
@@ -828,6 +832,7 @@ async function main() {
     const creditedActual = Number(creditedLine?.actualValue ?? 0);
     const cancelled = await req('PATCH', `/crm/orders/${toCancel.id}`, token, {
       status: 'cancelled',
+      statusReason: 'other',
     });
     if (cancelled.ok) {
       const afterCancel = await must('GET', `/crm/incentive/performance?yearMonth=${ym}`, token);

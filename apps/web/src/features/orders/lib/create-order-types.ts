@@ -63,6 +63,7 @@ export type CreateOrderFormState = {
 
   orderStatus: string;
   holdFollowUpDate: Date | null;
+  statusReason: string;
   paymentMethod: string;
   attachments: Array<{ name: string; url: string }>;
   courierNote: string;
@@ -119,6 +120,7 @@ export type CreateOrderValidationErrors = Partial<
     | 'orderSource'
     | 'orderStatus'
     | 'holdFollowUpDate'
+    | 'statusReason'
     | 'paymentMethod',
     string
   >
