@@ -390,8 +390,6 @@ export function buildDefaultSidebarNavLayout(
       ['campaigns-active'],
       ['campaigns-budget'],
       ['campaigns-landing'],
-      ['campaign-roi'],
-      ['lead-sources'],
     ]),
     'folder:customers': customersChildren.length
       ? customersChildren
@@ -1021,6 +1019,100 @@ function materializeSidebarItems(
   }
 }
 
+const RETIRED_REPORT_NAV_IDS = new Set([
+  'reports-summary',
+  'reports-sales',
+  'reports-product',
+  'reports-agents',
+  'reports-meta',
+  'team-targets',
+  'campaign-roi',
+  'lead-sources',
+]);
+
+const RETIRED_REPORT_FOLDER_IDS = new Set([
+  'reports-summary',
+  'reports-sales',
+  'reports-product',
+  'reports-agents',
+  'reports-meta',
+  'team-targets',
+]);
+
+const CURRENT_REPORT_NAV_IDS = [
+  'reports-cancelled',
+  'reports-on-hold',
+  'reports-unreachable',
+] as const;
+
+/**
+ * Saved Brand layouts still list the old report pages. Those ids are gone, so
+ * the Reports folder went empty and dropped out of the sidebar. Swap them for
+ * the current report pages once.
+ */
+function replaceRetiredReportNav(
+  childrenByFolderId: Record<string, string[]>,
+  folders: SidebarNavLayout['folders'],
+  defaults: SidebarNavLayout,
+  hidden: Set<string>,
+  seeded: Set<string>,
+): SidebarNavLayout['folders'] {
+  let foundRetired = false;
+  let retiredFolderId: string | null = null;
+
+  for (const [folderId, ids] of Object.entries(childrenByFolderId)) {
+    const kept: string[] = [];
+    for (const id of ids) {
+      if (!RETIRED_REPORT_NAV_IDS.has(id)) {
+        kept.push(id);
+        continue;
+      }
+      if (RETIRED_REPORT_FOLDER_IDS.has(id)) {
+        foundRetired = true;
+        if (folderId === 'folder:reports' || !retiredFolderId) {
+          retiredFolderId = folderId;
+        }
+      }
+    }
+    childrenByFolderId[folderId] = kept;
+  }
+
+  for (const id of RETIRED_REPORT_NAV_IDS) hidden.delete(id);
+
+  const placed = new Set(Object.values(childrenByFolderId).flat());
+  const hasCurrentReport =
+    placed.has('reports') ||
+    CURRENT_REPORT_NAV_IDS.some((id) => placed.has(id));
+  if (hasCurrentReport) return folders;
+
+  let nextFolders = folders;
+  const hasReportsFolder = nextFolders.some(
+    (folder) => folder.id === 'folder:reports',
+  );
+  if (!foundRetired && !hasReportsFolder) return folders;
+  if (!hasReportsFolder) {
+    const defaultReports = defaults.folders.find(
+      (folder) => folder.id === 'folder:reports',
+    );
+    if (defaultReports) nextFolders = [...nextFolders, defaultReports];
+  }
+
+  const targetFolder =
+    retiredFolderId &&
+    nextFolders.some((folder) => folder.id === retiredFolderId)
+      ? retiredFolderId
+      : 'folder:reports';
+  const list = [...(childrenByFolderId[targetFolder] ?? [])];
+  for (const id of CURRENT_REPORT_NAV_IDS) {
+    seeded.add(id);
+    if (placed.has(id) || hidden.has(id)) continue;
+    list.push(id);
+    placed.add(id);
+  }
+  childrenByFolderId[targetFolder] = list;
+  return nextFolders;
+}
+
 /** Merge saved layout onto defaults. Unplaced items stay available for Brand drag. */
 export function normalizeSidebarNavLayout(
   saved: SidebarNavLayout | null | undefined,
@@ -1207,19 +1299,33 @@ export function normalizeSidebarNavLayout(
     foldersWithHrm,
     seeded,
   );
+  const foldersWithReports = replaceRetiredReportNav(
+    childrenByFolderId,
+    foldersWithIncomplete,
+    defaults,
+    new Set(hiddenIds),
+    seeded,
+  );
+  const visibleHiddenIds = hiddenIds.filter(
+    (id) => !RETIRED_REPORT_NAV_IDS.has(id),
+  );
   materializeSidebarItems(
     childrenByFolderId,
     seeded,
     indexRegistryNodes(getUniversalNavRegistry()),
   );
-  placeCustomIncompleteReasons(childrenByFolderId, new Set(hiddenIds), seeded);
+  placeCustomIncompleteReasons(
+    childrenByFolderId,
+    new Set(visibleHiddenIds),
+    seeded,
+  );
 
   return {
     version: 1,
     sections: saved.sections,
-    folders: foldersWithIncomplete,
+    folders: foldersWithReports,
     childrenByFolderId,
-    hiddenIds,
+    hiddenIds: visibleHiddenIds,
     seededIds: [...seeded],
   };
 }
