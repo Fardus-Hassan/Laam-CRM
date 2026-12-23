@@ -19,6 +19,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { lightModeLogoUrl } from '@/features/brand/lib/pdf-logo';
 import { useBrand } from '@/features/brand/providers/brand-provider';
 import { downloadPdfBlob } from '@/features/reports/lib/cancelled-orders-pdf';
 import { apiRequest } from '@/lib/api/client';
@@ -126,7 +127,7 @@ export function ReasonOrdersReportPage({ config }: { config: ReasonOrdersReportC
     return config.buildPdf({
       report,
       brandName: brand.name,
-      logoUrl: brand.logos.light || brand.logos.dark || report.organization.logoUrl || '/images/brand/logo.png',
+      logoUrl: lightModeLogoUrl(brand.logos.light || report.organization.logoUrl),
       generatedAt: new Date(),
       periodLabel,
     });

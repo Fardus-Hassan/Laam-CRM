@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 
+import { lightModeLogoUrl } from '@/features/brand/lib/pdf-logo';
 import { useBrand } from '@/features/brand/providers/brand-provider';
 import type { LeavePrintOrg } from '@/features/leave/lib/leave-application-print';
 import { orgSettingsApi } from '@/features/settings/api/org-settings-api';
@@ -42,8 +43,7 @@ export function useLeavePrintOrg(): LeavePrintOrg {
   return React.useMemo(
     () => ({
       brandName: brand.name,
-      logoUrl:
-        brand.logos.light || brand.logos.dark || '/images/brand/logo.png',
+      logoUrl: lightModeLogoUrl(brand.logos.light),
       primaryColor: brand.colors.primary,
       email: profile?.email,
       phone: profile?.phone,

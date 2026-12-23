@@ -17,6 +17,7 @@ import { PageShell } from '@/components/layout/page-shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Stepper } from '@/components/ui/stepper';
+import { lightModeLogoUrl } from '@/features/brand/lib/pdf-logo';
 import { useBrand } from '@/features/brand/providers/brand-provider';
 import { ordersApi } from '@/features/orders/api/orders-api';
 import {
@@ -130,11 +131,7 @@ export function BulkPrintPage() {
       }
       setPrinting(true);
       try {
-        const logoUrl =
-          brand.logos.light?.trim() ||
-          brand.logos.dark?.trim() ||
-          brand.logos.favicon?.trim() ||
-          '';
+        const logoUrl = lightModeLogoUrl(brand.logos.light);
         const html = buildBulkPrintDocumentHtml({
           orders: list,
           type: printType,

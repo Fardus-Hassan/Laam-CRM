@@ -22,6 +22,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { usePermissions } from '@/features/auth/hooks/use-permissions';
+import { lightModeLogoUrl } from '@/features/brand/lib/pdf-logo';
 import { useBrand } from '@/features/brand/providers/brand-provider';
 import {
   buildUnreachableOrdersPdf,
@@ -148,11 +149,7 @@ export function UnreachableOrdersReportPage() {
     return buildUnreachableOrdersPdf({
       report,
       brandName: brand.name,
-      logoUrl:
-        brand.logos.light ||
-        brand.logos.dark ||
-        report.organization.logoUrl ||
-        '/images/brand/logo.png',
+      logoUrl: lightModeLogoUrl(brand.logos.light || report.organization.logoUrl),
       generatedAt: new Date(),
       periodLabel,
     });

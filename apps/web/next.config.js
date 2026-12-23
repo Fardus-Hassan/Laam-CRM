@@ -30,6 +30,12 @@ const nextConfig = {
         source: '/api/uploads/:path*',
         destination: `${apiBase}/uploads/:path*`,
       },
+      // PDF export reads logo pixels in the browser. The file CDN has no CORS,
+      // so serve those images from this origin.
+      {
+        source: '/files/:path*',
+        destination: 'https://files.laamcrm.io/:path*',
+      },
     ];
   },
   images: {
