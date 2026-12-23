@@ -243,6 +243,40 @@ export class ReportsController {
     );
   }
 
+  @Get('courier')
+  @RequirePermissions('reports.view')
+  @ApiOperation({ summary: 'Courier orders grouped by saved status columns' })
+  getCourierReport(
+    @CurrentUser() user: AuthUserPayload,
+    @Query() query: CancelledOrdersQuery,
+  ) {
+    this.reports.requireOrg(user.organizationId);
+    const range = this.reasonReportRange(query, 'Courier report');
+    return this.reports.getCourierReport(
+      user.organizationId!,
+      range.from,
+      range.to,
+      {
+        from: range.fromText,
+        to: range.toText,
+      },
+    );
+  }
+
+  @Put('courier/statuses')
+  @RequirePermissions('settings.manage')
+  @ApiOperation({ summary: 'Save statuses shown as courier report columns' })
+  saveCourierReportStatuses(
+    @CurrentUser() user: AuthUserPayload,
+    @Body() body: SaveUnreachableStatusesDto,
+  ) {
+    this.reports.requireOrg(user.organizationId);
+    return this.reports.saveCourierReportStatuses(
+      user.organizationId!,
+      body.statuses ?? [],
+    );
+  }
+
   @Get('summary')
   @RequirePermissions('reports.view')
   @ApiOperation({ summary: 'Report summary KPIs + trends' })

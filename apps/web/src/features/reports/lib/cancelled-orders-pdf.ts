@@ -1,4 +1,4 @@
-import type { CancelledOrdersReport } from '@laam/types';
+import type { CancelledOrdersReport, CourierReport } from '@laam/types';
 import { jsPDF } from 'jspdf';
 
 import {
@@ -379,6 +379,158 @@ export async function buildUnreachableOrdersPdf(input: CancelledOrdersPdfInput) 
     emptyMessage: 'No unreachable orders in this period.',
     groupHeader: 'Status',
   });
+}
+
+export function courierReportPdfName(from: string, to: string) {
+  return reasonOrdersPdfName('courier-report', from, to);
+}
+
+export function courierReportShareText(periodLabel: string) {
+  return `Courier Report · ${periodLabel}`;
+}
+
+export async function buildCourierReportPdf(input: {
+  report: CourierReport;
+  brandName: string;
+  logoUrl?: string | null;
+  generatedAt: Date;
+  periodLabel: string;
+}) {
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const reportTitle = 'Courier Report';
+  doc.setProperties({
+    title: reportTitle,
+    subject: input.periodLabel,
+    creator: input.brandName || input.report.organization.name || 'Laam',
+  });
+  const hasFont = await loadBengaliFont(doc);
+  if (!hasFont) doc.setFont('helvetica', 'normal');
+  const logo = await loadLogo([
+    input.logoUrl,
+    input.report.organization.logoUrl,
+    LIGHT_MODE_LOGO_PATH,
+  ]);
+
+  const headerInput: ReasonOrdersPdfInput = {
+    report: {
+      from: input.report.from,
+      to: input.report.to,
+      total: input.report.totals.total,
+      rows: [],
+      organization: input.report.organization,
+    },
+    brandName: input.brandName,
+    logoUrl: input.logoUrl,
+    generatedAt: input.generatedAt,
+    periodLabel: input.periodLabel,
+    reportTitle,
+    emptyMessage: '',
+  };
+
+  const columns = input.report.columns;
+  const courierW = 36;
+  const totalW = 18;
+  const statusW =
+    columns.length > 0 ? (TABLE_W - courierW - totalW) / columns.length : TABLE_W - courierW;
+  const statusX = (index: number) => MARGIN + courierW + statusW * (index + 1) - 2;
+  const totalX = PAGE_W - MARGIN - 2;
+  const cellText = (cell: { count: number; percentage: number } | undefined) =>
+    `${cell?.count ?? 0} (${formatPercent(cell?.percentage ?? 0)})`;
+
+  const drawCourierHeader = (y: number) => {
+    doc.setFillColor(BRAND.r, BRAND.g, BRAND.b);
+    doc.roundedRect(MARGIN, y, TABLE_W, ROW_H, 1.2, 1.2, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(columns.length > 6 ? 7 : 8.5);
+    doc.text('Courier', MARGIN + 3, y + 6);
+    columns.forEach((column, index) => {
+      doc.text(column.label, statusX(index), y + 6, {
+        align: 'right',
+        maxWidth: Math.max(12, statusW - 2),
+      });
+    });
+    doc.text('Total', totalX, y + 6, { align: 'right' });
+    setInk(doc);
+    return y + ROW_H;
+  };
+
+  const drawCourierRow = (
+    y: number,
+    label: string,
+    counts: Record<string, { count: number; percentage: number }>,
+    total: number,
+    tone: 'plain' | 'alt' | 'total',
+  ) => {
+    if (tone === 'total') {
+      doc.setFillColor(232, 242, 235);
+      doc.rect(MARGIN, y, TABLE_W, ROW_H, 'F');
+      doc.setDrawColor(BRAND.r, BRAND.g, BRAND.b);
+      doc.setLineWidth(0.4);
+      doc.line(MARGIN, y, PAGE_W - MARGIN, y);
+    } else if (tone === 'alt') {
+      doc.setFillColor(246, 249, 247);
+      doc.rect(MARGIN, y, TABLE_W, ROW_H, 'F');
+    }
+    setInk(doc);
+    doc.setFontSize(columns.length > 6 ? 7 : 8.5);
+    doc.text(label, MARGIN + 3, y + 6, { maxWidth: courierW - 4 });
+    columns.forEach((column, index) => {
+      doc.text(cellText(counts[column.slug]), statusX(index), y + 6, {
+        align: 'right',
+      });
+    });
+    doc.text(String(total), totalX, y + 6, { align: 'right' });
+    return y + ROW_H;
+  };
+
+  let y = drawHeader(doc, headerInput, logo);
+  y = drawCourierHeader(y);
+
+  if (input.report.rows.length === 0) {
+    setMuted(doc);
+    doc.setFontSize(10);
+    doc.text('No courier orders in this period.', PAGE_W / 2, y + 6, {
+      align: 'center',
+    });
+    y += ROW_H;
+  }
+
+  input.report.rows.forEach((row, index) => {
+    if (y + ROW_H > FOOTER_Y - 8) {
+      doc.addPage();
+      y = drawHeader(doc, headerInput, logo);
+      y = drawCourierHeader(y);
+    }
+    y = drawCourierRow(
+      y,
+      row.courierLabel,
+      row.counts,
+      row.total,
+      index % 2 === 0 ? 'plain' : 'alt',
+    );
+  });
+
+  if (y + ROW_H > FOOTER_Y - 8) {
+    doc.addPage();
+    y = drawHeader(doc, headerInput, logo);
+    y = drawCourierHeader(y);
+  }
+  drawCourierRow(
+    y,
+    'Total',
+    input.report.totals.counts,
+    input.report.totals.total,
+    'total',
+  );
+
+  const pages = doc.getNumberOfPages();
+  for (let page = 1; page <= pages; page += 1) {
+    doc.setPage(page);
+    if (hasFont) doc.setFont('HindSiliguri', 'normal');
+    drawFooter(doc, headerInput, page, pages);
+  }
+
+  return doc.output('blob');
 }
 
 export function downloadPdfBlob(blob: Blob, filename: string) {

@@ -1113,6 +1113,36 @@ function replaceRetiredReportNav(
   return nextFolders;
 }
 
+/** Saved layouts already list the report pages, so a new report is added once. */
+function placeCourierReportNav(
+  childrenByFolderId: Record<string, string[]>,
+  hidden: Set<string>,
+  seeded: Set<string>,
+) {
+  const id = 'reports-courier';
+  const key = `sidebar-item:${id}`;
+  if (seeded.has(key)) return;
+  const placed = Object.entries(childrenByFolderId).find(([, ids]) =>
+    ids.includes(id),
+  );
+  if (placed) {
+    seeded.add(key);
+    return;
+  }
+  const folderId =
+    Object.entries(childrenByFolderId).find(([, ids]) =>
+      ids.some((item) => CURRENT_REPORT_NAV_IDS.includes(item as (typeof CURRENT_REPORT_NAV_IDS)[number])),
+    )?.[0] ??
+    (childrenByFolderId['folder:reports'] ? 'folder:reports' : null);
+  if (!folderId) return;
+  seeded.add(key);
+  if (hidden.has(id)) return;
+  const list = [...(childrenByFolderId[folderId] ?? [])];
+  const anchor = list.indexOf('reports-unreachable');
+  list.splice(anchor >= 0 ? anchor + 1 : list.length, 0, id);
+  childrenByFolderId[folderId] = list;
+}
+
 /** Merge saved layout onto defaults. Unplaced items stay available for Brand drag. */
 export function normalizeSidebarNavLayout(
   saved: SidebarNavLayout | null | undefined,
@@ -1303,6 +1333,11 @@ export function normalizeSidebarNavLayout(
     childrenByFolderId,
     foldersWithIncomplete,
     defaults,
+    new Set(hiddenIds),
+    seeded,
+  );
+  placeCourierReportNav(
+    childrenByFolderId,
     new Set(hiddenIds),
     seeded,
   );

@@ -636,6 +636,12 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
               url: '/dashboard/reports?view=unreachable-orders',
               permissions: pv('reports.view'),
             },
+            {
+              id: 'reports-courier',
+              title: 'Courier Report',
+              url: '/dashboard/reports?view=courier',
+              permissions: pv('reports.view'),
+            },
           ],
         },
       ],
