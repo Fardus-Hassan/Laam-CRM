@@ -422,4 +422,84 @@ describe('ReportsService', () => {
       percentage: 0,
     });
   });
+
+  it('makes each saved status a courier column and shows count with percentage', async () => {
+    const prisma = createPrismaMock();
+    prisma.organization.findFirst.mockResolvedValue({
+      name: 'Laam',
+      phone: '',
+      settings: {
+        address: 'Dhaka',
+        district: 'Dhaka',
+        courierReportStatuses: [
+          'pending_return',
+          'partial_delivered',
+          'delivered',
+          'returned',
+        ],
+      },
+      branding: { logos: { light: '/logo.png' } },
+    });
+    prisma.orgOrderStatus.findMany.mockResolvedValue([
+      { slug: 'pending_return', label: 'Pending Returned' },
+      { slug: 'partial_delivered', label: 'Partial Delivered' },
+      { slug: 'delivered', label: 'Delivered' },
+      { slug: 'returned', label: 'Returned' },
+      { slug: 'hold', label: 'On Hold' },
+    ]);
+    const inRange = new Date('2026-12-23T08:00:00.000Z');
+    const order = (status: string, courierProvider: string, at = inRange) => ({
+      status,
+      courierProvider,
+      updatedAt: at,
+      activities: [{ label: `Status changed to ${status}`, createdAt: at }],
+    });
+    prisma.order.findMany.mockResolvedValue([
+      order('delivered', 'pathao'),
+      order('delivered', 'pathao'),
+      order('partial_delivered', 'pathao'),
+      order('returned', 'pathao'),
+      order('delivered', 'carrybee'),
+      order('hold', 'carrybee'),
+      order('delivered', 'carrybee', new Date('2026-12-01T08:00:00.000Z')),
+      order('delivered', ''),
+    ]);
+    const service = new ReportsService(prisma as never);
+    const report = await service.getCourierReport(
+      'org_1',
+      new Date('2026-12-23T00:00:00.000Z'),
+      new Date('2026-12-23T23:59:59.999Z'),
+      { from: '2026-12-23', to: '2026-12-23' },
+    );
+
+    expect(report.columns.map((column) => column.slug)).toEqual([
+      'pending_return',
+      'partial_delivered',
+      'delivered',
+      'returned',
+    ]);
+    expect(report.rows[0]).toMatchObject({
+      courierLabel: 'Pathao',
+      total: 4,
+      counts: {
+        pending_return: { count: 0, percentage: 0 },
+        partial_delivered: { count: 1, percentage: 25 },
+        delivered: { count: 2, percentage: 50 },
+        returned: { count: 1, percentage: 25 },
+      },
+    });
+    expect(report.rows[1]).toMatchObject({
+      courierLabel: 'CarryBee',
+      total: 1,
+      counts: {
+        delivered: { count: 1, percentage: 100 },
+        returned: { count: 0, percentage: 0 },
+      },
+    });
+    expect(report.totals.total).toBe(5);
+    expect(report.totals.counts.delivered).toEqual({
+      count: 3,
+      percentage: 60,
+    });
+  });
 });

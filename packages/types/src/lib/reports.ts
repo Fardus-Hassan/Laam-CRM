@@ -251,3 +251,43 @@ export const saveUnreachableStatusesPayloadSchema = z.object({
 export type SaveUnreachableStatusesPayload = z.infer<
   typeof saveUnreachableStatusesPayloadSchema
 >;
+
+export const courierReportCellSchema = z.object({
+  count: z.number().int().nonnegative(),
+  percentage: z.number().nonnegative(),
+});
+
+export type CourierReportCell = z.infer<typeof courierReportCellSchema>;
+
+export const courierReportRowSchema = z.object({
+  courier: z.string(),
+  courierLabel: z.string(),
+  counts: z.record(z.string(), courierReportCellSchema),
+  total: z.number().int().nonnegative(),
+});
+
+export type CourierReportRow = z.infer<typeof courierReportRowSchema>;
+
+export const courierReportSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  columns: z.array(unreachableStatusOptionSchema),
+  rows: z.array(courierReportRowSchema),
+  totals: z.object({
+    counts: z.record(z.string(), courierReportCellSchema),
+    total: z.number().int().nonnegative(),
+  }),
+  selectedStatuses: z.array(z.string()),
+  availableStatuses: z.array(unreachableStatusOptionSchema),
+  organization: cancelledOrdersReportSchema.shape.organization,
+});
+
+export type CourierReport = z.infer<typeof courierReportSchema>;
+
+export const saveCourierReportStatusesPayloadSchema = z.object({
+  statuses: z.array(z.string()),
+});
+
+export type SaveCourierReportStatusesPayload = z.infer<
+  typeof saveCourierReportStatusesPayloadSchema
+>;

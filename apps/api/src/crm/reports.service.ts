@@ -17,6 +17,7 @@ import type {
   CancelledOrdersReport,
   OnHoldOrdersReport,
   UnreachableOrdersReport,
+  CourierReport,
 } from '@laam/types';
 import { INCOMPLETE_ORDER_STATUS } from '@laam/types';
 
@@ -1377,6 +1378,205 @@ export class ReportsService {
         settings: {
           ...current,
           unreachableReportStatuses: requested,
+        },
+      },
+    });
+    return { selectedStatuses: requested };
+  }
+
+  private readCourierStatuses(settings: unknown): string[] {
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+      return [];
+    }
+    const raw = (settings as { courierReportStatuses?: unknown })
+      .courierReportStatuses;
+    const values = Array.isArray(raw)
+      ? raw
+      : raw && typeof raw === 'object'
+        ? Object.values(raw as Record<string, unknown>).flatMap((item) =>
+            Array.isArray(item) ? item : [],
+          )
+        : [];
+    return [
+      ...new Set(
+        values
+          .filter((item): item is string => typeof item === 'string')
+          .map((item) => item.trim())
+          .filter(Boolean),
+      ),
+    ];
+  }
+
+  private courierLabel(provider: string) {
+    const key = provider.trim().toLowerCase();
+    if (key === 'pathao') return 'Pathao';
+    if (key === 'carrybee') return 'CarryBee';
+    if (!key) return provider;
+    return key.charAt(0).toUpperCase() + key.slice(1);
+  }
+
+  private courierPercent(count: number, total: number) {
+    return total > 0 ? Math.round((count / total) * 1000) / 10 : 0;
+  }
+
+  /**
+   * Each saved status is a column. Rows are couriers.
+   * Range uses the latest matching status-change time, or updatedAt.
+   * Percentage is that status count divided by the row total.
+   */
+  async getCourierReport(
+    organizationId: string,
+    from: Date,
+    to: Date,
+    range: { from: string; to: string },
+  ): Promise<CourierReport> {
+    const [org, statuses] = await Promise.all([
+      this.prisma.organization.findFirst({
+        where: { id: organizationId },
+        select: { name: true, phone: true, settings: true, branding: true },
+      }),
+      this.prisma.orgOrderStatus.findMany({
+        where: { organizationId, isActive: true },
+        select: { slug: true, label: true },
+        orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
+      }),
+    ]);
+
+    const availableStatuses = statuses.map((row) => ({
+      slug: row.slug,
+      label: row.label,
+    }));
+    const allowed = new Set(availableStatuses.map((row) => row.slug));
+    const selectedSet = new Set(
+      this.readCourierStatuses(org?.settings).filter((slug) => allowed.has(slug)),
+    );
+    const columns = availableStatuses.filter((row) => selectedSet.has(row.slug));
+    const selectedStatuses = columns.map((row) => row.slug);
+
+    const orders =
+      selectedStatuses.length === 0
+        ? []
+        : await this.prisma.order.findMany({
+            where: {
+              organizationId,
+              deletedAt: null,
+              courierProvider: { not: null },
+              status: { in: selectedStatuses },
+            },
+            select: {
+              status: true,
+              courierProvider: true,
+              updatedAt: true,
+              activities: {
+                where: { label: { startsWith: 'Status changed to ' } },
+                orderBy: { createdAt: 'desc' },
+                select: { label: true, createdAt: true },
+              },
+            },
+          });
+
+    const blank = () =>
+      Object.fromEntries(selectedStatuses.map((slug) => [slug, 0])) as Record<
+        string,
+        number
+      >;
+    const byCourier = new Map<string, Record<string, number>>();
+
+    for (const order of orders) {
+      const provider = order.courierProvider?.trim().toLowerCase() ?? '';
+      if (!provider || !selectedSet.has(order.status)) continue;
+      const label = `Status changed to ${order.status}`;
+      const changedAt =
+        order.activities.find((activity) => activity.label === label)?.createdAt ??
+        order.updatedAt;
+      if (changedAt < from || changedAt > to) continue;
+      const counts = byCourier.get(provider) ?? blank();
+      counts[order.status] = (counts[order.status] ?? 0) + 1;
+      byCourier.set(provider, counts);
+    }
+
+    const toCells = (counts: Record<string, number>, total: number) =>
+      Object.fromEntries(
+        selectedStatuses.map((slug) => {
+          const count = counts[slug] ?? 0;
+          return [slug, { count, percentage: this.courierPercent(count, total) }];
+        }),
+      );
+
+    const rows = [...byCourier.entries()]
+      .map(([courier, counts]) => {
+        const total = selectedStatuses.reduce(
+          (sum, slug) => sum + (counts[slug] ?? 0),
+          0,
+        );
+        return {
+          courier,
+          courierLabel: this.courierLabel(courier),
+          counts: toCells(counts, total),
+          total,
+        };
+      })
+      .sort(
+        (a, b) =>
+          b.total - a.total || a.courierLabel.localeCompare(b.courierLabel),
+      );
+
+    const summed = blank();
+    for (const row of rows) {
+      for (const slug of selectedStatuses) {
+        summed[slug] += row.counts[slug]?.count ?? 0;
+      }
+    }
+    const total = selectedStatuses.reduce((sum, slug) => sum + summed[slug], 0);
+
+    return {
+      from: range.from,
+      to: range.to,
+      columns,
+      rows,
+      totals: {
+        counts: toCells(summed, total),
+        total,
+      },
+      selectedStatuses,
+      availableStatuses,
+      organization: this.reportOrganization(org),
+    };
+  }
+
+  async saveCourierReportStatuses(
+    organizationId: string,
+    statuses: string[],
+  ): Promise<{ selectedStatuses: string[] }> {
+    const requested = [
+      ...new Set(statuses.map((slug) => slug.trim()).filter(Boolean)),
+    ];
+    const active = await this.prisma.orgOrderStatus.findMany({
+      where: { organizationId, isActive: true, slug: { in: requested } },
+      select: { slug: true },
+    });
+    const allowed = new Set(active.map((row) => row.slug));
+    const unknown = requested.filter((slug) => !allowed.has(slug));
+    if (unknown.length > 0) {
+      throw new BadRequestException(
+        'Select only active order statuses for the courier report.',
+      );
+    }
+
+    const org = await this.prisma.organization.findFirst({
+      where: { id: organizationId },
+      select: { settings: true },
+    });
+    const current =
+      org?.settings && typeof org.settings === 'object' && !Array.isArray(org.settings)
+        ? (org.settings as Record<string, unknown>)
+        : {};
+    await this.prisma.organization.update({
+      where: { id: organizationId },
+      data: {
+        settings: {
+          ...current,
+          courierReportStatuses: requested,
         },
       },
     });
