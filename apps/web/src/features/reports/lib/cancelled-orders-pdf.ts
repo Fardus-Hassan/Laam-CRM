@@ -1,6 +1,11 @@
 import type { CancelledOrdersReport } from '@laam/types';
 import { jsPDF } from 'jspdf';
 
+import {
+  LIGHT_MODE_LOGO_PATH,
+  sameOriginPdfAssetUrl,
+} from '@/features/brand/lib/pdf-logo';
+
 export type ReasonOrdersPdfInput = {
   report: CancelledOrdersReport;
   brandName: string;
@@ -93,7 +98,7 @@ async function loadLogo(urls: Array<string | null | undefined>) {
 async function loadOneLogo(url: string | null | undefined) {
   if (!url) return null;
   try {
-    const absolute = new URL(url, window.location.origin).href;
+    const absolute = sameOriginPdfAssetUrl(url);
     const response = await fetch(absolute, { credentials: 'include' });
     if (!response.ok) return null;
     const blob = await response.blob();
@@ -267,7 +272,7 @@ export async function buildReasonOrdersPdf(input: ReasonOrdersPdfInput) {
   const logo = await loadLogo([
     input.logoUrl,
     input.report.organization.logoUrl,
-    '/images/brand/logo.png',
+    LIGHT_MODE_LOGO_PATH,
   ]);
 
   let y = drawHeader(doc, input, logo);

@@ -1,5 +1,6 @@
 'use client';
 
+import { lightModeLogoUrl } from '@/features/brand/lib/pdf-logo';
 import { useBrand } from '@/features/brand/providers/brand-provider';
 import type { ReportBrand } from '@/lib/export-pdf';
 
@@ -11,7 +12,7 @@ export function useReportBrand(
   const brand = useBrand();
   return {
     brandName: brand.name,
-    logoUrl: brand.logos.light || brand.logos.dark || null,
+    logoUrl: lightModeLogoUrl(brand.logos.light),
     primaryColor: brand.colors.primary,
     title,
     subtitle,

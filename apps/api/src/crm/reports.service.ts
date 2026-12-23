@@ -1193,7 +1193,6 @@ export class ReportsService {
         : {};
     const logo =
       (typeof branding.logos?.light === 'string' && branding.logos.light) ||
-      (typeof branding.logos?.dark === 'string' && branding.logos.dark) ||
       null;
 
     return {
@@ -1246,7 +1245,6 @@ export class ReportsService {
         : {};
     const logo =
       (typeof branding.logos?.light === 'string' && branding.logos.light) ||
-      (typeof branding.logos?.dark === 'string' && branding.logos.dark) ||
       null;
     return {
       name: org?.name ?? '',

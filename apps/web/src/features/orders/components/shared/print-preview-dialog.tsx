@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { lightModeLogoUrl } from '@/features/brand/lib/pdf-logo';
 import { useBrand } from '@/features/brand/providers/brand-provider';
 import {
   absoluteUrl,
@@ -41,11 +42,7 @@ export function PrintPreviewDialog({
   const brand = useBrand();
   const isInvoice = type === 'invoice';
   const isBarcode = type === 'barcode';
-  const logoUrl =
-    brand.logos.light?.trim() ||
-    brand.logos.dark?.trim() ||
-    brand.logos.favicon?.trim() ||
-    '';
+  const logoUrl = lightModeLogoUrl(brand.logos.light);
 
   function handlePrint() {
     try {
