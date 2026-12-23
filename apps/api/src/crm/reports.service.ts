@@ -14,6 +14,9 @@ import type {
   ReportViewId,
   TeamTargetRow,
   UpsellRow,
+  CancelledOrdersReport,
+  OnHoldOrdersReport,
+  UnreachableOrdersReport,
 } from '@laam/types';
 import { INCOMPLETE_ORDER_STATUS } from '@laam/types';
 
@@ -1067,6 +1070,319 @@ export class ReportsService {
       loggedInAt: r.loggedInAt.toISOString(),
       status: r.status === 'success' ? 'success' : 'failed',
     }));
+  }
+
+  /**
+   * Cancelled orders in range, grouped by the saved cancel reason.
+   * Range uses the latest cancel activity time, or updatedAt when imported
+   * orders have no cancel activity.
+   */
+  async getCancelledOrders(
+    organizationId: string,
+    from: Date,
+    to: Date,
+    range: { from: string; to: string },
+  ): Promise<CancelledOrdersReport> {
+    return this.getReasonGroupedOrders(organizationId, from, to, range, {
+      statuses: ['cancelled', 'canceled'],
+      activityTypes: ['cancelled'],
+      activityLabels: [
+        'Status changed to cancelled',
+        'Status changed to canceled',
+      ],
+    });
+  }
+
+  /**
+   * On Hold orders in range, grouped by the saved hold reason.
+   * Range uses the latest hold activity time, or updatedAt when imported
+   * orders have no hold activity.
+   */
+  async getOnHoldOrders(
+    organizationId: string,
+    from: Date,
+    to: Date,
+    range: { from: string; to: string },
+  ): Promise<OnHoldOrdersReport> {
+    return this.getReasonGroupedOrders(organizationId, from, to, range, {
+      statuses: ['hold'],
+      activityTypes: ['hold'],
+      activityLabels: ['Status changed to hold'],
+    });
+  }
+
+  private async getReasonGroupedOrders(
+    organizationId: string,
+    from: Date,
+    to: Date,
+    range: { from: string; to: string },
+    match: {
+      statuses: string[];
+      activityTypes: string[];
+      activityLabels: string[];
+    },
+  ): Promise<CancelledOrdersReport> {
+    const [orders, org] = await Promise.all([
+      this.prisma.order.findMany({
+        where: {
+          organizationId,
+          deletedAt: null,
+          status: { in: match.statuses },
+        },
+        select: {
+          statusReason: true,
+          statusReasonLabel: true,
+          updatedAt: true,
+          activities: {
+            where: {
+              OR: [
+                { type: { in: match.activityTypes } },
+                { label: { in: match.activityLabels } },
+              ],
+            },
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            select: { createdAt: true },
+          },
+        },
+      }),
+      this.prisma.organization.findFirst({
+        where: { id: organizationId },
+        select: { name: true, phone: true, settings: true, branding: true },
+      }),
+    ]);
+
+    const grouped = new Map<string, { reason: string; count: number }>();
+    let total = 0;
+    for (const order of orders) {
+      const changedAt = order.activities[0]?.createdAt ?? order.updatedAt;
+      if (changedAt < from || changedAt > to) continue;
+      total += 1;
+      const slug = order.statusReason?.trim() || '';
+      const key = slug || '__none__';
+      const label =
+        order.statusReasonLabel?.trim() || slug || 'No reason';
+      const current = grouped.get(key);
+      if (!current) {
+        grouped.set(key, { reason: label, count: 1 });
+      } else {
+        current.count += 1;
+        if (current.reason === 'No reason' && label !== 'No reason') {
+          current.reason = label;
+        }
+      }
+    }
+
+    const rows = [...grouped.values()]
+      .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason))
+      .map((row, index) => ({
+        serial: index + 1,
+        reason: row.reason,
+        count: row.count,
+        percentage:
+          total > 0 ? Math.round((row.count / total) * 1000) / 10 : 0,
+      }));
+
+    const settings =
+      org?.settings && typeof org.settings === 'object' && !Array.isArray(org.settings)
+        ? (org.settings as { address?: unknown; district?: unknown })
+        : {};
+    const branding =
+      org?.branding && typeof org.branding === 'object' && !Array.isArray(org.branding)
+        ? (org.branding as { logos?: { light?: unknown; dark?: unknown } })
+        : {};
+    const logo =
+      (typeof branding.logos?.light === 'string' && branding.logos.light) ||
+      (typeof branding.logos?.dark === 'string' && branding.logos.dark) ||
+      null;
+
+    return {
+      from: range.from,
+      to: range.to,
+      total,
+      rows,
+      organization: {
+        name: org?.name ?? '',
+        address: typeof settings.address === 'string' ? settings.address : '',
+        district: typeof settings.district === 'string' ? settings.district : '',
+        phone: org?.phone ?? '',
+        logoUrl: logo,
+      },
+    };
+  }
+
+  private readUnreachableStatuses(settings: unknown): string[] {
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+      return [];
+    }
+    const raw = (settings as { unreachableReportStatuses?: unknown })
+      .unreachableReportStatuses;
+    if (!Array.isArray(raw)) return [];
+    return [
+      ...new Set(
+        raw
+          .filter((item): item is string => typeof item === 'string')
+          .map((item) => item.trim())
+          .filter(Boolean),
+      ),
+    ];
+  }
+
+  private reportOrganization(
+    org: {
+      name: string;
+      phone: string | null;
+      settings: unknown;
+      branding: unknown;
+    } | null,
+  ) {
+    const settings =
+      org?.settings && typeof org.settings === 'object' && !Array.isArray(org.settings)
+        ? (org.settings as { address?: unknown; district?: unknown })
+        : {};
+    const branding =
+      org?.branding && typeof org.branding === 'object' && !Array.isArray(org.branding)
+        ? (org.branding as { logos?: { light?: unknown; dark?: unknown } })
+        : {};
+    const logo =
+      (typeof branding.logos?.light === 'string' && branding.logos.light) ||
+      (typeof branding.logos?.dark === 'string' && branding.logos.dark) ||
+      null;
+    return {
+      name: org?.name ?? '',
+      address: typeof settings.address === 'string' ? settings.address : '',
+      district: typeof settings.district === 'string' ? settings.district : '',
+      phone: org?.phone ?? '',
+      logoUrl: logo,
+    };
+  }
+
+  /**
+   * Orders currently in the saved unreachable statuses, grouped by status.
+   * Range uses the latest matching status-change time, or updatedAt.
+   */
+  async getUnreachableOrders(
+    organizationId: string,
+    from: Date,
+    to: Date,
+    range: { from: string; to: string },
+  ): Promise<UnreachableOrdersReport> {
+    const [org, statuses] = await Promise.all([
+      this.prisma.organization.findFirst({
+        where: { id: organizationId },
+        select: { name: true, phone: true, settings: true, branding: true },
+      }),
+      this.prisma.orgOrderStatus.findMany({
+        where: { organizationId, isActive: true },
+        select: { slug: true, label: true },
+        orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
+      }),
+    ]);
+
+    const availableStatuses = statuses.map((row) => ({
+      slug: row.slug,
+      label: row.label,
+    }));
+    const allowed = new Set(availableStatuses.map((row) => row.slug));
+    const selectedStatuses = this.readUnreachableStatuses(org?.settings).filter(
+      (slug) => allowed.has(slug),
+    );
+    const labels = new Map(availableStatuses.map((row) => [row.slug, row.label]));
+
+    const orders =
+      selectedStatuses.length === 0
+        ? []
+        : await this.prisma.order.findMany({
+            where: {
+              organizationId,
+              deletedAt: null,
+              status: { in: selectedStatuses },
+            },
+            select: {
+              status: true,
+              updatedAt: true,
+              activities: {
+                where: { label: { startsWith: 'Status changed to ' } },
+                orderBy: { createdAt: 'desc' },
+                select: { label: true, createdAt: true },
+              },
+            },
+          });
+
+    const counts = new Map(selectedStatuses.map((slug) => [slug, 0]));
+    let total = 0;
+    for (const order of orders) {
+      const label = `Status changed to ${order.status}`;
+      const changedAt =
+        order.activities.find((activity) => activity.label === label)?.createdAt ??
+        order.updatedAt;
+      if (changedAt < from || changedAt > to) continue;
+      counts.set(order.status, (counts.get(order.status) ?? 0) + 1);
+      total += 1;
+    }
+
+    const rows = selectedStatuses
+      .map((slug) => ({
+        reason: labels.get(slug) || slug,
+        count: counts.get(slug) ?? 0,
+      }))
+      .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason))
+      .map((row, index) => ({
+        serial: index + 1,
+        reason: row.reason,
+        count: row.count,
+        percentage:
+          total > 0 ? Math.round((row.count / total) * 1000) / 10 : 0,
+      }));
+
+    return {
+      from: range.from,
+      to: range.to,
+      total,
+      rows,
+      selectedStatuses,
+      availableStatuses,
+      organization: this.reportOrganization(org),
+    };
+  }
+
+  async saveUnreachableStatuses(
+    organizationId: string,
+    statuses: string[],
+  ): Promise<{ selectedStatuses: string[] }> {
+    const requested = [
+      ...new Set(statuses.map((slug) => slug.trim()).filter(Boolean)),
+    ];
+    const active = await this.prisma.orgOrderStatus.findMany({
+      where: { organizationId, isActive: true, slug: { in: requested } },
+      select: { slug: true },
+    });
+    const allowed = new Set(active.map((row) => row.slug));
+    const unknown = requested.filter((slug) => !allowed.has(slug));
+    if (unknown.length > 0) {
+      throw new BadRequestException(
+        'Select only active order statuses for the unreachable report.',
+      );
+    }
+
+    const org = await this.prisma.organization.findFirst({
+      where: { id: organizationId },
+      select: { settings: true },
+    });
+    const current =
+      org?.settings && typeof org.settings === 'object' && !Array.isArray(org.settings)
+        ? (org.settings as Record<string, unknown>)
+        : {};
+    await this.prisma.organization.update({
+      where: { id: organizationId },
+      data: {
+        settings: {
+          ...current,
+          unreachableReportStatuses: requested,
+        },
+      },
+    });
+    return { selectedStatuses: requested };
   }
 
   async getPlatform(_organizationId: string): Promise<{

@@ -90,6 +90,9 @@ export function buildOrderDetailUpdatePayload(
 
   if (state.orderStatus && state.orderStatus !== order.status) {
     patch.status = state.orderStatus as OrderDetail['status'];
+    if (state.statusReason.trim()) {
+      patch.statusReason = state.statusReason.trim();
+    }
   }
 
   if (

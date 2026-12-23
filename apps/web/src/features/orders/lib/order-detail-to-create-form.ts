@@ -68,6 +68,7 @@ export function orderDetailToCreateFormPatch(
     })),
     orderStatus: order.status,
     holdFollowUpDate: order.followUpDueAt ? new Date(order.followUpDueAt) : null,
+    statusReason: order.statusReason ?? '',
     paymentMethod: order.paymentMethod ?? 'cod',
     attachments,
     courierNote: order.courierNote ?? '',

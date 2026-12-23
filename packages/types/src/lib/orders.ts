@@ -120,6 +120,10 @@ export const orderListItemSchema = z.object({
   followUpDueAt: z.string().optional(),
   /** When follow-up was scheduled on the order. */
   followUpSetAt: z.string().optional(),
+  /** Cancelled / On Hold reason slug. */
+  statusReason: z.string().optional(),
+  /** Cancelled / On Hold reason label snapshot. */
+  statusReasonLabel: z.string().optional(),
   /** When courier consignment was booked. */
   courierBookedAt: z.string().optional(),
   /** Team turned this Incomplete lead into a real order. */
@@ -941,6 +945,8 @@ export const createOrderPayloadSchema = z.object({
   source: z.string().min(1),
   status: z.string().default('pending'),
   followUpDate: z.string().optional(),
+  /** Required for CRM creates when status is On Hold or Cancelled. */
+  statusReason: z.string().optional(),
   paymentStatus: paymentStatusSchema.optional(),
   paymentMethod: z.string().optional(),
   deliveryCharge: z.number().default(0),
@@ -1013,6 +1019,8 @@ export const orderFormOptionsResponseSchema = z.object({
   districts: z.array(orderFormOptionSchema),
   orderTags: z.array(orderFormOptionSchema),
   customerTags: z.array(orderFormOptionSchema),
+  cancelReasons: z.array(orderFormOptionSchema).default([]),
+  holdReasons: z.array(orderFormOptionSchema).default([]),
   /** Distinct Pathao cities from org orders (filter dropdown). */
   pathaoCities: z.array(orderFormOptionSchema).default([]),
   pathaoZones: z.array(orderFormOptionSchema).default([]),
@@ -1057,6 +1065,8 @@ export const updateOrderPayloadSchema = z.object({
   source: orderSourceSchema.optional(),
   status: orderStatusTypeSchema.optional(),
   followUpDate: z.string().optional(),
+  /** Required when status changes to On Hold or Cancelled. */
+  statusReason: z.string().optional(),
   paymentStatus: paymentStatusSchema.optional(),
   paymentMethod: z.string().optional(),
   deliveryCharge: z.number().optional(),
@@ -1172,6 +1182,8 @@ export const orderBulkActionPayloadSchema = z.object({
   status: orderStatusTypeSchema.optional(),
   /** Required when bulk status_change target is hold. */
   followUpDate: z.string().optional(),
+  /** Required when bulk status_change target is hold or cancelled. */
+  statusReason: z.string().optional(),
   employeeName: z.string().optional(),
   /** Stable assignee id for KPI matching (preferred over name-only). */
   employeeUserId: z.string().optional(),

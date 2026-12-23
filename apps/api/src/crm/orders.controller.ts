@@ -136,6 +136,10 @@ class CreateOrderDto {
 
   @IsOptional()
   @IsString()
+  statusReason?: string;
+
+  @IsOptional()
+  @IsString()
   paymentStatus?: string;
 
   @IsOptional()
@@ -364,6 +368,10 @@ class UpdateOrderDto {
   @IsOptional()
   @IsString()
   followUpDate?: string;
+
+  @IsOptional()
+  @IsString()
+  statusReason?: string;
 
   @IsOptional()
   @IsString()
@@ -700,6 +708,7 @@ export class OrdersController {
       source: body.source as CreateOrderInput['source'],
       status: (body.status ?? 'pending') as CreateOrderInput['status'],
       followUpDate: body.followUpDate,
+      statusReason: body.statusReason,
       paymentStatus: body.paymentStatus as CreateOrderInput['paymentStatus'],
       paymentMethod: body.paymentMethod,
       deliveryCharge: body.deliveryCharge ?? 0,
@@ -909,7 +918,7 @@ export class OrdersController {
   })
   async bulkFollowUp(
     @CurrentUser() user: AuthUserPayload,
-    @Body() body: { orderIds?: string[]; followUpDate?: string },
+    @Body() body: { orderIds?: string[]; followUpDate?: string; statusReason?: string },
   ) {
     this.orders.requireOrg(user.organizationId);
     await this.assertOrdersAccess(user, body.orderIds ?? []);
@@ -918,6 +927,7 @@ export class OrdersController {
       body.orderIds ?? [],
       body.followUpDate ?? '',
       this.actor(user),
+      body.statusReason,
     );
   }
 
@@ -937,6 +947,7 @@ export class OrdersController {
       orderIds?: string[];
       status?: string;
       followUpDate?: string;
+      statusReason?: string;
       employeeName?: string;
       employeeUserId?: string;
       employeeUserIds?: string[];
@@ -957,6 +968,7 @@ export class OrdersController {
         orderIds: body.orderIds ?? [],
         status: body.status,
         followUpDate: body.followUpDate,
+        statusReason: body.statusReason,
         employeeName: body.employeeName,
         employeeUserId: body.employeeUserId,
         employeeUserIds: body.employeeUserIds,
@@ -1057,7 +1069,7 @@ export class OrdersController {
   createFormOption(
     @CurrentUser() user: AuthUserPayload,
     @Body()
-    body: { kind: string; value: string; label: string; sortOrder?: number },
+    body: { kind: string; value?: string; label: string; sortOrder?: number },
   ) {
     this.orders.requireOrg(user.organizationId);
     return this.orders.createFormOption(user.organizationId!, body);

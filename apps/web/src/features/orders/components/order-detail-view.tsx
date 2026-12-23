@@ -78,7 +78,7 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
   const form = useCreateOrderForm();
   const hydratedForId = React.useRef<string | null>(null);
 
-  const { confirmOrder, cancelOrder, deleteOrder, changeStatus, updateOrder } =
+  const { confirmOrder, deleteOrder, changeStatus, updateOrder } =
     useOrderDetailMutations(order, (updated) => {
       setOrder(updated);
       // Keep live form in sync after Confirm / Cancel / Status (stock + status).
@@ -167,6 +167,15 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
     if (saving || courierLocked) return;
     if (!form.validate()) {
       toast.error('Please fill all required fields');
+      return;
+    }
+    const nextStatus = form.state.orderStatus.trim().toLowerCase();
+    if (
+      form.state.orderStatus !== order.status &&
+      (nextStatus === 'hold' || nextStatus === 'cancelled' || nextStatus === 'canceled') &&
+      !form.state.statusReason.trim()
+    ) {
+      toast.error(nextStatus === 'hold' ? 'Select a hold reason' : 'Select a cancel reason');
       return;
     }
 
@@ -262,17 +271,9 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
               toast.error(error instanceof Error ? error.message : 'Delete failed');
             }
           }}
-          onCancel={async () => {
-            try {
-              await cancelOrder();
-              toast.success(
-                order.courierConsignmentId
-                  ? 'Order cancelled · courier shipment cancelled'
-                  : 'Order cancelled',
-              );
-            } catch (error) {
-              toast.error(error instanceof Error ? error.message : 'Cancel failed');
-            }
+          onCancel={() => {
+            setPreferredStatus('cancelled');
+            setStatusOpen(true);
           }}
           onAssign={() => setAssignOpen(true)}
           onStatusClick={() => {
@@ -286,6 +287,13 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
           onPrint={(type) => setPrintType(type)}
           onCourierBooked={applyOrderUpdate}
         />
+
+        {order.statusReasonLabel &&
+        (order.status === 'hold' || order.status === 'cancelled' || order.status === 'canceled') ? (
+          <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+            Reason: <span className="font-medium text-foreground">{order.statusReasonLabel}</span>
+          </div>
+        ) : null}
 
         {order.stockDeducted ? (
           <div className="rounded-md border border-amber-200/80 bg-amber-50 px-3 py-2 text-xs text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100">
@@ -499,7 +507,12 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
         preferredStatus={preferredStatus}
         fulfillmentWarehouseId={order.fulfillmentWarehouseId}
         onSelect={async (status, meta) => {
-          await changeStatus(status, meta?.fulfillmentWarehouseId, meta?.followUpDate);
+          await changeStatus(
+            status,
+            meta?.fulfillmentWarehouseId,
+            meta?.followUpDate,
+            meta?.statusReason,
+          );
         }}
       />
     </PageShell>

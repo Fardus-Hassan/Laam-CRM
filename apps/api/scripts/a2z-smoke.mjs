@@ -229,6 +229,7 @@ async function main() {
       source: 'call',
       status: 'hold',
       followUpDate,
+      statusReason: 'other',
       paymentMethod: 'cod',
       lineItems: [
         {

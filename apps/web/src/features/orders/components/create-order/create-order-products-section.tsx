@@ -25,6 +25,11 @@ import {
   ORDER_STICKY_TOP_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { OrderDatePicker } from '@/features/orders/components/create-order/order-date-picker';
+import {
+  statusReasonKind,
+  statusReasonLabel,
+  statusReasonOptions,
+} from '@/features/orders/lib/order-status-reason';
 import { ProductCatalogPanel } from '@/features/orders/components/create-order/product-catalog-panel';
 
 type CreateOrderProductsSectionProps = {
@@ -215,6 +220,10 @@ export function CreateOrderProductsSection({
                       orderStatus.trim().toLowerCase() === 'hold'
                         ? (state.holdFollowUpDate ?? new Date())
                         : null,
+                    statusReason:
+                      statusReasonKind(orderStatus) === statusReasonKind(state.orderStatus)
+                        ? state.statusReason
+                        : '',
                   })
                 }
                 options={options.statuses}
@@ -229,6 +238,20 @@ export function CreateOrderProductsSection({
                 onChange={(date) => patch({ holdFollowUpDate: date })}
                 error={errors.holdFollowUpDate}
               />
+            ) : null}
+            {statusReasonKind(state.orderStatus) ? (
+              <FormField
+                label={statusReasonLabel(state.orderStatus)}
+                required
+                error={errors.statusReason}
+              >
+                <FormSelect
+                  value={state.statusReason}
+                  onChange={(statusReason) => patch({ statusReason })}
+                  options={statusReasonOptions(state.orderStatus, options)}
+                  placeholder="Select reason"
+                />
+              </FormField>
             ) : null}
             <FormField label="Payment Method" htmlFor="paymentMethod" required>
               <FormSelect

@@ -113,6 +113,7 @@ async function createHoldOrder(token, followUpDate) {
       source: 'call',
       status: 'hold',
       followUpDate,
+      statusReason: 'other',
       paymentMethod: 'cod',
       paymentStatus: 'pending',
       deliveryCharge: 80,
@@ -207,6 +208,7 @@ async function runEodLikeScanner(token) {
     await patchOrder(token, order.id, {
       status: 'hold',
       followUpDate: tomorrowYmd,
+      statusReason: 'other',
     });
     reverted += 1;
   }
@@ -339,7 +341,10 @@ async function main() {
 
   // 7) Cancel path: new hold order → cancel → done
   const cancelOrder = await createHoldOrder(token, today);
-  await patchOrder(token, cancelOrder.id, { status: 'cancelled' });
+  await patchOrder(token, cancelOrder.id, {
+    status: 'cancelled',
+    statusReason: 'other',
+  });
   const cancelFu = await getAnyFollowup(
     (await prisma.order.findFirst({ where: { id: cancelOrder.id } })).organizationId,
     cancelOrder.id,
@@ -362,6 +367,7 @@ async function main() {
   const rehold = await patchOrder(token, created.id, {
     status: 'hold',
     followUpDate: reholdDate,
+    statusReason: 'other',
   });
   const reopened = await getOpenFollowup(organizationId, created.id);
   if (rehold.status === 'hold' && reopened && reopened.followupStatus !== 'converted') {

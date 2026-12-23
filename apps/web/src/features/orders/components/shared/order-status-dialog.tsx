@@ -21,6 +21,12 @@ import { ordersApi } from '@/features/orders/api/orders-api';
 import { ensureOrderStatusOnApi } from '@/features/orders/lib/ensure-order-status-api';
 import { mergeStatusSelectOptions } from '@/features/orders/lib/order-status-hierarchy';
 import { OrderDatePicker } from '@/features/orders/components/create-order/order-date-picker';
+import { FormSelect } from '@/components/form/form-select';
+import {
+  statusReasonKind,
+  statusReasonLabel,
+  statusReasonOptions,
+} from '@/features/orders/lib/order-status-reason';
 
 function toStatusSlug(raw: string) {
   return raw
@@ -47,7 +53,11 @@ type OrderStatusDialogProps = {
   currentStatus: string;
   onSelect: (
     statusSlug: string,
-    meta?: { fulfillmentWarehouseId?: string; followUpDate?: string },
+    meta?: {
+      fulfillmentWarehouseId?: string;
+      followUpDate?: string;
+      statusReason?: string;
+    },
   ) => void | Promise<void>;
   /** Override dialog title (e.g. bulk: "Change status for 10 orders"). */
   title?: string;
@@ -80,6 +90,11 @@ export function OrderStatusDialog({
   const [saving, setSaving] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
   const [holdFollowUpDate, setHoldFollowUpDate] = React.useState<Date | null>(null);
+  const [statusReason, setStatusReason] = React.useState('');
+  const [holdReasons, setHoldReasons] = React.useState<Array<{ value: string; label: string }>>([]);
+  const [cancelReasons, setCancelReasons] = React.useState<Array<{ value: string; label: string }>>(
+    [],
+  );
   const [statusOptions, setStatusOptions] = React.useState<Array<{ value: string; label: string }>>(
     [],
   );
@@ -87,6 +102,8 @@ export function OrderStatusDialog({
   const needsWarehouse =
     requireWarehouseForStockCut && STOCK_CUT_STATUS_SET.has(status);
   const isHold = enableHoldFollowUpDate && status.trim().toLowerCase() === 'hold';
+  const reasonKind = statusReasonKind(status);
+  const reasonOptions = statusReasonOptions(status, { holdReasons, cancelReasons });
 
   React.useEffect(() => {
     if (!open) return;
@@ -95,6 +112,7 @@ export function OrderStatusDialog({
     setStatus(initial);
     setWarehouseId(fulfillmentWarehouseId ?? '');
     setHoldFollowUpDate(null);
+    setStatusReason('');
     let cancelled = false;
     setLoading(true);
     void ordersApi
@@ -113,6 +131,8 @@ export function OrderStatusDialog({
         ensure(currentStatus);
         ensure(preferredStatus);
         setStatusOptions(next);
+        setHoldReasons(options.holdReasons ?? []);
+        setCancelReasons(options.cancelReasons ?? []);
       })
       .catch(() => {
         if (!cancelled) {
@@ -139,6 +159,10 @@ export function OrderStatusDialog({
     setHoldFollowUpDate(null);
   }, [isHold]);
 
+  React.useEffect(() => {
+    setStatusReason('');
+  }, [reasonKind]);
+
   function toYmd(date: Date): string {
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
   }
@@ -162,6 +186,12 @@ export function OrderStatusDialog({
         toast.error('Select a hold follow-up date');
         return;
       }
+      if (reasonKind && !statusReason.trim()) {
+        toast.error(
+          reasonKind === 'hold' ? 'Select a hold reason' : 'Select a cancel reason',
+        );
+        return;
+      }
       const label = selected?.label ?? toStatusLabel(status, slug);
       if (process.env.NEXT_PUBLIC_USE_API === 'true') {
         await ensureOrderStatusOnApi({ value: slug, label });
@@ -171,6 +201,9 @@ export function OrderStatusDialog({
         {
           ...(needsWarehouse ? { fulfillmentWarehouseId: warehouseId.trim() } : {}),
           ...(isHold && holdFollowUpDate ? { followUpDate: toYmd(holdFollowUpDate) } : {}),
+          ...(reasonKind && statusReason.trim()
+            ? { statusReason: statusReason.trim() }
+            : {}),
         },
       );
       onOpenChange(false);
@@ -214,6 +247,21 @@ export function OrderStatusDialog({
               onChange={setHoldFollowUpDate}
             />
           ) : null}
+          {reasonKind ? (
+            <FormField label={statusReasonLabel(status)} required>
+              <FormSelect
+                value={statusReason}
+                onChange={setStatusReason}
+                options={reasonOptions}
+                placeholder={
+                  reasonOptions.length
+                    ? 'Select reason'
+                    : 'Add a reason in Order form options'
+                }
+                disabled={loading || saving || reasonOptions.length === 0}
+              />
+            </FormField>
+          ) : null}
         </div>
         <p className="text-xs text-muted-foreground">
           Type to create a custom status — it is registered to your org on update. Confirming cuts
@@ -232,7 +280,8 @@ export function OrderStatusDialog({
               !status.trim() ||
               (!allowSameStatus && status === currentStatus) ||
               (needsWarehouse && !warehouseId.trim()) ||
-              (isHold && !holdFollowUpDate)
+              (isHold && !holdFollowUpDate) ||
+              (Boolean(reasonKind) && !statusReason.trim())
             }
             onClick={() => void handleSave()}
           >

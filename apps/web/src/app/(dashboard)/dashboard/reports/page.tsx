@@ -1,15 +1,9 @@
 import { Suspense } from 'react';
 
-import { ReportsShell } from '@/features/reports/components/reports-shell';
+import { ReportsView } from '@/features/reports/components/reports-view';
 import { Skeleton } from '@/components/ui/skeleton';
 
-type ReportsPageProps = {
-  searchParams?: Promise<{ view?: string; period?: string }>;
-};
-
-export default async function ReportsPage({ searchParams }: ReportsPageProps) {
-  const params = searchParams ? await searchParams : undefined;
-
+export default function ReportsPage() {
   return (
     <Suspense
       fallback={
@@ -19,7 +13,7 @@ export default async function ReportsPage({ searchParams }: ReportsPageProps) {
         </div>
       }
     >
-      <ReportsShell initialView={params?.view} initialPeriod={params?.period} />
+      <ReportsView />
     </Suspense>
   );
 }

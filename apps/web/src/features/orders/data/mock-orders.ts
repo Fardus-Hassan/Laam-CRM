@@ -314,6 +314,15 @@ export function createMockOrder(payload: CreateOrderPayload): OrderDetail {
   if (payload.status?.trim().toLowerCase() === 'hold' && !payload.followUpDate?.trim()) {
     throw new Error('followUpDate is required when status is Hold');
   }
+  const createStatus = payload.status?.trim().toLowerCase() ?? '';
+  if (
+    (createStatus === 'hold' || createStatus === 'cancelled' || createStatus === 'canceled') &&
+    !payload.statusReason?.trim()
+  ) {
+    throw new Error(
+      createStatus === 'hold' ? 'Select a hold reason' : 'Select a cancel reason',
+    );
+  }
   const index = nextOrderIndex() + getOrderStore().length;
   const lineItems = payload.lineItems.map((line, itemIndex) => ({
     id: `order-new-${index}-line-${itemIndex}`,
@@ -362,6 +371,8 @@ export function createMockOrder(payload: CreateOrderPayload): OrderDetail {
       payload.status?.trim().toLowerCase() === 'hold'
         ? normalizeFollowUpDate(payload.followUpDate)
         : undefined,
+    statusReason: payload.statusReason?.trim() || undefined,
+    statusReasonLabel: payload.statusReason?.trim() || undefined,
   };
 
   mockOrderStore.unshift(detail);
@@ -393,6 +404,17 @@ export function updateMockOrder(orderId: string, patch: UpdateOrderPayload): Ord
     !patch.followUpDate?.trim()
   ) {
     throw new Error('followUpDate is required when status is Hold');
+  }
+  const nextStatus = patch.status?.trim().toLowerCase() ?? '';
+  if (
+    patch.status &&
+    patch.status !== current.status &&
+    (nextStatus === 'hold' || nextStatus === 'cancelled' || nextStatus === 'canceled') &&
+    !patch.statusReason?.trim()
+  ) {
+    throw new Error(
+      nextStatus === 'hold' ? 'Select a hold reason' : 'Select a cancel reason',
+    );
   }
   const lineItems = patch.lineItems
     ? patch.lineItems.map((line, itemIndex) => ({
@@ -431,6 +453,14 @@ export function updateMockOrder(orderId: string, patch: UpdateOrderPayload): Ord
     district: patch.district ?? current.district,
     source: patch.source ?? current.source,
     status: patch.status ?? current.status,
+    statusReason:
+      patch.status && patch.status !== current.status
+        ? patch.statusReason?.trim() || undefined
+        : (patch.statusReason ?? current.statusReason),
+    statusReasonLabel:
+      patch.status && patch.status !== current.status
+        ? patch.statusReason?.trim() || undefined
+        : (current.statusReasonLabel ?? patch.statusReason),
     paymentStatus: patch.paymentStatus ?? current.paymentStatus,
     paymentMethod: patch.paymentMethod ?? current.paymentMethod,
     deliveryCharge,
@@ -561,7 +591,14 @@ export function checkMockDuplicate(query: DuplicateCheckQuery): DuplicateCheckRe
   };
 }
 
-export function bulkSetFollowUp(orderIds: string[], followUpDate: string): BulkActionResult {
+export function bulkSetFollowUp(
+  orderIds: string[],
+  followUpDate: string,
+  statusReason: string,
+): BulkActionResult {
+  if (!statusReason?.trim()) {
+    throw new Error('Select a hold reason');
+  }
   let successCount = 0;
   const today = new Date();
   const todayYmd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
@@ -587,6 +624,8 @@ export function bulkSetFollowUp(orderIds: string[], followUpDate: string): BulkA
     mockOrderStore[index] = {
       ...current,
       status: dueNow ? 'hold_followup' : 'hold',
+      statusReason: statusReason.trim(),
+      statusReasonLabel: statusReason.trim(),
       notes,
       followUpDueAt: new Date(`${followUpDate}T12:00:00`).toISOString(),
       followUpSetAt: new Date().toISOString(),
@@ -611,6 +650,16 @@ export function bulkUpdateMockOrders(payload: OrderBulkActionPayload): BulkActio
     !payload.followUpDate?.trim()
   ) {
     throw new Error('followUpDate is required when status is Hold');
+  }
+  const bulkStatus = payload.status?.trim().toLowerCase() ?? '';
+  if (
+    payload.action === 'status_change' &&
+    (bulkStatus === 'hold' || bulkStatus === 'cancelled' || bulkStatus === 'canceled') &&
+    !payload.statusReason?.trim()
+  ) {
+    throw new Error(
+      bulkStatus === 'hold' ? 'Select a hold reason' : 'Select a cancel reason',
+    );
   }
   let successCount = 0;
   for (const orderId of payload.orderIds) {
@@ -664,6 +713,9 @@ export function bulkUpdateMockOrders(payload: OrderBulkActionPayload): BulkActio
       patch.status = payload.status;
       if (payload.followUpDate) {
         patch.followUpDate = payload.followUpDate;
+      }
+      if (payload.statusReason) {
+        patch.statusReason = payload.statusReason;
       }
     }
     if (payload.action === 'transfer_employee') {

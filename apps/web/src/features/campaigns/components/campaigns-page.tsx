@@ -122,7 +122,7 @@ export function CampaignsPage({ initialTab = 'active' }: CampaignsPageProps) {
               />
             ) : null}
             <Button type="button" size="sm" variant="outline" asChild>
-              <Link href="/dashboard/reports?view=marketing">Meta Ads report</Link>
+              <Link href="/dashboard/reports">Reports</Link>
             </Button>
             {can('campaigns.create') ? (
               <Button

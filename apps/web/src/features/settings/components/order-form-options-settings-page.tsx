@@ -16,7 +16,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
   ORDER_SECTION_BODY_CLASS,
-  ORDER_SECTION_GRID_GAP,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { orderFormOptionsApi, type OrderFormOptionRow } from '@/features/orders/api/order-form-options-api';
@@ -28,10 +27,29 @@ const TABS = [
   { kind: 'order_tag', label: 'Order Tag' },
   { kind: 'payment_method', label: 'Payment Method' },
   { kind: 'status', label: 'Order Status' },
+  { kind: 'cancel_reason', label: 'Cancel Reason' },
+  { kind: 'hold_reason', label: 'Hold Reason' },
   { kind: 'default_courier_note', label: 'Courier Note' },
 ] as const;
 
 type TabKind = (typeof TABS)[number]['kind'];
+
+function slugFromLabel(label: string) {
+  const slug = label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  if (!slug) return '';
+  return /^[a-z]/.test(slug) ? slug : `n_${slug}`;
+}
+
+function uniqueSlug(base: string, taken: string[]) {
+  if (!taken.includes(base)) return base;
+  let n = 2;
+  while (taken.includes(`${base}_${n}`)) n += 1;
+  return `${base}_${n}`;
+}
 
 export function OrderFormOptionsSettingsPage() {
   const [activeKind, setActiveKind] = React.useState<TabKind>('source');
@@ -39,7 +57,7 @@ export function OrderFormOptionsSettingsPage() {
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
   const [editingId, setEditingId] = React.useState<string | null>(null);
-  const [draft, setDraft] = React.useState({ value: '', label: '' });
+  const [draftLabel, setDraftLabel] = React.useState('');
   const [courierNote, setCourierNote] = React.useState('');
   const [courierNoteId, setCourierNoteId] = React.useState<string | null>(null);
   const [customerCreateSource, setCustomerCreateSource] = React.useState('');
@@ -70,36 +88,40 @@ export function OrderFormOptionsSettingsPage() {
 
   React.useEffect(() => {
     setEditingId(null);
-    setDraft({ value: '', label: '' });
+    setDraftLabel('');
     void load();
   }, [load]);
 
   function startEdit(row: OrderFormOptionRow) {
     setEditingId(row.id);
-    setDraft({ value: row.value, label: row.label });
+    setDraftLabel(row.label);
   }
 
   function resetDraft() {
     setEditingId(null);
-    setDraft({ value: '', label: '' });
+    setDraftLabel('');
   }
 
   async function handleSave() {
-    if (!draft.label.trim()) {
+    const label = draftLabel.trim();
+    if (!label) {
       toast.error('Label is required');
       return;
     }
-    const value = (draft.value.trim() || draft.label).replace(/\s+/g, '_').toLowerCase();
     setBusy(true);
     try {
       if (editingId) {
-        await orderFormOptionsApi.update(editingId, { label: draft.label.trim(), value });
+        await orderFormOptionsApi.update(editingId, { label });
         toast.success('Updated');
       } else {
+        const value = uniqueSlug(
+          slugFromLabel(label) || 'option',
+          rows.map((row) => row.value),
+        );
         await orderFormOptionsApi.create({
           kind: activeKind,
           value,
-          label: draft.label.trim(),
+          label,
         });
         toast.success('Added');
       }
@@ -176,7 +198,7 @@ export function OrderFormOptionsSettingsPage() {
   return (
     <PageShell
       title="Order form options"
-      description="Manage Source, Tags, Payment, Status, and default Courier Note used on Create Order. Districts are the fixed Bangladesh list. Order Source also controls the default when creating an order from a customer."
+      description="Manage Source, Tags, Payment, Status, Cancel Reason, Hold Reason, and default Courier Note. Districts are the fixed Bangladesh list. Order Source also controls the default when creating an order from a customer."
     >
       <div className="space-y-4">
         <div className="flex flex-wrap gap-2">
@@ -253,23 +275,15 @@ export function OrderFormOptionsSettingsPage() {
               </CardHeader>
               <CardContent
                 className={cn(
-                  'grid sm:grid-cols-2 lg:grid-cols-3',
+                  'flex flex-wrap items-end gap-3',
                   ORDER_SECTION_BODY_CLASS,
-                  ORDER_SECTION_GRID_GAP,
                 )}
               >
-                <FormField label="Label" required>
+                <FormField label="Label" required className="min-w-[16rem] flex-1">
                   <FormInput
-                    value={draft.label}
-                    onChange={(e) => setDraft((d) => ({ ...d, label: e.target.value }))}
+                    value={draftLabel}
+                    onChange={(e) => setDraftLabel(e.target.value)}
                     placeholder="Display label"
-                  />
-                </FormField>
-                <FormField label="Value (slug)">
-                  <FormInput
-                    value={draft.value}
-                    onChange={(e) => setDraft((d) => ({ ...d, value: e.target.value }))}
-                    placeholder="auto from label if empty"
                   />
                 </FormField>
                 <div className="flex items-end gap-2">

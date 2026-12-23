@@ -121,7 +121,7 @@ export function useOrderMutations() {
     }
   }, [run]);
 
-  const bulkSetFollowUp = React.useCallback(async (orderIds: string[], followUpDate: string) => {
+  const bulkSetFollowUp = React.useCallback(async (orderIds: string[], followUpDate: string, statusReason: string) => {
     const ids = [...new Set(orderIds.map((id) => id.trim()).filter(Boolean))];
     setIsLoading(true);
     try {
@@ -129,7 +129,7 @@ export function useOrderMutations() {
         const progress = await run({
           title: 'Setting follow-up',
           items: ids,
-          work: (id) => assertBulkItem(ordersApi.bulkSetFollowUp([id], followUpDate)),
+          work: (id) => assertBulkItem(ordersApi.bulkSetFollowUp([id], followUpDate, statusReason)),
         });
         afterOrderMutation();
         return {
@@ -138,7 +138,7 @@ export function useOrderMutations() {
           message: progress.summary,
         } satisfies BulkActionResult;
       }
-      const result: BulkActionResult = await ordersApi.bulkSetFollowUp(ids, followUpDate);
+      const result: BulkActionResult = await ordersApi.bulkSetFollowUp(ids, followUpDate, statusReason);
       toast.success(result.message ?? `Follow-up set for ${result.successCount} order(s)`);
       afterOrderMutation();
       return result;
@@ -187,7 +187,12 @@ export function useOrderDetailMutations(order: OrderDetail | null, onUpdated?: (
   }, [order]);
 
   const changeStatus = React.useCallback(
-    async (status: string, fulfillmentWarehouseId?: string, followUpDate?: string) => {
+    async (
+      status: string,
+      fulfillmentWarehouseId?: string,
+      followUpDate?: string,
+      statusReason?: string,
+    ) => {
       if (!order) return;
       if (isUnknownPlace(order.district)) {
         // Caller (e.g. OrderStatusDialog) shows the toast once from this error.
@@ -198,6 +203,7 @@ export function useOrderDetailMutations(order: OrderDetail | null, onUpdated?: (
       const updated = await updateOrder(order.id, {
         status: status as OrderDetail['status'],
         ...(followUpDate ? { followUpDate } : {}),
+        ...(statusReason ? { statusReason } : {}),
         ...(fulfillmentWarehouseId
           ? { fulfillmentWarehouseId }
           : order.fulfillmentWarehouseId
