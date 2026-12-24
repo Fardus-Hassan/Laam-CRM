@@ -2,8 +2,16 @@
 
 import * as React from 'react';
 import type { LeaveBalance, LeaveCalendarItem, LeaveRequest } from '@laam/types';
-import { CalendarDays, Inbox, PlaneTakeoff, Scale } from 'lucide-react';
+import {
+  CalendarCheck,
+  CalendarDays,
+  Clock3,
+  Inbox,
+  PlaneTakeoff,
+  Scale,
+} from 'lucide-react';
 
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { InfoHint } from '@/components/ui/info-hint';
@@ -89,6 +97,7 @@ export function LeaveRecencyMeta({
   todayYmd,
   appliedLabel = 'Applied',
   className,
+  showIcons = false,
 }: {
   lastLeaveTakenDate?: string | null;
   appliedAt?: string | null;
@@ -96,6 +105,7 @@ export function LeaveRecencyMeta({
   /** e.g. "Applied" (this request) or "Last applied" (prior request). */
   appliedLabel?: string;
   className?: string;
+  showIcons?: boolean;
 }) {
   const takenAgo = formatLeaveDaysAgo(lastLeaveTakenDate, todayYmd);
   const appliedAgo = formatLeaveDaysAgo(appliedAt, todayYmd);
@@ -105,15 +115,20 @@ export function LeaveRecencyMeta({
   return (
     <div
       className={cn(
-        'flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground',
+        'flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground',
+        showIcons && 'items-center gap-x-4',
         className,
       )}
     >
       <span
+        className={cn(showIcons && 'inline-flex items-center gap-1.5')}
         title={
           lastLeaveTakenDate ? formatDate(lastLeaveTakenDate) : undefined
         }
       >
+        {showIcons ? (
+          <CalendarCheck className="size-3.5 shrink-0" aria-hidden />
+        ) : null}
         Last leave:{' '}
         {lastLeaveTakenDate ? (
           <>
@@ -132,7 +147,13 @@ export function LeaveRecencyMeta({
         )}
       </span>
       {appliedAgo ? (
-        <span title={appliedAt ? formatDateTime(appliedAt) : undefined}>
+        <span
+          className={cn(showIcons && 'inline-flex items-center gap-1.5')}
+          title={appliedAt ? formatDateTime(appliedAt) : undefined}
+        >
+          {showIcons ? (
+            <Clock3 className="size-3.5 shrink-0" aria-hidden />
+          ) : null}
           {appliedLabel}:{' '}
           <span className="font-medium text-foreground/80">{appliedAgo}</span>
         </span>
@@ -942,6 +963,12 @@ export function LeaveMonthCalendar({
   );
 }
 
+function leaveFieldVisible(value: React.ReactNode): boolean {
+  if (value == null || value === false || value === '') return false;
+  if (typeof value === 'string' && !value.trim()) return false;
+  return true;
+}
+
 /** Small labeled value used on leave request cards. */
 export function LeaveDetailField({
   label,
@@ -952,14 +979,57 @@ export function LeaveDetailField({
   value: React.ReactNode;
   className?: string;
 }) {
-  if (value == null || value === false || value === '') return null;
-  if (typeof value === 'string' && !value.trim()) return null;
+  if (!leaveFieldVisible(value)) return null;
   return (
     <div className={cn('min-w-0', className)}>
       <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
         {label}
       </p>
       <div className="mt-0.5 text-xs text-foreground/90">{value}</div>
+    </div>
+  );
+}
+
+/** Initial avatar for a leave request card. */
+export function LeavePersonAvatar({ name }: { name: string }) {
+  const initial = name.trim().charAt(0).toUpperCase() || '?';
+  return (
+    <Avatar className="size-9">
+      <AvatarFallback className="bg-sky-500/15 text-sm font-semibold text-sky-700 dark:text-sky-300">
+        {initial}
+      </AvatarFallback>
+    </Avatar>
+  );
+}
+
+/** Icon + label + value, used to scan a leave card quickly. */
+export function LeaveFact({
+  icon: Icon,
+  label,
+  value,
+  className,
+}: {
+  icon?: React.ElementType;
+  label: string;
+  value: React.ReactNode;
+  className?: string;
+}) {
+  if (!leaveFieldVisible(value)) return null;
+  return (
+    <div className={cn('flex min-w-0 items-start gap-1.5', className)}>
+      {Icon ? (
+        <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+          <Icon className="size-3" aria-hidden />
+        </span>
+      ) : null}
+      <div className="min-w-0">
+        <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+          {label}
+        </p>
+        <div className="text-sm font-medium leading-snug break-words text-foreground">
+          {value}
+        </div>
+      </div>
     </div>
   );
 }
@@ -991,14 +1061,19 @@ export function LeaveReasonText({
   if (!value) return null;
 
   return (
-    <div className={cn('text-[11px] text-muted-foreground', className)}>
+    <div
+      className={cn(
+        'rounded-lg border border-border/80 bg-muted/25 px-3 py-2',
+        className,
+      )}
+    >
       <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
         {label}
       </p>
       <p
         ref={ref}
         className={cn(
-          'mt-0.5 whitespace-pre-wrap break-words text-xs text-foreground/90',
+          'mt-0.5 whitespace-pre-wrap break-words text-sm leading-snug text-foreground',
           !expanded && 'line-clamp-3',
         )}
       >
@@ -1007,7 +1082,7 @@ export function LeaveReasonText({
       {overflowing || expanded ? (
         <button
           type="button"
-          className="mt-0.5 font-medium text-primary hover:underline"
+          className="mt-1 text-xs font-medium text-primary hover:underline"
           onClick={() => setExpanded((v) => !v)}
         >
           {expanded ? 'Show less' : 'Show more'}

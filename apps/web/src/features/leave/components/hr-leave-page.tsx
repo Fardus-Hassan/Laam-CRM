@@ -10,12 +10,35 @@ import type {
   LeaveRequest,
   LeaveType,
 } from '@laam/types';
-import { RefreshCw } from 'lucide-react';
+import {
+  Briefcase,
+  Building2,
+  CalendarDays,
+  Check,
+  Clock3,
+  Download,
+  IdCard,
+  Leaf,
+  MapPin,
+  Pencil,
+  Phone,
+  RefreshCw,
+  RotateCcw,
+  Tag,
+  UserRound,
+  Users,
+  X,
+} from 'lucide-react';
 import { toast } from 'sonner';
 
 import { BulkStopError, useBulkProgress } from '@/components/bulk-progress/bulk-progress-provider';
 import { AttachmentPreviewList } from '@/components/attachments/attachment-preview';
 import { Can } from '@/components/auth/can';
+import {
+  clampCrmPageSize,
+  CRM_PAGE_SIZE_OPTIONS,
+  CrmDataTablePagination,
+} from '@/components/data-table';
 import { ExportMenu } from '@/components/export-menu';
 import { PageShell } from '@/components/layout/page-shell';
 import { FormField } from '@/components/form/form-field';
@@ -44,12 +67,13 @@ import { downloadCsvText, type TableExportFormat } from '@/lib/export-csv';
 import { InfoHint } from '@/components/ui/info-hint';
 import {
   LeaveBalanceTable,
-  LeaveDetailField,
+  LeaveFact,
   LeaveLwpNotice,
   LeaveDigitalSignature,
   LeaveEmptyState,
   LeaveKpiStrip,
   LeaveMonthCalendar,
+  LeavePersonAvatar,
   LeaveReasonText,
   LeaveRecencyMeta,
   LeaveSegmentedControl,
@@ -79,6 +103,13 @@ import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 
 type HrTab = 'inbox' | 'tracker' | 'late' | 'calendar' | 'balances' | 'audit';
+
+/** Leave request and balance lists accept at most 200 rows per page. */
+const LEAVE_PAGE_SIZE_OPTIONS = CRM_PAGE_SIZE_OPTIONS.filter((size) => size <= 200);
+/** Leave activity list accepts at most 100 rows per page. */
+const LEAVE_AUDIT_PAGE_SIZE_OPTIONS = CRM_PAGE_SIZE_OPTIONS.filter(
+  (size) => size <= 100,
+);
 
 export function HrLeavePage() {
   const searchParams = useSearchParams();
@@ -115,7 +146,8 @@ export function HrLeavePage() {
   const [pendingManagerTotal, setPendingManagerTotal] = React.useState(0);
   const [pendingHrTotal, setPendingHrTotal] = React.useState(0);
   /** Card UI is tall (charge table + LWP) — keep pages small. */
-  const inboxPageSize = 10;
+  const [pendingPageSize, setPendingPageSize] = React.useState(10);
+  const [approvedPageSize, setApprovedPageSize] = React.useState(10);
   const [pendingPage, setPendingPage] = React.useState(1);
   const [approvedPage, setApprovedPage] = React.useState(1);
   const [inboxQuery, setInboxQuery] = React.useState(queryParam(searchParams, 'q'));
@@ -141,12 +173,12 @@ export function HrLeavePage() {
   const [balances, setBalances] = React.useState<LeaveBalance[]>([]);
   const [balancesTotal, setBalancesTotal] = React.useState(0);
   const [balancePage, setBalancePage] = React.useState(1);
-  const balancePageSize = 25;
+  const [balancePageSize, setBalancePageSize] = React.useState(25);
   const [calendar, setCalendar] = React.useState<LeaveCalendarItem[]>([]);
   const [activities, setActivities] = React.useState<LeaveActivity[]>([]);
   const [activitiesTotal, setActivitiesTotal] = React.useState(0);
   const [auditPage, setAuditPage] = React.useState(1);
-  const auditPageSize = 25;
+  const [auditPageSize, setAuditPageSize] = React.useState(25);
   const [types, setTypes] = React.useState<LeaveType[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [busyId, setBusyId] = React.useState<string | null>(null);
@@ -308,19 +340,19 @@ export function HrLeavePage() {
           ...rangeOpts,
           status: 'pending_manager',
           page: 1,
-          pageSize: 100,
+          pageSize: 200,
         }),
         leaveApi.listRequestsPaged({
           ...rangeOpts,
           status: 'pending',
           page: 1,
-          pageSize: 100,
+          pageSize: 200,
         }),
         leaveApi.listRequestsPaged({
           ...rangeOpts,
           status: 'approved',
           page: approvedPage,
-          pageSize: inboxPageSize,
+          pageSize: approvedPageSize,
         }),
         leaveApi.listBalancesPaged({
           q: debouncedBalanceQuery || undefined,
@@ -368,12 +400,12 @@ export function HrLeavePage() {
       setPendingHrTotal(pendingHr.total);
       const maxPendingPage = Math.max(
         1,
-        Math.ceil(Math.max(pendingMerged.length, 1) / inboxPageSize),
+        Math.ceil(Math.max(pendingMerged.length, 1) / pendingPageSize),
       );
       const safePendingPage = Math.min(Math.max(1, pendingPage), maxPendingPage);
-      const pStart = (safePendingPage - 1) * inboxPageSize;
+      const pStart = (safePendingPage - 1) * pendingPageSize;
       setPendingRequests(
-        pendingMerged.slice(pStart, pStart + inboxPageSize),
+        pendingMerged.slice(pStart, pStart + pendingPageSize),
       );
       setApprovedRequests(approved.items);
       setApprovedTotal(approved.total);
@@ -398,7 +430,8 @@ export function HrLeavePage() {
     inboxSortMode,
     pendingPage,
     approvedPage,
-    inboxPageSize,
+    pendingPageSize,
+    approvedPageSize,
     debouncedBalanceQuery,
     balancePage,
     balancePageSize,
@@ -983,7 +1016,8 @@ export function HrLeavePage() {
                 <Card className={ORDER_CARD_CLASS}>
                   <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <CardTitle className="text-sm">
+                      <CardTitle className="flex items-center gap-2 text-sm">
+                        <span className="size-2 rounded-full bg-emerald-500" aria-hidden />
                         Pending ({pendingTotal})
                       {pendingManagerTotal > 0
                         ? ` · ${pendingManagerTotal} manager`
@@ -1033,7 +1067,7 @@ export function HrLeavePage() {
                       </Can>
                     </div>
                   </CardHeader>
-                  <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2')}>
+                  <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
                     {pendingTotal === 0 ? (
                       <LeaveEmptyState
                         title="Inbox clear"
@@ -1060,231 +1094,257 @@ export function HrLeavePage() {
                         return (
                         <div
                           key={r.id}
-                          className="rounded-lg border px-3 py-2.5"
+                          className="@container rounded-xl border bg-card px-3 py-2.5"
                         >
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div className="flex min-w-0 flex-1 items-start gap-2">
-                              {canManageLeave ? (
-                                <input
-                                  type="checkbox"
-                                  className="mt-1"
-                                  checked={selectedIds.has(r.id)}
-                                  onChange={(e) => {
-                                    setSelectedIds((prev) => {
-                                      const next = new Set(prev);
-                                      if (e.target.checked) next.add(r.id);
-                                      else next.delete(r.id);
-                                      return next;
-                                    });
-                                  }}
+                          <div className="flex items-center gap-2.5">
+                            {canManageLeave ? (
+                              <input
+                                type="checkbox"
+                                className="size-4"
+                                aria-label={`Select ${r.employeeName}`}
+                                checked={selectedIds.has(r.id)}
+                                onChange={(e) => {
+                                  setSelectedIds((prev) => {
+                                    const next = new Set(prev);
+                                    if (e.target.checked) next.add(r.id);
+                                    else next.delete(r.id);
+                                    return next;
+                                  });
+                                }}
+                              />
+                            ) : null}
+                            <LeavePersonAvatar name={r.employeeName} />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <EmployeeNameLink
+                                    employeeId={r.employeeId}
+                                    name={r.employeeName}
+                                    className="text-sm font-semibold"
+                                  />
+                                  <p className="truncate text-xs text-muted-foreground">
+                                    {r.leaveTypeName}
+                                  </p>
+                                </div>
+                                <LeaveStatusBadge status={r.status} />
+                              </div>
+                            </div>
+                          </div>
+                          <div className="mt-2">
+                              <div className="grid grid-cols-2 gap-x-3 gap-y-2 @min-[32rem]:grid-cols-4">
+                                <LeaveFact
+                                  icon={Tag}
+                                  label="Leave type"
+                                  value={r.leaveTypeName}
                                 />
-                              ) : null}
-                              <div className="min-w-0 flex-1 space-y-2">
-                                <LeaveDetailField
-                                  label="Employee"
+                                <LeaveFact
+                                  icon={CalendarDays}
+                                  label="Leave dates"
+                                  value={formatLeaveDatesDisplay(
+                                    r.fromDate,
+                                    r.toDate,
+                                    r.selectedDates,
+                                  )}
+                                />
+                                <LeaveFact
+                                  icon={Clock3}
+                                  label="Leave days"
+                                  value={`${r.days}d${
+                                    r.dayPart && r.dayPart !== 'full'
+                                      ? ` · ${r.dayPart.toUpperCase()}`
+                                      : ''
+                                  }${leaveChargeSuffix(r.days, r.withoutPayDays)}`}
+                                />
+                                <LeaveFact
+                                  icon={Leaf}
+                                  label="Nature of leave"
                                   value={
-                                    <EmployeeNameLink
-                                      employeeId={r.employeeId}
-                                      name={r.employeeName}
-                                      className="text-sm font-medium"
-                                    />
+                                    r.reasonKind === 'unplanned'
+                                      ? 'Unplanned / emergency'
+                                      : 'Planned'
                                   }
                                 />
-                                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                                  <LeaveDetailField
-                                    label="Leave type"
-                                    value={r.leaveTypeName}
-                                  />
-                                  <LeaveDetailField
-                                    label="Leave dates"
-                                    value={formatLeaveDatesDisplay(
-                                      r.fromDate,
-                                      r.toDate,
-                                      r.selectedDates,
-                                    )}
-                                  />
-                                  <LeaveDetailField
-                                    label="Leave days"
-                                    value={`${r.days}d${
-                                      r.dayPart && r.dayPart !== 'full'
-                                        ? ` · ${r.dayPart.toUpperCase()}`
-                                        : ''
-                                    }${leaveChargeSuffix(r.days, r.withoutPayDays)}`}
-                                  />
-                                  <LeaveDetailField
-                                    label="Nature of leave"
-                                    value={
-                                      r.reasonKind === 'unplanned'
-                                        ? 'Unplanned / emergency'
-                                        : 'Planned'
-                                    }
-                                  />
-                                </div>
+                              </div>
+                              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
                                 {r.recommendedDays != null ? (
-                                  <LeaveDetailField
-                                    label="Manager recommended"
-                                    value={`${r.recommendedDays}d`}
-                                  />
+                                  <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                                    <UserRound className="size-3.5 shrink-0" aria-hidden />
+                                    Manager recommended:{' '}
+                                    <span className="font-medium text-foreground/80">
+                                      {r.recommendedDays}d
+                                    </span>
+                                  </span>
                                 ) : null}
                                 <LeaveRecencyMeta
                                   lastLeaveTakenDate={r.lastLeaveTakenDate}
                                   appliedAt={r.createdAt}
                                   todayYmd={todayYmd}
+                                  showIcons
                                 />
-                                {r.withoutPayDays != null &&
-                                r.withoutPayDays > 0 ? (
-                                  <LeaveLwpNotice
-                                    withoutPayDays={r.withoutPayDays}
-                                  />
-                                ) : null}
-                                <LeaveReasonText text={r.reason} />
-                                {r.attachmentUrls?.length ? (
-                                  <LeaveDetailField
-                                    label="Attachments"
-                                    value={
-                                      <AttachmentPreviewList
-                                        items={r.attachmentUrls.map(
-                                          (url, index) => ({
-                                            url,
-                                            name:
-                                              r.attachmentNames?.[index] ??
-                                              `File ${index + 1}`,
-                                          }),
-                                        )}
-                                      />
-                                    }
-                                  />
-                                ) : null}
                               </div>
-                            </div>
-                            <LeaveStatusBadge status={r.status} />
-                          </div>
-                          <div className="mt-2 flex flex-wrap gap-2">
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => void downloadLeaveReport(r)}
-                              >
-                                Download
-                              </Button>
-                              {canManageLeave ? (
+                              {r.withoutPayDays != null &&
+                              r.withoutPayDays > 0 ? (
+                                <LeaveLwpNotice
+                                  className="mt-2"
+                                  withoutPayDays={r.withoutPayDays}
+                                />
+                              ) : null}
+                              <LeaveReasonText className="mt-2" text={r.reason} />
+                              {r.attachmentUrls?.length ? (
+                                <div className="mt-2">
+                                  <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                                    Attachments
+                                  </p>
+                                  <AttachmentPreviewList
+                                    items={r.attachmentUrls.map(
+                                      (url, index) => ({
+                                        url,
+                                        name:
+                                          r.attachmentNames?.[index] ??
+                                          `File ${index + 1}`,
+                                      }),
+                                    )}
+                                  />
+                                </div>
+                              ) : null}
+                              <div className="mt-2 flex flex-wrap gap-2">
                                 <Button
                                   type="button"
                                   size="sm"
                                   variant="outline"
-                                  disabled={busyId === r.id}
-                                  onClick={() => startEdit(r)}
+                                  onClick={() => void downloadLeaveReport(r)}
                                 >
-                                  Edit
+                                  <Download />
+                                  Download
                                 </Button>
-                              ) : null}
-                              {canActOnRow ? (
-                                <>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    disabled={busyId === r.id}
-                                    onClick={() => {
-                                      setReviewTarget({
-                                        id: r.id,
-                                        decision: 'approve',
-                                      });
-                                      setReviewNote('');
-                                      setReportingRole('');
-                                      setRecommendedDays(String(r.days));
-                                      beginAllocationEdit(r);
-                                    }}
-                                  >
-                                    {approveLabel}
-                                  </Button>
+                                {canManageLeave ? (
                                   <Button
                                     type="button"
                                     size="sm"
                                     variant="outline"
                                     disabled={busyId === r.id}
-                                    onClick={() => {
-                                      setReviewTarget({
-                                        id: r.id,
-                                        decision: 'reject',
-                                      });
-                                      setReviewNote('');
-                                      setAllocationDraft([]);
-                                      setAllocationEmployeeId(null);
-                                    }}
+                                    onClick={() => startEdit(r)}
                                   >
-                                    Reject
+                                    <Pencil />
+                                    Edit
                                   </Button>
-                                </>
+                                ) : null}
+                                {canActOnRow ? (
+                                  <>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      disabled={busyId === r.id}
+                                      onClick={() => {
+                                        setReviewTarget({
+                                          id: r.id,
+                                          decision: 'approve',
+                                        });
+                                        setReviewNote('');
+                                        setReportingRole('');
+                                        setRecommendedDays(String(r.days));
+                                        beginAllocationEdit(r);
+                                      }}
+                                    >
+                                      <Check />
+                                      {approveLabel}
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      disabled={busyId === r.id}
+                                      onClick={() => {
+                                        setReviewTarget({
+                                          id: r.id,
+                                          decision: 'reject',
+                                        });
+                                        setReviewNote('');
+                                        setAllocationDraft([]);
+                                        setAllocationEmployeeId(null);
+                                      }}
+                                    >
+                                      <X />
+                                      Reject
+                                    </Button>
+                                  </>
+                                ) : null}
+                              </div>
+                              {r.status === 'pending_manager' ? (
+                                <p className="mt-2 text-xs text-muted-foreground">
+                                  {isRowLineManager
+                                    ? 'Stage: your approval sends this to HR for final approval.'
+                                    : 'Stage: awaiting line manager — HR sees this after they recommend or reject.'}
+                                </p>
+                              ) : r.status === 'pending' ? (
+                                <p className="mt-2 text-xs text-muted-foreground">
+                                  {r.managerName
+                                    ? 'Stage: manager approved — awaiting HR final approval.'
+                                    : 'Stage: awaiting HR final approval (no line manager).'}
+                                </p>
                               ) : null}
-                          </div>
-                          {r.status === 'pending_manager' ? (
-                            <p className="mt-1 text-[11px] text-muted-foreground">
-                              {isRowLineManager
-                                ? 'Stage: your approval sends this to HR for final approval.'
-                                : 'Stage: awaiting line manager — HR sees this after they recommend or reject.'}
-                            </p>
-                          ) : r.status === 'pending' ? (
-                            <p className="mt-1 text-[11px] text-muted-foreground">
-                              {r.managerName
-                                ? 'Stage: manager approved — awaiting HR final approval.'
-                                : 'Stage: awaiting HR final approval (no line manager).'}
-                            </p>
-                          ) : null}
-                          <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                            <LeaveDetailField
-                              label="Department"
-                              value={r.department}
-                            />
-                            <LeaveDetailField
-                              label="Designation"
-                              value={r.designation}
-                            />
-                            <LeaveDetailField
-                              label="Employee ID"
-                              value={r.employeeCode || r.devicePin}
-                            />
-                            <LeaveDetailField
-                              label="Reporting senior / manager"
-                              value={r.managerName}
-                            />
-                            <LeaveDetailField
-                              label="Colleague in charge"
-                              value={
-                                r.handoverName
-                                  ? `${r.handoverName}${
-                                      r.handoverDesignation
-                                        ? ` · ${r.handoverDesignation}`
-                                        : ''
-                                    }${
-                                      r.handoverMobile
-                                        ? ` · ${r.handoverMobile}`
-                                        : ''
-                                    }`
-                                  : null
-                              }
-                            />
-                            <LeaveDetailField
-                              label="Emergency contact"
-                              value={
-                                r.emergencyName || r.emergencyMobile
-                                  ? `${r.emergencyName || '—'}${
-                                      r.emergencyRelation
-                                        ? ` (${r.emergencyRelation})`
-                                        : ''
-                                    }${
-                                      r.emergencyMobile
-                                        ? ` · ${r.emergencyMobile}`
-                                        : ''
-                                    }`
-                                  : null
-                              }
-                            />
-                            <LeaveDetailField
-                              label="Address during leave"
-                              value={r.leaveAddress}
-                              className="sm:col-span-2 lg:col-span-3"
-                            />
+                              <div className="mt-2 grid gap-x-3 gap-y-2 border-t pt-2 sm:grid-cols-2 lg:grid-cols-3">
+                                <LeaveFact
+                                  icon={Building2}
+                                  label="Department"
+                                  value={r.department}
+                                />
+                                <LeaveFact
+                                  icon={Briefcase}
+                                  label="Designation"
+                                  value={r.designation}
+                                />
+                                <LeaveFact
+                                  icon={IdCard}
+                                  label="Employee ID"
+                                  value={r.employeeCode || r.devicePin}
+                                />
+                                <LeaveFact
+                                  icon={UserRound}
+                                  label="Reporting senior / manager"
+                                  value={r.managerName}
+                                />
+                                <LeaveFact
+                                  icon={Users}
+                                  label="Colleague in charge"
+                                  value={
+                                    r.handoverName
+                                      ? `${r.handoverName}${
+                                          r.handoverDesignation
+                                            ? ` · ${r.handoverDesignation}`
+                                            : ''
+                                        }${
+                                          r.handoverMobile
+                                            ? ` · ${r.handoverMobile}`
+                                            : ''
+                                        }`
+                                      : null
+                                  }
+                                />
+                                <LeaveFact
+                                  icon={Phone}
+                                  label="Emergency contact"
+                                  value={
+                                    r.emergencyName || r.emergencyMobile
+                                      ? `${r.emergencyName || '—'}${
+                                          r.emergencyRelation
+                                            ? ` (${r.emergencyRelation})`
+                                            : ''
+                                        }${
+                                          r.emergencyMobile
+                                            ? ` · ${r.emergencyMobile}`
+                                            : ''
+                                        }`
+                                      : null
+                                  }
+                                />
+                                <LeaveFact
+                                  icon={MapPin}
+                                  label="Address during leave"
+                                  value={r.leaveAddress}
+                                  className="sm:col-span-2 lg:col-span-3"
+                                />
+                              </div>
                           </div>
                           {r.reviewedByUserId || r.managerReviewerName ? (
                             <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -1459,218 +1519,183 @@ export function HrLeavePage() {
                       })
                     )}
                     {pendingTotal > 0 ? (
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-                        <p className="text-xs text-muted-foreground">
-                          Page {pendingPage} of{' '}
-                          {Math.max(1, Math.ceil(pendingTotal / inboxPageSize))}{' '}
-                          · {pendingTotal} pending
-                          {pendingTotal > inboxPageSize
-                            ? ` · ${inboxPageSize}/page`
-                            : ''}
-                        </p>
-                        <div className="flex gap-2">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={pendingPage <= 1}
-                            onClick={() =>
-                              setPendingPage((p) => Math.max(1, p - 1))
-                            }
-                          >
-                            Previous
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={
-                              pendingPage * inboxPageSize >= pendingTotal
-                            }
-                            onClick={() => setPendingPage((p) => p + 1)}
-                          >
-                            Next
-                          </Button>
-                        </div>
-                      </div>
+                      <CrmDataTablePagination
+                        page={pendingPage}
+                        pageSize={pendingPageSize}
+                        total={pendingTotal}
+                        pageSizeOptions={LEAVE_PAGE_SIZE_OPTIONS}
+                        onPageChange={setPendingPage}
+                        onPageSizeChange={(size) => {
+                          setPendingPageSize(Math.min(200, clampCrmPageSize(size, 10)));
+                          setPendingPage(1);
+                        }}
+                        className="-mx-3 -mb-3 mt-1"
+                      />
                     ) : null}
                   </CardContent>
                 </Card>
 
                 <Card className={ORDER_CARD_CLASS}>
                   <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-                    <CardTitle className="text-sm">
+                    <CardTitle className="flex items-center gap-2 text-sm">
+                      <span className="size-2 rounded-full bg-emerald-500" aria-hidden />
                       Approved ({approvedTotal})
                     </CardTitle>
                   </CardHeader>
-                  <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-2')}>
+                  <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
                     {approvedTotal === 0 ? (
                       <LeaveEmptyState title="No approved leave yet" />
                     ) : (
                       approvedRequests.map((r) => (
                         <div
                           key={r.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2.5"
+                          className="@container rounded-xl border bg-card px-3 py-2.5"
                         >
-                          <div className="min-w-0 space-y-2">
-                            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                              <LeaveDetailField
-                                label="Employee"
-                                value={
-                                  <EmployeeNameLink
-                                    employeeId={r.employeeId}
-                                    name={r.employeeName}
-                                    className="text-sm font-medium"
-                                  />
-                                }
-                              />
-                              <LeaveDetailField
-                                label="Leave type"
-                                value={r.leaveTypeName}
-                              />
-                              <LeaveDetailField
-                                label="Leave dates"
-                                value={formatLeaveDatesDisplay(
-                                  r.fromDate,
-                                  r.toDate,
-                                  r.selectedDates,
-                                )}
-                              />
-                              <LeaveDetailField
-                                label="Leave days"
-                                value={
-                                  r.allocations && r.allocations.length > 1
-                                    ? `${r.days}d · ${r.allocations
-                                        .map(
-                                          (a) =>
-                                            `${a.days}d ${a.leaveTypeName}`,
-                                        )
-                                        .join(' + ')}`
-                                    : `${r.days}d${leaveChargeSuffix(r.days, r.withoutPayDays)}`
-                                }
-                              />
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <LeavePersonAvatar name={r.employeeName} />
+                              <div className="min-w-0">
+                                <EmployeeNameLink
+                                  employeeId={r.employeeId}
+                                  name={r.employeeName}
+                                  className="text-sm font-semibold"
+                                />
+                                <p className="truncate text-xs text-muted-foreground">
+                                  {r.leaveTypeName}
+                                </p>
+                              </div>
                             </div>
-                            <LeaveRecencyMeta
-                              lastLeaveTakenDate={r.lastLeaveTakenDate}
-                              appliedAt={r.createdAt}
-                              todayYmd={todayYmd}
-                            />
-                            <LeaveLwpNotice
-                              className="mt-2 max-w-md"
-                              withoutPayDays={r.withoutPayDays}
-                            />
-                            <Can permission="leave.manage">
-                              {adjustLwpTargetId === r.id ? (
-                                <div className="mt-2 max-w-lg space-y-2">
-                                  <LeaveAllocationEditor
-                                    totalDays={r.days}
-                                    types={types}
-                                    value={allocationDraft}
-                                    onChange={setAllocationDraft}
-                                    estimatedCutBdt={allocationCutBdt}
-                                  />
-                                  <div className="flex flex-wrap gap-2">
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      disabled={busyId === r.id}
-                                      onClick={() => void adjustApprovedLwp(r.id)}
-                                    >
-                                      Save split
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="ghost"
-                                      onClick={() => {
-                                        setAdjustLwpTargetId(null);
-                                        setAllocationDraft([]);
-                                        setAllocationEmployeeId(null);
-                                      }}
-                                    >
-                                      Cancel
-                                    </Button>
-                                  </div>
-                                </div>
-                              ) : (
-                                <div className="mt-2">
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => {
-                                      setAdjustLwpTargetId(r.id);
-                                      beginAllocationEdit(r);
-                                    }}
-                                  >
-                                    Edit types / LWP
-                                  </Button>
-                                </div>
-                              )}
-                            </Can>
-                          </div>
-                          <div className="flex flex-wrap gap-2">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() => void downloadLeaveReport(r)}
-                            >
-                              Download
-                            </Button>
-                            <Can permission="leave.manage">
+                            <div className="flex flex-wrap gap-2">
                               <Button
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                disabled={busyId === r.id}
-                                onClick={() => void revoke(r.id)}
+                                onClick={() => void downloadLeaveReport(r)}
                               >
-                                Revoke
+                                <Download />
+                                Download
                               </Button>
-                            </Can>
+                              <Can permission="leave.manage">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={busyId === r.id}
+                                  onClick={() => void revoke(r.id)}
+                                >
+                                  <RotateCcw />
+                                  Revoke
+                                </Button>
+                              </Can>
+                            </div>
                           </div>
+                          <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 @min-[28rem]:grid-cols-3">
+                            <LeaveFact
+                              icon={Tag}
+                              label="Leave type"
+                              value={r.leaveTypeName}
+                            />
+                            <LeaveFact
+                              icon={CalendarDays}
+                              label="Leave dates"
+                              value={formatLeaveDatesDisplay(
+                                r.fromDate,
+                                r.toDate,
+                                r.selectedDates,
+                              )}
+                            />
+                            <LeaveFact
+                              icon={Clock3}
+                              label="Leave days"
+                              value={
+                                r.allocations && r.allocations.length > 1
+                                  ? `${r.days}d · ${r.allocations
+                                      .map(
+                                        (a) =>
+                                          `${a.days}d ${a.leaveTypeName}`,
+                                      )
+                                      .join(' + ')}`
+                                  : `${r.days}d${leaveChargeSuffix(r.days, r.withoutPayDays)}`
+                              }
+                            />
+                          </div>
+                          <LeaveRecencyMeta
+                            className="mt-2"
+                            lastLeaveTakenDate={r.lastLeaveTakenDate}
+                            appliedAt={r.createdAt}
+                            todayYmd={todayYmd}
+                            showIcons
+                          />
+                          <LeaveLwpNotice
+                            className="mt-2 max-w-md"
+                            withoutPayDays={r.withoutPayDays}
+                          />
+                          <Can permission="leave.manage">
+                            {adjustLwpTargetId === r.id ? (
+                              <div className="mt-2 max-w-lg space-y-2">
+                                <LeaveAllocationEditor
+                                  totalDays={r.days}
+                                  types={types}
+                                  value={allocationDraft}
+                                  onChange={setAllocationDraft}
+                                  estimatedCutBdt={allocationCutBdt}
+                                />
+                                <div className="flex flex-wrap gap-2">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={busyId === r.id}
+                                    onClick={() => void adjustApprovedLwp(r.id)}
+                                  >
+                                    Save split
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => {
+                                      setAdjustLwpTargetId(null);
+                                      setAllocationDraft([]);
+                                      setAllocationEmployeeId(null);
+                                    }}
+                                  >
+                                    Cancel
+                                  </Button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="mt-2">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setAdjustLwpTargetId(r.id);
+                                    beginAllocationEdit(r);
+                                  }}
+                                >
+                                  <Pencil />
+                                  Edit types / LWP
+                                </Button>
+                              </div>
+                            )}
+                          </Can>
                         </div>
                       ))
                     )}
                     {approvedTotal > 0 ? (
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-                        <p className="text-xs text-muted-foreground">
-                          Page {approvedPage} of{' '}
-                          {Math.max(
-                            1,
-                            Math.ceil(approvedTotal / inboxPageSize),
-                          )}{' '}
-                          · {approvedTotal} approved
-                          {approvedTotal > inboxPageSize
-                            ? ` · ${inboxPageSize}/page`
-                            : ''}
-                        </p>
-                        <div className="flex gap-2">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={approvedPage <= 1}
-                            onClick={() =>
-                              setApprovedPage((p) => Math.max(1, p - 1))
-                            }
-                          >
-                            Previous
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={
-                              approvedPage * inboxPageSize >= approvedTotal
-                            }
-                            onClick={() => setApprovedPage((p) => p + 1)}
-                          >
-                            Next
-                          </Button>
-                        </div>
-                      </div>
+                      <CrmDataTablePagination
+                        page={approvedPage}
+                        pageSize={approvedPageSize}
+                        total={approvedTotal}
+                        pageSizeOptions={LEAVE_PAGE_SIZE_OPTIONS}
+                        onPageChange={setApprovedPage}
+                        onPageSizeChange={(size) => {
+                          setApprovedPageSize(Math.min(200, clampCrmPageSize(size, 10)));
+                          setApprovedPage(1);
+                        }}
+                        className="-mx-3 -mb-3 mt-1"
+                      />
                     ) : null}
                   </CardContent>
                 </Card>
@@ -1754,32 +1779,19 @@ export function HrLeavePage() {
                       }}
                     />
                   )}
-                  {balancesTotal > balancePageSize ? (
-                    <div className="flex items-center justify-between gap-2 pt-2">
-                      <p className="text-xs text-muted-foreground">
-                        Page {balancePage} · {balancesTotal} leave-type rows
-                      </p>
-                      <div className="flex gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={balancePage <= 1}
-                          onClick={() => setBalancePage((p) => Math.max(1, p - 1))}
-                        >
-                          Previous
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={balancePage * balancePageSize >= balancesTotal}
-                          onClick={() => setBalancePage((p) => p + 1)}
-                        >
-                          Next
-                        </Button>
-                      </div>
-                    </div>
+                  {balancesTotal > 0 ? (
+                    <CrmDataTablePagination
+                      page={balancePage}
+                      pageSize={balancePageSize}
+                      total={balancesTotal}
+                      pageSizeOptions={LEAVE_PAGE_SIZE_OPTIONS}
+                      onPageChange={setBalancePage}
+                      onPageSizeChange={(size) => {
+                        setBalancePageSize(Math.min(200, clampCrmPageSize(size, 25)));
+                        setBalancePage(1);
+                      }}
+                      className="-mx-3 -mb-3 mt-1"
+                    />
                   ) : null}
                 </CardContent>
               </Card>
@@ -1819,32 +1831,19 @@ export function HrLeavePage() {
                       ))}
                     </div>
                   )}
-                  {activitiesTotal > auditPageSize ? (
-                    <div className="flex items-center justify-between gap-2 pt-2">
-                      <p className="text-xs text-muted-foreground">
-                        Page {auditPage} · {activitiesTotal} events
-                      </p>
-                      <div className="flex gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={auditPage <= 1}
-                          onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
-                        >
-                          Previous
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={auditPage * auditPageSize >= activitiesTotal}
-                          onClick={() => setAuditPage((p) => p + 1)}
-                        >
-                          Next
-                        </Button>
-                      </div>
-                    </div>
+                  {activitiesTotal > 0 ? (
+                    <CrmDataTablePagination
+                      page={auditPage}
+                      pageSize={auditPageSize}
+                      total={activitiesTotal}
+                      pageSizeOptions={LEAVE_AUDIT_PAGE_SIZE_OPTIONS}
+                      onPageChange={setAuditPage}
+                      onPageSizeChange={(size) => {
+                        setAuditPageSize(Math.min(100, clampCrmPageSize(size, 25)));
+                        setAuditPage(1);
+                      }}
+                      className="-mx-3 -mb-3 mt-1"
+                    />
                   ) : null}
                 </CardContent>
               </Card>
