@@ -2182,6 +2182,20 @@ export function monthRange(yearMonth: string): { from: string; to: string } {
   };
 }
 
+/** Current calendar month in Asia/Dhaka, first day through last day. */
+export function currentMonthDateRange(): { from: string; to: string } {
+  return monthRange(todayInTimeZone(ATTENDANCE_TIMEZONE).slice(0, 7));
+}
+
+export { ATTENDANCE_MAX_RANGE_DAYS } from '@laam/types';
+
+export function attendanceRangeDayCount(from: string, to: string): number {
+  const start = Date.parse(`${from}T00:00:00Z`);
+  const end = Date.parse(`${to}T00:00:00Z`);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return 0;
+  return Math.round((end - start) / 86_400_000) + 1;
+}
+
 /** Inclusive recent window ending today (Asia/Dhaka). Prefer for fast list loads. */
 export function recentDateRange(
   daysInclusive: number,

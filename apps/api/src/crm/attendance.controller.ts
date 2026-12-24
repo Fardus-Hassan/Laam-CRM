@@ -161,6 +161,8 @@ export class AttendanceController {
     @Query('teamId') teamId?: string | string[],
     @Query('department') department?: string | string[],
     @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
   ) {
     this.attendance.requireOrg(user.organizationId);
     const range = requireDateRange(from, to);
@@ -169,6 +171,8 @@ export class AttendanceController {
       teamIds: teamId || undefined,
       departments: department || undefined,
       q: q?.trim() || undefined,
+      page: page || undefined,
+      pageSize: pageSize || undefined,
     });
     return this.attendance.getAttendanceReport(user.organizationId!, query);
   }

@@ -3,6 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { ATTENDANCE_MAX_RANGE_DAYS } from '@laam/types';
 import type {
   AttendanceDailyRow,
   AttendanceEmployee,
@@ -36,7 +37,9 @@ import {
   clampCrmPageSize,
   CrmDataTablePagination,
 } from '@/components/data-table';
+import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import { FormField } from '@/components/form/form-field';
+import type { DateRange } from 'react-day-picker';
 import { FormSelect } from '@/components/form/form-select';
 import { PageShell } from '@/components/layout/page-shell';
 import { Badge } from '@/components/ui/badge';
@@ -44,14 +47,18 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   AttendanceDailyTable,
-  AttendanceMonthPicker,
   AttendanceSummaryCards,
   ATTENDANCE_TIMEZONE,
+  attendanceRangeDayCount,
+  currentMonthDateRange,
+  filterAttendanceRows,
+  todayInTimeZone,
   type AttendanceStatusFilter,
-  currentYearMonth,
-  monthRange,
   toApiAttendanceDailyStatus,
 } from '@/features/attendance/components/attendance-shared';
+import { EmployeeAttendanceExportButtons } from '@/features/attendance/components/employee-attendance-export-buttons';
+import { fetchAllDailyRows } from '@/features/attendance/lib/attendance-daily-pages';
+import { rangeFromISO, toISODateRange } from '@/lib/date-range';
 import {
   DenseField,
   DensePanel,
@@ -269,7 +276,9 @@ export function EmployeeProfilePage({ employeeId }: Props) {
   const [promoEffective, setPromoEffective] = React.useState(todayYmd());
   const [notes, setNotes] = React.useState('');
 
-  const [yearMonth, setYearMonth] = React.useState(currentYearMonth);
+  const initialRange = React.useMemo(() => currentMonthDateRange(), []);
+  const [attFrom, setAttFrom] = React.useState(initialRange.from);
+  const [attTo, setAttTo] = React.useState(initialRange.to);
   const [attSummary, setAttSummary] =
     React.useState<AttendancePeriodSummary | null>(null);
   const [attRows, setAttRows] = React.useState<AttendanceDailyRow[]>([]);
@@ -345,17 +354,16 @@ export function EmployeeProfilePage({ employeeId }: Props) {
 
   React.useEffect(() => {
     setAttPage(1);
-  }, [yearMonth, attStatus, attSortDir]);
+  }, [attFrom, attTo, attStatus, attSortDir]);
 
   const loadAttendance = React.useCallback(async () => {
     setAttLoading(true);
-    const { from, to } = monthRange(yearMonth);
     try {
       const [sum, paged] = await Promise.all([
-        attendanceApi.summary(from, to, { employeeId }),
+        attendanceApi.summary(attFrom, attTo, { employeeId }),
         attendanceApi.listDailyPaged({
-          from,
-          to,
+          from: attFrom,
+          to: attTo,
           employeeId,
           status: toApiAttendanceDailyStatus(attStatus),
           page: attPage,
@@ -371,7 +379,18 @@ export function EmployeeProfilePage({ employeeId }: Props) {
     } finally {
       setAttLoading(false);
     }
-  }, [employeeId, yearMonth, attStatus, attPage, attPageSize, attSortDir]);
+  }, [employeeId, attFrom, attTo, attStatus, attPage, attPageSize, attSortDir]);
+
+  function applyAttendanceRange(next: DateRange | undefined) {
+    const iso = toISODateRange(next);
+    if (!iso) return;
+    if (attendanceRangeDayCount(iso.from, iso.to) > ATTENDANCE_MAX_RANGE_DAYS) {
+      toast.error(`Pick a range of up to ${ATTENDANCE_MAX_RANGE_DAYS} days.`);
+      return;
+    }
+    setAttFrom(iso.from);
+    setAttTo(iso.to);
+  }
 
   React.useEffect(() => {
     if (tab !== 'attendance') return;
@@ -1319,21 +1338,55 @@ export function EmployeeProfilePage({ employeeId }: Props) {
 
         {tab === 'attendance' ? (
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <AttendanceMonthPicker
-                value={yearMonth}
-                onChange={setYearMonth}
-              />
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-8 text-xs"
-                disabled={attLoading}
-                onClick={() => void loadAttendance()}
-              >
-                Refresh
-              </Button>
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <FormField label="Date range" className="min-w-[220px]">
+                <DateRangePicker
+                  value={rangeFromISO(attFrom, attTo)}
+                  onChange={applyAttendanceRange}
+                  allowAllTime={false}
+                  placeholder="Select range"
+                  align="start"
+                />
+              </FormField>
+              <div className="flex flex-wrap items-center gap-2">
+                <EmployeeAttendanceExportButtons
+                  disabled={attLoading || !employee}
+                  employeeName={employee?.name ?? ''}
+                  employeeCode={
+                    employee?.employeeCode?.trim() || employee?.devicePin || ''
+                  }
+                  department={employee?.department}
+                  designation={employee?.designation}
+                  from={attFrom}
+                  to={attTo}
+                  loadRows={async () => {
+                    const rows = await fetchAllDailyRows({
+                      from: attFrom,
+                      to: attTo,
+                      employeeId,
+                      status: toApiAttendanceDailyStatus(attStatus),
+                      sortDir: attSortDir,
+                    });
+                    return filterAttendanceRows(rows, {
+                      today: todayInTimeZone(ATTENDANCE_TIMEZONE),
+                      status: attStatus,
+                      search: '',
+                      hideFuture: true,
+                    });
+                  }}
+                  summary={attSummary}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 text-xs"
+                  disabled={attLoading}
+                  onClick={() => void loadAttendance()}
+                >
+                  Refresh
+                </Button>
+              </div>
             </div>
             <AttendanceSummaryCards summary={attSummary} loading={attLoading} />
             <DensePanel title="Daily log">
@@ -1356,6 +1409,7 @@ export function EmployeeProfilePage({ employeeId }: Props) {
                 onSortDirChange={setAttSortDir}
                 showEmployee={false}
                 showSearch={false}
+                enableExport={false}
                 timezone={ATTENDANCE_TIMEZONE}
                 isLoading={attLoading}
               />

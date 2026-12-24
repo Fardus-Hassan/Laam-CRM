@@ -849,12 +849,17 @@ const attendanceReportFilterListSchema = z
     return unique.length ? unique : undefined;
   });
 
+/** Longest attendance range the API will compute in one request. */
+export const ATTENDANCE_MAX_RANGE_DAYS = 366;
+
 export const attendanceReportQuerySchema = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
   teamIds: attendanceReportFilterListSchema,
   departments: attendanceReportFilterListSchema,
   q: z.string().trim().max(120).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(1).max(200).optional(),
 });
 export type AttendanceReportQuery = z.infer<typeof attendanceReportQuerySchema>;
 
@@ -888,6 +893,9 @@ export const attendanceReportSchema = z.object({
   to: z.string(),
   dates: z.array(z.string()),
   employees: z.array(attendanceReportEmployeeSchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
 });
 export type AttendanceReport = z.infer<typeof attendanceReportSchema>;
 

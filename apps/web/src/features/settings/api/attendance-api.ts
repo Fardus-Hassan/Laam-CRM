@@ -122,6 +122,8 @@ export const attendanceApi = {
       q.append('department', department);
     }
     if (filters.q) q.set('q', filters.q);
+    if (filters.page != null) q.set('page', String(filters.page));
+    if (filters.pageSize != null) q.set('pageSize', String(filters.pageSize));
     return apiRequest<AttendanceReport>(`${base}/report?${q}`);
   },
   getReportFilters: () =>
@@ -192,6 +194,29 @@ export const attendanceApi = {
   myDaily: (from: string, to: string) => {
     const q = new URLSearchParams({ from, to });
     return apiRequest<AttendanceDailyRow[]>(`${base}/me/daily?${q.toString()}`);
+  },
+  myDailyPaged: async (filters: {
+    from: string;
+    to: string;
+    status?: ListAttendanceDailyQuery['status'];
+    page?: number;
+    pageSize?: number;
+    sortDir?: 'asc' | 'desc';
+  }) => {
+    const page = filters.page ?? 1;
+    const pageSize = filters.pageSize ?? 31;
+    const q = new URLSearchParams({
+      from: filters.from,
+      to: filters.to,
+      page: String(page),
+      pageSize: String(pageSize),
+    });
+    if (filters.status && filters.status !== 'all') q.set('status', filters.status);
+    if (filters.sortDir) q.set('sortDir', filters.sortDir);
+    const result = await apiRequest<
+      AttendanceDailyRow[] | AttendanceDailyListResult
+    >(`${base}/me/daily?${q.toString()}`);
+    return coercePagedResult(result, page, pageSize);
   },
   mySummary: (from: string, to: string) => {
     const q = new URLSearchParams({ from, to });

@@ -11,6 +11,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
+import { ATTENDANCE_MAX_RANGE_DAYS } from '@laam/types';
 import type {
   AttendanceConnectionInfo,
   AttendanceCorrectionQueue,
@@ -3673,6 +3674,8 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       from: string;
       to: string;
       employeeId?: string;
+      /** Limit the build to these employees. Used by the paged report sheet. */
+      employeeIds?: string[];
       teamId?: string;
       teamIds?: string[];
       customRoleId?: string;
@@ -3705,6 +3708,11 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('from/to must be YYYY-MM-DD');
     }
     if (from > to) throw new BadRequestException('from must be <= to');
+    if (attendanceRangeDays(from, to) > ATTENDANCE_MAX_RANGE_DAYS) {
+      throw new BadRequestException(
+        `Pick a range of up to ${ATTENDANCE_MAX_RANGE_DAYS} days.`,
+      );
+    }
 
     const policy = await this.getPolicy(organizationId);
     // Include future dates so approved leave / holidays project correctly.
@@ -3741,7 +3749,11 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
 
     const employeeWhere = {
       organizationId,
-      ...(options.employeeId ? { id: options.employeeId } : {}),
+      ...(options.employeeId
+        ? { id: options.employeeId }
+        : options.employeeIds
+          ? { id: { in: options.employeeIds } }
+          : {}),
       ...(departments.length === 1
         ? { department: departments[0] }
         : departments.length > 1
@@ -3802,7 +3814,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       ? await this.prisma.attendanceEmployee.count({ where: employeeWhere })
       : employees.length;
 
-    if (!employees.length) {
+    if (!employees.length || options.employeeIds?.length === 0) {
       return paginate
         ? { items: [], total: pageEmployeesFirst ? employeeTotal : 0, page, pageSize }
         : [];
@@ -4092,41 +4104,127 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       teamIds?: string[];
       departments?: string[];
       q?: string;
+      page?: number;
+      pageSize?: number;
     },
   ): Promise<AttendanceReport> {
     const from = query.from.trim();
     const to = query.to.trim();
-    const dates = eachDateInclusive(from, to);
-    if (dates.length > 62) {
-      throw new BadRequestException('Pick a range of up to 62 days.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      throw new BadRequestException('from/to must be YYYY-MM-DD');
     }
+    if (from > to) throw new BadRequestException('from must be <= to');
+    const dayCount = attendanceRangeDays(from, to);
+    if (dayCount > ATTENDANCE_MAX_RANGE_DAYS) {
+      throw new BadRequestException(
+        `Pick a range of up to ${ATTENDANCE_MAX_RANGE_DAYS} days.`,
+      );
+    }
+    const dates = eachDateInclusive(from, to);
+    const paginate = query.page != null || query.pageSize != null;
+    const page = Math.max(1, query.page ?? 1);
+    const pageSize = Math.min(200, Math.max(1, query.pageSize ?? 20));
 
-    // Search is applied after the sheet is built. listDaily pages the result
-    // as soon as `q` is set, which would cut a month grid short.
-    const built = await this.listDaily(organizationId, {
-      from,
-      to,
-      teamIds: query.teamIds,
-      departments: query.departments,
+    const departments = [
+      ...new Set(
+        (query.departments ?? [])
+          .map((value) => value.trim())
+          .filter(Boolean),
+      ),
+    ];
+    const teamIds = [
+      ...new Set((query.teamIds ?? []).map((value) => value.trim()).filter(Boolean)),
+    ];
+    const search = query.q?.trim();
+
+    // Page the employee list first. Building every employee-day and then
+    // slicing the sheet is what made a long range slow.
+    const matched = await this.prisma.attendanceEmployee.findMany({
+      where: {
+        organizationId,
+        ...(departments.length === 1
+          ? { department: departments[0] }
+          : departments.length > 1
+            ? { department: { in: departments } }
+            : {}),
+        AND: [
+          employedDuringRangeWhere(from, to),
+          ...(search
+            ? [
+                {
+                  OR: [
+                    { name: { contains: search, mode: 'insensitive' as const } },
+                    {
+                      employeeCode: {
+                        contains: search,
+                        mode: 'insensitive' as const,
+                      },
+                    },
+                    {
+                      devicePin: { contains: search, mode: 'insensitive' as const },
+                    },
+                    {
+                      department: {
+                        contains: search,
+                        mode: 'insensitive' as const,
+                      },
+                    },
+                  ],
+                },
+              ]
+            : []),
+        ],
+        ...(teamIds.length
+          ? {
+              user: {
+                is: {
+                  teamId: teamIds.length === 1 ? teamIds[0] : { in: teamIds },
+                },
+              },
+            }
+          : {}),
+      },
+      select: {
+        id: true,
+        employeeCode: true,
+        devicePin: true,
+        name: true,
+        designation: true,
+        joiningDate: true,
+        department: true,
+        userId: true,
+      },
     });
-    const rows = Array.isArray(built) ? built : built.items;
-    const employeeIds = [...new Set(rows.map((row) => row.employeeId))];
-    const employees = employeeIds.length
-      ? await this.prisma.attendanceEmployee.findMany({
-          where: { organizationId, id: { in: employeeIds } },
-          select: {
-            id: true,
-            employeeCode: true,
-            devicePin: true,
-            name: true,
-            designation: true,
-            joiningDate: true,
-            department: true,
-            userId: true,
-          },
+    const ordered = matched.slice().sort((a, b) =>
+      compareEmployeeIds(
+        {
+          employeeCode: a.employeeCode,
+          devicePin: a.devicePin,
+          name: a.name,
+        },
+        {
+          employeeCode: b.employeeCode,
+          devicePin: b.devicePin,
+          name: b.name,
+        },
+        'asc',
+      ),
+    );
+    const total = ordered.length;
+    const pageEmployees = paginate
+      ? ordered.slice((page - 1) * pageSize, page * pageSize)
+      : ordered;
+    const employeeIds = pageEmployees.map((employee) => employee.id);
+
+    const built = employeeIds.length
+      ? await this.listDaily(organizationId, {
+          from,
+          to,
+          employeeIds,
         })
       : [];
-    const userIds = employees
+    const rows = Array.isArray(built) ? built : built.items;
+    const userIds = pageEmployees
       .map((row) => row.userId)
       .filter((id): id is string => Boolean(id));
     const users = userIds.length
@@ -4138,7 +4236,6 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     const teamByUser = new Map(
       users.map((user) => [user.id, user.team?.name?.trim() || null]),
     );
-    const employeeById = new Map(employees.map((row) => [row.id, row]));
     const daysByEmployee = new Map<string, AttendanceDailyRow[]>();
     for (const row of rows) {
       const list = daysByEmployee.get(row.employeeId) ?? [];
@@ -4146,44 +4243,20 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       daysByEmployee.set(row.employeeId, list);
     }
 
-    const search = query.q?.trim().toLowerCase() ?? '';
-    const ordered = [...employeeById.values()]
-      .filter((employee) => {
-        const days = daysByEmployee.get(employee.id) ?? [];
-        if (!days.some((day) => day.status !== 'not_employed')) return false;
-        if (!search) return true;
-        const haystack = [
-          employee.name,
-          employee.employeeCode,
-          employee.devicePin,
-          employee.department,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-        return haystack.includes(search);
-      })
-      .sort((a, b) =>
-        compareEmployeeIds(
-          {
-            employeeCode: a.employeeCode,
-            devicePin: a.devicePin,
-            name: a.name,
-          },
-          {
-            employeeCode: b.employeeCode,
-            devicePin: b.devicePin,
-            name: b.name,
-          },
-          'asc',
-        ),
-      );
+    const visible = pageEmployees.filter((employee) => {
+      const days = daysByEmployee.get(employee.id) ?? [];
+      return days.some((day) => day.status !== 'not_employed');
+    });
+    const serialOffset = paginate ? (page - 1) * pageSize : 0;
 
     return {
       from,
       to,
       dates,
-      employees: ordered.map((employee, index) => {
+      total,
+      page: paginate ? page : 1,
+      pageSize: paginate ? pageSize : Math.max(1, total),
+      employees: visible.map((employee, index) => {
         const byDate = new Map(
           (daysByEmployee.get(employee.id) ?? []).map((day) => [day.date, day]),
         );
@@ -4191,7 +4264,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
           .map((date) => byDate.get(date))
           .filter((day): day is AttendanceDailyRow => Boolean(day));
         return {
-          serial: index + 1,
+          serial: serialOffset + index + 1,
           employeeId: employee.id,
           idNo: employee.employeeCode?.trim() || employee.devicePin,
           name: employee.name,
@@ -4241,6 +4314,11 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('from/to must be YYYY-MM-DD');
     }
     if (from > to) throw new BadRequestException('from must be <= to');
+    if (attendanceRangeDays(from, to) > ATTENDANCE_MAX_RANGE_DAYS) {
+      throw new BadRequestException(
+        `Pick a range of up to ${ATTENDANCE_MAX_RANGE_DAYS} days.`,
+      );
+    }
 
     const clamped = clampRangeToToday(from, to, ATTENDANCE_TIMEZONE);
     if (!clamped) {
@@ -4777,6 +4855,13 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
  * Employees on the books for any day in [from, to]: active, or deactivated with a
  * last working date inside/after the range; and joined on or before `to`.
  */
+function attendanceRangeDays(from: string, to: string): number {
+  const start = Date.parse(`${from}T00:00:00Z`);
+  const end = Date.parse(`${to}T00:00:00Z`);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return 0;
+  return Math.round((end - start) / 86_400_000) + 1;
+}
+
 export function employedDuringRangeWhere(from: string, to: string) {
   return {
     AND: [

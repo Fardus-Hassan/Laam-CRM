@@ -1,0 +1,774 @@
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [NestFactory] Starting Nest application...
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [InstanceLoader] PrismaModule dependencies initialized +17ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [InstanceLoader] EmailModule dependencies initialized +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [InstanceLoader] PassportModule dependencies initialized +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [InstanceLoader] JwtModule dependencies initialized +29ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [InstanceLoader] AppModule dependencies initialized +2ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [InstanceLoader] AuthModule dependencies initialized +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [InstanceLoader] CrmModule dependencies initialized +2ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [InstanceLoader] PlatformModule dependencies initialized +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM    WARN [LegacyRouteConverter] Unsupported route path: "iclock/(.*)". In previous versions, the symbols ?, *, and + were used to denote optional or repeating path parameters. The latest version of "path-to-regexp" now requires the use of named parameters. For example, instead of using a route like /users/* to capture all routes starting with "/users", you should use /users/*path. For more details, refer to the migration guide. Attempting to auto-convert...
+[Nest] 17784  - 12/15/2026, 6:30:40 PM    WARN [LegacyRouteConverter] Unsupported route path: "/api/*". In previous versions, the symbols ?, *, and + were used to denote optional or repeating path parameters. The latest version of "path-to-regexp" now requires the use of named parameters. For example, instead of using a route like /users/* to capture all routes starting with "/users", you should use /users/*path. For more details, refer to the migration guide. Attempting to auto-convert...
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] AppController {/api}: +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/health, GET} route +2ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] AuthController {/api/auth}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/auth/login, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/auth/login/verify-device, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/auth/logout, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/auth/session, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/auth/forgot-password, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/auth/forgot-password/resend, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/auth/forgot-password/verify-code, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/auth/forgot-password/reset, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/auth/otp/resend, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/auth/forgot-password/verify, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/auth/change-password, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/auth/change-password/confirm, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/auth/verify-device, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/auth/verify-device/request, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/auth/otp-copy, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/auth/otp-inbox, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] PlatformController {/api/platform}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/platform/billing, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/platform/tenants, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/platform/tenants/:id, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/platform/tenants/:id/owner, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/platform/tenants, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/platform/tenants/:id/status, PATCH} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/platform/tenants/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/platform/tenants/:id/admins, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/platform/tenants/:id/admins/:userId/status, PATCH} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] PlatformBrandingController {/api/platform}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/platform/branding, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/platform/branding, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/platform/branding/logo, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/platform/tenants/:id/branding, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/platform/tenants/:id/branding, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/platform/tenants/:id/branding/logo, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] DashboardController {/api/crm/dashboard}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/district-sales, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/order-status, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/order-source, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/order-trend, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/order-courier, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/order-payment, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/order-agent, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/order-outcome, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/order-aging, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/order-products, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/order-unbooked, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/order-cod, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/order-repeat, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/order-courier-outcome, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/order-book-fail, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/order-unassigned, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/order-hold, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/agent-me, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/agent-compare, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/agent-team-rank, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/agent-kpi, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/team-kpi-performance, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/pending-aging, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/hold-leftover, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/book-fail-retry, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/today-outcome, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/next-calls, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard/followups-due, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] DashboardLayoutsController {/api/crm/dashboard-layouts}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard-layouts, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard-layouts, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/dashboard-layouts, DELETE} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] LeadsController {/api/crm/leads}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/leads, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/leads/pipeline, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/leads/bulk, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/leads/:id/convert-prefill, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/leads/:id, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/leads, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/leads/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/leads/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] CustomersController {/api/crm/customers}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/customers, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/customers/export, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/customers/backfill, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/customers/duplicates, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/customers/merge, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/customers/bulk, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/customers/:id, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/customers, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/customers/:id, PATCH} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] ContactsController {/api/crm/contacts}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/contacts, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/contacts/bulk, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/contacts/:id, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/contacts, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/contacts/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/contacts/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] CompaniesController {/api/crm/companies}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/companies, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/companies/:id, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/companies, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/companies/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/companies/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] DealsController {/api/crm/deals}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/deals, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/deals/:id, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/deals, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/deals/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/deals/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] PipelineController {/api/crm/pipeline}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/pipeline, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] OrdersController {/api/crm/orders}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/meta/form-options, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/meta/status-transition-shortcuts, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/meta/status-counts, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/meta/agent-summary, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/meta/realtime, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/meta/presence, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/:id/presence, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/:id/presence, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/bulk/follow-up, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/bulk, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/meta/routing-config, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/meta/routing-config, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/meta/customer-create-source, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/meta/form-options/manage, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/meta/form-options, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/meta/statuses/ensure, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/meta/form-options/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/meta/form-options/:id, DELETE} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/meta/customer-lookup, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/check-duplicate, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/scan-lookup, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/by-phone, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/:idOrNumber/courier, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/:idOrNumber/courier/live, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/payments, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/payments/:paymentId/reconcile, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/:id/payments, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/incomplete/report, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/incomplete/settings, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/incomplete/settings, PUT} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/incomplete/sync, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/incomplete/sync, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/incomplete/bulk-delete, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/:idOrNumber, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/attachments, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/:id/courier/pathao/book, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/:id/courier/pathao/sync, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/:id/courier/carrybee/book, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/:id/courier/carrybee/sync, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/:id/courier/cancel, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/:id/courier/unlink, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/:id/return-lines, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/:id/activities, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/:id/activities, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/:id, DELETE} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] OrderSmsController {/api/crm/orders}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/bulk/sms, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/orders/:id/sms, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] CustomerSmsController {/api/crm/customers}: +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/customers/:id/sms, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] PathaoCourierController {/api/crm/couriers/pathao}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/couriers/pathao/stores, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/couriers/pathao/cities, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/couriers/pathao/cities/:cityId/zones, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/couriers/pathao/zones/:zoneId/areas, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] CarrybeeCourierController {/api/crm/couriers/carrybee}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/couriers/carrybee/stores, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/couriers/carrybee/cities, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/couriers/carrybee/cities/:cityId/zones, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/couriers/carrybee/cities/:cityId/zones/:zoneId/areas, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] CourierIntegrationsController {/api/crm/settings/couriers}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/couriers/pathao, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/couriers/pathao, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/couriers/pathao, DELETE} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/couriers/pathao/test, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/couriers/pathao/stores, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/couriers/pathao/status-maps, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/couriers/pathao/status-maps, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/couriers/pathao/status-maps/:id, PATCH} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/couriers/carrybee, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/couriers/carrybee, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/couriers/carrybee, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/couriers/carrybee/test, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/couriers/carrybee/stores, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/couriers/carrybee/status-maps, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/couriers/carrybee/status-maps, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/couriers/carrybee/status-maps/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/couriers/bdcourier, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/couriers/bdcourier, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/couriers/bdcourier, DELETE} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/couriers/bdcourier/test, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/couriers/bdcourier/plan, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] CourierHubController {/api/crm/courier}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/courier/floor, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/courier/overview, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/courier/ready, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/courier/ready-count, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/courier/submit, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/courier/inbox/:eventId/read, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/courier/settle-cod, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] NavBadgesController {/api/crm/nav}: +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/nav/badges, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] CourierPhoneHistoryController {/api/crm/courier-history}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/courier-history, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/courier-history/refresh, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] SmsSettingsController {/api/crm/settings/sms}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/sms, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/sms, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/sms, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/sms/automation, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/sms/test, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/sms/templates, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/sms/templates, PUT} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/sms/followups, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/sms/followups, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] ClickToCallController {/api/crm/click-to-call}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/click-to-call/settings, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/click-to-call/settings, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/click-to-call/settings, DELETE} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/click-to-call/my-agent-email, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/click-to-call/dial, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/click-to-call/hangup, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] WebsiteIntegrationsController {/api/crm/settings/websites}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/websites, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/websites, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/websites/ingest-config, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/websites/ingest-config, PUT} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/websites/:id/ingest-summary, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/websites/:id/ingest-logs, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/websites/:id, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/websites/:id, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/websites/:id/rotate-token, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/websites/:id/rotate-webhook-secret, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/websites/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] WebsiteOrdersIngestController {/api/crm/integrations/website-orders}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/integrations/website-orders, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/integrations/website-orders/woocommerce, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] SecurityBlocksController {/api/crm/security/blocked}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/security/blocked, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/security/blocked, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/security/blocked/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] CouponsController {/api/crm/coupons}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/coupons, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/coupons/validate, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/coupons, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/coupons/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/coupons/:id/toggle, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/coupons/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] FollowupsController {/api/crm/followups}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/followups, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/followups/bulk, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/followups, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/followups/:id, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/followups/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RoutesResolver] RbacController {/api/crm}: +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/users, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/users, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/users/:id/resend-invite, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/users/bulk, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/users/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/users/:id/status, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/users/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/roles, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/roles, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/roles/:id, PATCH} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/roles/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/permission-presets, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/permission-presets, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:40 PM     LOG [RouterExplorer] Mapped {/api/crm/permission-presets/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/permission-presets/:id, DELETE} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/teams, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/teams, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/teams/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/teams/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] BrandingController {/api}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/public/tenants/:slug/branding, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/public/platform/branding, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/branding, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/branding, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/branding/logo, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] OrgSettingsController {/api/crm/settings}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/setup-gaps, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/profile, PATCH} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/integrations, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/integrations/:provider, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] NotificationsController {/api/crm/notifications}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/notifications, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/notifications/unread-count, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/notifications/stream, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/notifications/read-all, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/notifications/bulk-delete, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/notifications/:id/read, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/notifications/:id, DELETE} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] GlobalAlertsController {/api/crm/alerts}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/alerts/active, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/alerts/stream, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/alerts/audience, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/alerts/open, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/alerts/templates, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/alerts/templates, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/alerts/templates/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/alerts/templates/:id/run, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/alerts, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/alerts/attachments, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/alerts/:id/dismiss, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/alerts/:id/end, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] StaffPresenceController {/api/crm/presence}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/presence, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/presence/stream, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/presence/heartbeat, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/presence/leave, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] ProductBrandsController {/api/crm/inventory/brands}: +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/brands, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/brands, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/brands/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/brands/:id, DELETE} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] OrgCategoriesController {/api/crm/settings/categories}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/categories, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/categories, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/categories/:id/active, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/categories/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] OrgCustomerStatusesController {/api/crm/settings/customer-statuses}: +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/customer-statuses, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/customer-statuses, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/customer-statuses/:id/active, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/customer-statuses/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] OrgCustomerPurchaseSegmentsController {/api/crm/settings/customer-purchase-segments}: +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/customer-purchase-segments, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/customer-purchase-segments, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/customer-purchase-segments/:id/active, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/customer-purchase-segments/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] OrgOrderStatusesController {/api/crm/settings/order-statuses}: +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/order-statuses, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/order-statuses, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/order-statuses/replace, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/order-statuses/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] OrgOrderQueuesController {/api/crm/settings/order-queues}: +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/order-queues, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/order-queues, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/order-queues/:id/label, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/order-queues/:id/nav, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/order-queues/:id, DELETE} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] ProductsController {/api/crm/inventory/products}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/products, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/products/bulk, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/products/repair-warehouse-stock, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/products/:id/stock-movements, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/products/:id/activities, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/products/:id/stock-adjust, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/products/:id/image, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/products/:id/restore, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/products/:id, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/products, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/products/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/products/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] InventoryOperationsController {/api/crm/inventory}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/suppliers, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/suppliers, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/suppliers/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/suppliers/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/purchases, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/purchases/:id, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/purchases, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/purchases/attachments, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/purchases/:id/attachments, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/purchases/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/purchases/:id/payment-status, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/purchases/:id/cancel, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/purchases/:id/receive, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/purchases/:id/approve, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/adjustments, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/adjustments, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/adjustment-requests, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/adjustment-requests/:id/approve, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/adjustment-requests/:id/reject, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/store/issue-materials, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/purchase-returns, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/purchase-returns/:id, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/purchase-returns, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/purchase-returns/:id/approve, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/purchase-returns/:id/reject, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/purchase-returns/:id/complete, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/mixer, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/mixer, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/mixer/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/mixer/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/mixer/runs, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/production/floor, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/production/runs, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/production/runs/:id/approve, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/production/runs/:id/reject, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/mixer/preview, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/mixer/run, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/mixer/runs/:id/void, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] InventoryReportsController {/api/crm/inventory}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/reports, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/ops-summary, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/store-ledger, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] InventoryAdvancedController {/api/crm/inventory}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/units, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/units, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/units/:id, PATCH} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/units/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/stock-movements, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/warehouses, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/warehouses, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/warehouses/:id, PATCH} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/warehouses/transfer, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/lots, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/lots/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/reconciliation, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/inventory/reconciliation/adjust, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] RecycleBinController {/api/crm/recycle-bin}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/recycle-bin, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/recycle-bin/bulk-restore, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/recycle-bin/bulk-purge, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/recycle-bin/:id/restore, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/recycle-bin/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] AccountingController {/api/crm/accounting}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/accounting/overview, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/accounting/income, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/accounting/income, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/accounting/expenses, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/accounting/expenses, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/accounting/ledger, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/accounting/receivables, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/accounting/receivables/:id/collect, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/accounting/payables, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/accounting/payables/:id/pay, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/accounting/cash-bank, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/accounting/chart-of-accounts, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/accounting/chart-of-accounts, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/accounting/chart-of-accounts/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/accounting/reports/profit-loss, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/accounting/reports/balance-sheet, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] ReportsController {/api/crm/reports}: +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/reports/summary, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/reports/sales, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/reports/revenue, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/reports/repeat-customers, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/reports/products/:type, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/reports/product-daily, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/reports/employees/:type, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/reports/team-targets, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/reports/targets, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/reports/targets, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/reports/targets/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/reports/marketing, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/reports/marketing/spend, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/reports/marketing/spend, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/reports/marketing/spend/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/reports/sources, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/reports/upsales, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/reports/login-history, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/reports/platform, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] TasksController {/api/crm/tasks}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/tasks, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/tasks, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/tasks/bulk, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/tasks/:id, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/tasks/:id, PATCH} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] CampaignsController {/api/crm/campaigns}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/campaigns/overview, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/campaigns, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/campaigns/:id, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/campaigns, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/campaigns/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/campaigns/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] MetaAdsController {/api/crm/meta-ads}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/meta-ads/settings, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/meta-ads/settings, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/meta-ads/test, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/meta-ads/fx, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/meta-ads/fx, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/meta-ads/sync, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/meta-ads/dashboard, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/meta-ads/real-sales, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/meta-ads/summary, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/meta-ads/rows, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] TikTokAdsController {/api/crm/tiktok-ads}: +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/tiktok-ads/settings, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/tiktok-ads/settings, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/tiktok-ads/test, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/tiktok-ads/sync, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/tiktok-ads/dashboard, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/tiktok-ads/rows, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/tiktok-ads/real-sales, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] GoogleAdsController {/api/crm/google-ads}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/google-ads/settings, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/google-ads/settings, PUT} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/google-ads/test, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/google-ads/sync, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/google-ads/dashboard, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/google-ads/rows, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/google-ads/real-sales, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] AutomationsController {/api/crm/settings/automations}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/automations, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/settings/automations, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] SupportController {/api/crm/support/tickets}: +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/support/tickets, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/support/tickets/:id, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/support/tickets, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/support/tickets/:id/reply, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/support/tickets/:id/status, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] BillingController {/api/crm/billing}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/billing/overview, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/billing/invoices, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/billing/plans, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/billing/recharge, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/billing/invoices, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/billing/invoices/:id/paid, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/billing/payment-methods, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] IncentiveController {/api/crm/incentive}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/overview, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/performance, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/my-summary, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/periods/:yearMonth/export, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/ops, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/attendance, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/attendance, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/surveys, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/surveys, PATCH} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/channels, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/channels, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/special-bonuses, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/special-bonuses/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/special-bonuses/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/periods, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/periods/:yearMonth, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/periods/:yearMonth/generate, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/periods/:yearMonth/approve, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/periods/:yearMonth/lock, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/periods/:yearMonth/unlock, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/periods/:yearMonth/paid, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/seed-defaults, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/seed-sync-missing, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/teams, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/teams, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/teams/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/teams/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/plans, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/plans, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/plans/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/plans/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/assignments, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/assignments, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/assignments/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/assignments/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/salary, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/shifts, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/manual-actuals, PUT} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/incentive/manual-actuals, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] AttendanceController {/api/crm/attendance}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/policy, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/policy, PUT} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/daily, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/summary, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/alerts/today, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/hr-dashboard, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/hr-dashboard/status, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/hr-dashboard/trend, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/hr-dashboard/requests, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/me/daily, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/me/summary, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/me/profile, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/connection, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/devices, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/devices, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/devices/:id, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/devices/:id, DELETE} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/devices/:id/simulate-punch, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/punches/manual, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/punches/:id, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/punches/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/me/correction-requests, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/me/correction-requests, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/me/correction-requests/:id, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/me/correction-requests/:id/cancel, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/correction-requests/queue, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/correction-requests, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/correction-requests/:id/approve, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/correction-requests/:id/reject, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/me/late-considerations, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/late-considerations/attachments, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/me/late-considerations, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/me/late-considerations/:id/cancel, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/late-considerations, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/late-considerations, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/late-considerations/bulk, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/punches/bulk-present, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/late-considerations/:id/approve, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/late-considerations/:id/reject, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/late-considerations/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/employees, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/employees/counts, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/career-due/queue, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/career-due, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/career-due/notify, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/employees/:id/career-events, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/employees/:id/career-track, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/employees/:id/career-track/extend, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/employees/:id/make-permanent, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/employees/:id/promotion-review, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/employees/:id/promotion/complete, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/employees/:id/assets, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/employees/:id/assets, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/employees/:id/assets/:assetId, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/employees/:id/assets/:assetId, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/employees/:id, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/hr-options, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/hr-options, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/hr-options/:id, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/hr-options/:id, DELETE} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/employees, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/employees/sync-from-users, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/employees/:id, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/employees/:id/purge, DELETE} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/employees/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/employees/:id/photo, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/attendance/punches, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] LeaveController {/api/crm/leave}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/types, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/lwp-settings, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/lwp-settings, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/employees/:employeeId/lwp-cut-estimate, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/types, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/types/:id, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/types/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/balances, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/balances/summary, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/balances/:id, PUT} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/me/balances, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/me/application-context, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/preview-days, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/requests/export, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/inbox/queue, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/requests, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/requests, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/requests/:id, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/requests/bulk-review, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/attachments, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/me/requests, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/me/requests, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/me/requests/:id, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/me/requests/:id/cancel, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/requests/:id/approve, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/requests/:id/reject, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/requests/:id/revoke, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/requests/:id/adjust-lwp, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/holidays, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/holidays, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/holidays/:id, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/holidays/:id, DELETE} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/activities, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/me/calendar, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/off-today, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/leave/calendar, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] LeaveKioskController {/api/public/tenants/:slug/leave}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/public/tenants/:slug/leave/types, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/public/tenants/:slug/leave/requests, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] RosterController {/api/crm/roster}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/roster/templates, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/roster/templates, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/roster/templates/:id, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/roster/templates/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/roster/templates/:id/permanent, DELETE} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/roster/board, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/roster/assignments, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/roster/assignments, PUT} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/roster/assignments/bulk, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/roster/assignments/:employeeId/:date, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/roster/copy-range, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/roster/today, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/roster/on-duty, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/roster/mismatches, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/roster/me/assignments, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/roster/me/templates, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/roster/me/assignments, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/roster/me/assignments/bulk, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/roster/me/assignments/:date, DELETE} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] PayrollController {/api/crm/payroll}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/settings, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/settings, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/salary-structure, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/salary-structure, PUT} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/allowance-types, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/allowance-types, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/allowance-types/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/allowance-types/:id/deactivate, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/pay-item-types, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/pay-item-types, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/pay-item-types/:id, PATCH} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/pay-items/entries, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/pay-items/entries, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/profiles, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/profiles, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/profiles/:id, DELETE} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/profiles/seed-from-template, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/periods, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/periods/current, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/periods/:yearMonth/lines, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/periods/:yearMonth, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/periods/generate, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/periods/:yearMonth/approve, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/periods/:yearMonth/paid, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/periods/:yearMonth/export, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/periods/:yearMonth/salary-sheet.xlsx, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/periods/:yearMonth/payment-advice.xlsx, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/activities, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/pay-items/template.xlsx, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/pay-items/import, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/loans, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/loans, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/loans/:id, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/loans/:id/repayments, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/me/payslips, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] StaffProductPurchaseController {/api/crm/payroll/staff-purchases}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/staff-purchases/queue, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/staff-purchases, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/staff-purchases/:id, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/staff-purchases, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/staff-purchases/:id, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/staff-purchases/:id/approve, PATCH} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/payroll/staff-purchases/:id/cancel, PATCH} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] EmployeeSelfServiceController {/api/crm/hr/self-service}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/hr/self-service/settings, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/hr/self-service/settings, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/hr/self-service/me, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/hr/self-service/me/requests, GET} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/hr/self-service/me/profile, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/hr/self-service/me/roster, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/hr/self-service/me/roster, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/hr/self-service/employees/:employeeId/roster, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/hr/self-service/employees/:employeeId/roster, PUT} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/hr/self-service/me/photo, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/hr/self-service/me/requests/:id/cancel, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/hr/self-service/requests, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/hr/self-service/requests/pending-count, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/hr/self-service/requests/queue, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/hr/self-service/requests/bulk-approve, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/hr/self-service/requests/:id/approve, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/api/crm/hr/self-service/requests/:id/reject, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RoutesResolver] ZktecoAdmsController {/api/iclock}: +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/iclock/cdata, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/iclock/cdata, POST} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/iclock/getrequest, GET} route +0ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [RouterExplorer] Mapped {/iclock/devicecmd, POST} route +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [TikTokAdsSyncService] TikTok auto-sync every 3 hours
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [GoogleAdsSyncService] Google auto-sync every 3 hours
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [MetaAdsSyncService] Meta auto-sync every 3 hours
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [LateSmsService] Late SMS check every 15 min
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [SmsFollowupService] Delayed SMS follow-up every 15 min
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [WooAutoSyncService] Woo auto-sync every 5 min (last 2 hours), reconcile last 3 days hourly
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [ObjectStorageService] S3_ENDPOINT not set — using local disk storage for uploads
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [NestApplication] Nest application successfully started +1ms
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG Laam API running at http://localhost:3333/api
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG Swagger docs at http://localhost:3333/api/docs
+[Nest] 17784  - 12/15/2026, 6:30:41 PM     LOG [PrismaService] Database is writable — background jobs allowed

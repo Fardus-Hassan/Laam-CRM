@@ -24,6 +24,18 @@ const MAX_PROFILE_PAGES = 25;
 
 const cellKey = (employeeId: string, typeId: string) => `${employeeId}:${typeId}`;
 
+function formatAmount(n: number) {
+  if (!Number.isFinite(n) || n === 0) return '—';
+  return `৳${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+}
+
+function amountInputClass() {
+  return cn(
+    'h-8 w-full min-w-[5.5rem] rounded-md px-2 text-right text-sm tabular-nums shadow-none',
+    '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none',
+  );
+}
+
 async function loadSalariedEmployees(): Promise<EmployeeRow[]> {
   const byId = new Map<string, EmployeeRow>();
   for (let page = 1; page <= MAX_PROFILE_PAGES; page += 1) {
@@ -108,6 +120,15 @@ export function PayrollPayItemEntriesCard({
     return out;
   }, [employees, types, values, saved]);
 
+  const columns = React.useMemo(() => {
+    const deductions = types.filter((t) => t.kind === 'deduction');
+    const earnings = types.filter((t) => t.kind === 'earning');
+    return [...deductions, ...earnings];
+  }, [types]);
+
+  const deductionCount = columns.filter((t) => t.kind === 'deduction').length;
+  const earningCount = columns.filter((t) => t.kind === 'earning').length;
+
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return employees;
@@ -119,7 +140,7 @@ export function PayrollPayItemEntriesCard({
   const totals = React.useMemo(
     () =>
       Object.fromEntries(
-        types.map((t) => [
+        columns.map((t) => [
           t.id,
           employees.reduce(
             (sum, e) => sum + (Number(values[cellKey(e.employeeId, t.id)] ?? '') || 0),
@@ -127,7 +148,7 @@ export function PayrollPayItemEntriesCard({
           ),
         ]),
       ),
-    [types, employees, values],
+    [columns, employees, values],
   );
 
   async function handleSave() {
@@ -185,13 +206,14 @@ export function PayrollPayItemEntriesCard({
             stamp) and loan instalments from the Loans tab are not listed here.
           </p>
           {periodStatus && periodStatus !== 'draft' ? (
-            <p className="text-sm text-amber-700 dark:text-amber-400">
-              This month is {periodStatus}. Amounts are locked.
+            <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300">
+              This month is {periodStatus}. Amounts are locked and shown as numbers, not edit
+              boxes.
             </p>
           ) : null}
           {loading ? (
             <p className="text-sm text-muted-foreground">Loading…</p>
-          ) : types.length === 0 ? (
+          ) : columns.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               No “enter amount each month” items are turned on.
             </p>
@@ -208,68 +230,157 @@ export function PayrollPayItemEntriesCard({
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
-                {!locked ? (
-                  <Button
-                    size="sm"
-                    disabled={saving || changes.length === 0}
-                    onClick={() => void handleSave()}
-                  >
-                    {changes.length > 0 ? `Save ${changes.length} change(s)` : 'Saved'}
-                  </Button>
-                ) : null}
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground">
+                    {filtered.length} employee{filtered.length === 1 ? '' : 's'}
+                  </span>
+                  {!locked ? (
+                    <Button
+                      size="sm"
+                      disabled={saving || changes.length === 0}
+                      onClick={() => void handleSave()}
+                    >
+                      {changes.length > 0 ? `Save ${changes.length} change(s)` : 'Saved'}
+                    </Button>
+                  ) : null}
+                </div>
               </div>
-              <div className="max-h-[520px] overflow-auto rounded-lg border border-border/60">
-                <table className="w-full min-w-max text-sm">
-                  <thead className="sticky top-0 z-10 bg-muted">
+              <div className="max-h-[560px] overflow-auto rounded-lg border border-border/70">
+                <table
+                  className="w-full table-fixed border-separate border-spacing-0 text-sm"
+                  style={{ minWidth: `${14 + columns.length * 6.75}rem` }}
+                >
+                  <colgroup>
+                    <col className="w-[14rem]" />
+                    {columns.map((t) => (
+                      <col key={t.id} />
+                    ))}
+                  </colgroup>
+                  <thead className="sticky top-0 z-20">
                     <tr>
-                      <th className="px-3 py-2 text-left font-medium">Employee</th>
-                      {types.map((t) => (
-                        <th key={t.id} className="px-2 py-2 text-right font-medium">
+                      <th
+                        rowSpan={2}
+                        className="sticky left-0 z-30 border-b border-border/70 bg-muted px-3 py-2 text-left align-bottom text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                      >
+                        Employee
+                      </th>
+                      {deductionCount > 0 ? (
+                        <th
+                          colSpan={deductionCount}
+                          className="border-b border-border/50 bg-rose-500/10 px-2 py-1.5 text-center text-[11px] font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-300"
+                        >
+                          Deductions · cuts pay
+                        </th>
+                      ) : null}
+                      {earningCount > 0 ? (
+                        <th
+                          colSpan={earningCount}
+                          className="border-b border-border/50 bg-emerald-500/10 px-2 py-1.5 text-center text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300"
+                        >
+                          Earnings · adds to pay
+                        </th>
+                      ) : null}
+                    </tr>
+                    <tr>
+                      {columns.map((t) => (
+                        <th
+                          key={t.id}
+                          className={cn(
+                            'border-b border-border/70 bg-muted px-2 py-2 text-right text-xs font-medium',
+                            t.kind === 'deduction'
+                              ? 'text-rose-800 dark:text-rose-200'
+                              : 'text-emerald-800 dark:text-emerald-200',
+                          )}
+                        >
                           {t.name}
-                          <span className="block text-[10px] font-normal text-muted-foreground">
-                            {t.kind === 'earning' ? 'adds' : 'cuts'}
-                          </span>
                         </th>
                       ))}
                     </tr>
                   </thead>
                   <tbody>
-                    {filtered.map((emp) => (
-                      <tr key={emp.employeeId} className="border-t border-border/40">
-                        <td className="px-3 py-1.5">
-                          <span className="font-medium">{emp.name}</span>
-                          {emp.code ? (
-                            <span className="ml-2 text-xs text-muted-foreground">{emp.code}</span>
-                          ) : null}
+                    {filtered.map((emp, index) => (
+                      <tr
+                        key={emp.employeeId}
+                        className={cn(
+                          'group',
+                          index % 2 === 1 ? 'bg-muted' : 'bg-background',
+                        )}
+                      >
+                        <td
+                          className={cn(
+                            'sticky left-0 z-10 border-b border-border/40 px-3 py-1.5',
+                            index % 2 === 1 ? 'bg-muted' : 'bg-background',
+                          )}
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-medium leading-tight">{emp.name}</p>
+                            {emp.code ? (
+                              <p className="text-[11px] text-muted-foreground">{emp.code}</p>
+                            ) : null}
+                          </div>
                         </td>
-                        {types.map((t) => {
+                        {columns.map((t) => {
                           const key = cellKey(emp.employeeId, t.id);
+                          const amount = Number(values[key] ?? '') || 0;
                           return (
-                            <td key={t.id} className="px-2 py-1">
-                              <Input
-                                type="number"
-                                min={0}
-                                inputMode="decimal"
-                                className="h-8 w-28 text-right tabular-nums"
-                                value={values[key] ?? ''}
-                                placeholder="0"
-                                disabled={locked || saving}
-                                onChange={(e) =>
-                                  setValues((v) => ({ ...v, [key]: e.target.value }))
-                                }
-                              />
+                            <td
+                              key={t.id}
+                              className="border-b border-border/40 px-1.5 py-1 align-middle"
+                            >
+                              {locked ? (
+                                <p
+                                  className={cn(
+                                    'px-2 py-1.5 text-right text-sm tabular-nums',
+                                    amount > 0
+                                      ? 'font-medium text-foreground'
+                                      : 'text-muted-foreground/70',
+                                  )}
+                                >
+                                  {formatAmount(amount)}
+                                </p>
+                              ) : (
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  inputMode="decimal"
+                                  className={amountInputClass()}
+                                  value={values[key] ?? ''}
+                                  placeholder="0"
+                                  disabled={saving}
+                                  onChange={(e) =>
+                                    setValues((v) => ({ ...v, [key]: e.target.value }))
+                                  }
+                                />
+                              )}
                             </td>
                           );
                         })}
                       </tr>
                     ))}
+                    {filtered.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={columns.length + 1}
+                          className="px-3 py-8 text-center text-sm text-muted-foreground"
+                        >
+                          No employee matches “{search.trim()}”.
+                        </td>
+                      </tr>
+                    ) : null}
                   </tbody>
-                  <tfoot className="sticky bottom-0 bg-muted">
-                    <tr className="border-t border-border/60">
-                      <td className="px-3 py-2 font-medium">Total</td>
-                      {types.map((t) => (
-                        <td key={t.id} className="px-2 py-2 text-right font-medium tabular-nums">
-                          ৳{Math.round(totals[t.id] ?? 0).toLocaleString('en-US')}
+                  <tfoot className="sticky bottom-0 z-20">
+                    <tr>
+                      <td className="sticky left-0 z-30 border-t border-border/70 bg-muted px-3 py-2 text-sm font-semibold">
+                        Total
+                      </td>
+                      {columns.map((t) => (
+                        <td
+                          key={t.id}
+                          className="border-t border-border/70 bg-muted px-2 py-2 text-right text-sm font-semibold tabular-nums"
+                        >
+                          {formatAmount(totals[t.id] ?? 0) === '—'
+                            ? '৳0'
+                            : formatAmount(totals[t.id] ?? 0)}
                         </td>
                       ))}
                     </tr>

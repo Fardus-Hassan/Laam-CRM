@@ -9,15 +9,18 @@ import type {
   AttendanceLateConsideration,
   AttendancePeriodSummary,
 } from '@laam/types';
+import { ATTENDANCE_MAX_RANGE_DAYS } from '@laam/types';
 import { Clock3, PencilLine, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Can } from '@/components/auth/can';
+import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import { PageShell } from '@/components/layout/page-shell';
 import { FormField } from '@/components/form/form-field';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
+import type { DateRange } from 'react-day-picker';
 import {
   CorrectionRequestDialog,
   MyCorrectionRequestsCard,
@@ -25,14 +28,20 @@ import {
 import { MyLateConsiderCard } from '@/features/attendance/components/my-late-consider-ui';
 import {
   AttendanceDailyTable,
-  AttendanceMonthPicker,
   AttendanceMyTodayCard,
   AttendanceSummaryCards,
   ATTENDANCE_TIMEZONE,
-  currentYearMonth,
-  monthRange,
+  attendanceRangeDayCount,
+  currentMonthDateRange,
+  filterAttendanceRows,
   todayInTimeZone,
+  type AttendanceStatusFilter,
+  toApiAttendanceDailyStatus,
 } from '@/features/attendance/components/attendance-shared';
+import { EmployeeAttendanceExportButtons } from '@/features/attendance/components/employee-attendance-export-buttons';
+import { fetchAllMyDailyRows } from '@/features/attendance/lib/attendance-daily-pages';
+import { clampCrmPageSize } from '@/components/data-table';
+import { rangeFromISO, toISODateRange } from '@/lib/date-range';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
 import {
   ORDER_CARD_CLASS,
@@ -43,12 +52,21 @@ import { cn } from '@/lib/utils';
 
 export function MyAttendancePage() {
   const { confirm, confirmDialog } = useConfirmDialog();
-  const [yearMonth, setYearMonth] = React.useState(currentYearMonth);
+  const initialRange = React.useMemo(() => currentMonthDateRange(), []);
+  const [from, setFrom] = React.useState(initialRange.from);
+  const [to, setTo] = React.useState(initialRange.to);
   const [profile, setProfile] = React.useState<AttendanceEmployee | null>(null);
   const [summary, setSummary] = React.useState<AttendancePeriodSummary | null>(
     null,
   );
   const [rows, setRows] = React.useState<AttendanceDailyRow[]>([]);
+  const [total, setTotal] = React.useState(0);
+  const [page, setPage] = React.useState(1);
+  const [pageSize, setPageSize] = React.useState(31);
+  const [status, setStatus] = React.useState<AttendanceStatusFilter>('');
+  const [sortDir, setSortDir] = React.useState<'asc' | 'desc'>('desc');
+  const [lateDays, setLateDays] = React.useState<AttendanceDailyRow[]>([]);
+  const [tableLoading, setTableLoading] = React.useState(true);
   const [todayRow, setTodayRow] = React.useState<AttendanceDailyRow | null>(
     null,
   );
@@ -76,40 +94,111 @@ export function MyAttendancePage() {
         )
         .map((r) => r.date),
     );
-    return rows.some(
+    return lateDays.some(
       (r) => r.isLate && !r.lateConsidered && !pending.has(r.date),
     );
-  }, [rows, lateConsiders]);
+  }, [lateDays, lateConsiders]);
+
+  const today = todayInTimeZone(ATTENDANCE_TIMEZONE);
+  const tableTo = to > today ? today : to;
 
   const refresh = React.useCallback(async () => {
     setLoading(true);
-    const { from, to } = monthRange(yearMonth);
-    const today = todayInTimeZone(ATTENDANCE_TIMEZONE);
     try {
-      const [meRes, sum, daily, todayDaily, reqs, lateReqs] = await Promise.all([
+      const [meRes, sum, todayDaily, reqs, lateReqs, lateRows] = await Promise.all([
         attendanceApi.myProfile(),
         attendanceApi.mySummary(from, to),
-        attendanceApi.myDaily(from, to),
         attendanceApi.myDaily(today, today),
         attendanceApi.myCorrectionRequests(),
         attendanceApi.myLateConsiderations({ from, to }),
+        tableTo < from
+          ? Promise.resolve([] as AttendanceDailyRow[])
+          : fetchAllMyDailyRows({
+              from,
+              to: tableTo,
+              status: 'late',
+              sortDir: 'desc',
+            }),
       ]);
       setProfile(meRes.employee);
       setSummary(sum);
-      setRows(daily);
       setTodayRow(todayDaily[0] ?? null);
       setCorrections(reqs);
       setLateConsiders(lateReqs);
+      setLateDays(lateRows);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to load');
     } finally {
       setLoading(false);
     }
-  }, [yearMonth]);
+  }, [from, to, tableTo, today]);
+
+  const loadTable = React.useCallback(async () => {
+    setTableLoading(true);
+    try {
+      if (tableTo < from) {
+        setRows([]);
+        setTotal(0);
+        return;
+      }
+      const daily = await attendanceApi.myDailyPaged({
+        from,
+        to: tableTo,
+        status: toApiAttendanceDailyStatus(status),
+        page,
+        pageSize,
+        sortDir,
+      });
+      setRows(daily.items);
+      setTotal(daily.total);
+    } catch (error) {
+      setRows([]);
+      setTotal(0);
+      toast.error(error instanceof Error ? error.message : 'Failed to load');
+    } finally {
+      setTableLoading(false);
+    }
+  }, [from, tableTo, status, page, pageSize, sortDir]);
+
+  function applyRange(next: DateRange | undefined) {
+    const iso = toISODateRange(next);
+    if (!iso) return;
+    if (attendanceRangeDayCount(iso.from, iso.to) > ATTENDANCE_MAX_RANGE_DAYS) {
+      toast.error(`Pick a range of up to ${ATTENDANCE_MAX_RANGE_DAYS} days.`);
+      return;
+    }
+    setFrom(iso.from);
+    setTo(iso.to);
+    setPage(1);
+  }
+
+  async function loadExportRows() {
+    if (tableTo < from) return [];
+    const daily = await fetchAllMyDailyRows({
+      from,
+      to: tableTo,
+      status: toApiAttendanceDailyStatus(status),
+      sortDir,
+    });
+    return filterAttendanceRows(daily, {
+      today,
+      status,
+      search: '',
+      hideFuture: true,
+    });
+  }
 
   React.useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  React.useEffect(() => {
+    void loadTable();
+  }, [loadTable]);
+
+  React.useEffect(() => {
+    setPage(1);
+  }, [from, to, status, sortDir]);
 
   return (
     <PageShell
@@ -128,17 +217,36 @@ export function MyAttendancePage() {
               'flex flex-wrap items-end gap-2 py-3',
             )}
           >
-            <FormField label="Month" className="w-auto">
-              <AttendanceMonthPicker
-                value={yearMonth}
-                onChange={setYearMonth}
+            <FormField label="Date range" className="w-auto min-w-[220px]">
+              <DateRangePicker
+                value={rangeFromISO(from, to)}
+                onChange={applyRange}
+                allowAllTime={false}
+                placeholder="Select range"
+                align="start"
               />
             </FormField>
+            {profile ? (
+              <EmployeeAttendanceExportButtons
+                disabled={loading}
+                employeeName={profile.name}
+                employeeCode={profile.employeeCode?.trim() || profile.devicePin}
+                department={profile.department}
+                designation={profile.designation}
+                from={from}
+                to={to}
+                loadRows={loadExportRows}
+                summary={summary}
+              />
+            ) : null}
             <Button
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => void refresh()}
+              onClick={() => {
+                void refresh();
+                void loadTable();
+              }}
             >
               <RefreshCw className="size-3.5" />
               Refresh
@@ -176,7 +284,7 @@ export function MyAttendancePage() {
                   title={
                     canApplyLateConsider
                       ? 'Request late consider'
-                      : 'No eligible late days this month'
+                      : 'No eligible late days in this range'
                   }
                   onClick={() => setLateApplyOpen(true)}
                 >
@@ -216,14 +324,31 @@ export function MyAttendancePage() {
                 <div className="mb-3">
                   <h2 className="text-sm font-semibold">Daily log</h2>
                   <p className="text-xs text-muted-foreground">
-                    Your punches for {yearMonth} — filter by status or export
+                    Your punches for {from} – {to} — filter by status
                   </p>
                 </div>
                 <AttendanceDailyTable
+                  mode="server"
                   rows={rows}
+                  total={total}
+                  page={page}
+                  pageSize={pageSize}
+                  search=""
+                  status={status}
+                  sortDir={sortDir}
+                  onSearchChange={() => undefined}
+                  onStatusChange={setStatus}
+                  onPageChange={setPage}
+                  onPageSizeChange={(size) => {
+                    setPageSize(clampCrmPageSize(size, 31));
+                    setPage(1);
+                  }}
+                  onSortDirChange={setSortDir}
                   timezone={ATTENDANCE_TIMEZONE}
                   showEmployee={false}
                   showSearch={false}
+                  enableExport={false}
+                  isLoading={tableLoading}
                 />
               </CardContent>
             </Card>
@@ -255,6 +380,7 @@ export function MyAttendancePage() {
                     await attendanceApi.cancelCorrectionRequest(id);
                     toast.success('Correction request withdrawn');
                     await refresh();
+                    await loadTable();
                   } catch (error) {
                     toast.error(
                       error instanceof Error ? error.message : 'Withdraw failed',
@@ -268,7 +394,7 @@ export function MyAttendancePage() {
               <MyLateConsiderCard
                 className="min-w-0"
                 requests={lateConsiders}
-                lateDays={rows}
+                lateDays={lateDays}
                 busyId={lateBusyId}
                 applyOpen={lateApplyOpen}
                 onApplyOpenChange={setLateApplyOpen}
@@ -277,6 +403,7 @@ export function MyAttendancePage() {
                   setLateBusyId('refresh');
                   try {
                     await refresh();
+                    await loadTable();
                   } finally {
                     setLateBusyId(null);
                   }
@@ -294,7 +421,10 @@ export function MyAttendancePage() {
           setRequestOpen(open);
           if (!open) setEditingCorrection(null);
         }}
-        onSaved={refresh}
+        onSaved={async () => {
+          await refresh();
+          await loadTable();
+        }}
       />
       {confirmDialog}
     </PageShell>
