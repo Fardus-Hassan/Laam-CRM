@@ -41,7 +41,7 @@ import { attendanceApi } from '@/features/settings/api/attendance-api';
 import { rangeFromISO, toISODateRange } from '@/lib/date-range';
 import { downloadStyledExcel } from '@/lib/export-csv';
 
-const REPORT_PAGE_SIZE = 20;
+const DEFAULT_REPORT_PAGE_SIZE = 20;
 
 async function listReportEmployees() {
   const items: AttendanceEmployee[] = [];
@@ -96,6 +96,7 @@ export function AttendanceReportPanel({
   const [debouncedSearch, setDebouncedSearch] = React.useState(search.trim());
   const [report, setReport] = React.useState<AttendanceReport | null>(null);
   const [page, setPage] = React.useState(1);
+  const [pageSize, setPageSize] = React.useState(DEFAULT_REPORT_PAGE_SIZE);
   const [loading, setLoading] = React.useState(true);
   const [exporting, setExporting] = React.useState(false);
   const [departments, setDepartments] = React.useState<string[]>([]);
@@ -166,7 +167,7 @@ export function AttendanceReportPanel({
         teamIds: teamKey ? teamKey.split('\u0000') : undefined,
         q: debouncedSearch || undefined,
         page,
-        pageSize: REPORT_PAGE_SIZE,
+        pageSize,
       })
       .then((data) => {
         if (!cancelled) setReport(data);
@@ -185,7 +186,7 @@ export function AttendanceReportPanel({
     return () => {
       cancelled = true;
     };
-  }, [employeeId, from, to, departmentKey, teamKey, debouncedSearch, page, refreshKey]);
+  }, [employeeId, from, to, departmentKey, teamKey, debouncedSearch, page, pageSize, refreshKey]);
 
   const detailTo = tableTo(to);
 
@@ -471,9 +472,13 @@ export function AttendanceReportPanel({
           {!loading && totalEmployees > 0 ? (
             <CrmDataTablePagination
               page={page}
-              pageSize={REPORT_PAGE_SIZE}
+              pageSize={pageSize}
               total={totalEmployees}
               onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(clampCrmPageSize(size, DEFAULT_REPORT_PAGE_SIZE));
+                setPage(1);
+              }}
               className="rounded-md border border-border/70"
             />
           ) : null}

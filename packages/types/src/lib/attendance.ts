@@ -859,7 +859,7 @@ export const attendanceReportQuerySchema = z.object({
   departments: attendanceReportFilterListSchema,
   q: z.string().trim().max(120).optional(),
   page: z.coerce.number().int().min(1).optional(),
-  pageSize: z.coerce.number().int().min(1).max(200).optional(),
+  pageSize: z.coerce.number().int().min(1).max(2000).optional(),
 });
 export type AttendanceReportQuery = z.infer<typeof attendanceReportQuerySchema>;
 

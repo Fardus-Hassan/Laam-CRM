@@ -49,6 +49,7 @@ import type {
 } from '@laam/types';
 import { salaryPaymentMethodSchema } from '@laam/types';
 
+import { CRM_MAX_PAGE_SIZE } from '../common/pagination';
 import { PermissionResolverService } from '../common/permission-resolver.service';
 import { databaseIsWritable } from '../prisma/database-role';
 import { PrismaService } from '../prisma/prisma.service';
@@ -4123,7 +4124,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     const dates = eachDateInclusive(from, to);
     const paginate = query.page != null || query.pageSize != null;
     const page = Math.max(1, query.page ?? 1);
-    const pageSize = Math.min(200, Math.max(1, query.pageSize ?? 20));
+    const pageSize = Math.min(CRM_MAX_PAGE_SIZE, Math.max(1, query.pageSize ?? 20));
 
     const departments = [
       ...new Set(
