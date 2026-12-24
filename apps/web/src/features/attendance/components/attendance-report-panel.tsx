@@ -6,6 +6,7 @@ import { Download } from 'lucide-react';
 import type { DateRange } from 'react-day-picker';
 import { toast } from 'sonner';
 
+import { CrmDataTablePagination } from '@/components/data-table';
 import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import { FormField } from '@/components/form/form-field';
 import { FormMultiSelect } from '@/components/form/form-multi-select';
@@ -20,6 +21,8 @@ import { downloadPdfBlob } from '@/features/reports/lib/cancelled-orders-pdf';
 import { attendanceApi } from '@/features/settings/api/attendance-api';
 import { rangeFromISO, toISODateRange } from '@/lib/date-range';
 import { downloadStyledExcel } from '@/lib/export-csv';
+
+const REPORT_PAGE_SIZE = 20;
 
 export function AttendanceReportPanel({
   from,
@@ -49,6 +52,7 @@ export function AttendanceReportPanel({
   const teamKey = teamIds.join('\u0000');
   const [debouncedSearch, setDebouncedSearch] = React.useState(search.trim());
   const [report, setReport] = React.useState<AttendanceReport | null>(null);
+  const [page, setPage] = React.useState(1);
   const [loading, setLoading] = React.useState(true);
   const [exporting, setExporting] = React.useState(false);
   const [departments, setDepartments] = React.useState<string[]>([]);
@@ -101,6 +105,23 @@ export function AttendanceReportPanel({
       cancelled = true;
     };
   }, [from, to, departmentKey, teamKey, debouncedSearch, refreshKey]);
+
+  React.useEffect(() => {
+    setPage(1);
+  }, [from, to, departmentKey, teamKey, debouncedSearch]);
+
+  const totalEmployees = report?.employees.length ?? 0;
+  const pageCount = Math.max(1, Math.ceil(totalEmployees / REPORT_PAGE_SIZE));
+  const safePage = Math.min(page, pageCount);
+  const visibleReport = report
+    ? {
+        ...report,
+        employees: report.employees.slice(
+          (safePage - 1) * REPORT_PAGE_SIZE,
+          safePage * REPORT_PAGE_SIZE,
+        ),
+      }
+    : null;
 
   const range = rangeFromISO(from, to);
   const teamNames = teamIds
@@ -217,7 +238,16 @@ export function AttendanceReportPanel({
           </Button>
         </div>
       </div>
-      <AttendanceReportSheet report={report} loading={loading} />
+      <AttendanceReportSheet report={visibleReport} loading={loading} />
+      {!loading && totalEmployees > 0 ? (
+        <CrmDataTablePagination
+          page={safePage}
+          pageSize={REPORT_PAGE_SIZE}
+          total={totalEmployees}
+          onPageChange={setPage}
+          className="rounded-md border border-border/70"
+        />
+      ) : null}
     </div>
   );
 }
