@@ -91,6 +91,130 @@ export function downloadExcel(
   );
 }
 
+export type ExcelCellStyle =
+  | 'header'
+  | 'text'
+  | 'present'
+  | 'late'
+  | 'absent'
+  | 'leave'
+  | 'unpaid'
+  | 'off'
+  | 'total';
+
+export type StyledExcelCell = {
+  value: TableCell;
+  style?: ExcelCellStyle;
+};
+
+const EXCEL_BORDERS = `
+   <Borders>
+    <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#8AA094"/>
+    <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#8AA094"/>
+    <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#8AA094"/>
+    <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#8AA094"/>
+   </Borders>`;
+
+const EXCEL_STYLES = `
+ <Styles>
+  <Style ss:ID="header">
+   <Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/>
+   <Font ss:Bold="1" ss:Color="#FFFFFF"/>
+   <Interior ss:Color="#127A3B" ss:Pattern="Solid"/>
+   ${EXCEL_BORDERS}
+  </Style>
+  <Style ss:ID="text">
+   <Alignment ss:Vertical="Center"/>
+   ${EXCEL_BORDERS}
+  </Style>
+  <Style ss:ID="present">
+   <Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/>
+   <Font ss:Color="#14532D"/>
+   ${EXCEL_BORDERS}
+  </Style>
+  <Style ss:ID="late">
+   <Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/>
+   <Font ss:Bold="1" ss:Color="#C2410C"/>
+   <Interior ss:Color="#FFEDD5" ss:Pattern="Solid"/>
+   ${EXCEL_BORDERS}
+  </Style>
+  <Style ss:ID="absent">
+   <Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/>
+   <Font ss:Bold="1" ss:Color="#B91C1C"/>
+   <Interior ss:Color="#FEE2E2" ss:Pattern="Solid"/>
+   ${EXCEL_BORDERS}
+  </Style>
+  <Style ss:ID="leave">
+   <Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/>
+   <Font ss:Bold="1" ss:Color="#075985"/>
+   <Interior ss:Color="#E0F2FE" ss:Pattern="Solid"/>
+   ${EXCEL_BORDERS}
+  </Style>
+  <Style ss:ID="unpaid">
+   <Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/>
+   <Font ss:Bold="1" ss:Color="#6D28D9"/>
+   <Interior ss:Color="#EDE9FE" ss:Pattern="Solid"/>
+   ${EXCEL_BORDERS}
+  </Style>
+  <Style ss:ID="off">
+   <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+   <Font ss:Color="#4B5563"/>
+   <Interior ss:Color="#F3F4F6" ss:Pattern="Solid"/>
+   ${EXCEL_BORDERS}
+  </Style>
+  <Style ss:ID="total">
+   <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+   <Font ss:Bold="1"/>
+   <Interior ss:Color="#ECFDF3" ss:Pattern="Solid"/>
+   ${EXCEL_BORDERS}
+  </Style>
+ </Styles>`;
+
+/** Excel workbook with cell colors. Opens in Excel, Google Sheets, LibreOffice. */
+export function downloadStyledExcel(
+  filename: string,
+  headers: StyledExcelCell[],
+  rows: StyledExcelCell[][],
+  columnWidths?: number[],
+) {
+  const cellXml = (cell: StyledExcelCell) => {
+    const style = cell.style ? ` ss:StyleID="${cell.style}"` : '';
+    const value = cell.value;
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      return `<Cell${style}><Data ss:Type="Number">${value}</Data></Cell>`;
+    }
+    const text = xmlEscape(value == null ? '' : String(value)).replace(/\n/g, '&#10;');
+    return `<Cell${style}><Data ss:Type="String">${text}</Data></Cell>`;
+  };
+  const columns = (columnWidths ?? [])
+    .map((width) => `<Column ss:Width="${width}"/>`)
+    .join('');
+  const headerRow = `<Row ss:Height="34">${headers.map(cellXml).join('')}</Row>`;
+  const body = rows
+    .map((row) => {
+      const tall = row.some((cell) => String(cell.value ?? '').includes('\n'));
+      return `<Row ss:Height="${tall ? 32 : 22}">${row.map(cellXml).join('')}</Row>`;
+    })
+    .join('');
+  const xml = `<?xml version="1.0"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+${EXCEL_STYLES}
+ <Worksheet ss:Name="Attendance">
+  <Table>
+   ${columns}
+   ${headerRow}
+   ${body}
+  </Table>
+ </Worksheet>
+</Workbook>`;
+  downloadTextFile(
+    `${stem(filename)}.xls`,
+    xml,
+    'application/vnd.ms-excel;charset=utf-8;',
+  );
+}
+
 export function downloadCsvAndExcel(
   filename: string,
   headers: string[],

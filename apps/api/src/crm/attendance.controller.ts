@@ -33,6 +33,7 @@ import {
   createManualAttendancePunchPayloadSchema,
   extendEmployeeCareerTrackPayloadSchema,
   listAttendanceCorrectionRequestsQuerySchema,
+  attendanceReportQuerySchema,
   listAttendanceDailyQuerySchema,
   makeEmployeePermanentPayloadSchema,
   reviewAttendanceCorrectionRequestPayloadSchema,
@@ -140,6 +141,36 @@ export class AttendanceController {
       sortDir: sortDir || undefined,
     });
     return this.attendance.listDaily(user.organizationId!, query);
+  }
+
+  @Get('report-filters')
+  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  @ApiOperation({ summary: 'Team and department lists for the attendance report' })
+  attendanceReportFilters(@CurrentUser() user: AuthUserPayload) {
+    this.attendance.requireOrg(user.organizationId);
+    return this.attendance.listAttendanceReportFilters(user.organizationId!);
+  }
+
+  @Get('report')
+  @RequirePermissions('attendance.view', 'attendance.manage', 'settings.manage')
+  @ApiOperation({ summary: 'Attendance report sheet for a date range' })
+  attendanceReport(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('teamId') teamId?: string | string[],
+    @Query('department') department?: string | string[],
+    @Query('q') q?: string,
+  ) {
+    this.attendance.requireOrg(user.organizationId);
+    const range = requireDateRange(from, to);
+    const query = attendanceReportQuerySchema.parse({
+      ...range,
+      teamIds: teamId || undefined,
+      departments: department || undefined,
+      q: q?.trim() || undefined,
+    });
+    return this.attendance.getAttendanceReport(user.organizationId!, query);
   }
 
   @Get('summary')

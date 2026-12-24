@@ -16,6 +16,7 @@ import type {
   AttendanceCorrectionQueue,
   AttendanceCorrectionRequest,
   AttendanceDailyRow,
+  AttendanceReport,
   AttendanceDevice,
   AttendanceEmployee,
   AttendanceEmployeeCounts,
@@ -50,6 +51,7 @@ import { salaryPaymentMethodSchema } from '@laam/types';
 import { PermissionResolverService } from '../common/permission-resolver.service';
 import { databaseIsWritable } from '../prisma/database-role';
 import { PrismaService } from '../prisma/prisma.service';
+import { attendanceReportTotals } from './attendance-report.util';
 import {
   ATTENDANCE_TIMEZONE,
   addDaysYmd,
@@ -3672,8 +3674,10 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       to: string;
       employeeId?: string;
       teamId?: string;
+      teamIds?: string[];
       customRoleId?: string;
       department?: string;
+      departments?: string[];
       q?: string;
       status?: string;
       page?: number;
@@ -3709,9 +3713,21 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     const effectiveFrom = from;
     const effectiveTo = to;
 
-    const teamId = options.teamId?.trim() || undefined;
+    const teamIds = [
+      ...new Set(
+        [options.teamId, ...(options.teamIds ?? [])]
+          .map((value) => value?.trim())
+          .filter((value): value is string => Boolean(value)),
+      ),
+    ];
     const customRoleId = options.customRoleId?.trim() || undefined;
-    const department = options.department?.trim() || undefined;
+    const departments = [
+      ...new Set(
+        [options.department, ...(options.departments ?? [])]
+          .map((value) => value?.trim())
+          .filter((value): value is string => Boolean(value)),
+      ),
+    ];
     const q = options.q?.trim();
     const statusFilter = options.status?.trim() || 'all';
     // Paginated shape only for table callers; summary/alerts/payroll keep arrays.
@@ -3726,7 +3742,11 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
     const employeeWhere = {
       organizationId,
       ...(options.employeeId ? { id: options.employeeId } : {}),
-      ...(department ? { department } : {}),
+      ...(departments.length === 1
+        ? { department: departments[0] }
+        : departments.length > 1
+          ? { department: { in: departments } }
+          : {}),
       AND: [
         employedDuringRangeWhere(effectiveFrom, effectiveTo),
         // Search is applied before rows are computed so large orgs stay cheap.
@@ -3746,11 +3766,15 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
             ]
           : []),
       ],
-      ...(teamId || customRoleId
+      ...(teamIds.length || customRoleId
         ? {
             user: {
               is: {
-                ...(teamId ? { teamId } : {}),
+                ...(teamIds.length === 1
+                  ? { teamId: teamIds[0] }
+                  : teamIds.length > 1
+                    ? { teamId: { in: teamIds } }
+                    : {}),
                 ...(customRoleId ? { customRoleId } : {}),
               },
             },
@@ -4056,6 +4080,147 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
       total: sorted.length,
       page,
       pageSize,
+    };
+  }
+
+  /** One row per employee, one cell per date, for the attendance report sheet. */
+  async getAttendanceReport(
+    organizationId: string,
+    query: {
+      from: string;
+      to: string;
+      teamIds?: string[];
+      departments?: string[];
+      q?: string;
+    },
+  ): Promise<AttendanceReport> {
+    const from = query.from.trim();
+    const to = query.to.trim();
+    const dates = eachDateInclusive(from, to);
+    if (dates.length > 62) {
+      throw new BadRequestException('Pick a range of up to 62 days.');
+    }
+
+    // Search is applied after the sheet is built. listDaily pages the result
+    // as soon as `q` is set, which would cut a month grid short.
+    const built = await this.listDaily(organizationId, {
+      from,
+      to,
+      teamIds: query.teamIds,
+      departments: query.departments,
+    });
+    const rows = Array.isArray(built) ? built : built.items;
+    const employeeIds = [...new Set(rows.map((row) => row.employeeId))];
+    const employees = employeeIds.length
+      ? await this.prisma.attendanceEmployee.findMany({
+          where: { organizationId, id: { in: employeeIds } },
+          select: {
+            id: true,
+            employeeCode: true,
+            devicePin: true,
+            name: true,
+            designation: true,
+            joiningDate: true,
+            department: true,
+            userId: true,
+          },
+        })
+      : [];
+    const userIds = employees
+      .map((row) => row.userId)
+      .filter((id): id is string => Boolean(id));
+    const users = userIds.length
+      ? await this.prisma.user.findMany({
+          where: { organizationId, id: { in: userIds } },
+          select: { id: true, team: { select: { name: true } } },
+        })
+      : [];
+    const teamByUser = new Map(
+      users.map((user) => [user.id, user.team?.name?.trim() || null]),
+    );
+    const employeeById = new Map(employees.map((row) => [row.id, row]));
+    const daysByEmployee = new Map<string, AttendanceDailyRow[]>();
+    for (const row of rows) {
+      const list = daysByEmployee.get(row.employeeId) ?? [];
+      list.push(row);
+      daysByEmployee.set(row.employeeId, list);
+    }
+
+    const search = query.q?.trim().toLowerCase() ?? '';
+    const ordered = [...employeeById.values()]
+      .filter((employee) => {
+        const days = daysByEmployee.get(employee.id) ?? [];
+        if (!days.some((day) => day.status !== 'not_employed')) return false;
+        if (!search) return true;
+        const haystack = [
+          employee.name,
+          employee.employeeCode,
+          employee.devicePin,
+          employee.department,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        return haystack.includes(search);
+      })
+      .sort((a, b) =>
+        compareEmployeeIds(
+          {
+            employeeCode: a.employeeCode,
+            devicePin: a.devicePin,
+            name: a.name,
+          },
+          {
+            employeeCode: b.employeeCode,
+            devicePin: b.devicePin,
+            name: b.name,
+          },
+          'asc',
+        ),
+      );
+
+    return {
+      from,
+      to,
+      dates,
+      employees: ordered.map((employee, index) => {
+        const byDate = new Map(
+          (daysByEmployee.get(employee.id) ?? []).map((day) => [day.date, day]),
+        );
+        const days = dates
+          .map((date) => byDate.get(date))
+          .filter((day): day is AttendanceDailyRow => Boolean(day));
+        return {
+          serial: index + 1,
+          employeeId: employee.id,
+          idNo: employee.employeeCode?.trim() || employee.devicePin,
+          name: employee.name,
+          designation: employee.designation?.trim() || null,
+          joiningDate: employee.joiningDate?.trim() || null,
+          team: employee.userId ? (teamByUser.get(employee.userId) ?? null) : null,
+          department: employee.department?.trim() || null,
+          days,
+          totals: attendanceReportTotals(days),
+        };
+      }),
+    };
+  }
+
+  /** Team and department lists for the attendance report filters. */
+  async listAttendanceReportFilters(organizationId: string) {
+    const [departments, teams] = await Promise.all([
+      this.listHrOptions(organizationId, 'department', false),
+      this.prisma.team.findMany({
+        where: { organizationId },
+        orderBy: { name: 'asc' },
+        select: { id: true, name: true },
+      }),
+    ]);
+    return {
+      departments: departments
+        .filter((row) => row.isActive !== false)
+        .map((row) => row.label),
+      teams,
     };
   }
 
