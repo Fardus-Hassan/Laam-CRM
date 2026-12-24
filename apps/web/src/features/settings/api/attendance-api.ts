@@ -9,6 +9,8 @@ import type {
   ListAttendanceLateConsiderationsQuery,
   AttendanceDailyListResult,
   AttendanceDailyRow,
+  AttendanceReport,
+  AttendanceReportQuery,
   AttendanceBulkActionResult,
   BulkLateConsiderPayload,
   BulkMarkPresentPayload,
@@ -112,6 +114,19 @@ export const attendanceApi = {
   listDaily: (filters: ListAttendanceDailyQuery) =>
     apiRequest<AttendanceDailyRow[] | AttendanceDailyListResult>(
       `${base}/daily${dailyQuery(filters)}`,
+    ),
+  getReport: (filters: AttendanceReportQuery) => {
+    const q = new URLSearchParams({ from: filters.from, to: filters.to });
+    for (const teamId of filters.teamIds ?? []) q.append('teamId', teamId);
+    for (const department of filters.departments ?? []) {
+      q.append('department', department);
+    }
+    if (filters.q) q.set('q', filters.q);
+    return apiRequest<AttendanceReport>(`${base}/report?${q}`);
+  },
+  getReportFilters: () =>
+    apiRequest<{ departments: string[]; teams: Array<{ id: string; name: string }> }>(
+      `${base}/report-filters`,
     ),
   listDailyPaged: async (filters: ListAttendanceDailyQuery) => {
     const page = filters.page ?? 1;

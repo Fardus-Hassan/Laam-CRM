@@ -12,21 +12,18 @@ import type {
 } from '@laam/types';
 import { startOfMonth } from 'date-fns';
 import { RefreshCw } from 'lucide-react';
-import type { DateRange } from 'react-day-picker';
 import { toast } from 'sonner';
 import type { ReportBrand, TableExportFormat } from '@/lib/export-csv';
 
 import { Can } from '@/components/auth/can';
 import { clampCrmPageSize } from '@/components/data-table';
 import { DatePicker } from '@/components/date-range/date-picker';
-import { DateRangePicker } from '@/components/date-range/date-range-picker';
 import { FormField } from '@/components/form/form-field';
 import { FormSelect } from '@/components/form/form-select';
 import { PageShell } from '@/components/layout/page-shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
-  AttendanceDailyTable,
   AttendanceSummaryCards,
   AttendanceTodayAlertsPanel,
   AttendanceTodayBoard,
@@ -37,6 +34,11 @@ import {
   toApiAttendanceDailyStatus,
   exportAttendanceTable,
 } from '@/features/attendance/components/attendance-shared';
+import { AttendanceReportPanel } from '@/features/attendance/components/attendance-report-panel';
+import {
+  parseFilterList,
+  serializeFilterList,
+} from '@/features/attendance/lib/attendance-report-filters';
 import {
   deleteManualPunchSafe,
   HrManualPunchesCard,
@@ -52,7 +54,6 @@ import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
-import { rangeFromISO, toISODateRange } from '@/lib/date-range';
 import { queryParam, usePersistQuery } from '@/lib/use-persist-query';
 import { cn } from '@/lib/utils';
 
@@ -82,34 +83,21 @@ export function HrAttendancePage() {
   const [department, setDepartment] = React.useState(
     queryParam(searchParams, 'dept'),
   );
+  const [reportDepartments, setReportDepartments] = React.useState(() => {
+    const stored = parseFilterList(queryParam(searchParams, 'depts'));
+    if (stored.length) return stored;
+    const single = queryParam(searchParams, 'dept');
+    return single ? [single] : [];
+  });
+  const [reportTeamIds, setReportTeamIds] = React.useState(() =>
+    parseFilterList(queryParam(searchParams, 'team')),
+  );
+  const [reportRefreshKey, setReportRefreshKey] = React.useState(0);
   const [departments, setDepartments] = React.useState<HrOrgOption[]>([]);
   const [summary, setSummary] = React.useState<AttendancePeriodSummary | null>(
     null,
   );
-  const [rows, setRows] = React.useState<AttendanceDailyRow[]>([]);
-  const [rowsTotal, setRowsTotal] = React.useState(0);
-  const [monthPage, setMonthPage] = React.useState(
-    Number(queryParam(searchParams, 'page', '1')) || 1,
-  );
-  const [monthPageSize, setMonthPageSize] = React.useState(
-    clampCrmPageSize(Number(queryParam(searchParams, 'pageSize', '31')) || 31),
-  );
   const [monthSearch, setMonthSearch] = React.useState(queryParam(searchParams, 'q'));
-  const [debouncedMonthSearch, setDebouncedMonthSearch] = React.useState(
-    queryParam(searchParams, 'q'),
-  );
-  const [monthStatus, setMonthStatus] = React.useState<AttendanceStatusFilter>(
-    queryParam(searchParams, 'status') as AttendanceStatusFilter,
-  );
-  const [monthSortBy, setMonthSortBy] = React.useState<AttendanceListSortBy>(
-    () => {
-      const s = searchParams.get('sortBy');
-      return s === 'name' || s === 'employeeId' || s === 'date' ? s : 'date';
-    },
-  );
-  const [monthSortDir, setMonthSortDir] = React.useState<'asc' | 'desc'>(
-    searchParams.get('sort') === 'asc' ? 'asc' : 'desc',
-  );
   const [todaySortBy, setTodaySortBy] = React.useState<AttendanceListSortBy>(
     () => {
       const s = searchParams.get('tsortBy');
@@ -145,7 +133,6 @@ export function HrAttendancePage() {
   const [daySummary, setDaySummary] =
     React.useState<AttendancePeriodSummary | null>(null);
   const [loading, setLoading] = React.useState(true);
-  const [monthLoading, setMonthLoading] = React.useState(false);
   const [todayLoading, setTodayLoading] = React.useState(false);
   const [logView, setLogView] = React.useState<'today' | 'month'>(
     searchParams.get('log') === 'month' ? 'month' : 'today',
@@ -163,26 +150,6 @@ export function HrAttendancePage() {
     null,
   );
 
-  const dateRange = React.useMemo(
-    () => rangeFromISO(rangeFrom, rangeTo),
-    [rangeFrom, rangeTo],
-  );
-
-  function applyDateRange(next: DateRange | undefined) {
-    const iso = toISODateRange(next);
-    if (!iso) return;
-    setRangeFrom(iso.from);
-    setRangeTo(iso.to);
-  }
-
-  React.useEffect(() => {
-    const t = window.setTimeout(
-      () => setDebouncedMonthSearch(monthSearch.trim()),
-      300,
-    );
-    return () => window.clearTimeout(t);
-  }, [monthSearch]);
-
   React.useEffect(() => {
     const t = window.setTimeout(
       () => setDebouncedTodaySearch(todaySearch.trim()),
@@ -191,34 +158,14 @@ export function HrAttendancePage() {
     return () => window.clearTimeout(t);
   }, [todaySearch]);
 
-  const monthPageReady = React.useRef(false);
-  React.useEffect(() => {
-    if (!monthPageReady.current) {
-      monthPageReady.current = true;
-      return;
-    }
-    setMonthPage(1);
-  }, [
-    rangeFrom,
-    rangeTo,
-    department,
-    debouncedMonthSearch,
-    monthStatus,
-    monthSortBy,
-    monthSortDir,
-  ]);
-
   usePersistQuery(
     [
       { key: 'from', value: rangeFrom, omit: defaults.from },
       { key: 'to', value: rangeTo, omit: defaults.to },
       { key: 'dept', value: department },
-      { key: 'page', value: String(monthPage), omit: '1' },
-      { key: 'pageSize', value: String(monthPageSize), omit: '31' },
-      { key: 'q', value: debouncedMonthSearch },
-      { key: 'status', value: monthStatus },
-      { key: 'sortBy', value: monthSortBy, omit: 'date' },
-      { key: 'sort', value: monthSortDir, omit: 'desc' },
+      { key: 'depts', value: serializeFilterList(reportDepartments) },
+      { key: 'team', value: serializeFilterList(reportTeamIds) },
+      { key: 'q', value: monthSearch.trim() },
       { key: 'tq', value: debouncedTodaySearch },
       { key: 'ds', value: todayStatus },
       { key: 'tsortBy', value: todaySortBy, omit: 'name' },
@@ -235,17 +182,9 @@ export function HrAttendancePage() {
       setRangeFrom(next.from || defaults.from);
       setRangeTo(next.to || defaults.to);
       setDepartment(next.dept || '');
-      setMonthPage(Number(next.page) || 1);
-      setMonthPageSize(clampCrmPageSize(Number(next.pageSize) || 31));
+      setReportDepartments(parseFilterList(next.depts));
+      setReportTeamIds(parseFilterList(next.team));
       setMonthSearch(next.q || '');
-      setDebouncedMonthSearch(next.q || '');
-      setMonthStatus((next.status || '') as AttendanceStatusFilter);
-      setMonthSortBy(
-        next.sortBy === 'name' || next.sortBy === 'employeeId'
-          ? next.sortBy
-          : 'date',
-      );
-      setMonthSortDir(next.sort === 'asc' ? 'asc' : 'desc');
       setTodaySearch(next.tq || '');
       setDebouncedTodaySearch(next.tq || '');
       setTodayStatus((next.ds || '') as AttendanceStatusFilter);
@@ -310,41 +249,6 @@ export function HrAttendancePage() {
     if (canCorrect) setPunchRefreshKey((k) => k + 1);
   }, [canCorrect]);
 
-  const refreshMonthRows = React.useCallback(async () => {
-    setMonthLoading(true);
-    try {
-      const paged = await attendanceApi.listDailyPaged({
-        from: rangeFrom,
-        to: rangeTo,
-        ...scopeFilters,
-        q: debouncedMonthSearch || undefined,
-        status: toApiAttendanceDailyStatus(monthStatus),
-        page: monthPage,
-        pageSize: monthPageSize,
-        sortBy: monthSortBy,
-        sortDir: monthSortDir,
-      });
-      setRows(paged.items);
-      setRowsTotal(paged.total);
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : 'Failed to load range log',
-      );
-    } finally {
-      setMonthLoading(false);
-    }
-  }, [
-    rangeFrom,
-    rangeTo,
-    scopeFilters,
-    debouncedMonthSearch,
-    monthStatus,
-    monthPage,
-    monthPageSize,
-    monthSortBy,
-    monthSortDir,
-  ]);
-
   const refreshTodayRows = React.useCallback(async () => {
     setTodayLoading(true);
     try {
@@ -393,14 +297,13 @@ export function HrAttendancePage() {
       refreshSidePanels(),
       refreshTodayRows(),
     ];
-    if (logView === 'month') jobs.push(refreshMonthRows());
+    if (logView === 'month') setReportRefreshKey((key) => key + 1);
     await Promise.all(jobs);
   }, [
     logView,
     refreshMonthSummary,
     refreshSidePanels,
     refreshTodayRows,
-    refreshMonthRows,
   ]);
 
   React.useEffect(() => {
@@ -421,10 +324,6 @@ export function HrAttendancePage() {
     return () => window.clearTimeout(t);
   }, [refreshMonthSummary]);
 
-  React.useEffect(() => {
-    if (logView !== 'month') return;
-    void refreshMonthRows();
-  }, [logView, refreshMonthRows]);
 
   async function fetchAttendanceExportRows(opts: {
     from: string;
@@ -494,42 +393,6 @@ export function HrAttendancePage() {
     }
   }
 
-  async function handleExportRange(
-    format: TableExportFormat,
-    brand: ReportBrand,
-    hiddenColumns: Set<string>,
-  ) {
-    const toastId = toast.loading('Preparing attendance export…');
-    try {
-      const items = await fetchAttendanceExportRows({
-        from: rangeFrom,
-        to: rangeTo,
-        q: debouncedMonthSearch,
-        status: monthStatus,
-        sortBy: monthSortBy,
-        sortDir: monthSortDir,
-      });
-      exportAttendanceTable(
-        items,
-        `attendance-${rangeFrom}_${rangeTo}${monthStatus ? `-${monthStatus}` : ''}`,
-        format,
-        brand,
-        hiddenColumns,
-      );
-      toast.success(
-        format === 'pdf'
-          ? `PDF ready · ${items.length} row(s)`
-          : `${format.toUpperCase()} · ${items.length} row(s)`,
-        { id: toastId },
-      );
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : 'Failed to export attendance',
-        { id: toastId },
-      );
-    }
-  }
-
   async function handleUndoManualPunch(id: string) {
     setDeletingPunchId(id);
     try {
@@ -573,19 +436,6 @@ export function HrAttendancePage() {
           })),
         ]}
         portal
-      />
-    </FormField>
-  );
-
-  const dateRangeField = (
-    <FormField label="Date range" className="w-auto min-w-[220px]">
-      <DateRangePicker
-        value={dateRange}
-        onChange={applyDateRange}
-        allowAllTime={false}
-        disableFuture
-        placeholder="Select range"
-        align="start"
       />
     </FormField>
   );
@@ -741,37 +591,20 @@ export function HrAttendancePage() {
                 onSortDirChange={setTodaySortDir}
               />
             ) : (
-              <AttendanceDailyTable
-                mode="server"
-                rows={rows}
-                total={rowsTotal}
-                page={monthPage}
-                pageSize={monthPageSize}
-                search={monthSearch}
-                status={monthStatus}
-                sortBy={monthSortBy}
-                sortDir={monthSortDir}
-                onSearchChange={setMonthSearch}
-                onStatusChange={setMonthStatus}
-                onPageChange={setMonthPage}
-                onPageSizeChange={(size) => {
-                  setMonthPageSize(clampCrmPageSize(size, 31));
-                  setMonthPage(1);
+              <AttendanceReportPanel
+                from={rangeFrom}
+                to={rangeTo}
+                onRangeChange={(nextFrom, nextTo) => {
+                  setRangeFrom(nextFrom);
+                  setRangeTo(nextTo);
                 }}
-                onSortByChange={setMonthSortBy}
-                onSortDirChange={setMonthSortDir}
-                onExport={handleExportRange}
-                exportFilename={`attendance-${rangeFrom}_${rangeTo}`}
-                exportSubtitle={`${rangeFrom} → ${rangeTo}`}
-                showEmployee
-                timezone={ATTENDANCE_TIMEZONE}
-                isLoading={monthLoading}
-                toolbarStart={
-                  <>
-                    {departmentField}
-                    {dateRangeField}
-                  </>
-                }
+                departments={reportDepartments}
+                onDepartmentsChange={setReportDepartments}
+                teamIds={reportTeamIds}
+                onTeamIdsChange={setReportTeamIds}
+                search={monthSearch}
+                onSearchChange={setMonthSearch}
+                refreshKey={reportRefreshKey}
               />
             )}
           </CardContent>

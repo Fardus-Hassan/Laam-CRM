@@ -642,6 +642,16 @@ export function getUniversalNavRegistry(): UniversalNavGroup[] {
               url: '/dashboard/reports?view=courier',
               permissions: pv('reports.view'),
             },
+            {
+              id: 'reports-attendance',
+              title: 'Attendance Report',
+              url: '/dashboard/reports?view=attendance',
+              permissions: pv(
+                'attendance.view',
+                'attendance.manage',
+                'settings.manage',
+              ),
+            },
           ],
         },
       ],

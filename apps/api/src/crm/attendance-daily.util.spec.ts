@@ -129,6 +129,7 @@ describe('attendance-daily.util', () => {
       },
     });
     expect(approved.status).toBe('leave');
+    expect(approved.leaveTypeCode).toBe('sick');
     expect(approved.displayStatus).toBe('Out · Sick Leave · Approved');
   });
 

@@ -776,6 +776,7 @@ export const attendanceDailyRowSchema = z.object({
   isOvertime: z.boolean().optional().default(false),
   punchCount: z.number().int().nonnegative(),
   leaveTypeName: z.string().nullable().optional(),
+  leaveTypeCode: z.string().nullable().optional(),
   leaveRequestStatus: attendanceLeaveRequestStatusSchema.nullable().optional(),
   leaveDayPart: attendanceLeaveDayPartSchema.nullable().optional(),
   leaveIsUnpaid: z.boolean().optional(),
@@ -835,6 +836,60 @@ export const listAttendanceDailyQuerySchema = z.object({
 export type ListAttendanceDailyQuery = z.infer<
   typeof listAttendanceDailyQuerySchema
 >;
+
+const attendanceReportFilterListSchema = z
+  .union([z.string(), z.array(z.string())])
+  .optional()
+  .transform((value) => {
+    if (value == null || value === '') return undefined;
+    const items = (Array.isArray(value) ? value : [value])
+      .map((item) => item.trim())
+      .filter(Boolean);
+    const unique = [...new Set(items)].slice(0, 50);
+    return unique.length ? unique : undefined;
+  });
+
+export const attendanceReportQuerySchema = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
+  teamIds: attendanceReportFilterListSchema,
+  departments: attendanceReportFilterListSchema,
+  q: z.string().trim().max(120).optional(),
+});
+export type AttendanceReportQuery = z.infer<typeof attendanceReportQuerySchema>;
+
+export const attendanceReportTotalsSchema = z.object({
+  present: z.number().nonnegative(),
+  late: z.number().int().nonnegative(),
+  absent: z.number().nonnegative(),
+  leave: z.number().nonnegative(),
+  off: z.number().int().nonnegative(),
+});
+export type AttendanceReportTotals = z.infer<typeof attendanceReportTotalsSchema>;
+
+export const attendanceReportEmployeeSchema = z.object({
+  serial: z.number().int().positive(),
+  employeeId: z.string(),
+  idNo: z.string(),
+  name: z.string(),
+  designation: z.string().nullable(),
+  joiningDate: z.string().nullable(),
+  team: z.string().nullable(),
+  department: z.string().nullable(),
+  days: z.array(attendanceDailyRowSchema),
+  totals: attendanceReportTotalsSchema,
+});
+export type AttendanceReportEmployee = z.infer<
+  typeof attendanceReportEmployeeSchema
+>;
+
+export const attendanceReportSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  dates: z.array(z.string()),
+  employees: z.array(attendanceReportEmployeeSchema),
+});
+export type AttendanceReport = z.infer<typeof attendanceReportSchema>;
 
 export const attendanceDailyListResultSchema = z.object({
   items: z.array(attendanceDailyRowSchema),
