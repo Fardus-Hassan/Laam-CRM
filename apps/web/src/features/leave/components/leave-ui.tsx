@@ -11,7 +11,7 @@ import {
   Scale,
 } from 'lucide-react';
 
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { InfoHint } from '@/components/ui/info-hint';
@@ -990,11 +990,19 @@ export function LeaveDetailField({
   );
 }
 
-/** Initial avatar for a leave request card. */
-export function LeavePersonAvatar({ name }: { name: string }) {
+/** Profile photo when saved, otherwise the name initial. */
+export function LeavePersonAvatar({
+  name,
+  imageUrl,
+}: {
+  name: string;
+  imageUrl?: string | null;
+}) {
   const initial = name.trim().charAt(0).toUpperCase() || '?';
+  const src = imageUrl?.trim() || null;
   return (
     <Avatar className="size-9">
+      {src ? <AvatarImage src={src} alt="" className="object-cover" /> : null}
       <AvatarFallback className="bg-sky-500/15 text-sm font-semibold text-sky-700 dark:text-sky-300">
         {initial}
       </AvatarFallback>

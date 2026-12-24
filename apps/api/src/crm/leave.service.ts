@@ -235,6 +235,7 @@ export class LeaveService {
       department?: string | null;
       designation?: string | null;
       joiningDate?: string | null;
+      imageUrl?: string | null;
       managerUserId?: string | null;
       manager?: { name: string } | null;
     };
@@ -287,6 +288,7 @@ export class LeaveService {
       id: row.id,
       employeeId: row.employeeId,
       employeeName: row.employee.name,
+      employeeImageUrl: row.employee.imageUrl?.trim() || null,
       devicePin: row.employee.devicePin,
       employeeCode: row.employee.employeeCode ?? null,
       department: row.employee.department ?? null,
@@ -1067,6 +1069,7 @@ export class LeaveService {
         department: true,
         designation: true,
         joiningDate: true,
+        imageUrl: true,
         managerUserId: true,
         manager: { select: { name: true } },
       },

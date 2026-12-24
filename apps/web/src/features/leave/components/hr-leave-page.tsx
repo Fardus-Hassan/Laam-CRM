@@ -1113,7 +1113,10 @@ export function HrLeavePage() {
                                 }}
                               />
                             ) : null}
-                            <LeavePersonAvatar name={r.employeeName} />
+                            <LeavePersonAvatar
+                              name={r.employeeName}
+                              imageUrl={r.employeeImageUrl}
+                            />
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-start justify-between gap-2">
                                 <div className="min-w-0">
@@ -1553,7 +1556,10 @@ export function HrLeavePage() {
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex min-w-0 items-center gap-2.5">
-                              <LeavePersonAvatar name={r.employeeName} />
+                              <LeavePersonAvatar
+                                name={r.employeeName}
+                                imageUrl={r.employeeImageUrl}
+                              />
                               <div className="min-w-0">
                                 <EmployeeNameLink
                                   employeeId={r.employeeId}

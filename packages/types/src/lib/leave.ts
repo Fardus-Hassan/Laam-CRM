@@ -172,6 +172,8 @@ export const leaveRequestSchema = z.object({
   id: z.string(),
   employeeId: z.string(),
   employeeName: z.string(),
+  /** Profile photo URL when the employee has one saved. */
+  employeeImageUrl: z.string().nullable().optional(),
   devicePin: z.string(),
   employeeCode: z.string().nullable().optional(),
   department: z.string().nullable().optional(),
