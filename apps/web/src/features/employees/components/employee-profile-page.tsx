@@ -1335,7 +1335,7 @@ export function EmployeeProfilePage({ employeeId }: Props) {
                 Refresh
               </Button>
             </div>
-            <AttendanceSummaryCards summary={attSummary} />
+            <AttendanceSummaryCards summary={attSummary} loading={attLoading} />
             <DensePanel title="Daily log">
               <AttendanceDailyTable
                 mode="server"

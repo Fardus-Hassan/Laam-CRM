@@ -3,6 +3,7 @@
 import * as React from 'react';
 import type { AttendanceReport } from '@laam/types';
 
+import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import {
   attendanceReportCell,
@@ -45,6 +46,37 @@ function stickyLeft(index: number) {
   return ID_COLS.slice(0, index).reduce((sum, col) => sum + col.width, 0);
 }
 
+function AttendanceReportSheetSkeleton() {
+  return (
+    <div className="space-y-2" aria-busy="true" aria-live="polite">
+      <p className="text-xs text-muted-foreground">Loading attendance sheet…</p>
+      <div className="overflow-hidden rounded-md border">
+        <div className="flex gap-2 border-b bg-muted/50 px-2 py-2">
+          <Skeleton className="h-4 w-8" />
+          <Skeleton className="h-4 w-16" />
+          <Skeleton className="h-4 w-28" />
+          <Skeleton className="h-4 w-24" />
+          <Skeleton className="h-4 w-20" />
+          <Skeleton className="h-4 min-w-24 flex-1" />
+        </div>
+        <div className="space-y-2 p-2">
+          {Array.from({ length: 8 }).map((_, row) => (
+            <div key={row} className="flex items-center gap-2">
+              <Skeleton className="h-6 w-8" />
+              <Skeleton className="h-6 w-16" />
+              <Skeleton className="h-6 w-28" />
+              <Skeleton className="h-6 w-24" />
+              <Skeleton className="h-6 min-w-32 flex-1" />
+              <Skeleton className="h-6 w-12" />
+              <Skeleton className="h-6 w-12" />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function AttendanceReportSheet({
   report,
   loading,
@@ -52,10 +84,8 @@ export function AttendanceReportSheet({
   report: AttendanceReport | null;
   loading?: boolean;
 }) {
-  if (loading && !report) {
-    return (
-      <p className="px-1 py-8 text-sm text-muted-foreground">Loading attendance sheet…</p>
-    );
+  if (loading) {
+    return <AttendanceReportSheetSkeleton />;
   }
   if (!report?.employees.length) {
     return (

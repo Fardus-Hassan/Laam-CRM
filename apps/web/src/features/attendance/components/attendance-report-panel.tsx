@@ -199,7 +199,7 @@ export function AttendanceReportPanel({
             type="button"
             size="sm"
             variant="outline"
-            disabled={!report || exporting}
+            disabled={!report || exporting || loading}
             onClick={() => void exportSheet('pdf')}
           >
             <Download className="size-3.5" />
@@ -209,7 +209,7 @@ export function AttendanceReportPanel({
             type="button"
             size="sm"
             variant="outline"
-            disabled={!report || exporting}
+            disabled={!report || exporting || loading}
             onClick={() => void exportSheet('excel')}
           >
             <Download className="size-3.5" />

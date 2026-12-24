@@ -18,6 +18,7 @@ import {
   Umbrella,
 } from 'lucide-react';
 import { EmployeeNameLink } from '@/features/employees/components/employee-name-link';
+import { Skeleton } from '@/components/ui/skeleton';
 
 import {
   buildVisibleExport,
@@ -492,12 +493,14 @@ export function AttendanceSummaryCards({
   title,
   description,
   headerEnd,
+  loading = false,
 }: {
   summary: AttendancePeriodSummary | null;
   variant?: 'period' | 'day';
   title?: string;
   description?: string;
   headerEnd?: React.ReactNode;
+  loading?: boolean;
 }) {
   const present = summary?.totalPresent ?? summary?.presentDays ?? 0;
   const absent = summary?.totalAbsent ?? summary?.absentDays ?? 0;
@@ -607,7 +610,9 @@ export function AttendanceSummaryCards({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {headerEnd}
-          {absent > 0 ? (
+          {loading ? (
+            <Skeleton className="h-5 w-28" />
+          ) : absent > 0 ? (
             <Badge
               variant="secondary"
               className="bg-rose-500/15 text-rose-800 dark:text-rose-300"
@@ -645,42 +650,68 @@ export function AttendanceSummaryCards({
                 </p>
                 <m.icon className={cn('size-3.5 opacity-70', m.tone)} />
               </div>
-              <p
-                className={cn(
-                  'mt-1.5 text-2xl font-semibold tracking-tight tabular-nums',
-                  m.tone,
-                )}
-              >
-                {m.value}
-              </p>
-              <p className="mt-1 truncate text-[10px] text-muted-foreground">
-                {m.hint}
-              </p>
+              {loading ? (
+                <>
+                  <Skeleton className="mt-2 h-7 w-12" />
+                  <Skeleton className="mt-2 h-3 w-20" />
+                </>
+              ) : (
+                <>
+                  <p
+                    className={cn(
+                      'mt-1.5 text-2xl font-semibold tracking-tight tabular-nums',
+                      m.tone,
+                    )}
+                  >
+                    {m.value}
+                  </p>
+                  <p className="mt-1 truncate text-[10px] text-muted-foreground">
+                    {m.hint}
+                  </p>
+                </>
+              )}
             </div>
           ))}
         </div>
 
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-            <span>Duty mix (of {twd} working days)</span>
-            <span className="tabular-nums">
-              {presentPct}% present · {absentPct}% absent · {leavePct}% leave
+            <span>
+              {loading ? 'Duty mix' : `Duty mix (of ${twd} working days)`}
             </span>
+            {loading ? (
+              <Skeleton className="h-3 w-40" />
+            ) : (
+              <span className="tabular-nums">
+                {presentPct}% present · {absentPct}% absent · {leavePct}% leave
+              </span>
+            )}
           </div>
           <div
             className="flex h-2.5 overflow-hidden rounded-full bg-muted"
             role="img"
-            aria-label={`Present ${presentPct} percent, absent ${absentPct} percent, leave ${leavePct} percent`}
+            aria-label={
+              loading
+                ? 'Loading attendance mix'
+                : `Present ${presentPct} percent, absent ${absentPct} percent, leave ${leavePct} percent`
+            }
+            aria-busy={loading || undefined}
           >
-            <span
-              className="bg-emerald-500/80"
-              style={{ width: `${presentPct}%` }}
-            />
-            <span
-              className="bg-rose-500/70"
-              style={{ width: `${absentPct}%` }}
-            />
-            <span className="bg-sky-500/70" style={{ width: `${leavePct}%` }} />
+            {loading ? (
+              <Skeleton className="h-full w-full rounded-full" />
+            ) : (
+              <>
+                <span
+                  className="bg-emerald-500/80"
+                  style={{ width: `${presentPct}%` }}
+                />
+                <span
+                  className="bg-rose-500/70"
+                  style={{ width: `${absentPct}%` }}
+                />
+                <span className="bg-sky-500/70" style={{ width: `${leavePct}%` }} />
+              </>
+            )}
           </div>
           <div className="flex flex-wrap gap-3 text-[10px] text-muted-foreground">
             <span className="inline-flex items-center gap-1.5">

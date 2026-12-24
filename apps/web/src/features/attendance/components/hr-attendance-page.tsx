@@ -501,6 +501,7 @@ export function HrAttendancePage() {
 
         <AttendanceSummaryCards
           summary={summary}
+          loading={loading}
           variant="day"
           headerEnd={
             <DatePicker
@@ -518,12 +519,6 @@ export function HrAttendancePage() {
             />
           }
         />
-        {loading && !summary ? (
-          <p className="-mt-2 text-xs text-muted-foreground">
-            Updating summary…
-          </p>
-        ) : null}
-
         <Card className={ORDER_CARD_CLASS}>
           <CardHeader
             className={cn(
