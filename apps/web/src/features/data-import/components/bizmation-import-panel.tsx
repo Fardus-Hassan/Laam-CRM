@@ -368,7 +368,10 @@ export function BizmationImportPanel() {
   const mappedDraftCount = Object.values(draftMap).filter((e) => e?.productId).length;
   const mergeable = staged.filter(
     (r) =>
-      (r.status === 'staged' || r.status === 'failed') &&
+      (r.status === 'staged' ||
+        r.status === 'failed' ||
+        r.status === 'imported' ||
+        r.status === 'skipped') &&
       Boolean(r.preview),
   );
   const canMerge = mode === 'manual' || stagedTotal > 0;
@@ -579,6 +582,7 @@ export function BizmationImportPanel() {
     setMerging(true);
     setMergeProgress({ done: 0, total: ids.length });
     let imported = 0;
+    let updated = 0;
     let skipped = 0;
     let failed = 0;
     try {
@@ -586,6 +590,7 @@ export function BizmationImportPanel() {
         const chunk = ids.slice(i, i + batchSize);
         const result = await bizmationImportApi.merge(chunk);
         imported += result.imported;
+        updated += result.updated ?? 0;
         skipped += result.skipped;
         failed += result.failed;
         setMergeProgress({
@@ -594,7 +599,7 @@ export function BizmationImportPanel() {
         });
       }
       toast.success(
-        `Merged ${imported} · skipped ${skipped} · failed ${failed}`,
+        `Merged ${imported} · updated ${updated} · skipped ${skipped} · failed ${failed}`,
       );
       setSelected([]);
       await loadStaged(stagedPage);
@@ -1093,8 +1098,8 @@ export function BizmationImportPanel() {
                 {stagedFilter === 'skipped'
                   ? 'Skipped means this Bizmation order is already in Laam. Open the Laam order to check it. The existing order was not changed.'
                   : mode === 'auto'
-                    ? 'Auto keeps Missing, Skipped, Failed, and orders that still need mapping. A new pull does not remove earlier rows.'
-                    : 'Manual keeps every pulled order. Filter when you need to map or merge. A new pull does not remove earlier rows.'}
+                    ? 'Auto keeps Missing, Skipped, Failed, and orders that still need mapping. Pulling an order again updates the Laam order with the latest Bizmation data.'
+                    : 'Manual keeps every pulled order. Pull again, then merge, to update an order that is already in Laam.'}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1222,7 +1227,10 @@ export function BizmationImportPanel() {
                               disabled={
                                 merging ||
                                 !row.preview ||
-                                (row.status !== 'staged' && row.status !== 'failed')
+                                (row.status !== 'staged' &&
+                                  row.status !== 'failed' &&
+                                  row.status !== 'imported' &&
+                                  row.status !== 'skipped')
                               }
                               onChange={(e) =>
                                 setSelected((prev) =>
@@ -1273,10 +1281,10 @@ export function BizmationImportPanel() {
                           {row.status === 'skipped' ? (
                             <p className="mt-0.5 max-w-[16rem] text-[11px] text-muted-foreground">
                               {row.skipReason === 'already_in_recycle_bin'
-                                ? 'Already in Laam, now in the recycle bin. Existing order was not updated.'
+                                ? 'Already in Laam, now in the recycle bin. Restore it, then import again to update.'
                                 : row.skipReason === 'already_in_laam_unresolved'
                                   ? 'Already in Laam, but the matching order could not be found.'
-                                  : 'Already in Laam. Existing order was not updated.'}
+                                  : 'Already in Laam. Import this order again to update it.'}
                             </p>
                           ) : null}
                           {row.error ? (

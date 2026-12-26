@@ -142,7 +142,12 @@ export const bizmationImportApi = {
       method: 'DELETE',
     }),
   merge: (ids: string[]) =>
-    apiRequest<{ imported: number; skipped: number; failed: number }>(
+    apiRequest<{
+      imported: number;
+      updated: number;
+      skipped: number;
+      failed: number;
+    }>(
       '/crm/bizmation-import/merge',
       { method: 'POST', body: JSON.stringify({ ids }) },
     ),

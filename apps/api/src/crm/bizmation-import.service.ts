@@ -627,13 +627,14 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
     const statusMap = this.mergeStatusMap(config.statusMap);
     const productMap = this.mergeProductMap(config.productMap);
     let imported = 0;
+    let updated = 0;
     let skipped = 0;
     let failed = 0;
     for (const id of ids) {
       const row = await this.prisma.bizmationStagedOrder.findFirst({
         where: { id, organizationId },
       });
-      if (!row || row.status === 'imported') {
+      if (!row) {
         skipped += 1;
         continue;
       }
@@ -656,6 +657,7 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
           },
         });
         if (result.skipped) skipped += 1;
+        else if (result.updated) updated += 1;
         else imported += 1;
       } catch (err) {
         failed += 1;
@@ -668,7 +670,7 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
         });
       }
     }
-    return { imported, skipped, failed };
+    return { imported, updated, skipped, failed };
   }
 
   private async pumpJobs() {
@@ -736,20 +738,6 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
         break;
       }
       try {
-        const existing = await this.prisma.bizmationStagedOrder.findUnique({
-          where: {
-            organizationId_bizOrderId: {
-              organizationId: job.organizationId,
-              bizOrderId: nextId,
-            },
-          },
-          select: { status: true },
-        });
-        if (existing?.status === 'imported' || existing?.status === 'skipped') {
-          skipped += 1;
-          nextId += 1;
-          continue;
-        }
         const order = await this.fetchOrder(creds, nextId);
         if (!order) {
           missing += 1;
@@ -965,11 +953,18 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
           { orderNumber: `BZ-${preview.bizOrderId}` },
         ],
       },
-      select: { id: true, customerId: true },
+      select: {
+        id: true,
+        customerId: true,
+        deletedAt: true,
+        status: true,
+        stockDeductedAt: true,
+      },
     });
-    if (existing) {
+    if (existing?.deletedAt) {
       return {
         skipped: true,
+        updated: false,
         orderId: existing.id,
         customerId: existing.customerId,
         preview,
@@ -1092,6 +1087,41 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
     const subtotal = lineRows.reduce((sum, row) => sum + row.lineTotal, 0);
     const consignmentId = asString(courier.consignment_id) || null;
 
+    if (existing) {
+      return this.updateExistingOrder({
+        organizationId,
+        orderId: existing.id,
+        previousCustomerId: existing.customerId,
+        customerId: customer.id,
+        preview,
+        draft: {
+          name,
+          phone,
+          email,
+          altMobile,
+          note,
+          internalNotes,
+          trackingLink,
+          source,
+          address,
+          area,
+          district,
+          deliveryCharge,
+          discount,
+          amount,
+          paidAmount,
+          paymentStatus,
+          courierName: asString(courier.name) || null,
+          consignmentId,
+          courierStatus: asString(courier.status) || null,
+          cancelReturnReason,
+          lineRows,
+          subtotal,
+          bizOrderLabel: asString(order.order_no) || String(preview.bizOrderId),
+        },
+      });
+    }
+
     const created = await this.prisma.$transaction(async (tx) => {
       const again = await tx.order.findFirst({
         where: {
@@ -1170,20 +1200,225 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
     });
 
     if (created.skipped) {
-      return {
-        skipped: true,
+      return this.updateExistingOrder({
+        organizationId,
         orderId: created.order.id,
-        customerId: created.order.customerId,
+        previousCustomerId: created.order.customerId,
+        customerId: customer.id,
         preview,
-      };
+        draft: {
+          name,
+          phone,
+          email,
+          altMobile,
+          note,
+          internalNotes,
+          trackingLink,
+          source,
+          address,
+          area,
+          district,
+          deliveryCharge,
+          discount,
+          amount,
+          paidAmount,
+          paymentStatus,
+          courierName: asString(courier.name) || null,
+          consignmentId,
+          courierStatus: asString(courier.status) || null,
+          cancelReturnReason,
+          lineRows,
+          subtotal,
+          bizOrderLabel: asString(order.order_no) || String(preview.bizOrderId),
+        },
+      });
     }
 
     await this.refreshCustomerStats(organizationId, customer.id);
     return {
       skipped: false,
+      updated: false,
       orderId: created.order.id,
       customerId: customer.id,
       preview,
+    };
+  }
+
+  private async updateExistingOrder(input: {
+    organizationId: string;
+    orderId: string;
+    previousCustomerId: string | null;
+    customerId: string;
+    preview: ReturnType<BizmationImportService['buildPreview']>;
+    draft: {
+      name: string;
+      phone: string;
+      email: string | null;
+      altMobile: string | null;
+      note: string | null;
+      internalNotes: string | null;
+      trackingLink: string | null;
+      source: string;
+      address: string;
+      area: string;
+      district: string;
+      deliveryCharge: number;
+      discount: number;
+      amount: number;
+      paidAmount: number;
+      paymentStatus: string;
+      courierName: string | null;
+      consignmentId: string | null;
+      courierStatus: string | null;
+      cancelReturnReason: string | null;
+      lineRows: Array<{
+        organizationId: string;
+        productId: string | null;
+        variantId: string | null;
+        productName: string;
+        variationLabel: string | null;
+        sku: string | null;
+        quantity: number;
+        returnedQuantity: number;
+        unitPrice: number;
+        discount: number;
+        lineTotal: number;
+      }>;
+      subtotal: number;
+      bizOrderLabel: string;
+    };
+  }) {
+    const current = await this.prisma.order.findFirst({
+      where: {
+        id: input.orderId,
+        organizationId: input.organizationId,
+        deletedAt: null,
+      },
+      select: { id: true, status: true, stockDeductedAt: true },
+    });
+    if (!current) {
+      return {
+        skipped: true,
+        updated: false,
+        orderId: input.orderId,
+        customerId: input.previousCustomerId,
+        preview: input.preview,
+      };
+    }
+
+    const draft = input.draft;
+    const replaceLines = !current.stockDeductedAt;
+    await this.prisma.$transaction(async (tx) => {
+      if (replaceLines) {
+        await tx.orderItem.deleteMany({
+          where: { orderId: current.id, organizationId: input.organizationId },
+        });
+      } else {
+        const existingLines = await tx.orderItem.findMany({
+          where: { orderId: current.id, organizationId: input.organizationId },
+        });
+        for (const line of existingLines) {
+          const match = draft.lineRows.find(
+            (row) =>
+              row.productName === line.productName &&
+              (row.variationLabel || null) === (line.variationLabel || null),
+          );
+          if (!match) continue;
+          await tx.orderItem.update({
+            where: { id: line.id },
+            data: { returnedQuantity: match.returnedQuantity },
+          });
+        }
+      }
+      await tx.order.update({
+        where: { id: current.id },
+        data: {
+          customerName: draft.name,
+          customerPhone: draft.phone,
+          customerEmail: draft.email,
+          altMobile: draft.altMobile,
+          customerNote: draft.note,
+          notes: draft.internalNotes,
+          courierNote: draft.trackingLink,
+          customerId: input.customerId,
+          source: draft.source,
+          itemsCount: replaceLines
+            ? draft.lineRows.reduce((sum, row) => sum + row.quantity, 0) || 1
+            : undefined,
+          subtotal: replaceLines ? draft.subtotal : undefined,
+          discount: draft.discount,
+          deliveryCharge: draft.deliveryCharge,
+          amount:
+            draft.amount ||
+            (replaceLines
+              ? draft.subtotal + draft.deliveryCharge - draft.discount
+              : undefined),
+          paidAmount: draft.paidAmount,
+          paymentStatus: draft.paymentStatus,
+          shippingArea: draft.area || draft.district || undefined,
+          shippingAddress: draft.address || null,
+          district: draft.district || undefined,
+          courierProvider: draft.courierName,
+          courierConsignmentId: draft.consignmentId,
+          courierTrackingCode: draft.consignmentId,
+          courierStatus: draft.courierStatus,
+          externalOrderId: String(input.preview.bizOrderId),
+          externalStatus: input.preview.statusFrom || null,
+          ...(replaceLines && draft.lineRows.length
+            ? { lineItems: { create: draft.lineRows } }
+            : {}),
+        },
+      });
+      await tx.orderActivity.create({
+        data: {
+          orderId: current.id,
+          organizationId: input.organizationId,
+          type: 'note',
+          label: 'Updated from Bizmation',
+          description: [
+            `Bizmation order ${draft.bizOrderLabel}`,
+            input.preview.statusFrom
+              ? `Status: ${input.preview.statusFrom}`
+              : null,
+            replaceLines ? null : 'Line quantities kept because stock was already cut',
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          actorName: 'Bizmation import',
+        },
+      });
+    });
+
+    if (input.preview.statusTo && input.preview.statusTo !== current.status) {
+      await this.orders.updateStatus(
+        input.organizationId,
+        current.id,
+        input.preview.statusTo,
+        { name: 'Bizmation import' },
+        {
+          statusReason: draft.cancelReturnReason || undefined,
+          requireStatusReason: false,
+        },
+      );
+    }
+
+    await this.refreshCustomerStats(input.organizationId, input.customerId);
+    if (
+      input.previousCustomerId &&
+      input.previousCustomerId !== input.customerId
+    ) {
+      await this.refreshCustomerStats(
+        input.organizationId,
+        input.previousCustomerId,
+      );
+    }
+
+    return {
+      skipped: false,
+      updated: true,
+      orderId: current.id,
+      customerId: input.customerId,
+      preview: input.preview,
     };
   }
 
