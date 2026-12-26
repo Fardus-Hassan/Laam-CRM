@@ -67,7 +67,7 @@ export class ClickToCallController {
   }
 
   @Post('dial')
-  @RequirePermissions('orders.view', 'orders.create', 'orders.confirm')
+  @RequirePermissions('orders.view', 'orders.create', 'orders.confirm', 'companies.view')
   @ApiOperation({ summary: 'Place a click-to-call to a customer phone' })
   dial(@CurrentUser() user: AuthUserPayload, @Body() body: unknown) {
     this.clickToCall.requireOrg(user.organizationId);
@@ -79,7 +79,7 @@ export class ClickToCallController {
   }
 
   @Post('hangup')
-  @RequirePermissions('orders.view', 'orders.create', 'orders.confirm')
+  @RequirePermissions('orders.view', 'orders.create', 'orders.confirm', 'companies.view')
   @ApiOperation({ summary: 'Hang up the active dialer call for this agent' })
   hangup(@CurrentUser() user: AuthUserPayload) {
     this.clickToCall.requireOrg(user.organizationId);

@@ -32,6 +32,7 @@ import {
 } from '@/features/orders/components/create-order/section-layout';
 import { EditableSectionCard } from '@/features/orders/components/shared/editable-section-card';
 import { ordersApi } from '@/features/orders/api/orders-api';
+import { placeClickToCall } from '@/features/orders/lib/place-click-to-call';
 import { CustomerTimeline } from '@/features/customers/components/customer-timeline';
 import { CustomerFollowUpControl } from '@/features/customers/components/shared/customer-follow-up-control';
 import { CustomerStatusBadge } from '@/features/customers/components/shared/customer-status-badge';
@@ -149,11 +150,17 @@ export function CustomerDetailView({
               New order
             </Link>
           </Button>
-          <Button type="button" size="sm" variant="outline" asChild>
-            <a href={`tel:${phoneDigits}`}>
-              <Phone className="size-4" />
-              Call
-            </a>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={!phoneDigits}
+            onClick={() => {
+              void placeClickToCall({ phoneNumber: customer.phone });
+            }}
+          >
+            <Phone className="size-4" />
+            Call
           </Button>
           <Button type="button" size="sm" variant="outline" onClick={() => setSmsOpen(true)}>
             <MessageSquare className="size-4" />
