@@ -41,6 +41,7 @@ import { StatusTransitionShortcuts } from '@/features/orders/components/shared/s
 import { useOrderMutations } from '@/features/orders/hooks/use-order-mutations';
 import { useOrderRowsList } from '@/features/orders/hooks/use-order-rows-list';
 import { useStatusTransitionShortcuts } from '@/features/orders/hooks/use-status-transition-shortcuts';
+import { invalidateOrderQueryCaches } from '@/features/orders/data/order-query-cache';
 import { ORDERS_REALTIME_CHANGED } from '@/features/orders/data/order-realtime-store';
 import { createOrdersListBreadcrumbs } from '@/features/orders/lib/order-breadcrumbs';
 import { shouldRefreshOrderListForRealtime } from '@/features/orders/lib/order-realtime-relevance';
@@ -268,6 +269,8 @@ export function OrderListShell({ queue }: OrderListShellProps) {
       if (!shouldRefreshOrderListForRealtime(queue, payload, filters.status)) {
         return;
       }
+      // Drop the saved page so a status change or new order cannot stay on screen.
+      invalidateOrderQueryCaches();
       setLiveVersion((v) => v + 1);
     }
     window.addEventListener(ORDERS_REALTIME_CHANGED, onRealtime);

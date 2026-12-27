@@ -8,7 +8,9 @@ const DEFAULT_MAX_ENTRIES = 48;
 
 /**
  * Small in-memory TTL cache for list/detail API responses.
- * Soft cache only — mutations should invalidate; Refresh bypasses.
+ * Soft cache only — mutations and live order events should invalidate.
+ * Nothing is written to browser storage: customer and order rows stay in memory
+ * for this visit, then refresh in the background.
  */
 export function createTtlCache<T>(options?: {
   ttlMs?: number;

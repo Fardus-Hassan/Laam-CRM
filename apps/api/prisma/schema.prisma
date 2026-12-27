@@ -874,6 +874,8 @@ model Order {
   @@index([organizationId, customerPhone])
   @@index([organizationId, customerId])
   @@index([organizationId, createdAt])
+  @@index([organizationId, orderDate])
+  @@index([organizationId, customerId, createdAt])
   @@index([organizationId, deletedAt])
   @@index([organizationId, courierStatusSlug])
   @@index([organizationId, courierProvider, courierConsignmentId])

@@ -7,9 +7,9 @@ import type { createTtlCache } from '@/lib/ttl-cache';
 type TtlCache<T> = ReturnType<typeof createTtlCache<T>>;
 
 /**
- * List/detail fetch with in-memory TTL cache.
- * - First visit stores the response until TTL.
- * - Same query within TTL does not hit the API.
+ * List/detail fetch with a TTL cache.
+ * - A page saved in memory paints immediately during this visit.
+ * - The same query then refreshes in the background.
  * - `version > 0` (top-bar Refresh / mutation bump) bypasses cache.
  */
 export function useTtlList<TQuery, TData>(options: {
@@ -31,7 +31,7 @@ export function useTtlList<TQuery, TData>(options: {
   fetcherRef.current = fetcher;
 
   const load = React.useCallback(
-    async (key: string, force: boolean) => {
+    async (key: string, force: boolean, quiet = false) => {
       if (!force) {
         const cached = cache.get(key);
         if (cached) {
@@ -42,16 +42,18 @@ export function useTtlList<TQuery, TData>(options: {
         }
       }
 
-      setIsLoading(true);
-      setError(null);
+      if (!quiet) {
+        setIsLoading(true);
+        setError(null);
+      }
       try {
         const response = await fetcherRef.current(queryRef.current);
         cache.set(key, response);
         setData(response);
       } catch {
-        setError(errorMessage);
+        if (!quiet) setError(errorMessage);
       } finally {
-        setIsLoading(false);
+        if (!quiet) setIsLoading(false);
       }
     },
     [cache, errorMessage],
@@ -66,6 +68,7 @@ export function useTtlList<TQuery, TData>(options: {
           setData(cached);
           setIsLoading(false);
           setError(null);
+          await load(queryKey, true, true);
         }
         return;
       }
@@ -215,6 +218,7 @@ export function useSplitList<TQuery, TData>(options: {
           setIsLoading(false);
           setSummaryLoading(false);
           setError(null);
+          await load(queryKey, true, true);
         }
         return;
       }

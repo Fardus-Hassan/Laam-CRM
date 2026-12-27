@@ -2,7 +2,7 @@ import type { OrderDetail, OrderListRowResponse } from '@laam/types';
 
 import { createTtlCache } from '@/lib/ttl-cache';
 
-/** Soft cache for order list queues — ~1 min (SaaS list navigation default). */
+/** Soft cache for order list queues. Memory only; live events clear it. */
 export const orderListCache = createTtlCache<OrderListRowResponse>({
   ttlMs: 60_000,
   maxEntries: 40,

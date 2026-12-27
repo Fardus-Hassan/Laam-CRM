@@ -414,7 +414,12 @@ export class CustomersService {
     });
     const statusLabelBySlug = new Map(statusRows.map((s) => [s.slug, s.label]));
 
-    const [total, rows, allForSummary] = await Promise.all([
+    const chipWhere = await this.buildListWhere(
+      organizationId,
+      { ...query, segment: undefined, status: undefined },
+      scope,
+    );
+    const [total, rows, summaryCounts] = await Promise.all([
       this.prisma.customer.count({ where }),
       part === 'summary'
         ? Promise.resolve([])
@@ -425,18 +430,8 @@ export class CustomersService {
             take: pageSize,
           }),
       part === 'rows'
-        ? Promise.resolve([])
-        : this.prisma.customer.findMany({
-            where: { organizationId },
-            select: {
-              totalSpent: true,
-              deliveredCount: true,
-              failedCount: true,
-              hasFollowUp: true,
-              status: true,
-              orderCount: true,
-            },
-          }),
+        ? Promise.resolve(null)
+        : this.countListSummary(where, chipWhere, purchaseRows),
     ]);
 
     const phones = rows.map((r) => r.phone);
@@ -451,18 +446,7 @@ export class CustomersService {
         this.toListItem(row, statusLabelBySlug, networkByPhone.get(row.phone)),
       ),
     );
-    const avgCourierRate =
-      allForSummary.length === 0
-        ? 0
-        : allForSummary.reduce((sum, c) => {
-            const attempts = c.deliveredCount + c.failedCount;
-            return sum + (attempts > 0 ? (c.deliveredCount / attempts) * 100 : 0);
-          }, 0) / allForSummary.length;
-
-    const statusCounts = new Map<string, number>();
-    for (const c of allForSummary) {
-      statusCounts.set(c.status, (statusCounts.get(c.status) ?? 0) + 1);
-    }
+    const counts = summaryCounts ?? emptyCustomerListCounts();
 
     return {
       items,
@@ -471,47 +455,27 @@ export class CustomersService {
       pageSize,
       summary: {
         count: total,
-        totalSpent: allForSummary.reduce((s, c) => s + c.totalSpent, 0),
-        avgCourierRate: Math.round(avgCourierRate * 10) / 10,
-        withFollowUpCount: allForSummary.filter((c) => c.hasFollowUp).length,
+        totalSpent: counts.totalSpent,
+        avgCourierRate: counts.avgCourierRate,
+        withFollowUpCount: counts.withFollowUpCount,
       },
       segments: [
-        { id: 'all', label: 'All', count: allForSummary.length },
-        {
-          id: 'new',
-          label: 'New',
-          count: allForSummary.filter((c) => c.orderCount < 2).length,
-        },
-        {
-          id: 'repeat',
-          label: 'Repeat',
-          count: allForSummary.filter((c) => c.orderCount >= 2).length,
-        },
-        {
-          id: 'follow_up',
-          label: 'Follow-up',
-          count: allForSummary.filter((c) => c.hasFollowUp).length,
-        },
-        {
-          id: 'high_risk',
-          label: 'At risk',
-          count: allForSummary.filter(
-            (c) => c.failedCount >= 2 && c.orderCount >= 2,
-          ).length,
-        },
+        { id: 'all', label: 'All', count: counts.all },
+        { id: 'new', label: 'New', count: counts.newCount },
+        { id: 'repeat', label: 'Repeat', count: counts.repeatCount },
+        { id: 'follow_up', label: 'Follow-up', count: counts.followUpCount },
+        { id: 'high_risk', label: 'At risk', count: counts.highRiskCount },
       ],
       statuses: statusRows.map((s) => ({
         id: s.slug,
         label: s.label,
-        count: statusCounts.get(s.slug) ?? 0,
+        count: counts.statusCounts.get(s.slug) ?? 0,
       })),
       purchaseSegments: [
         {
           id: 'never_delivered',
           label: 'Never delivered',
-          count: allForSummary.filter(
-            (c) => c.orderCount >= 1 && c.deliveredCount === 0,
-          ).length,
+          count: counts.neverDelivered,
         },
         ...purchaseRows
           .filter(
@@ -522,11 +486,111 @@ export class CustomersService {
           .map((segment) => ({
             id: segment.slug,
             label: segment.label,
-            count: allForSummary.filter((c) =>
-              this.matchesPurchaseSegment(c, segment),
-            ).length,
+            count: counts.purchaseCounts.get(segment.slug) ?? 0,
           })),
       ],
+    };
+  }
+
+  /**
+   * Chip and money totals as database counts. Does not load every customer row.
+   * Search and date filters apply. The active segment/status chip is left out
+   * so the other chips still show their own sizes.
+   */
+  private async countListSummary(
+    viewWhere: Prisma.CustomerWhereInput,
+    chipWhere: Prisma.CustomerWhereInput,
+    purchaseRows: Array<{
+      slug: string;
+      op: string;
+      threshold: number;
+      metric: string;
+      displayMode: string | null;
+    }>,
+  ) {
+    const visiblePurchases = purchaseRows.filter(
+      (segment) =>
+        segment.displayMode === 'nested_tab' ||
+        segment.displayMode === 'sidebar_and_tab',
+    );
+    const purchaseFilters = visiblePurchases.map((segment) => {
+      const field = segment.metric === 'orderCount' ? 'orderCount' : 'deliveredCount';
+      const filter = compareInt(segment.op as CustomerCompareOp, segment.threshold);
+      return filter === undefined ? null : ({ [field]: filter } as Prisma.CustomerWhereInput);
+    });
+
+    const [
+      money,
+      statusGroups,
+      all,
+      newCount,
+      repeatCount,
+      followUpCount,
+      highRiskCount,
+      neverDelivered,
+      ...purchaseTotals
+    ] = await Promise.all([
+      this.prisma.customer.aggregate({
+        where: viewWhere,
+        _sum: { totalSpent: true, deliveredCount: true, failedCount: true },
+      }),
+      this.prisma.customer.groupBy({
+        by: ['status'],
+        where: chipWhere,
+        _count: { _all: true },
+      }),
+      this.prisma.customer.count({ where: chipWhere }),
+      this.prisma.customer.count({
+        where: { AND: [chipWhere, { orderCount: { lt: 2 } }] },
+      }),
+      this.prisma.customer.count({
+        where: { AND: [chipWhere, { orderCount: { gte: 2 } }] },
+      }),
+      this.prisma.customer.count({
+        where: { AND: [chipWhere, { hasFollowUp: true }] },
+      }),
+      this.prisma.customer.count({
+        where: {
+          AND: [chipWhere, { failedCount: { gte: 2 }, orderCount: { gte: 2 } }],
+        },
+      }),
+      this.prisma.customer.count({
+        where: {
+          AND: [chipWhere, { orderCount: { gte: 1 }, deliveredCount: 0 }],
+        },
+      }),
+      ...purchaseFilters.map((filter) =>
+        filter
+          ? this.prisma.customer.count({ where: { AND: [chipWhere, filter] } })
+          : Promise.resolve(0),
+      ),
+    ]);
+
+    const delivered = money._sum.deliveredCount ?? 0;
+    const failed = money._sum.failedCount ?? 0;
+    const attempts = delivered + failed;
+    const statusCounts = new Map<string, number>();
+    for (const row of statusGroups) {
+      statusCounts.set(row.status, row._count._all);
+    }
+    const purchaseCounts = new Map<string, number>();
+    visiblePurchases.forEach((segment, index) => {
+      purchaseCounts.set(segment.slug, purchaseTotals[index] ?? 0);
+    });
+
+    return {
+      totalSpent: money._sum.totalSpent ?? 0,
+      avgCourierRate:
+        attempts > 0 ? Math.round((delivered / attempts) * 1000) / 10 : 0,
+      withFollowUpCount: followUpCount,
+      all,
+      newCount,
+      repeatCount,
+      followUpCount,
+      highRiskCount,
+      neverDelivered,
+      statusCounts,
+      purchaseCounts,
     };
   }
 
@@ -897,30 +961,6 @@ export class CustomersService {
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
-  }
-
-  private matchesPurchaseSegment(
-    customer: { deliveredCount: number; orderCount: number },
-    segment: { op: string; threshold: number; metric: string },
-  ): boolean {
-    const value =
-      segment.metric === 'orderCount'
-        ? customer.orderCount
-        : customer.deliveredCount;
-    switch (segment.op) {
-      case 'eq':
-        return value === segment.threshold;
-      case 'gt':
-        return value > segment.threshold;
-      case 'gte':
-        return value >= segment.threshold;
-      case 'lt':
-        return value < segment.threshold;
-      case 'lte':
-        return value <= segment.threshold;
-      default:
-        return false;
-    }
   }
 
   private async buildListWhere(
@@ -2052,6 +2092,22 @@ function isOlderThanCursor(
   if (itemTime < cursorTime) return true;
   if (itemTime > cursorTime) return false;
   return item.id.localeCompare(cursor.id) < 0;
+}
+
+function emptyCustomerListCounts() {
+  return {
+    totalSpent: 0,
+    avgCourierRate: 0,
+    withFollowUpCount: 0,
+    all: 0,
+    newCount: 0,
+    repeatCount: 0,
+    followUpCount: 0,
+    highRiskCount: 0,
+    neverDelivered: 0,
+    statusCounts: new Map<string, number>(),
+    purchaseCounts: new Map<string, number>(),
+  };
 }
 
 function ticketPhoneWhere(phone: string): Prisma.SupportTicketWhereInput {

@@ -3298,9 +3298,7 @@ export class OrdersService {
 
     const rowsOnly = part === 'rows';
     const [total, rows, moneyAgg, purchaseAmount] = await Promise.all([
-      rowsOnly
-        ? Promise.resolve(0)
-        : this.prisma.order.count({ where }),
+      this.prisma.order.count({ where }),
       this.prisma.order.findMany({
         where,
         orderBy,
@@ -3508,23 +3506,20 @@ export class OrdersService {
     organizationId: string,
     orderWhere: Record<string, unknown>,
   ): Promise<number> {
-    const lines = await this.prisma.orderItem.findMany({
+    const grouped = await this.prisma.orderItem.groupBy({
+      by: ['variantId'],
       where: {
         organizationId,
         order: orderWhere as Prisma.OrderWhereInput,
         variantId: { not: null },
       },
-      select: { quantity: true, variantId: true },
+      _sum: { quantity: true },
     });
-    if (lines.length === 0) return 0;
+    if (grouped.length === 0) return 0;
 
-    const variantIds = [
-      ...new Set(
-        lines
-          .map((l) => l.variantId)
-          .filter((id): id is string => Boolean(id)),
-      ),
-    ];
+    const variantIds = grouped
+      .map((row) => row.variantId)
+      .filter((id): id is string => Boolean(id));
     if (variantIds.length === 0) return 0;
 
     const variants = await this.prisma.productVariant.findMany({
@@ -3539,11 +3534,11 @@ export class OrdersService {
     );
 
     let sum = 0;
-    for (const line of lines) {
-      if (!line.variantId) continue;
-      const unit = costByVariant.get(line.variantId) ?? 0;
+    for (const row of grouped) {
+      if (!row.variantId) continue;
+      const unit = costByVariant.get(row.variantId) ?? 0;
       if (!Number.isFinite(unit) || unit <= 0) continue;
-      sum += line.quantity * unit;
+      sum += (row._sum.quantity ?? 0) * unit;
     }
     return Math.round(sum * 100) / 100;
   }
