@@ -134,15 +134,17 @@ function buildActiveFilterChips(
   if (filters.product) {
     chips.push({ key: 'product', label: `Product: ${filters.product}` });
   }
-  if (filters.dateRange && filters.dateRange !== 'all_time') {
+  if (filters.dateRange && filters.dateRange !== 'last_30') {
     const label =
-      filters.dateFrom && filters.dateTo
-        ? filters.dateRange === 'custom' &&
-          filters.createdTimeFrom &&
-          filters.createdTimeTo
-          ? `Created ${filters.dateFrom} ${formatClockLabel(filters.createdTimeFrom)} → ${filters.dateTo} ${formatClockLabel(filters.createdTimeTo)}`
-          : `Created ${filters.dateFrom} → ${filters.dateTo}`
-        : `Created: ${filters.dateRange.replace(/_/g, ' ')}`;
+      filters.dateRange === 'all_time'
+        ? 'Created: Max'
+        : filters.dateFrom && filters.dateTo
+          ? filters.dateRange === 'custom' &&
+            filters.createdTimeFrom &&
+            filters.createdTimeTo
+            ? `Created ${filters.dateFrom} ${formatClockLabel(filters.createdTimeFrom)} → ${filters.dateTo} ${formatClockLabel(filters.createdTimeTo)}`
+            : `Created ${filters.dateFrom} → ${filters.dateTo}`
+          : `Created: ${filters.dateRange.replace(/_/g, ' ')}`;
     chips.push({ key: 'dateRange', label });
   }
   if (filters.courierDateRange && filters.courierDateRange !== 'all_time') {
