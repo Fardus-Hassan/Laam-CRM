@@ -257,32 +257,9 @@ describe('ReportsService', () => {
 
   it('groups cancelled orders by reason with percentage', async () => {
     const prisma = createPrismaMock();
-    const inRange = new Date('2026-12-23T08:00:00.000Z');
-    prisma.order.findMany.mockResolvedValue([
-      {
-        statusReason: 'wrong_order',
-        statusReasonLabel: 'Wrong order',
-        updatedAt: inRange,
-        activities: [{ createdAt: inRange }],
-      },
-      {
-        statusReason: 'wrong_order',
-        statusReasonLabel: 'Wrong order',
-        updatedAt: inRange,
-        activities: [{ createdAt: inRange }],
-      },
-      {
-        statusReason: null,
-        statusReasonLabel: null,
-        updatedAt: inRange,
-        activities: [],
-      },
-      {
-        statusReason: 'customer_cancelled',
-        statusReasonLabel: 'Customer cancelled',
-        updatedAt: new Date('2026-12-01T08:00:00.000Z'),
-        activities: [{ createdAt: new Date('2026-12-01T08:00:00.000Z') }],
-      },
+    prisma.$queryRaw.mockResolvedValue([
+      { reason_key: 'wrong_order', reason: 'Wrong order', count: 2 },
+      { reason_key: '__none__', reason: 'No reason', count: 1 },
     ]);
     const service = new ReportsService(prisma as never);
     const report = await service.getCancelledOrders(
@@ -310,32 +287,9 @@ describe('ReportsService', () => {
 
   it('groups on hold orders by reason with percentage', async () => {
     const prisma = createPrismaMock();
-    const inRange = new Date('2026-12-23T08:00:00.000Z');
-    prisma.order.findMany.mockResolvedValue([
-      {
-        statusReason: 'payment_pending',
-        statusReasonLabel: 'Payment pending',
-        updatedAt: inRange,
-        activities: [{ createdAt: inRange }],
-      },
-      {
-        statusReason: 'payment_pending',
-        statusReasonLabel: 'Payment pending',
-        updatedAt: inRange,
-        activities: [{ createdAt: inRange }],
-      },
-      {
-        statusReason: null,
-        statusReasonLabel: null,
-        updatedAt: inRange,
-        activities: [],
-      },
-      {
-        statusReason: 'stock_check',
-        statusReasonLabel: 'Stock check',
-        updatedAt: new Date('2026-12-01T08:00:00.000Z'),
-        activities: [{ createdAt: new Date('2026-12-01T08:00:00.000Z') }],
-      },
+    prisma.$queryRaw.mockResolvedValue([
+      { reason_key: 'payment_pending', reason: 'Payment pending', count: 2 },
+      { reason_key: '__none__', reason: 'No reason', count: 1 },
     ]);
     const service = new ReportsService(prisma as never);
     const report = await service.getOnHoldOrders(
@@ -345,14 +299,8 @@ describe('ReportsService', () => {
       { from: '2026-12-23', to: '2026-12-23' },
     );
 
-    expect(prisma.order.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          organizationId: 'org_1',
-          status: { in: ['hold'] },
-        }),
-      }),
-    );
+    expect(prisma.$queryRaw).toHaveBeenCalled();
+    expect(prisma.order.findMany).not.toHaveBeenCalled();
     expect(report.total).toBe(3);
     expect(report.rows[0]).toEqual({
       serial: 1,
@@ -370,33 +318,7 @@ describe('ReportsService', () => {
 
   it('groups unreachable orders by the saved statuses', async () => {
     const prisma = createPrismaMock();
-    const inRange = new Date('2026-12-23T08:00:00.000Z');
-    prisma.order.findMany.mockResolvedValue([
-      {
-        status: 'no_response',
-        updatedAt: inRange,
-        activities: [
-          { label: 'Status changed to no_response', createdAt: inRange },
-        ],
-      },
-      {
-        status: 'no_response',
-        updatedAt: inRange,
-        activities: [
-          { label: 'Status changed to no_response', createdAt: inRange },
-        ],
-      },
-      {
-        status: 'good_but_no_response',
-        updatedAt: new Date('2026-12-01T08:00:00.000Z'),
-        activities: [
-          {
-            label: 'Status changed to good_but_no_response',
-            createdAt: new Date('2026-12-01T08:00:00.000Z'),
-          },
-        ],
-      },
-    ]);
+    prisma.$queryRaw.mockResolvedValue([{ status: 'no_response', count: 2 }]);
     const service = new ReportsService(prisma as never);
     const report = await service.getUnreachableOrders(
       'org_1',

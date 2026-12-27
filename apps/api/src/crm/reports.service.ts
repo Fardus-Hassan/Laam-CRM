@@ -1124,58 +1124,76 @@ export class ReportsService {
       activityLabels: string[];
     },
   ): Promise<CancelledOrdersReport> {
-    const [orders, org] = await Promise.all([
-      this.prisma.order.findMany({
-        where: {
-          organizationId,
-          deletedAt: null,
-          status: { in: match.statuses },
-        },
-        select: {
-          statusReason: true,
-          statusReasonLabel: true,
-          updatedAt: true,
-          activities: {
-            where: {
-              OR: [
-                { type: { in: match.activityTypes } },
-                { label: { in: match.activityLabels } },
-              ],
-            },
-            orderBy: { createdAt: 'desc' },
-            take: 1,
-            select: { createdAt: true },
-          },
-        },
-      }),
+    // Count in the database. Loading every cancelled or held order and its
+    // status history times out once a shop has a large order history.
+    const [grouped, org] = await Promise.all([
+      this.prisma.$queryRaw<
+        Array<{ reason_key: string; reason: string; count: number | bigint }>
+      >`
+        WITH current_orders AS (
+          SELECT
+            o.id,
+            o."statusReason",
+            o."statusReasonLabel",
+            o."updatedAt"
+          FROM "Order" o
+          WHERE o."organizationId" = ${organizationId}
+            AND o."deletedAt" IS NULL
+            AND o.status IN (${Prisma.join(match.statuses)})
+        ),
+        latest_change AS (
+          SELECT DISTINCT ON (a."orderId")
+            a."orderId",
+            a."createdAt"
+          FROM "OrderActivity" a
+          INNER JOIN current_orders c ON c.id = a."orderId"
+          WHERE a."organizationId" = ${organizationId}
+            AND (
+              a.type IN (${Prisma.join(match.activityTypes)})
+              OR a.label IN (${Prisma.join(match.activityLabels)})
+            )
+          ORDER BY a."orderId", a."createdAt" DESC
+        )
+        SELECT
+          COALESCE(NULLIF(btrim(c."statusReason"), ''), '__none__') AS reason_key,
+          COALESCE(
+            MAX(NULLIF(btrim(c."statusReasonLabel"), '')),
+            MAX(NULLIF(btrim(c."statusReason"), '')),
+            'No reason'
+          ) AS reason,
+          COUNT(*)::int AS count
+        FROM current_orders c
+        LEFT JOIN latest_change l ON l."orderId" = c.id
+        WHERE COALESCE(l."createdAt", c."updatedAt") >= ${from}
+          AND COALESCE(l."createdAt", c."updatedAt") <= ${to}
+        GROUP BY 1
+      `,
       this.prisma.organization.findFirst({
         where: { id: organizationId },
         select: { name: true, phone: true, settings: true, branding: true },
       }),
     ]);
 
-    const grouped = new Map<string, { reason: string; count: number }>();
+    const merged = new Map<string, { reason: string; count: number }>();
     let total = 0;
-    for (const order of orders) {
-      const changedAt = order.activities[0]?.createdAt ?? order.updatedAt;
-      if (changedAt < from || changedAt > to) continue;
-      total += 1;
-      const slug = order.statusReason?.trim() || '';
-      const key = slug || '__none__';
-      const label =
-        order.statusReasonLabel?.trim() || slug || 'No reason';
-      const current = grouped.get(key);
+    for (const row of grouped) {
+      const count = Number(row.count) || 0;
+      if (count <= 0) continue;
+      total += count;
+      const key = row.reason_key?.trim() || '__none__';
+      const label = row.reason?.trim() || 'No reason';
+      const current = merged.get(key);
       if (!current) {
-        grouped.set(key, { reason: label, count: 1 });
+        merged.set(key, { reason: label, count });
       } else {
-        current.count += 1;
+        current.count += count;
         if (current.reason === 'No reason' && label !== 'No reason') {
           current.reason = label;
         }
       }
     }
 
-    const rows = [...grouped.values()]
+    const rows = [...merged.values()]
       .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason))
       .map((row, index) => ({
         serial: index + 1,
@@ -1185,30 +1203,12 @@ export class ReportsService {
           total > 0 ? Math.round((row.count / total) * 1000) / 10 : 0,
       }));
 
-    const settings =
-      org?.settings && typeof org.settings === 'object' && !Array.isArray(org.settings)
-        ? (org.settings as { address?: unknown; district?: unknown })
-        : {};
-    const branding =
-      org?.branding && typeof org.branding === 'object' && !Array.isArray(org.branding)
-        ? (org.branding as { logos?: { light?: unknown; dark?: unknown } })
-        : {};
-    const logo =
-      (typeof branding.logos?.light === 'string' && branding.logos.light) ||
-      null;
-
     return {
       from: range.from,
       to: range.to,
       total,
       rows,
-      organization: {
-        name: org?.name ?? '',
-        address: typeof settings.address === 'string' ? settings.address : '',
-        district: typeof settings.district === 'string' ? settings.district : '',
-        phone: org?.phone ?? '',
-        logoUrl: logo,
-      },
+      organization: this.reportOrganization(org),
     };
   }
 
@@ -1289,36 +1289,51 @@ export class ReportsService {
     );
     const labels = new Map(availableStatuses.map((row) => [row.slug, row.label]));
 
-    const orders =
+    // Count in the database. Loading every matching order and its status
+    // history times out once a shop has a large order history.
+    const grouped =
       selectedStatuses.length === 0
         ? []
-        : await this.prisma.order.findMany({
-            where: {
-              organizationId,
-              deletedAt: null,
-              status: { in: selectedStatuses },
-            },
-            select: {
-              status: true,
-              updatedAt: true,
-              activities: {
-                where: { label: { startsWith: 'Status changed to ' } },
-                orderBy: { createdAt: 'desc' },
-                select: { label: true, createdAt: true },
-              },
-            },
-          });
+        : await this.prisma.$queryRaw<
+            Array<{ status: string; count: number | bigint }>
+          >`
+            WITH current_orders AS (
+              SELECT
+                o.id,
+                o.status,
+                o."updatedAt"
+              FROM "Order" o
+              WHERE o."organizationId" = ${organizationId}
+                AND o."deletedAt" IS NULL
+                AND o.status IN (${Prisma.join(selectedStatuses)})
+            ),
+            latest_change AS (
+              SELECT DISTINCT ON (a."orderId")
+                a."orderId",
+                a."createdAt"
+              FROM "OrderActivity" a
+              INNER JOIN current_orders c ON c.id = a."orderId"
+              WHERE a."organizationId" = ${organizationId}
+                AND a.label = ('Status changed to ' || c.status)
+              ORDER BY a."orderId", a."createdAt" DESC
+            )
+            SELECT
+              c.status,
+              COUNT(*)::int AS count
+            FROM current_orders c
+            LEFT JOIN latest_change l ON l."orderId" = c.id
+            WHERE COALESCE(l."createdAt", c."updatedAt") >= ${from}
+              AND COALESCE(l."createdAt", c."updatedAt") <= ${to}
+            GROUP BY c.status
+          `;
 
     const counts = new Map(selectedStatuses.map((slug) => [slug, 0]));
     let total = 0;
-    for (const order of orders) {
-      const label = `Status changed to ${order.status}`;
-      const changedAt =
-        order.activities.find((activity) => activity.label === label)?.createdAt ??
-        order.updatedAt;
-      if (changedAt < from || changedAt > to) continue;
-      counts.set(order.status, (counts.get(order.status) ?? 0) + 1);
-      total += 1;
+    for (const row of grouped) {
+      if (!counts.has(row.status)) continue;
+      const count = Number(row.count) || 0;
+      counts.set(row.status, count);
+      total += count;
     }
 
     const rows = selectedStatuses
