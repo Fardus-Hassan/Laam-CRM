@@ -28,6 +28,29 @@ psql_bin() {
   fi
 }
 
+ensure_pm2_boot() {
+  # After a full power-on, PM2 must come back without an SSH session or an HA tick.
+  if [ ! -f /etc/systemd/system/pm2-root.service ]; then
+    pm2 startup systemd -u root --hp /root >/dev/null
+  fi
+  if [ -f /etc/laam-ha.env ] && grep -q '^ROLE=preferred' /etc/laam-ha.env; then
+    mkdir -p /etc/systemd/system/pm2-root.service.d
+    cat > /etc/systemd/system/pm2-root.service.d/laam.conf <<'EOF'
+[Unit]
+After=postgresql-18.service
+EOF
+  elif [ -f /etc/laam-ha.env ] && grep -q '^ROLE=standby' /etc/laam-ha.env; then
+    mkdir -p /etc/systemd/system/pm2-root.service.d
+    cat > /etc/systemd/system/pm2-root.service.d/laam.conf <<'EOF'
+[Unit]
+After=postgresql.service
+EOF
+  fi
+  systemctl daemon-reload
+  systemctl enable pm2-root >/dev/null
+  pm2 save >/dev/null 2>&1 || true
+}
+
 database_recovering() {
   local port=5432
   if [ -f /etc/laam-ha.env ]; then
@@ -48,6 +71,13 @@ install_ha_scripts() {
     install -m 755 "$APP/scripts/laam-ha-remote.sh" /usr/local/bin/laam-ha-remote.sh
     install -m 755 "$APP/scripts/laam-ha-run.sh" /usr/local/bin/laam-ha-run.sh
   fi
+  if [ -f "$APP/scripts/laam-ha.service" ] && [ -f "$APP/scripts/laam-ha.timer" ]; then
+    install -m 644 "$APP/scripts/laam-ha.service" /etc/systemd/system/laam-ha.service
+    install -m 644 "$APP/scripts/laam-ha.timer" /etc/systemd/system/laam-ha.timer
+    systemctl daemon-reload
+    systemctl enable --now laam-ha.timer
+  fi
+  ensure_pm2_boot
   if [ -f "$APP/scripts/laam-cert-renew.sh" ]; then
     install -m 755 "$APP/scripts/laam-cert-renew.sh" /usr/local/bin/laam-cert-renew.sh
   fi

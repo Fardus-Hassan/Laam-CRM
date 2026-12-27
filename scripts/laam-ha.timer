@@ -1,0 +1,11 @@
+[Unit]
+Description=Laam automatic switch
+
+[Timer]
+OnBootSec=45
+OnUnitActiveSec=10
+AccuracySec=1s
+Unit=laam-ha.service
+
+[Install]
+WantedBy=timers.target

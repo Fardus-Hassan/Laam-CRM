@@ -76,6 +76,13 @@ case "$CMD" in
       set +a
       export NODE_ENV=production
     fi
+    # Keep PM2 under systemd. A daemon started from this HA tick used to die
+    # when the oneshot service exited, which made the site flap after reboot.
+    if systemctl cat pm2-root.service >/dev/null 2>&1; then
+      if ! systemctl is-active --quiet pm2-root; then
+        systemctl start pm2-root >/dev/null 2>&1 || true
+      fi
+    fi
     # Never bounce a managed process. HA ticks every ~10s; Nest boot takes longer.
     # online/launching/stopping/waiting restart must be left alone or we thrash.
     pm2_status() {

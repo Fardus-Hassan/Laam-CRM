@@ -1,0 +1,9 @@
+[Unit]
+Description=Laam automatic switch
+
+[Service]
+Type=oneshot
+# HA may start PM2. When this tick ends, systemd must not kill that daemon.
+KillMode=process
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/local/bin/laam-ha-run.sh

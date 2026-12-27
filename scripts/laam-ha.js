@@ -658,6 +658,8 @@ async function main() {
 
   if (local.mode === "recovering" && peer.mode === "writable") {
     state.failures = 0;
+    // A reboot can resurrect PM2 from the last dump. A replica must not serve.
+    tryRun(["/usr/local/bin/laam-ha-remote.sh", "quiesce"]);
     if (caughtUp(env)) {
       state.caughtUp += 1;
       if (state.caughtUp >= 2) dropPreviousCopy(env);

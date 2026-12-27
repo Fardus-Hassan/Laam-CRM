@@ -6,6 +6,8 @@ Before=postgresql-18.service
 
 [Service]
 Type=oneshot
+# Boot may copy for many minutes. Do not kill leftover children when it exits.
+KillMode=process
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
 ExecStart=/usr/local/bin/laam-ha-run.sh --boot
 TimeoutStartSec=1800

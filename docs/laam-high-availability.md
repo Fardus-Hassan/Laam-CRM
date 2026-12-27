@@ -1,6 +1,6 @@
 # Laam CRM — production high availability
 
-Last verified: 5 December 2026 — failover/failback drills, app start anti-thrash (grace + leave launching PM2 alone), Woo store egress notes.
+Last verified: 27 December 2026 — full power-on of the main server, PM2 boot, HA oneshot must not kill the app.
 
 This file is the source of truth for how the live site stays up on two servers. Read it before changing DNS, Postgres, deploys, or background jobs.
 
@@ -108,7 +108,9 @@ Both servers run the same program.
 - Code: `scripts/laam-ha.js` installed as `/usr/local/bin/laam-ha.js`
 - Lock + runner: `scripts/laam-ha-run.sh` → `/usr/local/bin/laam-ha-run.sh`
 - Remote allowlist: `scripts/laam-ha-remote.sh` → `/usr/local/bin/laam-ha-remote.sh`
-- Timer: `laam-ha.timer` on both, `OnBootSec=45`, `OnUnitActiveSec=10` (about every 10 seconds)
+- Timer: `scripts/laam-ha.timer` → `laam-ha.timer` on both, `OnBootSec=45`, `OnUnitActiveSec=10` (about every 10 seconds)
+- HA tick unit: `scripts/laam-ha.service` → `laam-ha.service`. `KillMode=process`, so a tick that starts PM2 cannot kill the app when the oneshot exits.
+- PM2 boot: `pm2-root.service` on both servers. After a full power-on, PM2 resurrects the last `pm2 save` dump. Preferred waits for `postgresql-18`. Standby waits for Rose `postgresql`. A replica still must not keep `laam-api` / `laam-web` running: the recovering tick quiesces those two apps only.
 - Env: `/etc/laam-ha.env`, mode 600. Not in git. Holds `CF_API_TOKEN`.
 - State: `/var/lib/laam-ha/state.json`
 - Log: `/var/log/laam-ha.log`
@@ -136,6 +138,8 @@ Current rules (in git and installed on both servers):
 - After a start (or while waiting), `laam-ha.js` arms a **3-minute app grace** (`state.appGraceUntil`). Later ticks wait for `/api/health` instead of calling `start-app` again.
 - Preferred writer and “writer holding” paths both use `ensureAppWithGrace()`. Promote also arms grace before health wait.
 - Local health check: `http://127.0.0.1:3333/api/health`.
+- `start-app` starts `pm2-root` if that unit is installed and inactive. It must not launch a one-off PM2 daemon inside the HA tick.
+- After a full power-on, `laam-ha.service` without `KillMode=process` starts the app, health goes 200, then systemd kills PM2 when the tick ends. The log then alternates `starting app` / `healthy` and the public site stays `502`.
 
 Status check (owner-facing):
 
@@ -227,7 +231,7 @@ Public `https://laamcrm.io/api/health` goes through Cloudflare. After DNS change
 
 `.github/workflows/deploy.yml` runs on every push to `main`.
 
-1. Sync HA scripts on **both** servers (`laam-deploy.sh --sync-ha`): pull `origin/main` and install `laam-ha.js`, `laam-ha-run.sh`, `laam-ha-remote.sh`, deploy helpers, and cert renew units. No migrate. No app start. This runs even when the site is on the spare, so GitHub `main` stays the source of truth for HA behavior.
+1. Sync HA scripts on **both** servers (`laam-deploy.sh --sync-ha`): pull `origin/main` and install `laam-ha.js`, `laam-ha-run.sh`, `laam-ha-remote.sh`, `laam-ha.service`, `laam-ha.timer`, deploy helpers, cert renew units, and `pm2-root` boot. No migrate. No app start. This runs even when the site is on the spare, so GitHub `main` stays the source of truth for HA behavior.
 2. `laam-deploy.sh --auto` on the preferred host: writer path if this DB is writable, otherwise standby path.
 3. `laam-deploy.sh --auto` on the old host: same role detection.
 
@@ -372,12 +376,13 @@ The boot unit was installed and enabled. A full power-off reboot of the main mac
 4. Start main again (or reboot). Main copies into `.incoming`, then follows; after catch-up it fences spare, promotes, moves DNS back.
 5. Spare recopies and returns to `recovering`. Rose still online.
 6. Accepted limit: last few seconds of writes on a hard crash of the writer can be missing.
-7. After return: main app must stay healthy without a start/healthy thrash every 10s. If public is `502` and HA log alternates `starting app` / `healthy`, the anti-thrash scripts are missing or outdated — reinstall from `main` (`laam-deploy.sh --sync-ha` on both).
+7. After return: main app must stay healthy without a start/healthy thrash every 10s. If public is `502` and HA log alternates `starting app` / `healthy`, the anti-thrash scripts are missing or outdated, or `laam-ha.service` is killing PM2 — reinstall from `main` (`laam-deploy.sh --sync-ha` on both). Confirm `systemctl is-enabled pm2-root` and `KillMode=process` on `laam-ha.service`.
 
 ### Later drills (December 2026)
 
 - **3 Dec**: Main off → spare promoted + DNS moved → site `200` on spare → main returned, copied, switched back. Same day an app restart loop after failback caused `502`; fixed with non-bouncing `start-app` + health wait (PR #222), then leave-alone for launching/stopping + 3-minute grace (PR #223).
 - **5 Dec**: Main unreachable again → spare took over (~05:09 UTC) → main returned, copied, switched back (~05:30 UTC). With grace installed, HA settled on `preferred writer healthy` and public `200`. Spare returned to `recovering` / `following_and_caught_up`.
+- **27 Dec**: Main was powered off. Spare promoted and served. Main came back, copied, switched back, then public `502` because main had no `pm2-root` and `laam-ha.service` killed PM2 at the end of every tick. Spare stayed fenced, so neither side served.
 
 ## What is in git vs only on the servers
 
@@ -386,6 +391,7 @@ On `main` (HA hardening through December 2026):
 - `scripts/laam-ha.js` — failover, automatic return, copy lock, DNS guards, owner `--status`, app-start grace
 - `scripts/laam-ha-remote.sh` — `start-app` sources `.env`, refuses replica, does not bounce online/launching apps
 - `scripts/laam-ha-run.sh` — non-blocking lock (including `--boot`)
+- `scripts/laam-ha.service` and `scripts/laam-ha.timer` — HA tick must use `KillMode=process`
 - `scripts/laam-ha-boot.service` and `scripts/postgresql-ha.conf`
 - `scripts/laam-cert-renew.sh` + `.service` / `.timer` — nginx-only origin renew
 - `scripts/vps-deploy.sh` — `--sync-ha`, `--auto`, writer, standby
