@@ -318,19 +318,43 @@ export class CustomersController {
     return this.customers.bulkAction(user.organizationId!, body, actorFromUser(user));
   }
 
+  @Get(':id/timeline')
+  @RequirePermissions('companies.view')
+  @ApiOperation({ summary: 'Paged customer timeline, newest first' })
+  async timeline(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit?: string,
+  ) {
+    this.customers.requireOrg(user.organizationId);
+    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
+    const scope = await this.customerListScope(user);
+    const includeTickets = await this.permissions.userHasPermission(
+      user.userId,
+      'support.view',
+    );
+    const parsedLimit = limit ? Number(limit) : 5;
+    return this.customers.listTimeline(
+      user.organizationId!,
+      id,
+      {
+        cursor: cursor?.trim() || undefined,
+        limit: Number.isFinite(parsedLimit) ? parsedLimit : 5,
+      },
+      orderAccessWhere(acl, user.userId),
+      scope,
+      includeTickets,
+    );
+  }
+
   @Get(':id')
   @RequirePermissions('companies.view')
   @ApiOperation({ summary: 'Get customer by id or number' })
   async get(@CurrentUser() user: AuthUserPayload, @Param('id') id: string) {
     this.customers.requireOrg(user.organizationId);
-    const acl = await this.permissions.resolveOrderAccessForUserId(user.userId);
     const scope = await this.customerListScope(user);
-    return this.customers.get(
-      user.organizationId!,
-      id,
-      orderAccessWhere(acl, user.userId),
-      scope,
-    );
+    return this.customers.get(user.organizationId!, id, scope);
   }
 
   @Post()

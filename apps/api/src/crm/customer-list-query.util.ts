@@ -21,6 +21,8 @@ export type CustomerListQueryRaw = {
   productExclude?: string;
   createdFrom?: string;
   createdTo?: string;
+  orderDateFrom?: string;
+  orderDateTo?: string;
   lastOrderFrom?: string;
   lastOrderTo?: string;
   noOrderFrom?: string;
@@ -64,6 +66,8 @@ export function parseCustomerListQuery(raw: CustomerListQueryRaw): CustomerListQ
     productExclude: bool(raw.productExclude),
     createdFrom: raw.createdFrom,
     createdTo: raw.createdTo,
+    orderDateFrom: raw.orderDateFrom,
+    orderDateTo: raw.orderDateTo,
     lastOrderFrom: raw.lastOrderFrom,
     lastOrderTo: raw.lastOrderTo,
     noOrderFrom: raw.noOrderFrom,

@@ -111,50 +111,6 @@ export function OrderDetailView({ initialOrder }: { initialOrder: OrderDetail })
     }
   }, [order.id, order.status, order.courierStatus, order.courierStatusSyncedAt]);
 
-  React.useEffect(() => {
-    if (
-      (order.courierProvider !== 'pathao' && order.courierProvider !== 'carrybee') ||
-      !order.courierConsignmentId
-    ) {
-      return;
-    }
-    if (['delivered', 'completed', 'cancelled', 'returned', 'rts_carrybee'].includes(order.status)) {
-      return;
-    }
-
-    let cancelled = false;
-    const tick = async () => {
-      try {
-        const updated =
-          order.courierProvider === 'carrybee'
-            ? await (
-                await import('@/features/orders/api/carrybee-courier-api')
-              ).carrybeeCourierApi.syncOrder(order.id)
-            : await (
-                await import('@/features/orders/api/pathao-courier-api')
-              ).pathaoCourierApi.syncOrder(order.id);
-        if (!cancelled) {
-          // Soft-refresh courier fields only — do not wipe unsaved form edits.
-          setOrder((prev) => ({
-            ...prev,
-            ...updated,
-            // Keep timeline from sync response
-            timeline: updated.timeline ?? prev.timeline,
-          }));
-        }
-      } catch {
-        // ignore transient sync errors on soft refresh
-      }
-    };
-
-    const id = window.setInterval(() => {
-      void tick();
-    }, 60_000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-    };
-  }, [order.id, order.courierProvider, order.courierConsignmentId, order.status]);
 
   function applyOrderUpdate(updated: OrderDetail) {
     setOrder(updated);

@@ -146,11 +146,40 @@ model CourierIntegration {
   lastSyncAt       DateTime?
   lastError        String?
   syncIntervalSec  Int          @default(180)
+  /// SHA-256 of the unguessable webhook URL token.
+  webhookTokenHash String?      @unique
+  /// AES-GCM webhook URL token so Settings can show the callback URL again.
+  webhookTokenEnc  String?
+  /// AES-GCM secret pasted into the courier webhook Secret field.
+  webhookSecretEnc String?
+  /// Optional Carrybee/Pathao handshake reply value ("value should be exactly").
+  webhookHandshakeEnc String?
+  lastWebhookAt    DateTime?
+  lastWebhookError String?
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
 
   @@unique([organizationId, provider])
   @@index([organizationId, enabled])
+}
+
+/// Inbound Pathao / Carrybee webhook deliveries. Org-scoped; no secrets stored.
+model CourierWebhookLog {
+  id               String   @id @default(cuid())
+  organizationId   String
+  provider         String
+  event            String?
+  consignmentId    String?
+  merchantOrderId  String?
+  orderId          String?
+  orderNumber      String?
+  /// handshake | updated | unchanged | skipped | failed | rejected
+  result           String
+  message          String?
+  createdAt        DateTime @default(now())
+
+  @@index([organizationId, provider, createdAt])
+  @@index([createdAt])
 }
 
 /// Per-tenant SMS gateway (custom HTTP API — Gennet, SSL, etc.). Secrets encrypted.

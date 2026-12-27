@@ -31,6 +31,20 @@ export const carrybeeSettingsApi = {
     return apiRequest('/crm/settings/couriers/carrybee/test', { method: 'POST' });
   },
 
+  rotateWebhook(): Promise<CarrybeeIntegrationSettings> {
+    return apiRequest<CarrybeeIntegrationSettings>(
+      '/crm/settings/couriers/carrybee/rotate-webhook',
+      { method: 'POST' },
+    );
+  },
+
+  revealWebhookSecret(): Promise<{ webhookSecret: string }> {
+    return apiRequest<{ webhookSecret: string }>(
+      '/crm/settings/couriers/carrybee/reveal-webhook-secret',
+      { method: 'POST' },
+    );
+  },
+
   listStores(): Promise<CarrybeeStoreOption[]> {
     return apiRequest<CarrybeeStoreOption[]>('/crm/settings/couriers/carrybee/stores');
   },

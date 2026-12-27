@@ -31,6 +31,20 @@ export const pathaoSettingsApi = {
     return apiRequest('/crm/settings/couriers/pathao/test', { method: 'POST' });
   },
 
+  rotateWebhook(): Promise<PathaoIntegrationSettings> {
+    return apiRequest<PathaoIntegrationSettings>(
+      '/crm/settings/couriers/pathao/rotate-webhook',
+      { method: 'POST' },
+    );
+  },
+
+  revealWebhookSecret(): Promise<{ webhookSecret: string }> {
+    return apiRequest<{ webhookSecret: string }>(
+      '/crm/settings/couriers/pathao/reveal-webhook-secret',
+      { method: 'POST' },
+    );
+  },
+
   listStores(): Promise<PathaoStoreOption[]> {
     return apiRequest<PathaoStoreOption[]>('/crm/settings/couriers/pathao/stores');
   },

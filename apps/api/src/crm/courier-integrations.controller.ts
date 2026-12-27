@@ -106,6 +106,10 @@ class UpsertCarrybeeDto {
   @Min(60)
   @Max(3600)
   syncIntervalSec?: number;
+
+  @IsOptional()
+  @IsString()
+  webhookHandshakeValue?: string;
 }
 
 class UpsertBdCourierDto {
@@ -197,6 +201,20 @@ export class CourierIntegrationsController {
     return this.pathao.testConnection(user.organizationId!);
   }
 
+  @Post('pathao/rotate-webhook')
+  @RequirePermissions('settings.manage', 'courier.manage')
+  @ApiOperation({ summary: 'Create or rotate Pathao webhook URL and secret (secret shown once)' })
+  rotatePathaoWebhook(@CurrentUser() user: AuthUserPayload) {
+    return this.integrations.rotateWebhook(user.organizationId!, 'pathao');
+  }
+
+  @Post('pathao/reveal-webhook-secret')
+  @RequirePermissions('settings.manage', 'courier.manage')
+  @ApiOperation({ summary: 'Reveal the saved Pathao webhook secret for copy (GET stays masked)' })
+  revealPathaoWebhookSecret(@CurrentUser() user: AuthUserPayload) {
+    return this.integrations.revealWebhookSecret(user.organizationId!, 'pathao');
+  }
+
   @Get('pathao/stores')
   @RequirePermissions('settings.view', 'settings.manage', 'courier.manage')
   @ApiOperation({ summary: 'List Pathao stores using org credentials' })
@@ -252,6 +270,20 @@ export class CourierIntegrationsController {
   @ApiOperation({ summary: 'Test Carrybee connection with saved credentials' })
   testCarrybee(@CurrentUser() user: AuthUserPayload) {
     return this.carrybee.testConnection(user.organizationId!);
+  }
+
+  @Post('carrybee/rotate-webhook')
+  @RequirePermissions('settings.manage', 'courier.manage')
+  @ApiOperation({ summary: 'Create or rotate Carrybee webhook URL and secret (secret shown once)' })
+  rotateCarrybeeWebhook(@CurrentUser() user: AuthUserPayload) {
+    return this.integrations.rotateWebhook(user.organizationId!, 'carrybee');
+  }
+
+  @Post('carrybee/reveal-webhook-secret')
+  @RequirePermissions('settings.manage', 'courier.manage')
+  @ApiOperation({ summary: 'Reveal the saved Carrybee webhook secret for copy (GET stays masked)' })
+  revealCarrybeeWebhookSecret(@CurrentUser() user: AuthUserPayload) {
+    return this.integrations.revealWebhookSecret(user.organizationId!, 'carrybee');
   }
 
   @Get('carrybee/stores')

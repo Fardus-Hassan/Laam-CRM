@@ -62,6 +62,8 @@ import { CourierHubController } from './courier-hub.controller';
 import { CourierHubService } from './courier-hub.service';
 import { CourierIntegrationsController } from './courier-integrations.controller';
 import { CourierIntegrationsService } from './courier-integrations.service';
+import { CourierWebhookController } from './courier-webhook.controller';
+import { CourierWebhookService } from './courier-webhook.service';
 import { CourierPhoneHistoryController } from './courier-phone-history.controller';
 import { CourierPhoneHistoryService } from './courier-phone-history.service';
 import { NavBadgesController } from './nav-badges.controller';
@@ -158,6 +160,7 @@ import { BizmationImportService } from './bizmation-import.service';
     PathaoCourierController,
     CarrybeeCourierController,
     CourierIntegrationsController,
+    CourierWebhookController,
     CourierHubController,
     NavBadgesController,
     CourierPhoneHistoryController,
@@ -255,6 +258,7 @@ import { BizmationImportService } from './bizmation-import.service';
     CourierLiveTrackingService,
     CarrybeeSyncService,
     CourierIntegrationsService,
+    CourierWebhookService,
     BdCourierService,
     CourierHubService,
     CourierPhoneHistoryService,

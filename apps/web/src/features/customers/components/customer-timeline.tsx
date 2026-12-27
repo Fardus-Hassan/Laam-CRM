@@ -2,70 +2,31 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import type { CustomerDetail } from '@laam/types';
-import {
-  CalendarClock,
-  CircleDot,
-  ShoppingBag,
-  Ticket,
-} from 'lucide-react';
 
-import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { CrmDataTablePagination } from '@/components/data-table/crm-data-table-pagination';
 import {
   ORDER_SECTION_BODY_CLASS,
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
-import { supportApi } from '@/features/support/api/support-api';
+import { customersApi } from '@/features/customers/api/customers-api';
 import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
-const TIMELINE_PAGE_SIZE_OPTIONS = [5, 10, 25, 50];
-
-type TimelineKind = 'activity' | 'order' | 'followup' | 'ticket';
+const TIMELINE_PAGE_SIZE = 5;
 
 type TimelineItem = {
   id: string;
   label: string;
   description?: string;
   timestamp: string;
-  kind: TimelineKind;
   href?: string;
   actorName?: string;
 };
 
 type CustomerTimelineProps = {
+  customerId: string;
   phone: string;
-  activities: CustomerDetail['activities'];
-  /** @deprecated Prefer default scannable layout */
-  dense?: boolean;
-};
-
-const KIND_META: Record<
-  TimelineKind,
-  { label: string; className: string; Icon: React.ComponentType<{ className?: string }> }
-> = {
-  followup: {
-    label: 'Follow-up',
-    className: 'border-primary/30 bg-primary/10 text-primary',
-    Icon: CalendarClock,
-  },
-  order: {
-    label: 'Order',
-    className: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
-    Icon: ShoppingBag,
-  },
-  ticket: {
-    label: 'Ticket',
-    className: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
-    Icon: Ticket,
-  },
-  activity: {
-    label: 'Activity',
-    className: 'border-border bg-muted/40 text-muted-foreground',
-    Icon: CircleDot,
-  },
+  refreshKey: string;
 };
 
 function orderHrefFromLabel(label: string): string | undefined {
@@ -74,135 +35,164 @@ function orderHrefFromLabel(label: string): string | undefined {
   return `/dashboard/orders?search=${encodeURIComponent(match[1])}`;
 }
 
-/** Readable activity feed — order · follow-up · ticket at a glance. */
-export function CustomerTimeline({ phone, activities }: CustomerTimelineProps) {
-  const [tickets, setTickets] = React.useState<TimelineItem[]>([]);
-  const [page, setPage] = React.useState(1);
-  const [pageSize, setPageSize] = React.useState(10);
+function isOrderLabel(label: string): boolean {
+  const lower = label.toLowerCase();
+  return lower.startsWith('order') || lower.includes('order #');
+}
+
+function toTimelineItem(
+  item: {
+    id: string;
+    label: string;
+    description?: string;
+    timestamp: string;
+    actorName?: string;
+  },
+  phone: string,
+): TimelineItem {
+  const href = isOrderLabel(item.label)
+    ? orderHrefFromLabel(item.label)
+    : item.id.startsWith('tk-')
+      ? `/dashboard/support?search=${encodeURIComponent(phone)}`
+      : undefined;
+  return { ...item, href };
+}
+
+/** Order-detail style feed of customer orders, follow-ups, tickets, and changes. */
+export function CustomerTimeline({ customerId, phone, refreshKey }: CustomerTimelineProps) {
+  const [items, setItems] = React.useState<TimelineItem[]>([]);
+  const [nextCursor, setNextCursor] = React.useState<string | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [loadingMore, setLoadingMore] = React.useState(false);
+  const scrollerRef = React.useRef<HTMLDivElement>(null);
+  const loadingMoreRef = React.useRef(false);
+  const nextCursorRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
     let cancelled = false;
-    void supportApi
-      .listTickets({ search: phone, page: 1, pageSize: 20 })
+    setLoading(true);
+    setItems([]);
+    setNextCursor(null);
+    nextCursorRef.current = null;
+    loadingMoreRef.current = false;
+    void customersApi
+      .getCustomerTimeline(customerId, { limit: TIMELINE_PAGE_SIZE })
       .then((res) => {
         if (cancelled) return;
-        const digits = phone.replace(/\D/g, '');
-        setTickets(
-          res.items
-            .filter((t) => t.customerMobile.replace(/\D/g, '') === digits)
-            .map((t) => ({
-              id: `tk-${t.id}`,
-              label: t.subject,
-              description: t.status,
-              timestamp: t.createdAt,
-              kind: 'ticket' as const,
-              href: `/dashboard/support?search=${encodeURIComponent(t.customerMobile)}`,
-            })),
-        );
+        setItems(res.items.map((item) => toTimelineItem(item, phone)));
+        setNextCursor(res.nextCursor);
+        nextCursorRef.current = res.nextCursor;
       })
       .catch(() => {
-        if (!cancelled) setTickets([]);
+        if (!cancelled) {
+          setItems([]);
+          setNextCursor(null);
+          nextCursorRef.current = null;
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [phone]);
+  }, [customerId, phone, refreshKey]);
 
-  const items = React.useMemo(() => {
-    const timeline: TimelineItem[] = activities.map((a) => {
-      const lower = a.label.toLowerCase();
-      const kind: TimelineKind = lower.includes('follow')
-        ? 'followup'
-        : lower.startsWith('order') || lower.includes('order #')
-          ? 'order'
-          : 'activity';
-      return {
-        id: a.id,
-        label: a.label,
-        description: a.description,
-        timestamp: a.timestamp,
-        kind,
-        href: kind === 'order' ? orderHrefFromLabel(a.label) : undefined,
-        actorName: a.actorName,
-      };
-    });
+  const hasMore = Boolean(nextCursor);
+  const scrollable = items.length >= TIMELINE_PAGE_SIZE;
 
-    return [...timeline, ...tickets].sort(
-      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
-    );
-  }, [activities, tickets]);
+  const loadMore = React.useCallback(() => {
+    const cursor = nextCursorRef.current;
+    if (!cursor || loadingMoreRef.current) return;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    void customersApi
+      .getCustomerTimeline(customerId, { cursor, limit: TIMELINE_PAGE_SIZE })
+      .then((res) => {
+        setItems((current) => {
+          const seen = new Set(current.map((item) => item.id));
+          const extra = res.items
+            .filter((item) => !seen.has(item.id))
+            .map((item) => toTimelineItem(item, phone));
+          return [...current, ...extra];
+        });
+        setNextCursor(res.nextCursor);
+        nextCursorRef.current = res.nextCursor;
+      })
+      .catch(() => {
+        setNextCursor(null);
+        nextCursorRef.current = null;
+      })
+      .finally(() => {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      });
+  }, [customerId, phone]);
+
+  const onScroll = React.useCallback(
+    (event: React.UIEvent<HTMLDivElement>) => {
+      if (!hasMore) return;
+      const el = event.currentTarget;
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 16) loadMore();
+    },
+    [hasMore, loadMore],
+  );
 
   React.useEffect(() => {
-    setPage(1);
-  }, [items.length, phone]);
-
-  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
-  const safePage = Math.min(page, totalPages);
-  const pageItems = items.slice((safePage - 1) * pageSize, safePage * pageSize);
+    const root = scrollerRef.current;
+    if (!root || !hasMore || loading) return;
+    if (root.scrollHeight <= root.clientHeight + 4) loadMore();
+  }, [hasMore, loadMore, loading, items.length]);
 
   return (
     <Card className="gap-0 py-0 shadow-none">
       <CardHeader className={ORDER_SECTION_HEADER_CLASS}>
-        <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-          Timeline
-          {items.length > 0 ? (
-            <Badge variant="secondary" className="font-normal tabular-nums">
-              {items.length}
-            </Badge>
-          ) : null}
-        </CardTitle>
+        <CardTitle className="text-sm font-semibold">Timeline</CardTitle>
       </CardHeader>
-      <CardContent className={cn(items.length ? 'p-0' : ORDER_SECTION_BODY_CLASS)}>
-        {!items.length ? (
+      <CardContent className={ORDER_SECTION_BODY_CLASS}>
+        {loading ? (
+          <p className="text-sm text-muted-foreground">Loading…</p>
+        ) : !items.length ? (
           <p className="text-sm text-muted-foreground">No activity yet.</p>
         ) : (
-          <>
-            <ul className="space-y-0 px-3 pt-2">
-              {pageItems.map((item, index) => {
-                const meta = KIND_META[item.kind];
-                const Icon = meta.Icon;
-                const isLast = index === pageItems.length - 1;
+          <div
+            ref={scrollerRef}
+            onScroll={onScroll}
+            className={cn(
+              scrollable && 'custom-scrollbar max-h-[17.5rem] overflow-y-auto pr-1',
+            )}
+          >
+            <ol className="relative space-y-0">
+              {items.map((item, index) => {
+                const isLast = index === items.length - 1 && !hasMore;
                 return (
                   <li key={item.id} className="relative flex gap-3 pb-3 last:pb-0">
                     {!isLast ? (
-                      <span
-                        className="absolute top-6 bottom-0 left-[11px] w-px bg-border"
-                        aria-hidden
-                      />
+                      <span className="absolute top-2.5 left-[5px] h-[calc(100%-4px)] w-px bg-border" />
                     ) : null}
                     <span
                       className={cn(
-                        'relative z-[1] flex size-6 shrink-0 items-center justify-center rounded-full border',
-                        meta.className,
+                        'relative z-[1] mt-1 size-2.5 shrink-0 rounded-full border-2 border-background',
+                        index === 0 ? 'bg-primary' : 'bg-muted-foreground/40',
                       )}
-                    >
-                      <Icon className="size-3" />
-                    </span>
-                    <div className="min-w-0 flex-1 space-y-0.5 pt-0.5">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        {item.href ? (
-                          <Link
-                            href={item.href}
-                            className="text-sm font-medium text-primary hover:underline"
-                          >
-                            {item.label}
-                          </Link>
-                        ) : (
-                          <p className="text-sm font-medium">{item.label}</p>
-                        )}
-                        <Badge
-                          variant="outline"
-                          className={cn('text-[10px] font-normal capitalize', meta.className)}
+                    />
+                    <div className="min-w-0 flex-1 pt-0.5">
+                      {item.href ? (
+                        <Link
+                          href={item.href}
+                          className="text-sm font-medium leading-snug text-primary hover:underline"
                         >
-                          {meta.label}
-                        </Badge>
-                      </div>
+                          {item.label}
+                        </Link>
+                      ) : (
+                        <p className="text-sm font-medium leading-snug">{item.label}</p>
+                      )}
                       {item.description ? (
-                        <p className="line-clamp-2 text-xs text-muted-foreground">
+                        <p className="mt-0.5 whitespace-pre-line text-xs text-muted-foreground">
                           {item.description}
                         </p>
                       ) : null}
-                      <p className="text-xs tabular-nums text-muted-foreground">
+                      <p className="mt-1 text-[11px] text-muted-foreground">
                         {formatDateTime(item.timestamp)}
                         {item.actorName ? ` · ${item.actorName}` : ''}
                       </p>
@@ -210,19 +200,13 @@ export function CustomerTimeline({ phone, activities }: CustomerTimelineProps) {
                   </li>
                 );
               })}
-            </ul>
-            <CrmDataTablePagination
-              page={safePage}
-              pageSize={pageSize}
-              total={items.length}
-              pageSizeOptions={TIMELINE_PAGE_SIZE_OPTIONS}
-              onPageChange={setPage}
-              onPageSizeChange={(size) => {
-                setPageSize(size);
-                setPage(1);
-              }}
-            />
-          </>
+            </ol>
+            {hasMore || loadingMore ? (
+              <p className="pt-2 text-[11px] text-muted-foreground">
+                {loadingMore ? 'Loading…' : ''}
+              </p>
+            ) : null}
+          </div>
         )}
       </CardContent>
     </Card>

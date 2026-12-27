@@ -276,6 +276,20 @@ function matchesQuery(customer: CustomerDetail, query: CustomerListQuery): boole
   if (createdFrom !== null && createdAt < createdFrom) return false;
   if (createdTo !== null && createdAt > createdTo) return false;
 
+  const orderFrom = dayStart(query.orderDateFrom);
+  const orderTo = query.orderDateTo
+    ? new Date(query.orderDateTo).getTime() + 24 * 60 * 60 * 1000 - 1
+    : null;
+  if (orderFrom !== null || orderTo !== null) {
+    const firstAt = customer.firstOrderAt ? new Date(customer.firstOrderAt).getTime() : null;
+    const lastAt = customer.lastOrderAt ? new Date(customer.lastOrderAt).getTime() : null;
+    if (firstAt === null && lastAt === null) return false;
+    const start = firstAt ?? lastAt!;
+    const end = lastAt ?? firstAt!;
+    if (orderFrom !== null && end < orderFrom) return false;
+    if (orderTo !== null && start > orderTo) return false;
+  }
+
   const lastFrom = dayStart(query.lastOrderFrom);
   const lastTo = dayStart(query.lastOrderTo);
   const lastAt = customer.lastOrderAt ? new Date(customer.lastOrderAt).getTime() : null;
@@ -493,7 +507,7 @@ export function upsertMockCustomerFromImport(input: {
       email: input.email ?? existing.email,
       address: input.address ?? existing.address,
       district: input.district ?? existing.district,
-      tags: [...new Set([...existing.tags, ...tags])],
+      tags: [...existing.tags, ...tags].slice(0, 20),
       notes: input.notes ?? existing.notes,
       hasNotes: Boolean(input.notes ?? existing.notes),
       lastNotePreview: (input.notes ?? existing.notes)?.trim() || undefined,
@@ -544,14 +558,14 @@ export function mergeCustomers(primaryId: string, duplicateIds: string[]): Custo
   let orderCount = primary.orderCount;
   let totalSpent = primary.totalSpent;
   let deliveredCount = primary.deliveredCount;
-  const tags = new Set(primary.tags);
+  const tags = [...primary.tags];
   const products = [...primary.recentProducts];
 
   for (const dup of duplicates) {
     orderCount += dup.orderCount;
     totalSpent += dup.totalSpent;
     deliveredCount += dup.deliveredCount;
-    dup.tags.forEach((t) => tags.add(t));
+    tags.push(...dup.tags);
     products.push(...dup.recentProducts);
   }
 
@@ -560,7 +574,7 @@ export function mergeCustomers(primaryId: string, duplicateIds: string[]): Custo
     orderCount,
     totalSpent,
     deliveredCount,
-    tags: [...tags],
+    tags: tags.slice(0, 40),
     recentProducts: products.slice(0, 8),
     status: statusFromOrders(orderCount),
     notes: [primary.notes, ...duplicates.map((d) => d.notes).filter(Boolean)]
@@ -631,24 +645,36 @@ export function updateMockCustomer(
   }
   const nextTags =
     patch.tags !== undefined
-      ? [
-          ...new Map(
-            patch.tags
-              .map((t) => t.trim().replace(/\s+/g, ' ').slice(0, 40))
-              .filter(Boolean)
-              .map((t) => [t.toLowerCase(), t] as const),
-          ).values(),
-        ].slice(0, 20)
+      ? patch.tags
+          .map((t) => t.trim().replace(/\s+/g, ' ').slice(0, 40))
+          .filter(Boolean)
+          .slice(0, 20)
       : undefined;
   if (nextTags !== undefined) {
-    const prevKeys = new Set(prev.tags.map((t) => t.toLowerCase()));
-    const nextKeys = new Set(nextTags.map((t) => t.toLowerCase()));
-    const changed =
-      prev.tags.length !== nextTags.length ||
-      nextTags.some((t) => !prevKeys.has(t.toLowerCase()));
+    const countTags = (tags: string[]) => {
+      const counts = new Map<string, { label: string; count: number }>();
+      for (const tag of tags) {
+        const key = tag.toLowerCase();
+        const current = counts.get(key);
+        if (current) current.count += 1;
+        else counts.set(key, { label: tag, count: 1 });
+      }
+      return counts;
+    };
+    const prevCounts = countTags(prev.tags);
+    const nextCounts = countTags(nextTags);
+    const added: string[] = [];
+    const removed: string[] = [];
+    for (const [key, nextEntry] of nextCounts) {
+      const extra = nextEntry.count - (prevCounts.get(key)?.count ?? 0);
+      for (let i = 0; i < extra; i += 1) added.push(nextEntry.label);
+    }
+    for (const [key, prevEntry] of prevCounts) {
+      const missing = prevEntry.count - (nextCounts.get(key)?.count ?? 0);
+      for (let i = 0; i < missing; i += 1) removed.push(prevEntry.label);
+    }
+    const changed = added.length > 0 || removed.length > 0;
     if (changed) {
-      const added = nextTags.filter((t) => !prevKeys.has(t.toLowerCase()));
-      const removed = prev.tags.filter((t) => !nextKeys.has(t.toLowerCase()));
       const parts: string[] = [];
       if (added.length) parts.push(`Added ${added.join(', ')}`);
       if (removed.length) parts.push(`Removed ${removed.join(', ')}`);
@@ -657,6 +683,57 @@ export function updateMockCustomer(
           id: `${prev.id}-tags-${Date.now()}`,
           label: 'Tags updated',
           description: parts.join(' · ') || (nextTags.length ? nextTags.join(', ') : 'Cleared tags'),
+          timestamp: new Date().toISOString(),
+        },
+        ...activities,
+      ];
+    }
+  }
+  if (patch.status !== undefined && patch.status !== prev.status) {
+    activities = [
+      {
+        id: `${prev.id}-status-${Date.now()}`,
+        label: 'Status changed',
+        description: `${prev.status || 'none'} → ${patch.status}`,
+        timestamp: new Date().toISOString(),
+      },
+      ...activities,
+    ];
+  }
+  if (
+    patch.assignedAgentName !== undefined &&
+    (patch.assignedAgentName?.trim() || null) !== (prev.assignedAgentName?.trim() || null)
+  ) {
+    const nextAgent = patch.assignedAgentName?.trim() || null;
+    const prevAgent = prev.assignedAgentName?.trim() || null;
+    activities = [
+      {
+        id: `${prev.id}-assign-${Date.now()}`,
+        label: nextAgent ? 'Assigned' : 'Unassigned',
+        description: nextAgent
+          ? prevAgent
+            ? `Reassigned from ${prevAgent} to ${nextAgent}`
+            : `Assigned to ${nextAgent}`
+          : prevAgent
+            ? `Unassigned from ${prevAgent}`
+            : 'Unassigned',
+        timestamp: new Date().toISOString(),
+      },
+      ...activities,
+    ];
+  }
+  if (patch.hasFollowUp !== undefined || patch.followUpDue !== undefined) {
+    const nextHas = patch.hasFollowUp ?? prev.hasFollowUp;
+    const nextDue = patch.followUpDue ?? prev.followUpDue;
+    if (nextHas !== prev.hasFollowUp || nextDue !== prev.followUpDue) {
+      activities = [
+        {
+          id: `${prev.id}-fu-${Date.now()}`,
+          label: 'Follow-up updated',
+          description:
+            nextHas && nextDue
+              ? `Follow-up due ${String(nextDue).slice(0, 10)}`
+              : 'Follow-up cleared',
           timestamp: new Date().toISOString(),
         },
         ...activities,

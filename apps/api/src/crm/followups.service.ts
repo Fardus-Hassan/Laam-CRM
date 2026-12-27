@@ -23,6 +23,10 @@ import type { ActorLabel } from '../common/actor.util';
 import { assignedToUserWhere } from '../common/order-access-acl';
 import { databaseIsWritable } from '../prisma/database-role';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  FOLLOWUP_UPDATED_LABEL,
+  appendStoredCustomerActivity,
+} from './customer-activity.util';
 import { NotificationsService } from './notifications.service';
 
 type RecentProductJson = {
@@ -252,6 +256,11 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
         where: { id: input.customerId, organizationId },
         data: { hasFollowUp: true, followUpDue: schedule },
       });
+      await appendStoredCustomerActivity(this.prisma, organizationId, input.customerId, {
+        label: FOLLOWUP_UPDATED_LABEL,
+        description: `Follow-up due ${schedule.toISOString().slice(0, 10)}`,
+        actorName: actor?.name,
+      });
     }
 
     return this.toDetail(row);
@@ -327,6 +336,11 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
     await this.prisma.customer.update({
       where: { id: customer.id },
       data: { hasFollowUp: true, followUpDue: schedule },
+    });
+    await appendStoredCustomerActivity(this.prisma, organizationId, customer.id, {
+      label: FOLLOWUP_UPDATED_LABEL,
+      description: `Follow-up due ${schedule.toISOString().slice(0, 10)}`,
+      actorName: actor?.name,
     });
 
     return this.toDetail(row);
@@ -633,6 +647,19 @@ export class FollowupsService implements OnModuleInit, OnModuleDestroy {
           followUpDue: nextDue?.scheduleDate ?? null,
         },
       });
+      await appendStoredCustomerActivity(
+        this.prisma,
+        organizationId,
+        existing.customerId,
+        {
+          label: FOLLOWUP_UPDATED_LABEL,
+          description:
+            open > 0 && nextDue?.scheduleDate
+              ? `Follow-up due ${nextDue.scheduleDate.toISOString().slice(0, 10)}`
+              : 'Follow-up cleared',
+          actorName: actor?.name,
+        },
+      );
     }
 
     return this.toDetail(row);

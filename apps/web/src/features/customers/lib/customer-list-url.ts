@@ -11,6 +11,8 @@ export const CUSTOMER_URL_FIELDS: UrlField[] = [
   { key: 'productExclude', kind: 'boolean' },
   { key: 'createdFrom', kind: 'string' },
   { key: 'createdTo', kind: 'string' },
+  { key: 'orderDateFrom', kind: 'string' },
+  { key: 'orderDateTo', kind: 'string' },
   { key: 'lastOrderFrom', kind: 'string' },
   { key: 'lastOrderTo', kind: 'string' },
   { key: 'noOrderFrom', kind: 'string' },

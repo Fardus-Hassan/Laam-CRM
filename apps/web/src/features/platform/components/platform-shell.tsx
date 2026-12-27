@@ -118,7 +118,8 @@ function PlatformApiPanel() {
     { method: 'GET', path: '/api/v1/orders', rate: '120/min', status: 'active' },
     { method: 'POST', path: '/api/v1/orders', rate: '60/min', status: 'active' },
     { method: 'GET', path: '/api/v1/leads', rate: '200/min', status: 'active' },
-    { method: 'POST', path: '/api/v1/webhooks/courier', rate: '500/min', status: 'active' },
+    { method: 'POST', path: '/api/crm/webhooks/pathao/:token', rate: '500/min', status: 'active' },
+    { method: 'POST', path: '/api/crm/webhooks/carrybee/:token', rate: '500/min', status: 'active' },
     { method: 'POST', path: '/api/v1/sms/send', rate: '30/min', status: 'throttled' },
   ];
 

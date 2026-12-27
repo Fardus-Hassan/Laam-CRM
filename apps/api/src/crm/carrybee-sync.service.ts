@@ -1,13 +1,10 @@
 import {
   Injectable,
   Logger,
-  OnModuleDestroy,
-  OnModuleInit,
   Inject,
   forwardRef,
 } from '@nestjs/common';
 
-import { databaseIsWritable } from '../prisma/database-role';
 import { PrismaService } from '../prisma/prisma.service';
 import { CarrybeeCourierService } from './carrybee-courier.service';
 import { CourierIntegrationsService } from './courier-integrations.service';
@@ -15,7 +12,6 @@ import type { OrdersService } from './orders.service';
 import { NotificationsService } from './notifications.service';
 import { OrderRealtimeService } from './order-realtime.service';
 
-const TICK_MS = 180_000;
 const BATCH_SIZE = 40;
 const CONCURRENCY = 4;
 const TERMINAL_CRM = new Set([
@@ -30,11 +26,8 @@ const CARRYBEE_SETTLED_SLUG = 'paid';
 const SETTLE_WINDOW_DAYS = 45;
 
 @Injectable()
-export class CarrybeeSyncService implements OnModuleInit, OnModuleDestroy {
+export class CarrybeeSyncService {
   private readonly logger = new Logger(CarrybeeSyncService.name);
-  private timer: ReturnType<typeof setInterval> | null = null;
-  private running = false;
-  private readonly lastOrgRun = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -46,60 +39,12 @@ export class CarrybeeSyncService implements OnModuleInit, OnModuleDestroy {
     private readonly orderRealtime: OrderRealtimeService,
   ) {}
 
-  onModuleInit() {
-    this.timer = setInterval(() => {
-      void this.tick();
-    }, TICK_MS);
-    if (typeof this.timer.unref === 'function') this.timer.unref();
-    // First pass shortly after boot
-    setTimeout(() => void this.tick(), 20_000).unref?.();
-  }
-
-  onModuleDestroy() {
-    if (this.timer) {
-      clearInterval(this.timer);
-      this.timer = null;
-    }
-  }
-
-  private async tick() {
-    if (this.running) return;
-    if (!(await databaseIsWritable(this.prisma))) return;
-    this.running = true;
-    try {
-      const orgs = await this.integrations.listEnabledCarrybeeOrgs();
-      const now = Date.now();
-      for (const org of orgs) {
-        const intervalMs = Math.max(60, org.syncIntervalSec || 180) * 1000;
-        const last = this.lastOrgRun.get(org.organizationId) ?? 0;
-        if (now - last < intervalMs) continue;
-        this.lastOrgRun.set(org.organizationId, now);
-        try {
-          await this.syncOrganization(org.organizationId);
-          await this.integrations.markCarrybeeSyncResult(org.organizationId, {
-            ok: true,
-          });
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          this.logger.warn(
-            `Carrybee sync failed for ${org.organizationId}: ${message}`,
-          );
-          await this.integrations.markCarrybeeSyncResult(org.organizationId, {
-            ok: false,
-            error: message,
-          });
-        }
-      }
-    } finally {
-      this.running = false;
-    }
-  }
-
-  /** Sync one order (manual refresh / after book). */
+  /** Sync one order (manual refresh / after book / webhook). */
   async syncOrder(
     organizationId: string,
     orderIdOrNumber: string,
-  ): Promise<{ updated: boolean }> {
+    opts?: { fromWebhook?: boolean },
+  ): Promise<{ updated: boolean; ok: boolean; error?: string }> {
     const order = await this.prisma.order.findFirst({
       where: {
         organizationId,
@@ -107,23 +52,31 @@ export class CarrybeeSyncService implements OnModuleInit, OnModuleDestroy {
       },
     });
     if (!order?.courierConsignmentId || order.courierProvider !== 'carrybee') {
-      return { updated: false };
+      return {
+        updated: false,
+        ok: false,
+        error: 'Order has no Carrybee consignment',
+      };
     }
-    return this.syncOne(organizationId, order);
+    return this.syncOne(organizationId, order, opts);
   }
 
   /** Status changes in one pass reach open browsers as one realtime event. */
-  syncOrganization(organizationId: string): Promise<{ synced: number }> {
+  syncOrganization(
+    organizationId: string,
+    staleMs = 90_000,
+  ): Promise<{ synced: number }> {
     return this.orderRealtime.batch(organizationId, () =>
-      this.syncOrganizationPass(organizationId),
+      this.syncOrganizationPass(organizationId, staleMs),
     );
   }
 
   private async syncOrganizationPass(
     organizationId: string,
+    staleMs = 90_000,
   ): Promise<{ synced: number }> {
     const startedAt = Date.now();
-    const staleBefore = new Date(startedAt - 90_000);
+    const staleBefore = new Date(startedAt - staleMs);
     const settleWindowStart = new Date(
       startedAt - SETTLE_WINDOW_DAYS * 86_400_000,
     );
@@ -197,8 +150,15 @@ export class CarrybeeSyncService implements OnModuleInit, OnModuleDestroy {
       amount?: number;
       paymentStatus?: string | null;
     },
-  ): Promise<{ updated: boolean }> {
-    if (!order.courierConsignmentId) return { updated: false };
+    opts?: { fromWebhook?: boolean },
+  ): Promise<{ updated: boolean; ok: boolean; error?: string }> {
+    if (!order.courierConsignmentId) {
+      return {
+        updated: false,
+        ok: false,
+        error: 'Order has no Carrybee consignment',
+      };
+    }
 
     let info: Awaited<ReturnType<CarrybeeCourierService['getOrderDetails']>>;
     try {
@@ -211,11 +171,13 @@ export class CarrybeeSyncService implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(
         `Carrybee sync skipped for ${order.orderNumber}: ${message}`,
       );
-      await this.prisma.order.update({
-        where: { id: order.id },
-        data: { courierStatusSyncedAt: new Date() },
-      });
-      return { updated: false };
+      if (!opts?.fromWebhook) {
+        await this.prisma.order.update({
+          where: { id: order.id },
+          data: { courierStatusSyncedAt: new Date() },
+        });
+      }
+      return { updated: false, ok: false, error: message };
     }
     const raw = info.transferStatus;
     const mapped = await this.integrations.resolveStatusMapping(
@@ -274,6 +236,11 @@ export class CarrybeeSyncService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (statusChanged) {
+      this.orderRealtime.publish(organizationId, {
+        reason: mapped.crmStatus && mapped.crmStatus !== order.status ? 'status' : 'updated',
+        orderId: order.id,
+        status: mapped.crmStatus ?? order.status,
+      });
       this.notifications.notifySafe({
         organizationId,
         type: 'courier_update',
@@ -283,6 +250,6 @@ export class CarrybeeSyncService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
-    return { updated: statusChanged };
+    return { updated: statusChanged, ok: true };
   }
 }

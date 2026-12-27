@@ -12,6 +12,13 @@ import {
 } from './carrybee-status.defaults';
 import { decryptSecret, encryptSecret } from './credentials-crypto.util';
 import {
+  courierWebhookUrl,
+  generateWebhookSecret,
+  generateWebhookToken,
+  hashWebhookToken,
+  type CourierWebhookProvider,
+} from './courier-webhook.util';
+import {
   normalizePathaoStatusSlug,
   PATHAO_STATUS_SEEDS,
   humanizeCourierStatus,
@@ -42,6 +49,22 @@ export type PathaoIntegrationPublic = {
   syncIntervalSec: number;
   lastSyncAt: string | null;
   lastError: string | null;
+  webhookUrl: string | null;
+  hasWebhookSecret: boolean;
+  webhookSecretMasked: string | null;
+  webhookSecret?: string;
+  lastWebhookAt: string | null;
+  lastWebhookError: string | null;
+  recentWebhookLogs: Array<{
+    id: string;
+    provider: string;
+    event: string | null;
+    consignmentId: string | null;
+    orderNumber: string | null;
+    result: string;
+    message: string | null;
+    createdAt: string;
+  }>;
   updatedAt: string;
 };
 
@@ -103,6 +126,14 @@ export type CarrybeeIntegrationPublic = {
   syncIntervalSec: number;
   lastSyncAt: string | null;
   lastError: string | null;
+  webhookUrl: string | null;
+  hasWebhookSecret: boolean;
+  webhookSecretMasked: string | null;
+  webhookSecret?: string;
+  webhookHandshakeSet: boolean;
+  lastWebhookAt: string | null;
+  lastWebhookError: string | null;
+  recentWebhookLogs: PathaoIntegrationPublic['recentWebhookLogs'];
   updatedAt: string;
 };
 
@@ -115,6 +146,7 @@ export type UpsertCarrybeeIntegrationInput = {
   clientContext?: string;
   baseUrl?: string;
   syncIntervalSec?: number;
+  webhookHandshakeValue?: string;
 };
 
 type StoredCarrybeeSecrets = {
@@ -165,6 +197,12 @@ export class CourierIntegrationsService {
         syncIntervalSec: 180,
         lastSyncAt: null,
         lastError: null,
+        webhookUrl: null,
+        hasWebhookSecret: false,
+        webhookSecretMasked: null,
+        lastWebhookAt: null,
+        lastWebhookError: null,
+        recentWebhookLogs: [],
         updatedAt: new Date(0).toISOString(),
       };
     }
@@ -187,6 +225,8 @@ export class CourierIntegrationsService {
       syncIntervalSec: row.syncIntervalSec || 180,
       lastSyncAt: row.lastSyncAt?.toISOString() ?? null,
       lastError: row.lastError,
+      ...this.webhookPublicFields('pathao', row),
+      recentWebhookLogs: await this.listRecentWebhookLogs(organizationId, 'pathao'),
       updatedAt: row.updatedAt.toISOString(),
     };
   }
@@ -268,7 +308,8 @@ export class CourierIntegrationsService {
     });
 
     await this.ensurePathaoStatusMaps(organizationId);
-    return this.getPathaoPublic(organizationId);
+    const revealed = await this.ensureWebhookCredentials(organizationId, 'pathao');
+    return this.withRevealedWebhook(await this.getPathaoPublic(organizationId), revealed);
   }
 
   async getBdCourierPublic(organizationId: string): Promise<BdCourierIntegrationPublic> {
@@ -422,6 +463,12 @@ export class CourierIntegrationsService {
         credentialsEnc: null,
         storeId: null,
         lastError: null,
+        webhookTokenHash: null,
+        webhookTokenEnc: null,
+        webhookSecretEnc: null,
+        webhookHandshakeEnc: null,
+        lastWebhookAt: null,
+        lastWebhookError: null,
       },
     });
     return this.getPathaoPublic(organizationId);
@@ -526,15 +573,31 @@ export class CourierIntegrationsService {
   }
 
   async listEnabledPathaoOrgs(): Promise<
-    Array<{ organizationId: string; syncIntervalSec: number }>
+    Array<{
+      organizationId: string;
+      syncIntervalSec: number;
+      hasWebhook: boolean;
+      lastWebhookAt: Date | null;
+      lastWebhookError: string | null;
+    }>
   > {
     const rows = await this.prisma.courierIntegration.findMany({
       where: { provider: 'pathao', enabled: true, credentialsEnc: { not: null } },
-      select: { organizationId: true, syncIntervalSec: true },
+      select: {
+        organizationId: true,
+        syncIntervalSec: true,
+        webhookTokenHash: true,
+        webhookSecretEnc: true,
+        lastWebhookAt: true,
+        lastWebhookError: true,
+      },
     });
     return rows.map((r) => ({
       organizationId: r.organizationId,
       syncIntervalSec: r.syncIntervalSec || 180,
+      hasWebhook: Boolean(r.webhookTokenHash && r.webhookSecretEnc),
+      lastWebhookAt: r.lastWebhookAt,
+      lastWebhookError: r.lastWebhookError,
     }));
   }
 
@@ -556,6 +619,13 @@ export class CourierIntegrationsService {
         syncIntervalSec: 180,
         lastSyncAt: null,
         lastError: null,
+        webhookUrl: null,
+        hasWebhookSecret: false,
+        webhookSecretMasked: null,
+        webhookHandshakeSet: false,
+        lastWebhookAt: null,
+        lastWebhookError: null,
+        recentWebhookLogs: [],
         updatedAt: new Date(0).toISOString(),
       };
     }
@@ -582,6 +652,9 @@ export class CourierIntegrationsService {
       syncIntervalSec: row.syncIntervalSec || 180,
       lastSyncAt: row.lastSyncAt?.toISOString() ?? null,
       lastError: row.lastError,
+      webhookHandshakeSet: Boolean(row.webhookHandshakeEnc),
+      ...this.webhookPublicFields('carrybee', row),
+      recentWebhookLogs: await this.listRecentWebhookLogs(organizationId, 'carrybee'),
       updatedAt: row.updatedAt.toISOString(),
     };
   }
@@ -661,8 +734,22 @@ export class CourierIntegrationsService {
       },
     });
 
+    if (input.webhookHandshakeValue !== undefined) {
+      const value = input.webhookHandshakeValue.trim();
+      await this.prisma.courierIntegration.updateMany({
+        where: { organizationId, provider: 'carrybee' },
+        data: {
+          webhookHandshakeEnc: value ? encryptSecret(value) : null,
+        },
+      });
+    }
+
     await this.ensureCarrybeeStatusMaps(organizationId);
-    return this.getCarrybeePublic(organizationId);
+    const revealed = await this.ensureWebhookCredentials(organizationId, 'carrybee');
+    return this.withRevealedWebhook(
+      await this.getCarrybeePublic(organizationId),
+      revealed,
+    );
   }
 
   async disconnectCarrybee(organizationId: string): Promise<CarrybeeIntegrationPublic> {
@@ -681,6 +768,12 @@ export class CourierIntegrationsService {
         credentialsEnc: null,
         storeId: null,
         lastError: null,
+        webhookTokenHash: null,
+        webhookTokenEnc: null,
+        webhookSecretEnc: null,
+        webhookHandshakeEnc: null,
+        lastWebhookAt: null,
+        lastWebhookError: null,
       },
     });
     return this.getCarrybeePublic(organizationId);
@@ -783,15 +876,31 @@ export class CourierIntegrationsService {
   }
 
   async listEnabledCarrybeeOrgs(): Promise<
-    Array<{ organizationId: string; syncIntervalSec: number }>
+    Array<{
+      organizationId: string;
+      syncIntervalSec: number;
+      hasWebhook: boolean;
+      lastWebhookAt: Date | null;
+      lastWebhookError: string | null;
+    }>
   > {
     const rows = await this.prisma.courierIntegration.findMany({
       where: { provider: 'carrybee', enabled: true, credentialsEnc: { not: null } },
-      select: { organizationId: true, syncIntervalSec: true },
+      select: {
+        organizationId: true,
+        syncIntervalSec: true,
+        webhookTokenHash: true,
+        webhookSecretEnc: true,
+        lastWebhookAt: true,
+        lastWebhookError: true,
+      },
     });
     return rows.map((r) => ({
       organizationId: r.organizationId,
       syncIntervalSec: r.syncIntervalSec || 180,
+      hasWebhook: Boolean(r.webhookTokenHash && r.webhookSecretEnc),
+      lastWebhookAt: r.lastWebhookAt,
+      lastWebhookError: r.lastWebhookError,
     }));
   }
 
@@ -1033,6 +1142,136 @@ export class CourierIntegrationsService {
       crmStatus: seed?.crmStatus ?? 'in_courier',
       isTerminal: seed?.isTerminal ?? false,
     };
+  }
+
+  async rotateWebhook(
+    organizationId: string,
+    provider: CourierWebhookProvider,
+  ): Promise<PathaoIntegrationPublic | CarrybeeIntegrationPublic> {
+    const existing = await this.prisma.courierIntegration.findUnique({
+      where: { organizationId_provider: { organizationId, provider } },
+    });
+    if (!existing?.credentialsEnc) {
+      throw new BadRequestException(
+        `Save ${provider === 'pathao' ? 'Pathao' : 'Carrybee'} credentials before creating a webhook`,
+      );
+    }
+    const revealed = await this.writeWebhookCredentials(existing.id);
+    if (provider === 'pathao') {
+      return this.withRevealedWebhook(await this.getPathaoPublic(organizationId), revealed);
+    }
+    return this.withRevealedWebhook(await this.getCarrybeePublic(organizationId), revealed);
+  }
+
+  /** Settings.manage can copy the saved secret again without rotating the URL. */
+  async revealWebhookSecret(
+    organizationId: string,
+    provider: CourierWebhookProvider,
+  ): Promise<{ webhookSecret: string }> {
+    const row = await this.prisma.courierIntegration.findUnique({
+      where: { organizationId_provider: { organizationId, provider } },
+    });
+    if (!row?.webhookSecretEnc) {
+      throw new BadRequestException('No webhook secret is saved yet');
+    }
+    try {
+      return { webhookSecret: decryptSecret(row.webhookSecretEnc) };
+    } catch {
+      throw new BadRequestException('Webhook secret could not be read — rotate to create a new one');
+    }
+  }
+
+  private async listRecentWebhookLogs(
+    organizationId: string,
+    provider: CourierWebhookProvider,
+  ): Promise<PathaoIntegrationPublic['recentWebhookLogs']> {
+    try {
+      const rows = await this.prisma.courierWebhookLog.findMany({
+        where: { organizationId, provider },
+        orderBy: { createdAt: 'desc' },
+        take: 8,
+      });
+      return rows.map((row) => ({
+        id: row.id,
+        provider: row.provider,
+        event: row.event,
+        consignmentId: row.consignmentId,
+        orderNumber: row.orderNumber,
+        result: row.result,
+        message: row.message,
+        createdAt: row.createdAt.toISOString(),
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  private webhookPublicFields(
+    provider: CourierWebhookProvider,
+    row: {
+      webhookTokenEnc: string | null;
+      webhookSecretEnc: string | null;
+      lastWebhookAt: Date | null;
+      lastWebhookError: string | null;
+    },
+  ) {
+    let token: string | null = null;
+    let secret: string | null = null;
+    if (row.webhookTokenEnc) {
+      try {
+        token = decryptSecret(row.webhookTokenEnc);
+      } catch {
+        token = null;
+      }
+    }
+    if (row.webhookSecretEnc) {
+      try {
+        secret = decryptSecret(row.webhookSecretEnc);
+      } catch {
+        secret = null;
+      }
+    }
+    return {
+      webhookUrl: token ? courierWebhookUrl(provider, token) : null,
+      hasWebhookSecret: Boolean(secret),
+      webhookSecretMasked: secret ? maskSecret(secret) : null,
+      lastWebhookAt: row.lastWebhookAt?.toISOString() ?? null,
+      lastWebhookError: row.lastWebhookError,
+    };
+  }
+
+  private withRevealedWebhook<T extends { webhookSecret?: string }>(
+    settings: T,
+    revealed: string | null,
+  ): T {
+    return revealed ? { ...settings, webhookSecret: revealed } : settings;
+  }
+
+  /** Create webhook URL + secret the first time credentials are saved. */
+  private async ensureWebhookCredentials(
+    organizationId: string,
+    provider: CourierWebhookProvider,
+  ): Promise<string | null> {
+    const row = await this.prisma.courierIntegration.findUnique({
+      where: { organizationId_provider: { organizationId, provider } },
+    });
+    if (!row?.credentialsEnc || row.webhookTokenHash) return null;
+    return this.writeWebhookCredentials(row.id);
+  }
+
+  private async writeWebhookCredentials(id: string): Promise<string> {
+    const token = generateWebhookToken();
+    const secret = generateWebhookSecret();
+    await this.prisma.courierIntegration.update({
+      where: { id },
+      data: {
+        webhookTokenHash: hashWebhookToken(token),
+        webhookTokenEnc: encryptSecret(token),
+        webhookSecretEnc: encryptSecret(secret),
+        lastWebhookError: null,
+      },
+    });
+    return secret;
   }
 }
 

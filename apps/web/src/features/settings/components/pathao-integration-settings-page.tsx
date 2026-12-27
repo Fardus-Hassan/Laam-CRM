@@ -24,6 +24,7 @@ import {
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { CourierStatusPlacementTable } from '@/features/settings/components/courier-status-placement-table';
+import { CourierWebhookSettingsCard } from '@/features/settings/components/courier-webhook-settings-card';
 import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -33,6 +34,8 @@ export function PathaoIntegrationSettingsPage() {
   const [statusMaps, setStatusMaps] = React.useState<CourierStatusMap[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
+  const [rotatingWebhook, setRotatingWebhook] = React.useState(false);
+  const [revealedWebhookSecret, setRevealedWebhookSecret] = React.useState<string | null>(null);
 
   const [enabled, setEnabled] = React.useState(false);
   const [environment, setEnvironment] = React.useState<'sandbox' | 'live'>('sandbox');
@@ -41,7 +44,6 @@ export function PathaoIntegrationSettingsPage() {
   const [clientSecret, setClientSecret] = React.useState('');
   const [username, setUsername] = React.useState('');
   const [password, setPassword] = React.useState('');
-  const [syncIntervalSec, setSyncIntervalSec] = React.useState('180');
 
   const refresh = React.useCallback(async () => {
     setLoading(true);
@@ -55,7 +57,6 @@ export function PathaoIntegrationSettingsPage() {
       setEnabled(cfg.enabled);
       setEnvironment(cfg.environment);
       setStoreId(cfg.storeId ?? '');
-      setSyncIntervalSec(String(cfg.syncIntervalSec || 180));
       setClientId('');
       setClientSecret('');
       setUsername('');
@@ -93,13 +94,13 @@ export function PathaoIntegrationSettingsPage() {
         enabled,
         environment,
         storeId: storeId || null,
-        syncIntervalSec: Number(syncIntervalSec) || 180,
         ...(clientId.trim() ? { clientId: clientId.trim() } : {}),
         ...(clientSecret.trim() ? { clientSecret: clientSecret.trim() } : {}),
         ...(username.trim() ? { username: username.trim() } : {}),
         ...(password.trim() ? { password: password.trim() } : {}),
       });
       setSettings(saved);
+      if (saved.webhookSecret) setRevealedWebhookSecret(saved.webhookSecret);
       toast.success('Pathao settings saved');
       if (saved.enabled && saved.hasCredentials) {
         try {
@@ -137,6 +138,7 @@ export function PathaoIntegrationSettingsPage() {
   async function handleDisconnect() {
     try {
       await pathaoSettingsApi.disconnect();
+      setRevealedWebhookSecret(null);
       toast.success('Pathao disconnected');
       await refresh();
     } catch (error) {
@@ -144,10 +146,24 @@ export function PathaoIntegrationSettingsPage() {
     }
   }
 
+  async function handleRotateWebhook() {
+    setRotatingWebhook(true);
+    try {
+      const saved = await pathaoSettingsApi.rotateWebhook();
+      setSettings(saved);
+      if (saved.webhookSecret) setRevealedWebhookSecret(saved.webhookSecret);
+      toast.success('Pathao webhook ready — copy the URL and secret into Pathao');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Webhook rotate failed');
+    } finally {
+      setRotatingWebhook(false);
+    }
+  }
+
   return (
     <PageShell
       title="Pathao"
-      description="Per-organization courier credentials, store, status sync, and CRM status map."
+      description="Per-organization courier credentials, store, webhook, and CRM status map."
       breadcrumbs={[
         { label: 'Settings', href: '/dashboard/settings' },
         { label: 'Integrations', href: '/dashboard/settings/integrations' },
@@ -186,25 +202,16 @@ export function PathaoIntegrationSettingsPage() {
                   />
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <FormField label="Environment">
-                    <FormSelect
-                      value={environment}
-                      onChange={(v) => setEnvironment(v as 'sandbox' | 'live')}
-                      options={[
-                        { value: 'sandbox', label: 'Sandbox' },
-                        { value: 'live', label: 'Live' },
-                      ]}
-                    />
-                  </FormField>
-                  <FormField label="Sync interval (seconds)">
-                    <FormInput
-                      value={syncIntervalSec}
-                      onChange={(e) => setSyncIntervalSec(e.target.value)}
-                      placeholder="180"
-                    />
-                  </FormField>
-                </div>
+                <FormField label="Environment">
+                  <FormSelect
+                    value={environment}
+                    onChange={(v) => setEnvironment(v as 'sandbox' | 'live')}
+                    options={[
+                      { value: 'sandbox', label: 'Sandbox' },
+                      { value: 'live', label: 'Live' },
+                    ]}
+                  />
+                </FormField>
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <FormField
@@ -311,6 +318,23 @@ export function PathaoIntegrationSettingsPage() {
                 </Can>
               </CardContent>
             </Card>
+
+            <CourierWebhookSettingsCard
+              providerLabel="Pathao"
+              webhookUrl={settings.webhookUrl}
+              hasWebhookSecret={settings.hasWebhookSecret}
+              webhookSecretMasked={settings.webhookSecretMasked}
+              revealedSecret={revealedWebhookSecret}
+              lastWebhookAt={settings.lastWebhookAt}
+              lastWebhookError={settings.lastWebhookError}
+              recentWebhookLogs={settings.recentWebhookLogs}
+              rotating={rotatingWebhook}
+              onRotate={() => void handleRotateWebhook()}
+              onRevealSecret={async () => {
+                const revealed = await pathaoSettingsApi.revealWebhookSecret();
+                return revealed.webhookSecret;
+              }}
+            />
 
             <CourierStatusPlacementTable
               providerLabel="Pathao"

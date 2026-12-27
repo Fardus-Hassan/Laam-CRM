@@ -255,8 +255,8 @@ export function buildCustomerTableColumns(options?: {
       cell: ({ row }) =>
         row.original.tags.length > 0 ? (
           <div className="flex flex-wrap gap-1">
-            {row.original.tags.slice(0, 2).map((tag) => (
-              <Badge key={tag} variant="secondary" className="text-[10px]">
+            {row.original.tags.slice(0, 2).map((tag, index) => (
+              <Badge key={`${tag}-${index}`} variant="secondary" className="text-[10px]">
                 {tag}
               </Badge>
             ))}

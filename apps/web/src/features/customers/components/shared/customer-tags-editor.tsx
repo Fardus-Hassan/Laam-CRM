@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 
 import { FormSearchSelect } from '@/components/form/form-search-select';
 import { Badge } from '@/components/ui/badge';
+import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
 import { ordersApi } from '@/features/orders/api/orders-api';
 import { cn } from '@/lib/utils';
 
@@ -31,6 +32,7 @@ export function CustomerTagsEditor({
   const [loadingOptions, setLoadingOptions] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
   const [pick, setPick] = React.useState('');
+  const { confirm, confirmDialog } = useConfirmDialog();
 
   React.useEffect(() => {
     let cancelled = false;
@@ -57,10 +59,7 @@ export function CustomerTagsEditor({
     };
   }, []);
 
-  const available = React.useMemo(() => {
-    const selected = new Set(tags.map((t) => t.toLowerCase()));
-    return options.filter((o) => !selected.has(o.label.toLowerCase()));
-  }, [options, tags]);
+  const atMax = tags.length >= MAX_TAGS;
 
   const commit = React.useCallback(
     async (next: string[]) => {
@@ -78,10 +77,6 @@ export function CustomerTagsEditor({
     setPick('');
     const tag = label.trim();
     if (!tag) return;
-    if (tags.some((t) => t.toLowerCase() === tag.toLowerCase())) {
-      toast.message('Tag already added');
-      return;
-    }
     if (tags.length >= MAX_TAGS) {
       toast.error(`Max ${MAX_TAGS} tags`);
       return;
@@ -89,23 +84,33 @@ export function CustomerTagsEditor({
     await commit([...tags, tag]);
   }
 
-  async function removeTag(tag: string) {
-    await commit(tags.filter((t) => t !== tag));
+  async function removeTag(index: number) {
+    const tag = tags[index];
+    if (!tag) return;
+    const ok = await confirm({
+      title: 'Remove tag?',
+      description: `Remove “${tag}” from this customer?`,
+      confirmLabel: 'Remove',
+      destructive: true,
+    });
+    if (!ok) return;
+    await commit(tags.filter((_, i) => i !== index));
   }
 
   return (
     <div className={cn('space-y-2', className)}>
+      {confirmDialog}
       {tags.length ? (
         <div className="flex flex-wrap gap-1.5">
-          {tags.map((tag) => (
-            <Badge key={tag} variant="secondary" className="gap-1 pr-1 font-normal">
+          {tags.map((tag, index) => (
+            <Badge key={`${tag}-${index}`} variant="secondary" className="gap-1 pr-1 font-normal">
               {tag}
               <button
                 type="button"
                 className="rounded-sm p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
                 aria-label={`Remove ${tag}`}
                 disabled={disabled || busy}
-                onClick={() => void removeTag(tag)}
+                onClick={() => void removeTag(index)}
               >
                 <X className="size-3" />
               </button>
@@ -122,17 +127,17 @@ export function CustomerTagsEditor({
           if (value) void addFromSelect(value);
           else setPick('');
         }}
-        options={available}
+        options={options}
         placeholder={
           loadingOptions
             ? 'Loading tags…'
             : options.length === 0
               ? 'Create tags in Settings → Customer statuses'
-              : available.length === 0
-                ? 'All tags already added'
+              : atMax
+                ? `Max ${MAX_TAGS} tags`
                 : 'Select tag…'
         }
-        disabled={disabled || busy || loadingOptions || available.length === 0}
+        disabled={disabled || busy || loadingOptions || options.length === 0 || atMax}
       />
     </div>
   );

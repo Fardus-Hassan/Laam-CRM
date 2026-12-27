@@ -24,6 +24,7 @@ import {
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { CourierStatusPlacementTable } from '@/features/settings/components/courier-status-placement-table';
+import { CourierWebhookSettingsCard } from '@/features/settings/components/courier-webhook-settings-card';
 import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -33,6 +34,9 @@ export function CarrybeeIntegrationSettingsPage() {
   const [statusMaps, setStatusMaps] = React.useState<CourierStatusMap[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
+  const [rotatingWebhook, setRotatingWebhook] = React.useState(false);
+  const [revealedWebhookSecret, setRevealedWebhookSecret] = React.useState<string | null>(null);
+  const [handshakeValue, setHandshakeValue] = React.useState('');
 
   const [enabled, setEnabled] = React.useState(false);
   const [environment, setEnvironment] = React.useState<'sandbox' | 'live'>('sandbox');
@@ -40,7 +44,6 @@ export function CarrybeeIntegrationSettingsPage() {
   const [clientId, setClientId] = React.useState('');
   const [clientSecret, setClientSecret] = React.useState('');
   const [clientContext, setClientContext] = React.useState('');
-  const [syncIntervalSec, setSyncIntervalSec] = React.useState('180');
 
   const refresh = React.useCallback(async () => {
     setLoading(true);
@@ -54,7 +57,6 @@ export function CarrybeeIntegrationSettingsPage() {
       setEnabled(cfg.enabled);
       setEnvironment(cfg.environment);
       setStoreId(cfg.storeId ?? '');
-      setSyncIntervalSec(String(cfg.syncIntervalSec || 180));
       setClientId('');
       setClientSecret('');
       setClientContext('');
@@ -91,12 +93,14 @@ export function CarrybeeIntegrationSettingsPage() {
         enabled,
         environment,
         storeId: storeId || null,
-        syncIntervalSec: Number(syncIntervalSec) || 180,
         ...(clientId.trim() ? { clientId: clientId.trim() } : {}),
         ...(clientSecret.trim() ? { clientSecret: clientSecret.trim() } : {}),
         ...(clientContext.trim() ? { clientContext: clientContext.trim() } : {}),
+        ...(handshakeValue.trim() ? { webhookHandshakeValue: handshakeValue.trim() } : {}),
       });
       setSettings(saved);
+      if (saved.webhookSecret) setRevealedWebhookSecret(saved.webhookSecret);
+      setHandshakeValue('');
       toast.success('Carrybee settings saved');
       if (saved.enabled && saved.hasCredentials) {
         try {
@@ -134,6 +138,7 @@ export function CarrybeeIntegrationSettingsPage() {
   async function handleDisconnect() {
     try {
       await carrybeeSettingsApi.disconnect();
+      setRevealedWebhookSecret(null);
       toast.success('Carrybee disconnected');
       await refresh();
     } catch (error) {
@@ -141,10 +146,24 @@ export function CarrybeeIntegrationSettingsPage() {
     }
   }
 
+  async function handleRotateWebhook() {
+    setRotatingWebhook(true);
+    try {
+      const saved = await carrybeeSettingsApi.rotateWebhook();
+      setSettings(saved);
+      if (saved.webhookSecret) setRevealedWebhookSecret(saved.webhookSecret);
+      toast.success('Carrybee webhook ready — copy the URL and secret into Carrybee');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Webhook rotate failed');
+    } finally {
+      setRotatingWebhook(false);
+    }
+  }
+
   return (
     <PageShell
       title="Carrybee"
-      description="Per-organization courier credentials, store, status sync, and CRM status map."
+      description="Per-organization courier credentials, store, webhook, and CRM status map."
       breadcrumbs={[
         { label: 'Settings', href: '/dashboard/settings' },
         { label: 'Integrations', href: '/dashboard/settings/integrations' },
@@ -183,25 +202,16 @@ export function CarrybeeIntegrationSettingsPage() {
                   />
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <FormField label="Environment">
-                    <FormSelect
-                      value={environment}
-                      onChange={(v) => setEnvironment(v as 'sandbox' | 'live')}
-                      options={[
-                        { value: 'sandbox', label: 'Sandbox' },
-                        { value: 'live', label: 'Live' },
-                      ]}
-                    />
-                  </FormField>
-                  <FormField label="Sync interval (seconds)">
-                    <FormInput
-                      value={syncIntervalSec}
-                      onChange={(e) => setSyncIntervalSec(e.target.value)}
-                      placeholder="180"
-                    />
-                  </FormField>
-                </div>
+                <FormField label="Environment">
+                  <FormSelect
+                    value={environment}
+                    onChange={(v) => setEnvironment(v as 'sandbox' | 'live')}
+                    options={[
+                      { value: 'sandbox', label: 'Sandbox' },
+                      { value: 'live', label: 'Live' },
+                    ]}
+                  />
+                </FormField>
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <FormField
@@ -309,6 +319,26 @@ export function CarrybeeIntegrationSettingsPage() {
                 </Can>
               </CardContent>
             </Card>
+
+            <CourierWebhookSettingsCard
+              providerLabel="Carrybee"
+              webhookUrl={settings.webhookUrl}
+              hasWebhookSecret={settings.hasWebhookSecret}
+              webhookSecretMasked={settings.webhookSecretMasked}
+              revealedSecret={revealedWebhookSecret}
+              lastWebhookAt={settings.lastWebhookAt}
+              lastWebhookError={settings.lastWebhookError}
+              recentWebhookLogs={settings.recentWebhookLogs}
+              handshakeValue={handshakeValue}
+              onHandshakeValueChange={setHandshakeValue}
+              handshakeSet={settings.webhookHandshakeSet}
+              rotating={rotatingWebhook}
+              onRotate={() => void handleRotateWebhook()}
+              onRevealSecret={async () => {
+                const revealed = await carrybeeSettingsApi.revealWebhookSecret();
+                return revealed.webhookSecret;
+              }}
+            />
 
             <CourierStatusPlacementTable
               providerLabel="Carrybee"

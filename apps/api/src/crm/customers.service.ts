@@ -9,6 +9,7 @@ import type {
   CustomerCompareOp,
   CustomerDetail,
   CustomerListItem,
+  CustomerTimelineResponse,
   CustomerListQuery,
   CustomerListResponse,
   CustomerStatus,
@@ -23,6 +24,20 @@ import type { Customer, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorLabel } from '../common/actor.util';
 import { splitCsv } from './customer-list-query.util';
+import {
+  ASSIGNED_LABEL,
+  CUSTOMER_CREATED_LABEL,
+  CUSTOMER_UPDATED_LABEL,
+  FOLLOWUP_UPDATED_LABEL,
+  NOTE_UPDATED_LABEL,
+  STATUS_CHANGED_LABEL,
+  UNASSIGNED_LABEL,
+  appendCustomerActivity,
+  appendNoteActivity,
+  appendTagActivity,
+  parseCustomerActivities,
+  type CustomerActivityJson,
+} from './customer-activity.util';
 import { CourierPhoneHistoryService } from './courier-phone-history.service';
 import { addressFieldMatches, needlesForDistrict } from './address-location';
 import { normalizeBdPhone } from './phone.util';
@@ -34,95 +49,34 @@ export type CustomerListScope = {
   userName?: string;
 };
 
-type CustomerActivityJson = {
-  id: string;
-  label: string;
-  description?: string;
-  timestamp: string;
-  actorName?: string;
-};
-
-const NOTE_UPDATED_LABEL = 'Note updated';
-const TAGS_UPDATED_LABEL = 'Tags updated';
-
-function parseCustomerActivities(value: unknown): CustomerActivityJson[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
-    .map((item, index) => ({
-      id: typeof item.id === 'string' ? item.id : `act-${index}`,
-      label: typeof item.label === 'string' ? item.label : 'Activity',
-      description: typeof item.description === 'string' ? item.description : undefined,
-      timestamp:
-        typeof item.timestamp === 'string'
-          ? item.timestamp
-          : new Date().toISOString(),
-      actorName: typeof item.actorName === 'string' ? item.actorName : undefined,
-    }));
-}
-
 function normalizeCustomerTags(tags: string[] | undefined): string[] {
-  const seen = new Set<string>();
   const out: string[] = [];
   for (const raw of tags ?? []) {
     const tag = raw.trim().replace(/\s+/g, ' ');
     if (!tag) continue;
-    const key = tag.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
     out.push(tag.slice(0, 40));
     if (out.length >= 20) break;
   }
   return out;
 }
 
+function tagCounts(tags: string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const tag of tags) {
+    const key = tag.toLowerCase();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
 function tagsChanged(prev: string[], next: string[]): boolean {
-  if (prev.length !== next.length) return true;
-  const prevKeys = new Set(prev.map((t) => t.toLowerCase()));
-  return next.some((t) => !prevKeys.has(t.toLowerCase()));
-}
-
-function describeTagChange(prev: string[], next: string[]): string {
-  const prevKeys = new Set(prev.map((t) => t.toLowerCase()));
-  const nextKeys = new Set(next.map((t) => t.toLowerCase()));
-  const added = next.filter((t) => !prevKeys.has(t.toLowerCase()));
-  const removed = prev.filter((t) => !nextKeys.has(t.toLowerCase()));
-  const parts: string[] = [];
-  if (added.length) parts.push(`Added ${added.join(', ')}`);
-  if (removed.length) parts.push(`Removed ${removed.join(', ')}`);
-  if (parts.length) return parts.join(' · ');
-  return next.length ? next.join(', ') : 'Cleared tags';
-}
-
-function appendNoteActivity(
-  existing: CustomerActivityJson[],
-  note: string | null | undefined,
-  actor?: ActorLabel,
-): CustomerActivityJson[] {
-  const next: CustomerActivityJson = {
-    id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    label: NOTE_UPDATED_LABEL,
-    description: note?.trim() || undefined,
-    timestamp: new Date().toISOString(),
-    actorName: actor?.name,
-  };
-  return [...existing, next].slice(-100);
-}
-
-function appendTagActivity(
-  existing: CustomerActivityJson[],
-  prev: string[],
-  next: string[],
-  actor?: ActorLabel,
-): CustomerActivityJson[] {
-  const entry: CustomerActivityJson = {
-    id: `tags-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    label: TAGS_UPDATED_LABEL,
-    description: describeTagChange(prev, next),
-    timestamp: new Date().toISOString(),
-    actorName: actor?.name,
-  };
-  return [...existing, entry].slice(-100);
+  const prevCounts = tagCounts(prev);
+  const nextCounts = tagCounts(next);
+  if (prevCounts.size !== nextCounts.size) return true;
+  for (const [key, count] of nextCounts) {
+    if (prevCounts.get(key) !== count) return true;
+  }
+  return false;
 }
 
 const DELIVERED_STATUSES = new Set([
@@ -976,6 +930,8 @@ export class CustomersService {
     const search = query.search?.trim();
     const createdFrom = parseDayStart(query.createdFrom);
     const createdTo = parseDayEnd(query.createdTo);
+    const orderDateFrom = parseDayStart(query.orderDateFrom);
+    const orderDateTo = parseDayEnd(query.orderDateTo);
     const lastOrderFrom = parseDayStart(query.lastOrderFrom);
     const lastOrderTo = parseDayEnd(query.lastOrderTo);
     const noOrderFrom = parseDayStart(query.noOrderFrom);
@@ -1084,6 +1040,20 @@ export class CustomersService {
         createdAt: {
           ...(createdFrom ? { gte: createdFrom } : {}),
           ...(createdTo ? { lte: createdTo } : {}),
+        },
+      });
+    }
+    if (orderDateFrom || orderDateTo) {
+      and.push({
+        orders: {
+          some: {
+            deletedAt: null,
+            status: { not: 'incomplete' },
+            orderDate: {
+              ...(orderDateFrom ? { gte: orderDateFrom } : {}),
+              ...(orderDateTo ? { lte: orderDateTo } : {}),
+            },
+          },
         },
       });
     }
@@ -1248,10 +1218,147 @@ export class CustomersService {
   async get(
     organizationId: string,
     id: string,
-    /** Role order ACL — limits the order history shown on the profile. */
-    orderAccessFilters: Record<string, unknown>[] = [],
     scope?: CustomerListScope,
   ): Promise<CustomerDetail> {
+    const row = await this.findVisibleCustomer(organizationId, id, scope);
+    await this.refreshStats(organizationId, row.id);
+    const fresh = await this.prisma.customer.findFirstOrThrow({
+      where: { id: row.id },
+    });
+    return this.toDetail(fresh);
+  }
+
+  async listTimeline(
+    organizationId: string,
+    id: string,
+    query: { cursor?: string; limit?: number },
+    orderAccessFilters: Record<string, unknown>[] = [],
+    scope?: CustomerListScope,
+    includeTickets = false,
+  ): Promise<CustomerTimelineResponse> {
+    const row = await this.findVisibleCustomer(organizationId, id, scope);
+    const limit = Math.min(20, Math.max(1, query.limit ?? 5));
+    const cursor = parseTimelineCursor(query.cursor);
+    const before = cursor?.t;
+    // Cursor pages may include the last shown row and same-timestamp siblings.
+    const take = cursor ? limit + 25 : limit;
+
+    const createdBefore = before ? { createdAt: { lte: before } } : {};
+    const [orders, followups, tickets] = await Promise.all([
+      this.prisma.order.findMany({
+        where: {
+          organizationId,
+          customerId: row.id,
+          deletedAt: null,
+          ...createdBefore,
+          ...(orderAccessFilters.length ? { AND: orderAccessFilters } : {}),
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take,
+        select: {
+          id: true,
+          orderNumber: true,
+          status: true,
+          amount: true,
+          createdAt: true,
+        },
+      }),
+      this.prisma.followup.findMany({
+        where: {
+          organizationId,
+          OR: [{ customerId: row.id }, { phone: row.phone }],
+          ...createdBefore,
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take,
+        select: {
+          id: true,
+          followupStatus: true,
+          followupNotes: true,
+          scheduleDate: true,
+          createdAt: true,
+        },
+      }),
+      includeTickets
+        ? this.prisma.supportTicket.findMany({
+            where: {
+              organizationId,
+              ...ticketPhoneWhere(row.phone),
+              ...createdBefore,
+            },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take: Math.max(take * 4, 20),
+            select: {
+              id: true,
+              subject: true,
+              status: true,
+              customerMobile: true,
+              createdAt: true,
+            },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const phoneDigits = row.phone.replace(/\D/g, '');
+    const matchedTickets = tickets
+      .filter((ticket) => ticket.customerMobile.replace(/\D/g, '') === phoneDigits)
+      .slice(0, take);
+
+    const storedActivities = this.changeActivitiesFor(row);
+    const changeItems = storedActivities
+      .filter((item) => isOlderThanCursor(item, cursor))
+      .sort(compareTimelineItems);
+
+    const candidates = [
+      ...orders.map((order) => ({
+        id: `ord-${order.id}`,
+        label: `Order ${order.orderNumber}`,
+        description: `${order.status} · ${order.amount}`,
+        timestamp: order.createdAt.toISOString(),
+      })),
+      ...followups.map((followup) => ({
+        id: `fu-${followup.id}`,
+        label: 'Follow-up',
+        description:
+          followup.followupNotes?.trim() ||
+          `${followup.followupStatus}${
+            followup.scheduleDate
+              ? ` · due ${followup.scheduleDate.toISOString().slice(0, 10)}`
+              : ''
+          }`,
+        timestamp: followup.createdAt.toISOString(),
+      })),
+      ...matchedTickets.map((ticket) => ({
+        id: `tk-${ticket.id}`,
+        label: ticket.subject,
+        description: ticket.status,
+        timestamp: ticket.createdAt.toISOString(),
+      })),
+      ...changeItems.slice(0, take),
+    ]
+      .filter((item) => isOlderThanCursor(item, cursor))
+      .sort(compareTimelineItems);
+
+    const items = candidates.slice(0, limit);
+    const last = items[items.length - 1];
+    const sourceHasMore =
+      orders.length === take ||
+      followups.length === take ||
+      matchedTickets.length === take ||
+      changeItems.length > take;
+    const hasMore = Boolean(last) && (candidates.length > limit || sourceHasMore);
+
+    return {
+      items,
+      nextCursor: hasMore && last ? `${last.timestamp}|${last.id}` : null,
+    };
+  }
+
+  private async findVisibleCustomer(
+    organizationId: string,
+    id: string,
+    scope?: CustomerListScope,
+  ) {
     const row = await this.prisma.customer.findFirst({
       where: {
         organizationId,
@@ -1267,11 +1374,7 @@ export class CustomersService {
       });
       if (!visible) throw new NotFoundException('Customer not found');
     }
-    await this.refreshStats(organizationId, row.id);
-    const fresh = await this.prisma.customer.findFirstOrThrow({
-      where: { id: row.id },
-    });
-    return this.toDetail(fresh, orderAccessFilters);
+    return row;
   }
 
   async create(
@@ -1294,7 +1397,22 @@ export class CustomersService {
 
     const customerNumber = await this.nextCustomerNumber(organizationId);
     const note = input.notes?.trim() || null;
-    const activities = note ? appendNoteActivity([], note, actor) : [];
+    let activities = appendCustomerActivity([], {
+      label: CUSTOMER_CREATED_LABEL,
+      description: input.source?.trim() || 'manual',
+      actorName: actor?.name,
+    });
+    if (note) activities = appendNoteActivity(activities, note, actor);
+    if (input.tags?.length) {
+      activities = appendTagActivity(activities, [], normalizeCustomerTags(input.tags), actor);
+    }
+    if (input.assignedAgentName?.trim()) {
+      activities = appendCustomerActivity(activities, {
+        label: ASSIGNED_LABEL,
+        description: `Assigned to ${input.assignedAgentName.trim()}`,
+        actorName: actor?.name,
+      });
+    }
     const created = await this.prisma.customer.create({
       data: {
         organizationId,
@@ -1309,7 +1427,7 @@ export class CustomersService {
         address: input.address?.trim() || null,
         notes: note,
         activities: activities as unknown as Prisma.InputJsonValue,
-        tags: input.tags?.map((t) => t.trim()).filter(Boolean) ?? [],
+        tags: normalizeCustomerTags(input.tags),
         status: input.status ?? 'none',
         source: input.source?.trim() || 'manual',
         assignedAgentName: input.assignedAgentName?.trim() || null,
@@ -1370,6 +1488,83 @@ export class CustomersService {
         nextTags,
         actor,
       );
+    }
+
+    const pushActivity = (
+      label: string,
+      description?: string,
+    ) => {
+      nextActivities = appendCustomerActivity(nextActivities ?? existingActivities, {
+        label,
+        description,
+        actorName: actor?.name,
+      });
+    };
+
+    if (patch.status !== undefined && patch.status !== existing.status) {
+      pushActivity(
+        STATUS_CHANGED_LABEL,
+        `${existing.status || 'none'} → ${patch.status}`,
+      );
+    }
+
+    if (patch.assignedAgentName !== undefined) {
+      const nextAgent = patch.assignedAgentName?.trim() || null;
+      const prevAgent = existing.assignedAgentName?.trim() || null;
+      if (nextAgent !== prevAgent) {
+        if (!nextAgent) {
+          pushActivity(
+            UNASSIGNED_LABEL,
+            prevAgent ? `Unassigned from ${prevAgent}` : 'Unassigned',
+          );
+        } else if (prevAgent) {
+          pushActivity(ASSIGNED_LABEL, `Reassigned from ${prevAgent} to ${nextAgent}`);
+        } else {
+          pushActivity(ASSIGNED_LABEL, `Assigned to ${nextAgent}`);
+        }
+      }
+    }
+
+    if (
+      patch.hasFollowUp !== undefined ||
+      patch.followUpDue !== undefined
+    ) {
+      const nextHas =
+        patch.hasFollowUp !== undefined ? patch.hasFollowUp : existing.hasFollowUp;
+      const nextDue =
+        patch.followUpDue !== undefined
+          ? patch.followUpDue
+            ? new Date(patch.followUpDue)
+            : null
+          : existing.followUpDue;
+      const prevDue = existing.followUpDue?.toISOString() ?? null;
+      const nextDueIso = nextDue?.toISOString() ?? null;
+      if (nextHas !== existing.hasFollowUp || nextDueIso !== prevDue) {
+        pushActivity(
+          FOLLOWUP_UPDATED_LABEL,
+          nextHas && nextDue
+            ? `Follow-up due ${nextDue.toISOString().slice(0, 10)}`
+            : 'Follow-up cleared',
+        );
+      }
+    }
+
+    const fieldChanges: string[] = [];
+    const trackField = (label: string, prev: string | null | undefined, next: string | null | undefined) => {
+      const a = prev?.trim() || '';
+      const b = next?.trim() || '';
+      if (a !== b) fieldChanges.push(label);
+    };
+    if (patch.name !== undefined) trackField('name', existing.name, patch.name);
+    if (patch.phone !== undefined) trackField('phone', existing.phone, phone);
+    if (patch.email !== undefined) trackField('email', existing.email, patch.email);
+    if (patch.altMobile !== undefined) trackField('alt mobile', existing.altMobile, patch.altMobile);
+    if (patch.district !== undefined) trackField('district', existing.district, patch.district);
+    if (patch.area !== undefined) trackField('area', existing.area, patch.area);
+    if (patch.address !== undefined) trackField('address', existing.address, patch.address);
+    if (patch.source !== undefined) trackField('source', existing.source, patch.source);
+    if (fieldChanges.length) {
+      pushActivity(CUSTOMER_UPDATED_LABEL, `Updated ${fieldChanges.join(', ')}`);
     }
 
     const updated = await this.prisma.customer.update({
@@ -1615,9 +1810,10 @@ export class CustomersService {
         },
       });
 
-      const mergedTags = [
-        ...new Set([...primary.tags, ...duplicates.flatMap((d) => d.tags)]),
-      ].slice(0, 40);
+      const mergedTags = [...primary.tags, ...duplicates.flatMap((d) => d.tags)]
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .slice(0, 40);
       const noteParts = [primary.notes, ...duplicates.map((d) => d.notes)]
         .map((n) => n?.trim())
         .filter(Boolean);
@@ -1778,10 +1974,28 @@ export class CustomersService {
     };
   }
 
-  private async toDetail(
-    row: Customer,
-    orderAccessFilters: Record<string, unknown>[] = [],
-  ): Promise<CustomerDetail> {
+  private changeActivitiesFor(row: Customer) {
+    const storedActivities = parseCustomerActivities(
+      (row as Customer & { activities?: unknown }).activities,
+    );
+    const hasNoteActivity = storedActivities.some(
+      (a) => a.label === NOTE_UPDATED_LABEL,
+    );
+    // Legacy rows: note exists but never logged — show current note once.
+    return !hasNoteActivity && row.notes?.trim()
+      ? [
+          ...storedActivities,
+          {
+            id: `${row.id}-note-current`,
+            label: NOTE_UPDATED_LABEL,
+            description: row.notes.trim(),
+            timestamp: row.updatedAt.toISOString(),
+          },
+        ]
+      : storedActivities;
+  }
+
+  private async toDetail(row: Customer): Promise<CustomerDetail> {
     // Detail must return without waiting on a live courier lookup.
     // Cached network stats are enough here; the page loads fresh history separately.
     let networkStats: { to: number; su: number; fa: number; percent: number } | undefined;
@@ -1795,81 +2009,56 @@ export class CustomersService {
       networkStats = undefined;
     }
     const base = await this.toListItem(row, undefined, networkStats);
-    const [orders, followups] = await Promise.all([
-      this.prisma.order.findMany({
-        where: {
-          organizationId: row.organizationId,
-          customerId: row.id,
-          deletedAt: null,
-          ...(orderAccessFilters.length ? { AND: orderAccessFilters } : {}),
-        },
-        orderBy: { createdAt: 'desc' },
-        take: 20,
-        select: {
-          id: true,
-          orderNumber: true,
-          status: true,
-          amount: true,
-          createdAt: true,
-        },
-      }),
-      this.prisma.followup.findMany({
-        where: {
-          organizationId: row.organizationId,
-          OR: [{ customerId: row.id }, { phone: row.phone }],
-        },
-        orderBy: { createdAt: 'desc' },
-        take: 10,
-        select: {
-          id: true,
-          followupStatus: true,
-          followupNotes: true,
-          scheduleDate: true,
-          createdAt: true,
-        },
-      }),
-    ]);
-    const storedActivities = parseCustomerActivities(
-      (row as Customer & { activities?: unknown }).activities,
-    );
-    let noteActivities = storedActivities.filter(
-      (a) => a.label === NOTE_UPDATED_LABEL,
-    );
-    // Legacy rows: note exists but never logged — show current note once.
-    if (noteActivities.length === 0 && row.notes?.trim()) {
-      noteActivities = [
-        {
-          id: `${row.id}-note-current`,
-          label: NOTE_UPDATED_LABEL,
-          description: row.notes.trim(),
-          timestamp: row.updatedAt.toISOString(),
-        },
-      ];
-    }
+    const changeActivities = this.changeActivitiesFor(row);
 
     return {
       ...base,
       notes: row.notes ?? undefined,
-      activities: [
-        ...noteActivities,
-        ...orders.map((o) => ({
-          id: o.id,
-          label: `Order ${o.orderNumber}`,
-          description: `${o.status} · ${o.amount}`,
-          timestamp: o.createdAt.toISOString(),
-        })),
-        ...followups.map((f) => ({
-          id: f.id,
-          label: 'Follow-up',
-          description:
-            f.followupNotes?.trim() ||
-            `${f.followupStatus}${f.scheduleDate ? ` · due ${f.scheduleDate.toISOString().slice(0, 10)}` : ''}`,
-          timestamp: f.createdAt.toISOString(),
-        })),
-      ].sort(
-        (a, b) =>
-          new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
-      ),
+      activities: [...changeActivities].sort(compareTimelineItems),
     };
   }
+}
+
+type TimelineCursor = { t: Date; id: string };
+
+function parseTimelineCursor(cursor?: string): TimelineCursor | null {
+  if (!cursor) return null;
+  const sep = cursor.indexOf('|');
+  if (sep <= 0) return null;
+  const t = new Date(cursor.slice(0, sep));
+  const id = cursor.slice(sep + 1);
+  if (Number.isNaN(t.getTime()) || !id) return null;
+  return { t, id };
+}
+
+function compareTimelineItems(
+  a: { timestamp: string; id: string },
+  b: { timestamp: string; id: string },
+) {
+  const delta = new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
+  if (delta !== 0) return delta;
+  return b.id.localeCompare(a.id);
+}
+
+function isOlderThanCursor(
+  item: { timestamp: string; id: string },
+  cursor: TimelineCursor | null,
+) {
+  if (!cursor) return true;
+  const itemTime = new Date(item.timestamp).getTime();
+  const cursorTime = cursor.t.getTime();
+  if (itemTime < cursorTime) return true;
+  if (itemTime > cursorTime) return false;
+  return item.id.localeCompare(cursor.id) < 0;
+}
+
+function ticketPhoneWhere(phone: string): Prisma.SupportTicketWhereInput {
+  const digits = phone.replace(/\D/g, '');
+  const tail = digits.slice(-10);
+  return {
+    OR: [
+      { customerMobile: phone },
+      ...(tail.length >= 10 ? [{ customerMobile: { contains: tail } }] : []),
+    ],
+  };
 }

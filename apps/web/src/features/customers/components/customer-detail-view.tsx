@@ -237,7 +237,11 @@ export function CustomerDetailView({
 
             <div className="grid items-start gap-3 lg:grid-cols-2">
               <CustomerOrdersPanel phone={customer.phone} newOrderHref={newOrderHref} />
-              <CustomerTimeline phone={customer.phone} activities={customer.activities} />
+              <CustomerTimeline
+                customerId={customer.id}
+                phone={customer.phone}
+                refreshKey={`${customer.activities[0]?.id ?? ''}:${customer.activities.length}`}
+              />
             </div>
 
             <EditableSectionCard

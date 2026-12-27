@@ -165,8 +165,8 @@ export function CustomerTableMobileCard({
         ) : null}
         {row.tags.length > 0 ? (
           <div className="sm:col-span-2 flex flex-wrap gap-1">
-            {row.tags.map((tag) => (
-              <Badge key={tag} variant="secondary">
+            {row.tags.map((tag, index) => (
+              <Badge key={`${tag}-${index}`} variant="secondary">
                 {tag}
               </Badge>
             ))}

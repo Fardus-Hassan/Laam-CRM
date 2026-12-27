@@ -78,22 +78,29 @@ export const customerListItemSchema = z.object({
 
 export type CustomerListItem = z.infer<typeof customerListItemSchema>;
 
+export const customerActivitySchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  description: z.string().optional(),
+  timestamp: z.string(),
+  actorName: z.string().optional(),
+});
+
+export type CustomerActivity = z.infer<typeof customerActivitySchema>;
+
 export const customerDetailSchema = customerListItemSchema.extend({
   notes: z.string().optional(),
-  activities: z
-    .array(
-      z.object({
-        id: z.string(),
-        label: z.string(),
-        description: z.string().optional(),
-        timestamp: z.string(),
-        actorName: z.string().optional(),
-      }),
-    )
-    .default([]),
+  activities: z.array(customerActivitySchema).default([]),
 });
 
 export type CustomerDetail = z.infer<typeof customerDetailSchema>;
+
+export const customerTimelineResponseSchema = z.object({
+  items: z.array(customerActivitySchema),
+  nextCursor: z.string().nullable(),
+});
+
+export type CustomerTimelineResponse = z.infer<typeof customerTimelineResponseSchema>;
 
 export const customerListQuerySchema = z.object({
   segment: z.string().optional(),
@@ -106,6 +113,9 @@ export const customerListQuerySchema = z.object({
   productExclude: z.boolean().optional(),
   createdFrom: z.string().optional(),
   createdTo: z.string().optional(),
+  /** Customers who placed at least one order inside this window. */
+  orderDateFrom: z.string().optional(),
+  orderDateTo: z.string().optional(),
   lastOrderFrom: z.string().optional(),
   lastOrderTo: z.string().optional(),
   /** No orders placed inside this window. */

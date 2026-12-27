@@ -2,6 +2,7 @@ import type {
   CreateCustomerPayload,
   CustomerDetail,
   CustomerDuplicatesResponse,
+  CustomerTimelineResponse,
   CustomerListQuery,
   CustomerListResponse,
   CustomerStatus,
@@ -33,6 +34,10 @@ export type CustomersApi = {
     options?: CustomersExportOptions,
   ) => Promise<void>;
   getCustomer: (id: string) => Promise<CustomerDetail | null>;
+  getCustomerTimeline: (
+    id: string,
+    query?: { cursor?: string; limit?: number },
+  ) => Promise<CustomerTimelineResponse>;
   createCustomer: (payload: CreateCustomerPayload) => Promise<CustomerDetail>;
   updateCustomer: (
     id: string,
@@ -82,6 +87,8 @@ function buildCustomerQueryParams(query: CustomerListQuery): URLSearchParams {
   set('productExclude', query.productExclude);
   set('createdFrom', query.createdFrom);
   set('createdTo', query.createdTo);
+  set('orderDateFrom', query.orderDateFrom);
+  set('orderDateTo', query.orderDateTo);
   set('lastOrderFrom', query.lastOrderFrom);
   set('lastOrderTo', query.lastOrderTo);
   set('noOrderFrom', query.noOrderFrom);
@@ -146,6 +153,28 @@ export function createMockCustomersApi(): CustomersApi {
     async getCustomer(id) {
       await delay(80);
       return getMockCustomerById(id) ?? null;
+    },
+    async getCustomerTimeline(id, query) {
+      await delay(40);
+      const customer = getMockCustomerById(id);
+      if (!customer) throw new Error('Customer not found');
+      const limit = query?.limit ?? 5;
+      const sorted = [...customer.activities].sort((a, b) => {
+        const delta = +new Date(b.timestamp) - +new Date(a.timestamp);
+        return delta !== 0 ? delta : b.id.localeCompare(a.id);
+      });
+      let start = 0;
+      if (query?.cursor) {
+        const index = sorted.findIndex((item) => `${item.timestamp}|${item.id}` === query.cursor);
+        start = index >= 0 ? index + 1 : 0;
+      }
+      const items = sorted.slice(start, start + limit);
+      const last = items[items.length - 1];
+      const hasMore = start + items.length < sorted.length;
+      return {
+        items,
+        nextCursor: hasMore && last ? `${last.timestamp}|${last.id}` : null,
+      };
     },
     async createCustomer(payload) {
       await delay(120);
@@ -249,6 +278,16 @@ export function createHttpCustomersApi(): CustomersApi {
       } catch {
         return null;
       }
+    },
+    async getCustomerTimeline(id, query) {
+      const { apiRequest } = await import('@/lib/api/client');
+      const { crmEndpoints } = await import('@/lib/api/endpoints');
+      const params = new URLSearchParams();
+      params.set('limit', String(query?.limit ?? 5));
+      if (query?.cursor) params.set('cursor', query.cursor);
+      return apiRequest<CustomerTimelineResponse>(
+        `${crmEndpoints.customers}/${encodeURIComponent(id)}/timeline?${params.toString()}`,
+      );
     },
     async createCustomer(payload) {
       const { apiRequest } = await import('@/lib/api/client');

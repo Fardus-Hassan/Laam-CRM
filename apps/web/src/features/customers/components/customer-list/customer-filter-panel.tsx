@@ -31,6 +31,8 @@ export type CustomerFilterValues = {
   productExclude?: boolean;
   createdFrom?: string;
   createdTo?: string;
+  orderDateFrom?: string;
+  orderDateTo?: string;
   lastOrderFrom?: string;
   lastOrderTo?: string;
   noOrderFrom?: string;
@@ -119,6 +121,8 @@ export function filtersToQuery(
     productExclude: filters.product?.trim() ? Boolean(filters.productExclude) : undefined,
     createdFrom: filters.createdFrom || undefined,
     createdTo: filters.createdTo || undefined,
+    orderDateFrom: filters.orderDateFrom || undefined,
+    orderDateTo: filters.orderDateTo || undefined,
     lastOrderFrom: filters.lastOrderFrom || undefined,
     lastOrderTo: filters.lastOrderTo || undefined,
     noOrderFrom: filters.noOrderFrom || undefined,
@@ -166,6 +170,12 @@ export function buildActiveFilterChips(
     chips.push({
       key: 'createdFrom',
       label: rangeChip('Created', filters.createdFrom, filters.createdTo),
+    });
+  }
+  if (filters.orderDateFrom || filters.orderDateTo) {
+    chips.push({
+      key: 'orderDateFrom',
+      label: rangeChip('Order date', filters.orderDateFrom, filters.orderDateTo),
     });
   }
   if (filters.lastOrderFrom || filters.lastOrderTo) {
@@ -261,6 +271,9 @@ export function removeCustomerFilter(
   if (key === 'createdFrom') {
     next.createdFrom = undefined;
     next.createdTo = undefined;
+  } else if (key === 'orderDateFrom') {
+    next.orderDateFrom = undefined;
+    next.orderDateTo = undefined;
   } else if (key === 'lastOrderFrom') {
     next.lastOrderFrom = undefined;
     next.lastOrderTo = undefined;
@@ -452,6 +465,12 @@ export function CustomerFilterPanel({
           from={values.createdFrom}
           to={values.createdTo}
           onChange={(createdFrom, createdTo) => patch({ createdFrom, createdTo })}
+        />
+        <DateRangeField
+          label="Order Date"
+          from={values.orderDateFrom}
+          to={values.orderDateTo}
+          onChange={(orderDateFrom, orderDateTo) => patch({ orderDateFrom, orderDateTo })}
         />
         <DateRangeField
           label="Last Order Range"

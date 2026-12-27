@@ -2,6 +2,19 @@ import { z } from 'zod';
 
 import { orderStatusDisplayModeSchema } from './order-status-config.js';
 
+export const courierWebhookLogSchema = z.object({
+  id: z.string(),
+  provider: z.string(),
+  event: z.string().nullable(),
+  consignmentId: z.string().nullable(),
+  orderNumber: z.string().nullable(),
+  result: z.string(),
+  message: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+export type CourierWebhookLog = z.infer<typeof courierWebhookLogSchema>;
+
 export const pathaoEnvironmentSchema = z.enum(['sandbox', 'live']);
 export type PathaoEnvironment = z.infer<typeof pathaoEnvironmentSchema>;
 
@@ -16,6 +29,14 @@ export const pathaoIntegrationSettingsSchema = z.object({
   syncIntervalSec: z.number().int(),
   lastSyncAt: z.string().nullable(),
   lastError: z.string().nullable(),
+  webhookUrl: z.string().nullable(),
+  hasWebhookSecret: z.boolean(),
+  webhookSecretMasked: z.string().nullable(),
+  /** Present only right after generate / rotate. GET stays masked. */
+  webhookSecret: z.string().optional(),
+  lastWebhookAt: z.string().nullable(),
+  lastWebhookError: z.string().nullable(),
+  recentWebhookLogs: z.array(courierWebhookLogSchema).default([]),
   updatedAt: z.string(),
 });
 
@@ -87,6 +108,15 @@ export const carrybeeIntegrationSettingsSchema = z.object({
   syncIntervalSec: z.number().int(),
   lastSyncAt: z.string().nullable(),
   lastError: z.string().nullable(),
+  webhookUrl: z.string().nullable(),
+  hasWebhookSecret: z.boolean(),
+  webhookSecretMasked: z.string().nullable(),
+  /** Present only right after generate / rotate. GET stays masked. */
+  webhookSecret: z.string().optional(),
+  webhookHandshakeSet: z.boolean(),
+  lastWebhookAt: z.string().nullable(),
+  lastWebhookError: z.string().nullable(),
+  recentWebhookLogs: z.array(courierWebhookLogSchema).default([]),
   updatedAt: z.string(),
 });
 
@@ -103,6 +133,8 @@ export const upsertCarrybeeIntegrationPayloadSchema = z.object({
   clientContext: z.string().optional(),
   baseUrl: z.string().optional(),
   syncIntervalSec: z.number().int().min(60).max(3600).optional(),
+  /** Carrybee handshake reply if the panel says “value should be exactly …”. Empty clears it. */
+  webhookHandshakeValue: z.string().optional(),
 });
 
 export type UpsertCarrybeeIntegrationPayload = z.infer<
