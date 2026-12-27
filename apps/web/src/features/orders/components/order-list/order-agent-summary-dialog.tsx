@@ -304,7 +304,7 @@ export function OrderAgentSummaryDialog({
             align="start"
             placeholder="All Time"
             value={dateFilterToRange(dateFilter)}
-            preset={(dateFilter.dateRange as DateRangePresetId) ?? 'all_time'}
+            preset={(dateFilter.dateRange as DateRangePresetId) ?? 'last_30'}
             timeFrom={dateFilter.createdTimeFrom}
             timeTo={dateFilter.createdTimeTo}
             onChange={(range, apply) => {

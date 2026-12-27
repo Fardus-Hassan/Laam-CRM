@@ -361,6 +361,7 @@ export function OrderListShell({ queue }: OrderListShellProps) {
       if (key === 'district') next.excludeDistrict = undefined;
       if (key === 'utmProperty') next.utmValue = undefined;
       if (key === 'dateRange') {
+        next.dateRange = 'all_time';
         next.dateFrom = undefined;
         next.dateTo = undefined;
         next.createdTimeFrom = undefined;

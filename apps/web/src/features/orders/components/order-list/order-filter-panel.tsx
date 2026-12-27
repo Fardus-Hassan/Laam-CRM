@@ -109,7 +109,7 @@ const EMPTY_FILTERS: OrderFilterValues = {
   pathaoCity: undefined,
   pathaoZone: undefined,
   noteStatus: undefined,
-  dateRange: 'all_time',
+  dateRange: 'last_30',
   dateFrom: undefined,
   dateTo: undefined,
   createdTimeFrom: undefined,
@@ -368,7 +368,7 @@ export function OrderFilterPanel({
               ? resolvePresetToRange(values.dateRange as DateRangePresetId)
               : undefined)
           }
-          preset={(values.dateRange as DateRangePresetId) ?? 'all_time'}
+          preset={(values.dateRange as DateRangePresetId) ?? 'last_30'}
           enableCustomTime
           timeFrom={values.createdTimeFrom}
           timeTo={values.createdTimeTo}

@@ -34,7 +34,7 @@ export const ORDER_URL_FIELDS: UrlField[] = [
   { key: 'pathaoCity', kind: 'string' },
   { key: 'pathaoZone', kind: 'string' },
   { key: 'noteStatus', kind: 'string' },
-  { key: 'dateRange', kind: 'string', omit: 'all_time' },
+  { key: 'dateRange', kind: 'string', omit: 'last_30' },
   { key: 'dateFrom', kind: 'string' },
   { key: 'dateTo', kind: 'string' },
   { key: 'createdTimeFrom', kind: 'string' },
@@ -66,7 +66,7 @@ export function orderFiltersFromParams(params: URLSearchParams): {
     filters: {
       ...(rest as OrderFilterValues),
       status: (orderStatus as OrderStatusType | undefined) || undefined,
-      dateRange: (rest.dateRange as OrderFilterValues['dateRange']) || 'all_time',
+      dateRange: (rest.dateRange as OrderFilterValues['dateRange']) || 'last_30',
       courierDateRange:
         (rest.courierDateRange as OrderFilterValues['courierDateRange']) || 'all_time',
     },
