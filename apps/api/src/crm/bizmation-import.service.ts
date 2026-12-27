@@ -1166,6 +1166,7 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
           externalOrderId: String(preview.bizOrderId),
           externalStatus: preview.statusFrom || null,
           createdAt: createdAt ?? undefined,
+          orderDate: createdAt ?? undefined,
           lineItems: lineRows.length
             ? { create: lineRows }
             : {

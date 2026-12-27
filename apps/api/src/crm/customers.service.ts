@@ -42,6 +42,7 @@ import { CourierPhoneHistoryService } from './courier-phone-history.service';
 import { addressFieldMatches, needlesForDistrict } from './address-location';
 import { normalizeBdPhone } from './phone.util';
 import { assignedCustomersWhere } from '../common/customer-access-acl';
+import { resolveZonedDateFilter } from '../common/zoned-date-range';
 
 export type CustomerListScope = {
   assignedOnly?: boolean;
@@ -930,8 +931,10 @@ export class CustomersService {
     const search = query.search?.trim();
     const createdFrom = parseDayStart(query.createdFrom);
     const createdTo = parseDayEnd(query.createdTo);
-    const orderDateFrom = parseDayStart(query.orderDateFrom);
-    const orderDateTo = parseDayEnd(query.orderDateTo);
+    const orderDateRange = resolveZonedDateFilter({
+      dateFrom: query.orderDateFrom,
+      dateTo: query.orderDateTo,
+    });
     const lastOrderFrom = parseDayStart(query.lastOrderFrom);
     const lastOrderTo = parseDayEnd(query.lastOrderTo);
     const noOrderFrom = parseDayStart(query.noOrderFrom);
@@ -1043,16 +1046,15 @@ export class CustomersService {
         },
       });
     }
-    if (orderDateFrom || orderDateTo) {
+    if (orderDateRange) {
+      // Imported orders keep the source Created date, while orderDate used to
+      // stay at the import moment. Match either so a July Created filter finds them.
       and.push({
         orders: {
           some: {
             deletedAt: null,
             status: { not: 'incomplete' },
-            orderDate: {
-              ...(orderDateFrom ? { gte: orderDateFrom } : {}),
-              ...(orderDateTo ? { lte: orderDateTo } : {}),
-            },
+            OR: [{ orderDate: orderDateRange }, { createdAt: orderDateRange }],
           },
         },
       });
