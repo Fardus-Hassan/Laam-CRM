@@ -249,6 +249,25 @@ export class CustomersController {
     );
   }
 
+  @Get('meta/agent-summary')
+  @RequirePermissions('companies.view')
+  @ApiOperation({
+    summary:
+      'Per-agent breakdown (status and tags) of the customers the list filters select',
+  })
+  async agentSummary(
+    @CurrentUser() user: AuthUserPayload,
+    @Query() query: CustomerListQueryRaw,
+  ) {
+    this.customers.requireOrg(user.organizationId);
+    const scope = await this.customerListScope(user);
+    return this.customers.agentSummary(
+      user.organizationId!,
+      parseCustomerListQuery(query),
+      scope,
+    );
+  }
+
   @Get('export')
   @RequirePermissions('companies.view')
   @ApiOperation({ summary: 'Export filtered customers as CSV' })

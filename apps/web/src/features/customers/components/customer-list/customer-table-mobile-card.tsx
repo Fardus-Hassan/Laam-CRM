@@ -145,6 +145,12 @@ export function CustomerTableMobileCard({
           </p>
         </div>
         <div>
+          <p className="text-xs text-muted-foreground">Employee</p>
+          <p className="font-medium">
+            {row.assignedAgentName?.trim() || 'Unassigned'}
+          </p>
+        </div>
+        <div>
           <p className="text-xs text-muted-foreground">Courier score</p>
           <CourierScoreCell
             score={row.courierScore}

@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { ChevronUp, Filter, Search } from 'lucide-react';
+import { ChevronUp, Filter, Search, Users } from 'lucide-react';
 
 import { ActiveFilterChips } from '@/components/filters/active-filter-chips';
 import { ExportMenu } from '@/components/export-menu';
@@ -23,6 +23,7 @@ type CustomerListToolbarProps = {
   onRemoveFilter: (key: keyof CustomerFilterValues) => void;
   onFiltersChange: (values: CustomerFilterValues) => void;
   onExport?: (format: TableExportFormat, brand: ReportBrand) => void;
+  onOpenAgentSummary?: () => void;
   className?: string;
 };
 
@@ -46,6 +47,7 @@ export function CustomerListToolbar({
   onRemoveFilter,
   onFiltersChange,
   onExport,
+  onOpenAgentSummary,
   className,
 }: CustomerListToolbarProps) {
   const chips = buildActiveFilterChips(filters);
@@ -229,6 +231,19 @@ export function CustomerListToolbar({
               rows={[[]]}
               onExport={onExport}
             />
+          ) : null}
+          {onOpenAgentSummary ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 shrink-0"
+              onClick={onOpenAgentSummary}
+              title="Customers per agent for the current filters"
+            >
+              <Users className="size-3.5" />
+              Agent summary
+            </Button>
           ) : null}
         </div>
 

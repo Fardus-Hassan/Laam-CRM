@@ -90,7 +90,7 @@ export function CustomerDataTable({
       getRowId={(row) => row.id}
       emptyMessage="No customers found for this view."
       isLoading={isLoading}
-      minTableWidth={1080}
+      minTableWidth={1220}
       pinnedColumns={CUSTOMER_TABLE_PINNED}
       mobileCard={mobileCard}
       selection={selectionState}

@@ -3,6 +3,7 @@ import type {
   CustomerDetail,
   CustomerDuplicatesResponse,
   CustomerTimelineResponse,
+  CustomerAgentSummary,
   CustomerListQuery,
   CustomerListResponse,
   CustomerStatus,
@@ -29,6 +30,7 @@ export type CustomersExportOptions = {
 
 export type CustomersApi = {
   listCustomers: (query: CustomerListQuery) => Promise<CustomerListResponse>;
+  getAgentSummary: (query: CustomerListQuery) => Promise<CustomerAgentSummary>;
   exportCustomers: (
     query: CustomerListQuery,
     options?: CustomersExportOptions,
@@ -125,6 +127,9 @@ export function createMockCustomersApi(): CustomersApi {
     async listCustomers(query) {
       await delay(120);
       return filterMockCustomers(query);
+    },
+    async getAgentSummary() {
+      throw new Error('Agent summary needs live data (API mode).');
     },
     async exportCustomers(query, options) {
       await delay(80);
@@ -235,6 +240,17 @@ export function createHttpCustomersApi(): CustomersApi {
       const params = buildCustomerQueryParams(query);
       const suffix = params.toString() ? `?${params.toString()}` : '';
       return apiRequest<CustomerListResponse>(`${crmEndpoints.customers}${suffix}`);
+    },
+    async getAgentSummary(query) {
+      const { apiRequest } = await import('@/lib/api/client');
+      const { crmEndpoints } = await import('@/lib/api/endpoints');
+      const params = buildCustomerQueryParams({ ...query, page: 1, pageSize: 20 });
+      params.delete('page');
+      params.delete('pageSize');
+      const suffix = params.toString() ? `?${params.toString()}` : '';
+      return apiRequest<CustomerAgentSummary>(
+        `${crmEndpoints.customers}/meta/agent-summary${suffix}`,
+      );
     },
     async exportCustomers(query, options) {
       const { env } = await import('@/config/env');

@@ -11,6 +11,7 @@ import {
 import type { CrmColumnDef } from '@/components/data-table';
 import {
   DataTableDateTime,
+  DataTableEmployeeCell,
   DataTableEmptyValue,
   DataTablePersonCell,
   TruncatedText,
@@ -274,6 +275,26 @@ export function buildCustomerTableColumns(options?: {
         ) : (
           <span className="text-xs text-muted-foreground">No tag</span>
         ),
+    },
+    {
+      id: 'employee',
+      header: 'Employee',
+      size: 148,
+      minSize: 120,
+      meta: {
+        label: 'Employee',
+        priority: 'secondary',
+        align: 'middle',
+        cellClassName: 'overflow-hidden whitespace-normal',
+      },
+      cell: ({ row }) => {
+        const name = row.original.assignedAgentName?.trim();
+        return name ? (
+          <DataTableEmployeeCell label={name} />
+        ) : (
+          <span className="text-xs text-muted-foreground">Unassigned</span>
+        );
+      },
     },
     {
       id: 'status',

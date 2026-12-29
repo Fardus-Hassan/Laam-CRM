@@ -4,20 +4,23 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type {
-  CreateCustomerPayload,
-  CustomerCompareOp,
-  CustomerDetail,
-  CustomerListItem,
-  CustomerTimelineResponse,
-  CustomerListQuery,
-  CustomerListResponse,
-  CustomerStatus,
-  OrgCustomerPurchaseSegment,
-  OrgCustomerStatus,
-  UpdateCustomerPayload,
-  UpsertOrgCustomerPurchaseSegmentPayload,
-  UpsertOrgCustomerStatusPayload,
+import {
+  UNASSIGNED_CUSTOMER_EMPLOYEE_FILTER,
+  type CreateCustomerPayload,
+  type CustomerCompareOp,
+  type CustomerDetail,
+  type CustomerListItem,
+  type CustomerTimelineResponse,
+  type CustomerAgentSummary,
+  type CustomerAgentSummaryRow,
+  type CustomerListQuery,
+  type CustomerListResponse,
+  type CustomerStatus,
+  type OrgCustomerPurchaseSegment,
+  type OrgCustomerStatus,
+  type UpdateCustomerPayload,
+  type UpsertOrgCustomerPurchaseSegmentPayload,
+  type UpsertOrgCustomerStatusPayload,
 } from '@laam/types';
 import type { Customer, Prisma } from '@prisma/client';
 
@@ -649,6 +652,113 @@ export class CustomersService {
     };
   }
 
+  /**
+   * Per-assignee breakdown of the customers the list filters select.
+   * Date filters on the query (created / order date) apply the same way as the list.
+   */
+  async agentSummary(
+    organizationId: string,
+    query: CustomerListQuery,
+    scope?: CustomerListScope,
+  ): Promise<CustomerAgentSummary> {
+    await this.ensureDefaultStatuses(organizationId);
+    const where = await this.buildListWhere(organizationId, query, scope);
+    const [customers, statusRows, tagRows] = await Promise.all([
+      this.prisma.customer.findMany({
+        where,
+        select: { assignedAgentName: true, status: true, tags: true },
+      }),
+      this.prisma.orgCustomerStatus.findMany({
+        where: { organizationId, deletedAt: null, isActive: true },
+        orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
+      }),
+      this.prisma.orderFormOption.findMany({
+        where: { organizationId, kind: 'customer_tag', isActive: true },
+        orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
+      }),
+    ]);
+
+    const rows = new Map<string, CustomerAgentSummaryRow>();
+    const rowFor = (key: string) => {
+      let row = rows.get(key);
+      if (!row) {
+        row = emptyCustomerAgentSummaryRow(key || null);
+        rows.set(key, row);
+      }
+      return row;
+    };
+    const canonicalTag = new Map<string, string>();
+    for (const option of tagRows) {
+      const label = option.label.trim();
+      if (label) canonicalTag.set(label.toLowerCase(), label);
+    }
+
+    for (const customer of customers) {
+      const row = rowFor(customer.assignedAgentName?.trim() || '');
+      row.customers += 1;
+      const status = customer.status?.trim() || 'none';
+      row.byStatus[status] = (row.byStatus[status] ?? 0) + 1;
+      const seen = new Set<string>();
+      for (const raw of customer.tags ?? []) {
+        const trimmed = raw.trim();
+        if (!trimmed) continue;
+        const key = trimmed.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const tag = canonicalTag.get(key) ?? trimmed;
+        row.byTag[tag] = (row.byTag[tag] ?? 0) + 1;
+      }
+    }
+
+    const sortedRows = [...rows.values()].sort((a, b) => {
+      if (!a.agentName !== !b.agentName) return a.agentName ? -1 : 1;
+      return (
+        b.customers - a.customers ||
+        (a.agentName ?? '').localeCompare(b.agentName ?? '')
+      );
+    });
+    const totals = emptyCustomerAgentSummaryRow(null);
+    for (const row of sortedRows) mergeCustomerAgentSummaryRow(totals, row);
+
+    const knownStatuses = new Set(statusRows.map((s) => s.slug));
+    const statuses = [
+      ...statusRows
+        .filter((s) => totals.byStatus[s.slug])
+        .map((s) => ({ slug: s.slug, label: s.label })),
+      ...Object.keys(totals.byStatus)
+        .filter((slug) => !knownStatuses.has(slug))
+        .map((slug) => ({ slug, label: slug })),
+    ];
+
+    const tagLabels: string[] = [];
+    const seenTags = new Set<string>();
+    const addTag = (raw: string) => {
+      const label = raw.trim();
+      if (!label) return;
+      const key = label.toLowerCase();
+      if (seenTags.has(key)) return;
+      seenTags.add(key);
+      tagLabels.push(label);
+    };
+    for (const row of tagRows) addTag(row.label);
+    for (const tag of Object.keys(totals.byTag)) addTag(tag);
+    const tags = tagLabels
+      .filter((label) =>
+        Object.keys(totals.byTag).some(
+          (tag) => tag.toLowerCase() === label.toLowerCase(),
+        ),
+      )
+      .map((label) => ({ id: label, label }));
+
+    return {
+      scope: scope?.assignedOnly ? 'self' : 'team',
+      statuses,
+      tags,
+      rows: sortedRows,
+      totals,
+    };
+  }
+
   async exportCsv(
     organizationId: string,
     query: CustomerListQuery,
@@ -1115,9 +1225,13 @@ export class CustomersService {
         ),
       });
     }
-    if (employee) {
+    if (employee === UNASSIGNED_CUSTOMER_EMPLOYEE_FILTER) {
       and.push({
-        assignedAgentName: { contains: employee, mode: 'insensitive' },
+        OR: [{ assignedAgentName: null }, { assignedAgentName: '' }],
+      });
+    } else if (employee) {
+      and.push({
+        assignedAgentName: { equals: employee, mode: 'insensitive' },
       });
     }
     if (customerTag) {
@@ -2147,6 +2261,30 @@ function isOlderThanCursor(
   if (itemTime < cursorTime) return true;
   if (itemTime > cursorTime) return false;
   return item.id.localeCompare(cursor.id) < 0;
+}
+
+function emptyCustomerAgentSummaryRow(
+  agentName: string | null,
+): CustomerAgentSummaryRow {
+  return {
+    agentName,
+    customers: 0,
+    byStatus: {},
+    byTag: {},
+  };
+}
+
+function mergeCustomerAgentSummaryRow(
+  into: CustomerAgentSummaryRow,
+  from: CustomerAgentSummaryRow,
+) {
+  into.customers += from.customers;
+  for (const [slug, count] of Object.entries(from.byStatus)) {
+    into.byStatus[slug] = (into.byStatus[slug] ?? 0) + count;
+  }
+  for (const [tag, count] of Object.entries(from.byTag)) {
+    into.byTag[tag] = (into.byTag[tag] ?? 0) + count;
+  }
 }
 
 function emptyCustomerListCounts() {

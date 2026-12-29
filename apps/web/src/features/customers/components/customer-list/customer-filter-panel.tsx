@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import type { CustomerCompareOp, CustomerListQuery, TenantUser } from '@laam/types';
+import { UNASSIGNED_CUSTOMER_EMPLOYEE_FILTER } from '@laam/types';
 import { X } from 'lucide-react';
 
 import { CollapsibleSection } from '@/components/form/collapsible-section';
@@ -254,7 +255,13 @@ export function buildActiveFilterChips(
     });
   }
   if (filters.employee?.trim()) {
-    chips.push({ key: 'employee', label: filters.employee });
+    chips.push({
+      key: 'employee',
+      label:
+        filters.employee === UNASSIGNED_CUSTOMER_EMPLOYEE_FILTER
+          ? 'Unassigned'
+          : filters.employee,
+    });
   }
   if (filters.district?.trim()) {
     chips.push({ key: 'district', label: filters.district });

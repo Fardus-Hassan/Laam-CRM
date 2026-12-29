@@ -227,3 +227,35 @@ export const customerDuplicatesResponseSchema = z.object({
 export type CustomerDuplicatesResponse = z.infer<
   typeof customerDuplicatesResponseSchema
 >;
+
+/** `employee` filter value that matches customers with no assignee. */
+export const UNASSIGNED_CUSTOMER_EMPLOYEE_FILTER = '__unassigned__';
+
+export const customerAgentSummaryRowSchema = z.object({
+  /** Agent name, or null for unassigned customers. */
+  agentName: z.string().nullable(),
+  customers: z.number().int().nonnegative(),
+  byStatus: z.record(z.string(), z.number().int().nonnegative()),
+  byTag: z.record(z.string(), z.number().int().nonnegative()),
+});
+export type CustomerAgentSummaryRow = z.infer<typeof customerAgentSummaryRowSchema>;
+
+export const customerAgentSummarySchema = z.object({
+  /** `self` when the caller may only see their own customers. */
+  scope: z.enum(['team', 'self']),
+  statuses: z.array(
+    z.object({
+      slug: z.string(),
+      label: z.string(),
+    }),
+  ),
+  tags: z.array(
+    z.object({
+      id: z.string(),
+      label: z.string(),
+    }),
+  ),
+  rows: z.array(customerAgentSummaryRowSchema),
+  totals: customerAgentSummaryRowSchema,
+});
+export type CustomerAgentSummary = z.infer<typeof customerAgentSummarySchema>;

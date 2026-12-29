@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import type { CustomerListItem, CustomerStatus } from '@laam/types';
+import type { CustomerListItem, CustomerListQuery, CustomerStatus } from '@laam/types';
 import { toast } from 'sonner';
 
 import { EmptyState } from '@/components/layout/empty-state';
@@ -27,6 +27,7 @@ import {
   removeCustomerFilter,
   type CustomerFilterValues,
 } from '@/features/customers/components/customer-list/customer-filter-panel';
+import { CustomerAgentSummaryDialog } from '@/features/customers/components/customer-list/customer-agent-summary-dialog';
 import { CustomerListToolbar } from '@/features/customers/components/customer-list/customer-list-toolbar';
 import { CustomerNoteModal } from '@/features/customers/components/customer-list/modals/customer-note-modal';
 import { CustomerSegmentChips } from '@/features/customers/components/customer-list/customer-segment-chips';
@@ -40,6 +41,7 @@ import { Settings2 } from 'lucide-react';
 import Link from 'next/link';
 
 const PAGE_SIZE_OPTIONS = [...CRM_PAGE_SIZE_OPTIONS];
+const AGENT_SUMMARY_AVAILABLE = process.env.NEXT_PUBLIC_USE_API === 'true';
 
 export function CustomerListShell() {
   const router = useRouter();
@@ -53,6 +55,7 @@ export function CustomerListShell() {
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [listVersion, setListVersion] = React.useState(0);
   const [noteTarget, setNoteTarget] = React.useState<CustomerListItem | null>(null);
+  const [agentSummaryOpen, setAgentSummaryOpen] = React.useState(false);
   const [filters, setFilters] = React.useState<CustomerFilterValues>(() =>
     customerFiltersFromParams(searchParams),
   );
@@ -64,6 +67,14 @@ export function CustomerListShell() {
   const debouncedSearch = useDebouncedValue(search, 300);
   const searchParamsKey = searchParams.toString();
   const filterQuery = filtersToQuery(filters);
+  const listQuery: CustomerListQuery = {
+    segment: segment === 'all' ? undefined : segment,
+    status: statusFilter || undefined,
+    search: debouncedSearch || undefined,
+    page,
+    pageSize,
+    ...filterQuery,
+  };
 
   React.useEffect(() => {
     syncFilterUrl({
@@ -98,17 +109,7 @@ export function CustomerListShell() {
     segment,
   ]);
 
-  const { data, isLoading, error } = useCustomersList(
-    {
-      segment: segment === 'all' ? undefined : segment,
-      status: statusFilter || undefined,
-      search: debouncedSearch || undefined,
-      page,
-      pageSize,
-      ...filterQuery,
-    },
-    listVersion,
-  );
+  const { data, isLoading, error } = useCustomersList(listQuery, listVersion);
 
   usePageDataRefresh(() => {
     setListVersion((v) => v + 1);
@@ -273,6 +274,9 @@ export function CustomerListShell() {
             setPage(1);
           }}
           onExport={(format, brand) => void handleExportView(format, brand)}
+          onOpenAgentSummary={
+            AGENT_SUMMARY_AVAILABLE ? () => setAgentSummaryOpen(true) : undefined
+          }
         />
 
         <Card className={cn(ORDER_CARD_CLASS, 'min-w-0 overflow-visible')}>
@@ -325,6 +329,29 @@ export function CustomerListShell() {
           </CardContent>
         </Card>
       </div>
+
+      {AGENT_SUMMARY_AVAILABLE ? (
+        <CustomerAgentSummaryDialog
+          open={agentSummaryOpen}
+          onOpenChange={setAgentSummaryOpen}
+          query={listQuery}
+          onDrill={({ employee, status, tag, dateBasis, dateFrom, dateTo }) => {
+            setFilters((current) => ({
+              ...current,
+              employee,
+              customerTag: tag ?? current.customerTag,
+              ...(dateBasis === 'created'
+                ? { createdFrom: dateFrom, createdTo: dateTo }
+                : { orderDateFrom: dateFrom, orderDateTo: dateTo }),
+            }));
+            const params = new URLSearchParams(searchParams.toString());
+            if (status) params.set('status', status);
+            params.set('page', '1');
+            router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+            setPage(1);
+          }}
+        />
+      ) : null}
 
       <CustomerNoteModal
         open={Boolean(noteTarget)}
