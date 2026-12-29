@@ -26,6 +26,7 @@ import {
   MyCorrectionRequestsCard,
 } from '@/features/attendance/components/attendance-correction-ui';
 import { MyLateConsiderCard } from '@/features/attendance/components/my-late-consider-ui';
+import { MyAttendanceShiftDialog } from '@/features/attendance/components/my-attendance-shift-dialog';
 import {
   AttendanceDailyTable,
   AttendanceMyTodayCard,
@@ -85,6 +86,9 @@ export function MyAttendancePage() {
     null,
   );
   const [lateBusyId, setLateBusyId] = React.useState<string | null>(null);
+  const [shiftRow, setShiftRow] = React.useState<AttendanceDailyRow | null>(
+    null,
+  );
 
   const canApplyLateConsider = React.useMemo(() => {
     const pending = new Set(
@@ -159,6 +163,11 @@ export function MyAttendancePage() {
       setTableLoading(false);
     }
   }, [from, tableTo, status, page, pageSize, sortDir]);
+
+  const reloadAfterShiftChange = React.useCallback(async () => {
+    await refresh();
+    await loadTable();
+  }, [refresh, loadTable]);
 
   function applyRange(next: DateRange | undefined) {
     const iso = toISODateRange(next);
@@ -315,6 +324,7 @@ export function MyAttendancePage() {
               timezone={ATTENDANCE_TIMEZONE}
               employeeName={profile.name}
               devicePin={profile.devicePin}
+              onShiftClick={setShiftRow}
             />
 
             <AttendanceSummaryCards summary={summary} />
@@ -324,7 +334,8 @@ export function MyAttendancePage() {
                 <div className="mb-3">
                   <h2 className="text-sm font-semibold">Daily log</h2>
                   <p className="text-xs text-muted-foreground">
-                    Your punches for {from} – {to} — filter by status
+                    Your punches for {from} – {to} — click a schedule to change
+                    that day’s shift
                   </p>
                 </div>
                 <AttendanceDailyTable
@@ -349,6 +360,7 @@ export function MyAttendancePage() {
                   showSearch={false}
                   enableExport={false}
                   isLoading={tableLoading}
+                  onScheduleClick={setShiftRow}
                 />
               </CardContent>
             </Card>
@@ -426,6 +438,17 @@ export function MyAttendancePage() {
           await loadTable();
         }}
       />
+      {profile ? (
+        <MyAttendanceShiftDialog
+          row={shiftRow}
+          employeeId={profile.id}
+          open={shiftRow != null}
+          onOpenChange={(open) => {
+            if (!open) setShiftRow(null);
+          }}
+          onSaved={reloadAfterShiftChange}
+        />
+      ) : null}
       {confirmDialog}
     </PageShell>
   );

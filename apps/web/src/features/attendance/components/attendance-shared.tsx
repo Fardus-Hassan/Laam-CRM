@@ -745,6 +745,8 @@ type AttendanceDailyTableBaseProps = {
   isLoading?: boolean;
   /** Extra controls rendered at the start of the toolbar (e.g. department). */
   toolbarStart?: React.ReactNode;
+  /** My attendance: click Schedule to change that day's shift. */
+  onScheduleClick?: (row: AttendanceDailyRow) => void;
 };
 
 type AttendanceDailyTableClientProps = AttendanceDailyTableBaseProps & {
@@ -821,6 +823,7 @@ export function AttendanceDailyTable(
     enableExport = true,
     isLoading = false,
     toolbarStart,
+    onScheduleClick,
   } = props;
   const isServer = props.mode === 'server';
 
@@ -990,9 +993,10 @@ export function AttendanceDailyTable(
         header: 'Schedule',
         meta: { priority: 'secondary', label: 'Schedule' },
         cell: ({ row }) => (
-          <span className="text-xs text-muted-foreground">
-            {formatScheduleLabel(row.original.scheduleLabel)}
-          </span>
+          <ScheduleCell
+            row={row.original}
+            onScheduleClick={onScheduleClick}
+          />
         ),
       },
       {
@@ -1104,7 +1108,7 @@ export function AttendanceDailyTable(
       },
     );
     return cols.filter((col) => !col.id || !hiddenColumns.has(col.id));
-  }, [showEmployee, hiddenColumns]);
+  }, [showEmployee, hiddenColumns, onScheduleClick]);
 
   return (
     <div className="space-y-3">
@@ -1933,16 +1937,40 @@ export function AttendanceTodayAlertsPanel({
   );
 }
 
+function ScheduleCell({
+  row,
+  onScheduleClick,
+}: {
+  row: AttendanceDailyRow;
+  onScheduleClick?: (row: AttendanceDailyRow) => void;
+}) {
+  const label = formatScheduleLabel(row.scheduleLabel);
+  if (!onScheduleClick) {
+    return <span className="text-xs text-muted-foreground">{label}</span>;
+  }
+  return (
+    <button
+      type="button"
+      className="text-left text-xs font-medium text-foreground underline-offset-2 hover:underline"
+      onClick={() => onScheduleClick(row)}
+    >
+      {label}
+    </button>
+  );
+}
+
 export function AttendanceMyTodayCard({
   row,
   timezone = 'Asia/Dhaka',
   employeeName,
   devicePin,
+  onShiftClick,
 }: {
   row: AttendanceDailyRow | null;
   timezone?: string;
   employeeName?: string;
   devicePin?: string;
+  onShiftClick?: (row: AttendanceDailyRow) => void;
 }) {
   const today = todayInTimeZone(timezone);
   const isProblem =
@@ -1995,9 +2023,19 @@ export function AttendanceMyTodayCard({
           <div className="grid gap-3 sm:grid-cols-4">
             <div className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2.5">
               <p className="text-[11px] text-muted-foreground">Shift</p>
-              <p className="mt-1 text-sm font-medium">
-                {formatScheduleLabel(row.scheduleLabel)}
-              </p>
+              {onShiftClick ? (
+                <button
+                  type="button"
+                  className="mt-1 text-left text-sm font-medium underline-offset-2 hover:underline"
+                  onClick={() => onShiftClick(row)}
+                >
+                  {formatScheduleLabel(row.scheduleLabel)}
+                </button>
+              ) : (
+                <p className="mt-1 text-sm font-medium">
+                  {formatScheduleLabel(row.scheduleLabel)}
+                </p>
+              )}
             </div>
             <div className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2.5">
               <p className="text-[11px] text-muted-foreground">Check-in</p>
