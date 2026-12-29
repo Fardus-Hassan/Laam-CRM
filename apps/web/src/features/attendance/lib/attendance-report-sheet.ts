@@ -4,6 +4,7 @@ export type AttendanceReportCellTone =
   | 'blank'
   | 'present'
   | 'late'
+  | 'considered'
   | 'absent'
   | 'leave'
   | 'unpaid'
@@ -88,7 +89,10 @@ export function attendanceReportCell(
     if (approvedHalf(row)) {
       return { lines: [`${code}½`, time], tone: leaveTone };
     }
-    return { lines: [time], tone: row.isLate ? 'late' : 'present' };
+    return {
+      lines: [time],
+      tone: row.isLate ? (row.lateConsidered ? 'considered' : 'late') : 'present',
+    };
   }
 
   if (row.status === 'absent') return { lines: ['A'], tone: 'absent' };
@@ -134,7 +138,7 @@ export function attendanceReportWeekday(ymd: string): string {
 
 export function attendanceReportExcelSheet(report: AttendanceReport): {
   headers: Array<{ value: string; style: 'header' }>;
-  rows: Array<Array<{ value: string; style: 'text' | 'present' | 'late' | 'absent' | 'leave' | 'unpaid' | 'off' | 'total' }>>;
+  rows: Array<Array<{ value: string; style: 'text' | 'present' | 'late' | 'considered' | 'absent' | 'leave' | 'unpaid' | 'off' | 'total' }>>;
   columnWidths: number[];
 } {
   const headers = [

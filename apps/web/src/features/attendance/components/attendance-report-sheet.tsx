@@ -19,6 +19,8 @@ const TONE_CLASS: Record<AttendanceReportCellTone, string> = {
   blank: 'text-muted-foreground',
   present: 'text-foreground',
   late: 'bg-orange-50 font-semibold text-orange-700 dark:bg-orange-950/40 dark:text-orange-300',
+  considered:
+    'bg-teal-50 font-semibold text-teal-800 dark:bg-teal-950/40 dark:text-teal-200',
   absent: 'bg-red-50 font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-300',
   leave: 'bg-sky-50 font-semibold text-sky-800 dark:bg-sky-950/40 dark:text-sky-200',
   unpaid: 'bg-violet-50 font-semibold text-violet-800 dark:bg-violet-950/40 dark:text-violet-200',
@@ -226,6 +228,7 @@ export function AttendanceReportSheet({
       <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
         <span>Time = check-in</span>
         <span className="text-orange-700 dark:text-orange-300">Orange = late</span>
+        <span className="text-teal-800 dark:text-teal-200">Teal = late considered</span>
         <span>W = weekly off</span>
         <span>HL = holiday</span>
         <span className="text-red-700 dark:text-red-300">A = absent</span>

@@ -26,6 +26,7 @@ const PDF_TONE: Record<
   text: { fill: null, text: [20, 28, 24], bold: false },
   present: { fill: null, text: [20, 83, 45], bold: false },
   late: { fill: [255, 237, 213], text: [194, 65, 12], bold: true },
+  considered: { fill: [204, 251, 241], text: [15, 118, 110], bold: true },
   absent: { fill: [254, 226, 226], text: [185, 28, 28], bold: true },
   leave: { fill: [224, 242, 254], text: [7, 89, 133], bold: true },
   unpaid: { fill: [237, 233, 254], text: [109, 40, 217], bold: true },

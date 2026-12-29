@@ -96,6 +96,7 @@ export type ExcelCellStyle =
   | 'text'
   | 'present'
   | 'late'
+  | 'considered'
   | 'absent'
   | 'leave'
   | 'unpaid'
@@ -136,6 +137,12 @@ const EXCEL_STYLES = `
    <Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/>
    <Font ss:Bold="1" ss:Color="#C2410C"/>
    <Interior ss:Color="#FFEDD5" ss:Pattern="Solid"/>
+   ${EXCEL_BORDERS}
+  </Style>
+  <Style ss:ID="considered">
+   <Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/>
+   <Font ss:Bold="1" ss:Color="#0F766E"/>
+   <Interior ss:Color="#CCFBF1" ss:Pattern="Solid"/>
    ${EXCEL_BORDERS}
   </Style>
   <Style ss:ID="absent">
