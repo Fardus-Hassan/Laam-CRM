@@ -7,7 +7,6 @@ import { toast } from 'sonner';
 import { Can } from '@/components/auth/can';
 import { FormField } from '@/components/form/form-field';
 import { FormInput } from '@/components/form/form-input';
-import { FormSelect } from '@/components/form/form-select';
 import { FormTextarea } from '@/components/form/form-textarea';
 import { PageShell } from '@/components/layout/page-shell';
 import { Badge } from '@/components/ui/badge';
@@ -19,7 +18,6 @@ import {
   ORDER_SECTION_HEADER_CLASS,
 } from '@/features/orders/components/create-order/section-layout';
 import { orderFormOptionsApi, type OrderFormOptionRow } from '@/features/orders/api/order-form-options-api';
-import { ordersApi } from '@/features/orders/api/orders-api';
 import { cn } from '@/lib/utils';
 
 const TABS = [
@@ -60,7 +58,6 @@ export function OrderFormOptionsSettingsPage() {
   const [draftLabel, setDraftLabel] = React.useState('');
   const [courierNote, setCourierNote] = React.useState('');
   const [courierNoteId, setCourierNoteId] = React.useState<string | null>(null);
-  const [customerCreateSource, setCustomerCreateSource] = React.useState('');
   const [deleteTarget, setDeleteTarget] = React.useState<OrderFormOptionRow | null>(null);
 
   const isCourierNote = activeKind === 'default_courier_note';
@@ -74,10 +71,6 @@ export function OrderFormOptionsSettingsPage() {
         const note = data[0];
         setCourierNote(note?.label ?? '');
         setCourierNoteId(note?.id ?? null);
-      }
-      if (activeKind === 'source') {
-        const options = await ordersApi.getFormOptions();
-        setCustomerCreateSource(options.customerCreateSource ?? '');
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to load options');
@@ -127,23 +120,6 @@ export function OrderFormOptionsSettingsPage() {
       }
       resetDraft();
       await load();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Save failed');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleSaveCustomerCreateSource(next: string) {
-    setBusy(true);
-    try {
-      const saved = await ordersApi.setCustomerCreateSource(next);
-      setCustomerCreateSource(saved.customerCreateSource);
-      toast.success(
-        saved.customerCreateSource
-          ? 'Customer Create Order source saved'
-          : 'Customer Create Order will not auto-set source',
-      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Save failed');
     } finally {
@@ -244,28 +220,9 @@ export function OrderFormOptionsSettingsPage() {
                 </CardHeader>
                 <CardContent className={cn('space-y-2', ORDER_SECTION_BODY_CLASS)}>
                   <p className="text-xs text-muted-foreground">
-                    Used when staff click Order on the customer list or create an order from
-                    customer details. Staff can still change it on the form.
+                    Order from the customer list or customer details uses TeleSales. Staff can
+                    still change it on the form. A blank Create order leaves Order Source empty.
                   </p>
-                  <FormField
-                    label="Default order source"
-                    hint="System default is TeleSales. Used when staff click Order on Customers."
-                  >
-                    <FormSelect
-                      searchable={false}
-                      disabled={busy || loading}
-                      value={customerCreateSource || 'telesales'}
-                      onChange={(next) => void handleSaveCustomerCreateSource(next)}
-                      options={[
-                        { value: 'telesales', label: 'TeleSales (system default)' },
-                        ...rows
-                          .filter((row) => row.isActive && row.value !== 'telesales')
-                          .map((row) => ({ value: row.value, label: row.label })),
-                        { value: '', label: 'Ask on form (or last order source)' },
-                      ]}
-                      placeholder="Select source"
-                    />
-                  </FormField>
                 </CardContent>
               </Card>
             ) : null}

@@ -30,6 +30,7 @@ import { CustomerFollowUpControl } from '@/features/customers/components/shared/
 import { CustomerStatusSelect } from '@/features/customers/components/shared/customer-status-select';
 import { CustomerTagsEditor } from '@/features/customers/components/shared/customer-tags-editor';
 import { customerCreateOrderHref } from '@/features/customers/lib/customer-create-order-href';
+import { placeClickToCall } from '@/features/orders/lib/place-click-to-call';
 import { formatDate, formatDateTime } from '@/lib/format';
 
 export const CUSTOMER_TABLE_PINNED = {
@@ -144,6 +145,11 @@ export function buildCustomerTableColumns(options?: {
                 showSms
                 onSms={onSmsClick ? () => onSmsClick(row.original) : undefined}
                 showCall
+                onCall={() =>
+                  placeClickToCall({
+                    phoneNumber: row.original.phone,
+                  })
+                }
                 showWhatsapp
                 className="pointer-events-auto h-8"
               />
@@ -253,8 +259,14 @@ export function buildCustomerTableColumns(options?: {
     {
       id: 'tags',
       header: 'Tags',
-      size: 100,
-      meta: { label: 'Tags', priority: 'secondary', align: 'middle' },
+      size: 168,
+      minSize: 148,
+      meta: {
+        label: 'Tags',
+        priority: 'secondary',
+        align: 'top',
+        cellClassName: 'whitespace-normal',
+      },
       cell: ({ row }) =>
         onTagsChange ? (
           <CustomerTagsEditor
@@ -265,9 +277,14 @@ export function buildCustomerTableColumns(options?: {
             }}
           />
         ) : row.original.tags.length > 0 ? (
-          <div className="flex flex-wrap gap-1">
+          <div className="flex w-full min-w-0 max-w-full flex-col items-stretch gap-0.5" title={row.original.tags.join(', ')}>
             {row.original.tags.slice(0, 2).map((tag, index) => (
-              <Badge key={`${tag}-${index}`} variant="secondary" className="text-[10px]">
+              <Badge
+                key={`${tag}-${index}`}
+                variant="secondary"
+                className="flex w-full min-w-0 max-w-full whitespace-normal break-words rounded-md px-1.5 py-0.5 text-left text-[10px] font-medium leading-tight"
+                title={tag}
+              >
                 {tag}
               </Badge>
             ))}

@@ -428,9 +428,10 @@ export function CustomerAgentSummaryDialog({
                   {tags.map((tag) => (
                     <th
                       key={tag.id}
-                      className="whitespace-nowrap px-3 py-2 text-right font-medium"
+                      title={tag.label}
+                      className="max-w-[8.5rem] whitespace-normal px-2 py-2 text-right align-bottom font-medium"
                     >
-                      {tag.label}
+                      <span className="break-words">{tag.label}</span>
                     </th>
                   ))}
                 </tr>

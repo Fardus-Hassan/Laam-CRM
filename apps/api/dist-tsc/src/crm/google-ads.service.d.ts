@@ -1,0 +1,78 @@
+import type { GoogleAdsDashboard, GoogleAdsLevel, GoogleAdsList, GoogleAdsRealSales, GoogleAdsSettings, GoogleAdsSyncRequest, GoogleAdsSyncResult, GoogleAdsTestResult, UpdateGoogleAdsSettings } from '@laam/types';
+import { PrismaService } from '../prisma/prisma.service';
+export declare class GoogleAdsService {
+    private readonly prisma;
+    private readonly logger;
+    private readonly syncing;
+    constructor(prisma: PrismaService);
+    getSettings(organizationId: string): Promise<GoogleAdsSettings>;
+    saveSettings(organizationId: string, input: UpdateGoogleAdsSettings): Promise<GoogleAdsSettings>;
+    testConnection(organizationId: string): Promise<GoogleAdsTestResult>;
+    sync(organizationId: string, request?: GoogleAdsSyncRequest): Promise<GoogleAdsSyncResult>;
+    syncEnabledOrganizations(): Promise<void>;
+    dashboard(organizationId: string, query: {
+        from: string;
+        to: string;
+        compareFrom: string;
+        compareTo: string;
+        customerIds?: string[];
+        status?: string;
+        objectives?: string[];
+        cprOp?: 'gte' | 'eq' | 'lte';
+        cpr?: number;
+    }): Promise<GoogleAdsDashboard>;
+    list(organizationId: string, query: {
+        level: GoogleAdsLevel;
+        from: string;
+        to: string;
+        compareFrom?: string;
+        compareTo?: string;
+        q?: string;
+        status?: string;
+        customerIds?: string[];
+        objectives?: string[];
+        cprOp?: 'gte' | 'eq' | 'lte';
+        cpr?: number;
+        page?: number;
+        pageSize?: number;
+        sort?: string;
+        order?: 'asc' | 'desc';
+    }): Promise<GoogleAdsList>;
+    realSales(organizationId: string, query: {
+        from: string;
+        to: string;
+        compareFrom: string;
+        compareTo: string;
+        customerIds?: string[];
+        status?: string;
+        districts?: string[];
+        objectives?: string[];
+        cprOp?: 'gte' | 'eq' | 'lte';
+        cpr?: number;
+    }): Promise<GoogleAdsRealSales>;
+    private matchedSales;
+    private campaignTotals;
+    private adgroupBudgetSums;
+    private listObjectives;
+    private accountOptions;
+    private loadOrders;
+    private syncCustomer;
+    private fetchLevel;
+    private customerInfo;
+    private search;
+    private postAds;
+    private upsertInsights;
+    private toSettings;
+    private isConnected;
+    private requireReady;
+    private accessToken;
+    private secret;
+    private loginCustomerId;
+    private assertCurrency;
+    private currencyOf;
+    private syncRange;
+    private syncAccountIds;
+    private assertRange;
+    private markError;
+}
+//# sourceMappingURL=google-ads.service.d.ts.map

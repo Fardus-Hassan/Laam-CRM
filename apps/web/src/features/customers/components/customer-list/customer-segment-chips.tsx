@@ -33,7 +33,7 @@ export function CustomerSegmentChips({
               ? '/dashboard/customers'
               : `/dashboard/customers?segment=${encodeURIComponent(segment.id)}`;
         const chipClass = cn(
-          'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+          'inline-flex max-w-[16rem] items-center gap-1.5 rounded-2xl border px-2.5 py-1 text-xs font-medium transition-colors',
           isActive
             ? 'border-primary bg-primary text-primary-foreground'
             : 'border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground',
@@ -41,11 +41,16 @@ export function CustomerSegmentChips({
         const count = (
           <span
             className={cn(
-              'rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
+              'shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
               isActive ? 'bg-primary-foreground/20' : 'bg-muted',
             )}
           >
             {segment.count}
+          </span>
+        );
+        const label = (
+          <span className="min-w-0 whitespace-normal break-words leading-tight" title={segment.label}>
+            {segment.label}
           </span>
         );
 
@@ -55,9 +60,10 @@ export function CustomerSegmentChips({
               key={`${mode}-${segment.id}`}
               type="button"
               className={chipClass}
+              title={segment.label}
               onClick={() => onSelect(isActive ? '' : segment.id)}
             >
-              {segment.label}
+              {label}
               {count}
             </button>
           );
@@ -69,7 +75,7 @@ export function CustomerSegmentChips({
             href={href}
             className={chipClass}
           >
-            {segment.label}
+            {label}
             {count}
           </Link>
         );

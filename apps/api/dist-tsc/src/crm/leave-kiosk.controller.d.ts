@@ -1,0 +1,78 @@
+import type { Request } from 'express';
+import { LeaveService } from './leave.service';
+export declare class LeaveKioskController {
+    private readonly leave;
+    constructor(leave: LeaveService);
+    listTypes(slug: string): Promise<{
+        id: string;
+        name: string;
+        code: string;
+        daysPerYear: number;
+        maxCarryForwardDays: number;
+        isPaid: boolean;
+        isActive: boolean;
+        employeeVisible: boolean;
+        sortOrder: number;
+        createdAt: string;
+        updatedAt: string;
+    }[]>;
+    createRequest(slug: string, body: unknown, req: Request): Promise<{
+        id: string;
+        employeeId: string;
+        employeeName: string;
+        devicePin: string;
+        leaveTypeId: string;
+        leaveTypeName: string;
+        leaveTypeCode: string;
+        requestedByUserId: string;
+        fromDate: string;
+        toDate: string;
+        dayPart: "full" | "am" | "pm";
+        days: number;
+        reason: string;
+        attachmentNames: string[];
+        attachmentUrls: string[];
+        status: "pending" | "cancelled" | "approved" | "pending_manager" | "rejected";
+        reviewNote: string | null;
+        reviewedByUserId: string | null;
+        reviewedAt: string | null;
+        createdAt: string;
+        updatedAt: string;
+        employeeImageUrl?: string | null | undefined;
+        employeeCode?: string | null | undefined;
+        department?: string | null | undefined;
+        designation?: string | null | undefined;
+        joiningDate?: string | null | undefined;
+        managerName?: string | null | undefined;
+        managerUserId?: string | null | undefined;
+        selectedDates?: string[] | undefined;
+        daysByYear?: Record<string, number> | null | undefined;
+        reasonKind?: "planned" | "unplanned" | undefined;
+        lastLeaveTakenDate?: string | null | undefined;
+        handoverName?: string | null | undefined;
+        handoverDesignation?: string | null | undefined;
+        handoverMobile?: string | null | undefined;
+        leaveAddress?: string | null | undefined;
+        emergencyName?: string | null | undefined;
+        emergencyRelation?: string | null | undefined;
+        emergencyMobile?: string | null | undefined;
+        reportingRole?: "manager" | "senior" | "head" | null | undefined;
+        recommendedDays?: number | null | undefined;
+        managerReviewerName?: string | null | undefined;
+        managerReviewerCode?: string | null | undefined;
+        managerReviewerDesignation?: string | null | undefined;
+        withoutPayDays?: number | null | undefined;
+        paidDays?: number | undefined;
+        allocations?: {
+            leaveTypeId: string;
+            leaveTypeName: string;
+            leaveTypeCode: string;
+            isPaid: boolean;
+            days: number;
+            sortOrder: number;
+        }[] | undefined;
+        reviewedByName?: string | null | undefined;
+        reviewedByEmployeeCode?: string | null | undefined;
+    }>;
+}
+//# sourceMappingURL=leave-kiosk.controller.d.ts.map

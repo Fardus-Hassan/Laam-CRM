@@ -21,6 +21,7 @@ import { CustomerStatusSelect } from '@/features/customers/components/shared/cus
 import { CustomerTagsEditor } from '@/features/customers/components/shared/customer-tags-editor';
 import { customerCreateOrderHref } from '@/features/customers/lib/customer-create-order-href';
 import { formatCustomerDate } from '@/features/customers/components/customer-list/customer-table-columns';
+import { placeClickToCall } from '@/features/orders/lib/place-click-to-call';
 import { formatCurrency } from '@/lib/format';
 
 type CustomerTableMobileCardProps = {
@@ -77,10 +78,17 @@ export function CustomerTableMobileCard({
             phoneSlot={<DataTableCopyableText value={row.phone} className="text-sm" />}
           />
           <div className="flex flex-wrap items-center gap-1.5">
-            <Button type="button" size="sm" variant="outline" className="h-7 px-2" asChild>
-              <a href={`tel:${phoneDigits}`}>
-                <Phone className="size-3.5" />
-              </a>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 px-2"
+              onClick={() => {
+                void placeClickToCall({ phoneNumber: row.phone });
+              }}
+              aria-label="Call"
+            >
+              <Phone className="size-3.5" />
             </Button>
             <Button
               type="button"
@@ -183,9 +191,14 @@ export function CustomerTableMobileCard({
               }}
             />
           ) : row.tags.length > 0 ? (
-            <div className="flex flex-wrap gap-1">
+            <div className="flex max-w-full flex-wrap gap-1" title={row.tags.join(', ')}>
               {row.tags.map((tag, index) => (
-                <Badge key={`${tag}-${index}`} variant="secondary">
+                <Badge
+                  key={`${tag}-${index}`}
+                  variant="secondary"
+                  className="flex max-w-full min-w-0 whitespace-normal break-words rounded-md leading-tight"
+                  title={tag}
+                >
                   {tag}
                 </Badge>
               ))}

@@ -1,0 +1,1 @@
+{"version":3,"file":"database-role.d.ts","sourceRoot":"","sources":["../../../src/prisma/database-role.ts"],"names":[],"mappings":"AAAA;;;;GAIG;AACH,wBAAsB,kBAAkB,CAAC,MAAM,EAAE;IAC/C,UAAU,CAAC,EAAE,MAAM,OAAO,CAAC,OAAO,CAAC,CAAC;CACrC,GAAG,OAAO,CAAC,OAAO,CAAC,CAGnB"}

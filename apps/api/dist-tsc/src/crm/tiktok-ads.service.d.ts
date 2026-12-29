@@ -1,0 +1,75 @@
+import type { TikTokAdsDashboard, TikTokAdsLevel, TikTokAdsList, TikTokAdsRealSales, TikTokAdsSettings, TikTokAdsSyncRequest, TikTokAdsSyncResult, TikTokAdsTestResult, UpdateTikTokAdsSettings } from '@laam/types';
+import { PrismaService } from '../prisma/prisma.service';
+export declare class TikTokAdsService {
+    private readonly prisma;
+    private readonly logger;
+    private readonly syncing;
+    constructor(prisma: PrismaService);
+    getSettings(organizationId: string): Promise<TikTokAdsSettings>;
+    saveSettings(organizationId: string, input: UpdateTikTokAdsSettings): Promise<TikTokAdsSettings>;
+    testConnection(organizationId: string): Promise<TikTokAdsTestResult>;
+    sync(organizationId: string, request?: TikTokAdsSyncRequest): Promise<TikTokAdsSyncResult>;
+    syncEnabledOrganizations(): Promise<void>;
+    dashboard(organizationId: string, query: {
+        from: string;
+        to: string;
+        compareFrom: string;
+        compareTo: string;
+        advertiserIds?: string[];
+        status?: string;
+        objectives?: string[];
+        cprOp?: 'gte' | 'eq' | 'lte';
+        cpr?: number;
+    }): Promise<TikTokAdsDashboard>;
+    list(organizationId: string, query: {
+        level: TikTokAdsLevel;
+        from: string;
+        to: string;
+        compareFrom?: string;
+        compareTo?: string;
+        q?: string;
+        status?: string;
+        advertiserIds?: string[];
+        objectives?: string[];
+        cprOp?: 'gte' | 'eq' | 'lte';
+        cpr?: number;
+        page?: number;
+        pageSize?: number;
+        sort?: string;
+        order?: 'asc' | 'desc';
+    }): Promise<TikTokAdsList>;
+    realSales(organizationId: string, query: {
+        from: string;
+        to: string;
+        compareFrom: string;
+        compareTo: string;
+        advertiserIds?: string[];
+        status?: string;
+        districts?: string[];
+        objectives?: string[];
+        cprOp?: 'gte' | 'eq' | 'lte';
+        cpr?: number;
+    }): Promise<TikTokAdsRealSales>;
+    private matchedSales;
+    private campaignTotals;
+    private adgroupBudgetSums;
+    private listObjectives;
+    private accountOptions;
+    private loadOrders;
+    private syncAdvertiser;
+    private fetchObjectMeta;
+    private fetchReport;
+    private upsertInsights;
+    private collectList;
+    private advertiserName;
+    private getJson;
+    private toSettings;
+    private currencyOf;
+    private requireReady;
+    private token;
+    private syncRange;
+    private syncAccountIds;
+    private assertRange;
+    private markError;
+}
+//# sourceMappingURL=tiktok-ads.service.d.ts.map

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
-import { DEFAULT_ORDER_SOURCE, type OrderSource } from '@laam/types';
+import { DEFAULT_ORDER_SOURCE } from '@laam/types';
 
 import { PageShell } from '@/components/layout/page-shell';
 import { leadsApi } from '@/features/leads/api/leads-api';
@@ -110,47 +110,17 @@ export function CreateOrderPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const customerSourceApplied = React.useRef(false);
-  const defaultSourceApplied = React.useRef(false);
-  const configuredCustomerSource = form.options.customerCreateSource;
   const sourceOptionsReady = form.options.sources.length > 0;
 
-  // Customers → Order: force TeleSales (or org-configured customer create source).
+  // Customers table / details → Order: TeleSales.
+  // Blank Create order leaves Order Source unselected.
   React.useEffect(() => {
-    if (customerSourceApplied.current) return;
     if (searchParams.get('from') !== 'customer') return;
     if (searchParams.get('fromLead')) return;
     if (!sourceOptionsReady) return;
-    const configured =
-      configuredCustomerSource?.trim() || DEFAULT_ORDER_SOURCE;
-    form.patch({ orderSource: configured as OrderSource });
-    customerSourceApplied.current = true;
-  }, [configuredCustomerSource, form, searchParams, sourceOptionsReady]);
-
-  // Blank create form: system default TeleSales when source still empty.
-  React.useEffect(() => {
-    if (defaultSourceApplied.current) return;
-    if (searchParams.get('fromLead')) return;
-    if (!sourceOptionsReady) return;
-    if (form.state.orderSource.trim()) {
-      defaultSourceApplied.current = true;
-      return;
-    }
-    const preferred =
-      configuredCustomerSource?.trim() || DEFAULT_ORDER_SOURCE;
-    const hasPreferred = form.options.sources.some((s) => s.value === preferred);
-    form.patch({
-      orderSource: (hasPreferred ? preferred : form.options.sources[0]?.value || '') as OrderSource,
-    });
-    defaultSourceApplied.current = true;
-  }, [
-    configuredCustomerSource,
-    form,
-    form.options.sources,
-    form.state.orderSource,
-    searchParams,
-    sourceOptionsReady,
-  ]);
+    if (form.state.orderSource.trim()) return;
+    form.patch({ orderSource: DEFAULT_ORDER_SOURCE });
+  }, [form, form.state.orderSource, searchParams, sourceOptionsReady]);
 
   async function handleMobileCheck() {
     form.lookupCustomer();

@@ -77,6 +77,20 @@ export function CreateOrderCustomerSection({
 
   const orderSourceOptions = options.sources;
   const orderTagOptions = options.orderTags;
+  const customerTagOptions = React.useMemo(() => {
+    const base = (options.customerTags ?? []).map((tag) => ({
+      value: tag.label,
+      label: tag.label,
+    }));
+    const current = state.customerTag.trim();
+    if (
+      current &&
+      !base.some((tag) => tag.value.toLowerCase() === current.toLowerCase())
+    ) {
+      return [...base, { value: current, label: current }];
+    }
+    return base;
+  }, [options.customerTags, state.customerTag]);
 
   const locationHint = state.address.trim()
     ? 'Address ready for courier booking. Pick location again to replace, or edit manually.'
@@ -275,11 +289,12 @@ export function CreateOrderCustomerSection({
             </FormField>
 
             <FormField label="Customer Tag" htmlFor="customerTag">
-              <FormInput
+              <FormSelect
                 id="customerTag"
                 value={state.customerTag}
-                onChange={(event) => patch({ customerTag: event.target.value })}
-                placeholder="e.g. VIP, Repeat buyer"
+                onChange={(customerTag) => patch({ customerTag })}
+                options={[{ value: '', label: 'None' }, ...customerTagOptions]}
+                placeholder="Select tag"
               />
             </FormField>
           </div>

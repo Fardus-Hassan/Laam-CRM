@@ -1,0 +1,1 @@
+{"version":3,"file":"inventory-shared.d.ts","sourceRoot":"","sources":["../../../src/crm/inventory-shared.ts"],"names":[],"mappings":"AAAA,sFAAsF;AAEtF,wBAAgB,uBAAuB,CAAC,KAAK,EAAE,OAAO,GAAG,OAAO,CAO/D;AAED,sEAAsE;AACtE,wBAAgB,QAAQ,CAAC,KAAK,EAAE,OAAO,GAAG,MAAM,CAM/C;AAED,MAAM,MAAM,KAAK,GAAG;IAAE,MAAM,CAAC,EAAE,MAAM,CAAC;IAAC,IAAI,CAAC,EAAE,MAAM,CAAA;CAAE,CAAC"}

@@ -131,7 +131,7 @@ export function CustomerTagsEditor({
                 disabled={disabled || busy}
                 onCheckedChange={() => toggle(option.value)}
               />
-              <span>{option.label}</span>
+              <span className="min-w-0 break-words">{option.label}</span>
             </label>
           ))}
         </div>
@@ -175,14 +175,20 @@ export function CustomerTagsEditor({
             type="button"
             disabled={disabled}
             className={cn(
-              'flex max-w-[9rem] flex-wrap items-center gap-1 text-left',
+              'flex w-full min-w-0 max-w-full flex-col items-stretch gap-0.5 text-left',
               className,
             )}
             aria-label="Edit tags"
+            title={tags.length ? tags.join(', ') : undefined}
           >
             {tags.length > 0 ? (
               tags.slice(0, 2).map((tag, index) => (
-                <Badge key={`${tag}-${index}`} variant="secondary" className="text-[10px]">
+                <Badge
+                  key={`${tag}-${index}`}
+                  variant="secondary"
+                  className="flex w-full min-w-0 max-w-full whitespace-normal break-words rounded-md px-1.5 py-0.5 text-left text-[10px] font-medium leading-tight"
+                  title={tag}
+                >
                   {tag}
                 </Badge>
               ))
@@ -209,7 +215,12 @@ export function CustomerTagsEditor({
       <div className="flex flex-wrap items-center gap-1.5">
         {tags.length ? (
           tags.map((tag, index) => (
-            <Badge key={`${tag}-${index}`} variant="secondary" className="font-normal">
+            <Badge
+              key={`${tag}-${index}`}
+              variant="secondary"
+              className="flex max-w-[14rem] min-w-0 whitespace-normal break-words rounded-md font-normal leading-tight"
+              title={tag}
+            >
               {tag}
             </Badge>
           ))

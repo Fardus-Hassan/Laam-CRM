@@ -149,9 +149,7 @@ function reducer(state: CreateOrderFormState, action: FormAction): CreateOrderFo
         district: state.district.trim()
           ? state.district
           : profile.district || state.district,
-        orderSource: (state.orderSource.trim()
-          ? state.orderSource
-          : profile.orderSource || state.orderSource) as CreateOrderFormState['orderSource'],
+        orderSource: state.orderSource,
         customerTag: state.customerTag.trim()
           ? state.customerTag
           : profile.customerTag || state.customerTag,
