@@ -174,6 +174,8 @@ export const customerListResponseSchema = z.object({
   statuses: z.array(customerSegmentCountSchema).default([]),
   /** Purchase-count segments (1x / 2x / Loyal…) with live counts. */
   purchaseSegments: z.array(customerSegmentCountSchema).default([]),
+  /** Customer tags with live counts (for pills under statuses). */
+  tags: z.array(customerSegmentCountSchema).default([]),
 });
 
 export type CustomerListResponse = z.infer<typeof customerListResponseSchema>;

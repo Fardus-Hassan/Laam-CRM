@@ -3,8 +3,8 @@ export type CustomerBulkActionId =
   | 'set_followup'
   | 'auto_followup'
   | 'transfer'
-  | 'bulk_action'
   | 'add_note'
+  | 'set_status'
   | 'export'
   | 'delete';
 
@@ -21,7 +21,7 @@ export const CUSTOMER_BULK_ACTIONS: CustomerBulkActionDefinition[] = [
   { id: 'auto_followup', label: 'Auto follow-up', requiresSelection: true, variant: 'secondary' },
   { id: 'transfer', label: 'Assign to', requiresSelection: true, variant: 'secondary' },
   { id: 'add_note', label: 'Add note', requiresSelection: true, variant: 'outline' },
-  { id: 'bulk_action', label: 'Bulk action', requiresSelection: true, variant: 'outline' },
+  { id: 'set_status', label: 'Set status', requiresSelection: true, variant: 'secondary' },
   { id: 'export', label: 'Export', requiresSelection: true, variant: 'outline' },
   { id: 'delete', label: 'Delete', requiresSelection: true, variant: 'destructive' },
 ];

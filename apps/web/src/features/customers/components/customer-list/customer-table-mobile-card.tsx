@@ -18,6 +18,7 @@ import { Badge } from '@/components/ui/badge';
 import { CourierScoreCell } from '@/features/customers/components/shared/courier-score-cell';
 import { CustomerFollowUpControl } from '@/features/customers/components/shared/customer-follow-up-control';
 import { CustomerStatusSelect } from '@/features/customers/components/shared/customer-status-select';
+import { CustomerTagsEditor } from '@/features/customers/components/shared/customer-tags-editor';
 import { customerCreateOrderHref } from '@/features/customers/lib/customer-create-order-href';
 import { formatCustomerDate } from '@/features/customers/components/customer-list/customer-table-columns';
 import { formatCurrency } from '@/lib/format';
@@ -29,6 +30,7 @@ type CustomerTableMobileCardProps = {
   onFollowUpSaved?: (row: CustomerListItem, followUpDue: string) => void;
   statusOptions?: CustomerSegmentCount[];
   onStatusChange?: (row: CustomerListItem, status: CustomerStatus) => void | Promise<void>;
+  onTagsChange?: (row: CustomerListItem, tags: string[]) => void | Promise<void>;
 };
 
 export function CustomerTableMobileCard({
@@ -38,6 +40,7 @@ export function CustomerTableMobileCard({
   onFollowUpSaved,
   statusOptions = [],
   onStatusChange,
+  onTagsChange,
 }: CustomerTableMobileCardProps) {
   const phoneDigits = row.phone.replace(/\D/g, '');
 
@@ -163,15 +166,28 @@ export function CustomerTableMobileCard({
             <TruncatedText className="text-muted-foreground">{row.address}</TruncatedText>
           </div>
         ) : null}
-        {row.tags.length > 0 ? (
-          <div className="sm:col-span-2 flex flex-wrap gap-1">
-            {row.tags.map((tag, index) => (
-              <Badge key={`${tag}-${index}`} variant="secondary">
-                {tag}
-              </Badge>
-            ))}
-          </div>
-        ) : null}
+        <div className="sm:col-span-2">
+          <p className="mb-1 text-xs text-muted-foreground">Tags</p>
+          {onTagsChange ? (
+            <CustomerTagsEditor
+              tags={row.tags}
+              compact
+              onSave={async (tags) => {
+                await onTagsChange(row, tags);
+              }}
+            />
+          ) : row.tags.length > 0 ? (
+            <div className="flex flex-wrap gap-1">
+              {row.tags.map((tag, index) => (
+                <Badge key={`${tag}-${index}`} variant="secondary">
+                  {tag}
+                </Badge>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">No tag</p>
+          )}
+        </div>
       </div>
     </div>
   );

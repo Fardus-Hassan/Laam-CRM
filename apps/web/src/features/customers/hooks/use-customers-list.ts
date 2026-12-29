@@ -24,6 +24,7 @@ export function useCustomersList(query: CustomerListQuery, listVersion = 0) {
       segments: summary.segments,
       statuses: summary.statuses,
       purchaseSegments: summary.purchaseSegments,
+      tags: summary.tags ?? [],
     }),
   });
 }

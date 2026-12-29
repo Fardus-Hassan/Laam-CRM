@@ -20,12 +20,14 @@ import type { CustomerBulkActionId } from '@/features/customers/config/customer-
 import { useCustomerMutations } from '@/features/customers/hooks/use-customer-mutations';
 import { followupsApi } from '@/features/followups/api/followups-api';
 import { rbacApi } from '@/features/rbac/api/rbac-api';
+import { orgCustomerStatusesApi } from '@/features/settings/api/org-customer-statuses-api';
 
 type CustomerBulkModalState =
   | { type: 'note'; customerIds: string[] }
   | { type: 'followup'; customerIds: string[] }
   | { type: 'transfer'; customerIds: string[] }
   | { type: 'sms'; customerIds: string[] }
+  | { type: 'status'; customerIds: string[] }
   | null;
 
 export function bulkActionToModal(
@@ -36,6 +38,7 @@ export function bulkActionToModal(
   if (actionId === 'set_followup' || actionId === 'auto_followup') return { type: 'followup', customerIds };
   if (actionId === 'transfer') return { type: 'transfer', customerIds };
   if (actionId === 'send_sms') return { type: 'sms', customerIds };
+  if (actionId === 'set_status') return { type: 'status', customerIds };
   return null;
 }
 
@@ -50,6 +53,8 @@ export function CustomerBulkModals({ state, onClose, onSuccess }: CustomerBulkMo
   const [note, setNote] = React.useState('');
   const [followUpDate, setFollowUpDate] = React.useState('');
   const [smsMessage, setSmsMessage] = React.useState('');
+  const [statusValue, setStatusValue] = React.useState('');
+  const [statusOptions, setStatusOptions] = React.useState<Array<{ id: string; label: string }>>([]);
 
   const [transferMode, setTransferMode] = React.useState<'auto_split' | 'members'>('members');
   const [transferTeamIds, setTransferTeamIds] = React.useState<string[]>([]);
@@ -66,6 +71,28 @@ export function CustomerBulkModals({ state, onClose, onSuccess }: CustomerBulkMo
       setTransferMemberQuery('');
     }
   }, [state]);
+
+  React.useEffect(() => {
+    if (state?.type !== 'status') return;
+    setStatusValue('');
+    let cancelled = false;
+    void orgCustomerStatusesApi
+      .list()
+      .then((rows) => {
+        if (cancelled) return;
+        setStatusOptions(
+          rows
+            .filter((row) => row.isActive)
+            .map((row) => ({ id: row.slug, label: row.label })),
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setStatusOptions([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [state?.type]);
 
   React.useEffect(() => {
     if (state?.type !== 'transfer') return;
@@ -206,6 +233,16 @@ export function CustomerBulkModals({ state, onClose, onSuccess }: CustomerBulkMo
     onClose();
   }
 
+  async function handleStatus() {
+    if (state?.type !== 'status' || !statusValue) {
+      toast.error('Select a status');
+      return;
+    }
+    await bulkAction({ customerIds: state.customerIds, status: statusValue });
+    onSuccess?.();
+    onClose();
+  }
+
   return (
     <>
       <Dialog open={state.type === 'note'} onOpenChange={(open) => !open && onClose()}>
@@ -222,6 +259,43 @@ export function CustomerBulkModals({ state, onClose, onSuccess }: CustomerBulkMo
             </Button>
             <Button type="button" disabled={isLoading} onClick={() => void handleNote()}>
               Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={state.type === 'status'} onOpenChange={(open) => !open && onClose()}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Set status — {state.type === 'status' ? state.customerIds.length : 0}{' '}
+              {state.type === 'status' && state.customerIds.length === 1 ? 'customer' : 'customers'}
+            </DialogTitle>
+          </DialogHeader>
+          <FormField label="Status">
+            <FormSearchSelect
+              value={statusValue}
+              onChange={setStatusValue}
+              options={statusOptions.map((option) => ({
+                value: option.id,
+                label: option.label,
+              }))}
+              placeholder={statusOptions.length ? 'Select status' : 'No statuses yet'}
+              searchPlaceholder="Search status…"
+              searchable
+              portal
+            />
+          </FormField>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={isLoading || !statusValue}
+              onClick={() => void handleStatus()}
+            >
+              Apply
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -471,10 +545,5 @@ export function runCustomerBulkAction(
 
   if (actionId === 'delete') {
     toast.success(`Deleted ${customerIds.length} customer(s) (mock)`);
-    return;
-  }
-
-  if (actionId === 'bulk_action') {
-    void handlers.bulkAction({ customerIds, status: 'repeat' });
   }
 }

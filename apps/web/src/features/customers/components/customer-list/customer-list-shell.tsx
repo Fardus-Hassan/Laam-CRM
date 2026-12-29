@@ -9,7 +9,6 @@ import { EmptyState } from '@/components/layout/empty-state';
 import { PageShell } from '@/components/layout/page-shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
 import {
   ORDER_CARD_CLASS,
   ORDER_PAGE_GAP,
@@ -99,7 +98,7 @@ export function CustomerListShell() {
     segment,
   ]);
 
-  const { data, isLoading, summaryLoading, error } = useCustomersList(
+  const { data, isLoading, error } = useCustomersList(
     {
       segment: segment === 'all' ? undefined : segment,
       status: statusFilter || undefined,
@@ -172,6 +171,11 @@ export function CustomerListShell() {
     handleRefresh();
   }
 
+  async function handleTagsChange(row: CustomerListItem, tags: string[]) {
+    await updateCustomer(row.id, { tags });
+    handleRefresh();
+  }
+
   function handleFollowUpSaved(_row: CustomerListItem, _followUpDue: string) {
     handleRefresh();
   }
@@ -182,19 +186,6 @@ export function CustomerListShell() {
       description="Everyday modhu & khejur buyers — mobile-first list with orders and courier score."
     >
       <div className={cn(ORDER_PAGE_GAP, 'min-w-0')}>
-        {summaryLoading ? (
-          <div className="flex gap-2">
-            <Skeleton className="h-8 w-24" />
-            <Skeleton className="h-8 w-24" />
-            <Skeleton className="h-8 w-28" />
-          </div>
-        ) : data?.segments ? (
-          <div className="space-y-2">
-            <p className="text-xs font-medium text-muted-foreground">System segments</p>
-            <CustomerSegmentChips segments={data.segments} activeId={segment} mode="segment" />
-          </div>
-        ) : null}
-
         {data?.statuses?.length ? (
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -210,6 +201,32 @@ export function CustomerListShell() {
               segments={data.statuses}
               activeId={statusFilter || '__none__'}
               mode="status"
+            />
+          </div>
+        ) : null}
+
+        {data?.tags?.length ? (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-medium text-muted-foreground">Tags</p>
+              <Button type="button" size="sm" variant="ghost" className="h-7 px-2" asChild>
+                <Link href="/dashboard/settings/customer-statuses">
+                  <Settings2 className="size-3.5" />
+                  Manage
+                </Link>
+              </Button>
+            </div>
+            <CustomerSegmentChips
+              segments={data.tags}
+              activeId={filters.customerTag ?? ''}
+              mode="tag"
+              onSelect={(tag) => {
+                setFilters((current) => ({
+                  ...current,
+                  customerTag: tag || undefined,
+                }));
+                setPage(1);
+              }}
             />
           </div>
         ) : null}
@@ -301,6 +318,7 @@ export function CustomerListShell() {
                 onNoteClick={setNoteTarget}
                 statusOptions={data?.statuses ?? []}
                 onStatusChange={handleStatusChange}
+                onTagsChange={handleTagsChange}
                 onFollowUpSaved={handleFollowUpSaved}
               />
             )}

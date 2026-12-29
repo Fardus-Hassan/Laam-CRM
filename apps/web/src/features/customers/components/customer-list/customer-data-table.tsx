@@ -27,6 +27,7 @@ type CustomerDataTableProps = {
   onFollowUpSaved?: (row: CustomerListItem, followUpDue: string) => void;
   statusOptions?: CustomerSegmentCount[];
   onStatusChange?: (row: CustomerListItem, status: CustomerStatus) => void | Promise<void>;
+  onTagsChange?: (row: CustomerListItem, tags: string[]) => void | Promise<void>;
 };
 
 export function CustomerDataTable({
@@ -45,6 +46,7 @@ export function CustomerDataTable({
   onFollowUpSaved,
   statusOptions = [],
   onStatusChange,
+  onTagsChange,
 }: CustomerDataTableProps) {
   const [smsCustomer, setSmsCustomer] = React.useState<CustomerListItem | null>(null);
   const columns = React.useMemo(
@@ -55,8 +57,9 @@ export function CustomerDataTable({
         onSmsClick: setSmsCustomer,
         statusOptions,
         onStatusChange,
+        onTagsChange,
       }),
-    [onNoteClick, onFollowUpSaved, statusOptions, onStatusChange],
+    [onNoteClick, onFollowUpSaved, statusOptions, onStatusChange, onTagsChange],
   );
 
   const mobileCard = React.useCallback(
@@ -68,9 +71,10 @@ export function CustomerDataTable({
         onFollowUpSaved={onFollowUpSaved}
         statusOptions={statusOptions}
         onStatusChange={onStatusChange}
+        onTagsChange={onTagsChange}
       />
     ),
-    [onNoteClick, onFollowUpSaved, statusOptions, onStatusChange],
+    [onNoteClick, onFollowUpSaved, statusOptions, onStatusChange, onTagsChange],
   );
 
   const selectionState = React.useMemo(

@@ -1,12 +1,13 @@
 'use client';
 
 import * as React from 'react';
-import { X } from 'lucide-react';
+import { Tag } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { FormSearchSelect } from '@/components/form/form-search-select';
 import { Badge } from '@/components/ui/badge';
-import { useConfirmDialog } from '@/components/ui/use-confirm-dialog';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ordersApi } from '@/features/orders/api/orders-api';
 import { cn } from '@/lib/utils';
 
@@ -19,20 +20,33 @@ type CustomerTagsEditorProps = {
   disabled?: boolean;
   onSave: (tags: string[]) => Promise<void>;
   className?: string;
+  compact?: boolean;
 };
 
-/** Assign org-defined tags from a dropdown (Settings → Customer statuses). */
+function sameTags(a: string[], b: string[]) {
+  if (a.length !== b.length) return false;
+  const left = [...a].map((tag) => tag.toLowerCase()).sort();
+  const right = [...b].map((tag) => tag.toLowerCase()).sort();
+  return left.every((tag, index) => tag === right[index]);
+}
+
+/** Pick several org tags, then save them together. */
 export function CustomerTagsEditor({
   tags,
   disabled,
   onSave,
   className,
+  compact,
 }: CustomerTagsEditorProps) {
   const [options, setOptions] = React.useState<TagOption[]>([]);
   const [loadingOptions, setLoadingOptions] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
-  const [pick, setPick] = React.useState('');
-  const { confirm, confirmDialog } = useConfirmDialog();
+  const [open, setOpen] = React.useState(false);
+  const [draft, setDraft] = React.useState<string[]>(tags);
+
+  React.useEffect(() => {
+    setDraft(tags);
+  }, [tags]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -41,12 +55,16 @@ export function CustomerTagsEditor({
       .getFormOptions()
       .then((opts) => {
         if (cancelled) return;
-        setOptions(
-          (opts.customerTags ?? []).map((t) => ({
-            value: t.label,
-            label: t.label,
-          })),
-        );
+        const next = (opts.customerTags ?? []).map((t) => ({
+          value: t.label,
+          label: t.label,
+        }));
+        for (const tag of tags) {
+          if (!next.some((option) => option.value.toLowerCase() === tag.toLowerCase())) {
+            next.push({ value: tag, label: tag });
+          }
+        }
+        setOptions(next);
       })
       .catch(() => {
         if (!cancelled) setOptions([]);
@@ -57,88 +75,163 @@ export function CustomerTagsEditor({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [tags]);
 
-  const atMax = tags.length >= MAX_TAGS;
-
-  const commit = React.useCallback(
-    async (next: string[]) => {
-      setBusy(true);
-      try {
-        await onSave(next);
-      } finally {
-        setBusy(false);
-      }
-    },
-    [onSave],
+  const selected = React.useMemo(
+    () => new Set(draft.map((tag) => tag.toLowerCase())),
+    [draft],
   );
+  const dirty = !sameTags(draft, tags);
 
-  async function addFromSelect(label: string) {
-    setPick('');
-    const tag = label.trim();
-    if (!tag) return;
-    if (tags.length >= MAX_TAGS) {
-      toast.error(`Max ${MAX_TAGS} tags`);
-      return;
-    }
-    await commit([...tags, tag]);
+  function toggle(label: string) {
+    const key = label.toLowerCase();
+    setDraft((current) => {
+      if (current.some((tag) => tag.toLowerCase() === key)) {
+        return current.filter((tag) => tag.toLowerCase() !== key);
+      }
+      if (current.length >= MAX_TAGS) {
+        toast.error(`Max ${MAX_TAGS} tags`);
+        return current;
+      }
+      return [...current, label];
+    });
   }
 
-  async function removeTag(index: number) {
-    const tag = tags[index];
-    if (!tag) return;
-    const ok = await confirm({
-      title: 'Remove tag?',
-      description: `Remove “${tag}” from this customer?`,
-      confirmLabel: 'Remove',
-      destructive: true,
-    });
-    if (!ok) return;
-    await commit(tags.filter((_, i) => i !== index));
+  async function apply() {
+    if (!dirty) {
+      setOpen(false);
+      return;
+    }
+    setBusy(true);
+    try {
+      await onSave(draft);
+      setOpen(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const checklist = (
+    <div className="space-y-2">
+      {loadingOptions ? (
+        <p className="text-sm text-muted-foreground">Loading tags…</p>
+      ) : options.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          Create tags in Settings → Customer statuses
+        </p>
+      ) : (
+        <div className="max-h-48 space-y-1 overflow-y-auto">
+          {options.map((option) => (
+            <label
+              key={option.value}
+              className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-sm hover:bg-muted"
+            >
+              <Checkbox
+                checked={selected.has(option.value.toLowerCase())}
+                disabled={disabled || busy}
+                onCheckedChange={() => toggle(option.value)}
+              />
+              <span>{option.label}</span>
+            </label>
+          ))}
+        </div>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() => {
+            setDraft(tags);
+            setOpen(false);
+          }}
+        >
+          Cancel
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          disabled={disabled || busy || loadingOptions || !dirty}
+          onClick={() => void apply()}
+        >
+          Apply tags
+        </Button>
+      </div>
+    </div>
+  );
+
+  if (compact) {
+    return (
+      <Popover
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setDraft(tags);
+        }}
+      >
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            disabled={disabled}
+            className={cn(
+              'flex max-w-[9rem] flex-wrap items-center gap-1 text-left',
+              className,
+            )}
+            aria-label="Edit tags"
+          >
+            {tags.length > 0 ? (
+              tags.slice(0, 2).map((tag, index) => (
+                <Badge key={`${tag}-${index}`} variant="secondary" className="text-[10px]">
+                  {tag}
+                </Badge>
+              ))
+            ) : (
+              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                <Tag className="size-3" />
+                No tag
+              </span>
+            )}
+            {tags.length > 2 ? (
+              <span className="text-[10px] text-muted-foreground">+{tags.length - 2}</span>
+            ) : null}
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-56 p-3">
+          {checklist}
+        </PopoverContent>
+      </Popover>
+    );
   }
 
   return (
     <div className={cn('space-y-2', className)}>
-      {confirmDialog}
-      {tags.length ? (
-        <div className="flex flex-wrap gap-1.5">
-          {tags.map((tag, index) => (
-            <Badge key={`${tag}-${index}`} variant="secondary" className="gap-1 pr-1 font-normal">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {tags.length ? (
+          tags.map((tag, index) => (
+            <Badge key={`${tag}-${index}`} variant="secondary" className="font-normal">
               {tag}
-              <button
-                type="button"
-                className="rounded-sm p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
-                aria-label={`Remove ${tag}`}
-                disabled={disabled || busy}
-                onClick={() => void removeTag(index)}
-              >
-                <X className="size-3" />
-              </button>
             </Badge>
-          ))}
-        </div>
-      ) : (
-        <p className="text-sm text-muted-foreground">No tags yet</p>
-      )}
-
-      <FormSearchSelect
-        value={pick}
-        onChange={(value) => {
-          if (value) void addFromSelect(value);
-          else setPick('');
-        }}
-        options={options}
-        placeholder={
-          loadingOptions
-            ? 'Loading tags…'
-            : options.length === 0
-              ? 'Create tags in Settings → Customer statuses'
-              : atMax
-                ? `Max ${MAX_TAGS} tags`
-                : 'Select tag…'
-        }
-        disabled={disabled || busy || loadingOptions || options.length === 0 || atMax}
-      />
+          ))
+        ) : (
+          <p className="text-sm text-muted-foreground">No tags yet</p>
+        )}
+        {!open ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={() => {
+              setDraft(tags);
+              setOpen(true);
+            }}
+          >
+            Edit tags
+          </Button>
+        ) : null}
+      </div>
+      {open ? checklist : null}
     </div>
   );
 }

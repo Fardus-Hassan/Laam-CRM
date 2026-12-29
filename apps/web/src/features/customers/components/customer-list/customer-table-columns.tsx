@@ -6,7 +6,6 @@ import {
   MessageSquare,
   MessageSquarePlus,
   ShoppingBag,
-  Tag,
 } from 'lucide-react';
 
 import type { CrmColumnDef } from '@/components/data-table';
@@ -28,6 +27,7 @@ import {
 } from '@/components/ui/tooltip';
 import { CustomerFollowUpControl } from '@/features/customers/components/shared/customer-follow-up-control';
 import { CustomerStatusSelect } from '@/features/customers/components/shared/customer-status-select';
+import { CustomerTagsEditor } from '@/features/customers/components/shared/customer-tags-editor';
 import { customerCreateOrderHref } from '@/features/customers/lib/customer-create-order-href';
 import { formatDate, formatDateTime } from '@/lib/format';
 
@@ -50,12 +50,14 @@ export function buildCustomerTableColumns(options?: {
   onSmsClick?: (row: CustomerListItem) => void;
   statusOptions?: CustomerSegmentCount[];
   onStatusChange?: (row: CustomerListItem, status: CustomerStatus) => void | Promise<void>;
+  onTagsChange?: (row: CustomerListItem, tags: string[]) => void | Promise<void>;
 }): CrmColumnDef<CustomerListItem>[] {
   const onNoteClick = options?.onNoteClick;
   const onFollowUpSaved = options?.onFollowUpSaved;
   const onSmsClick = options?.onSmsClick;
   const statusOptions = options?.statusOptions ?? [];
   const onStatusChange = options?.onStatusChange;
+  const onTagsChange = options?.onTagsChange;
 
   return [
     {
@@ -253,7 +255,15 @@ export function buildCustomerTableColumns(options?: {
       size: 100,
       meta: { label: 'Tags', priority: 'secondary', align: 'middle' },
       cell: ({ row }) =>
-        row.original.tags.length > 0 ? (
+        onTagsChange ? (
+          <CustomerTagsEditor
+            tags={row.original.tags}
+            compact
+            onSave={async (tags) => {
+              await onTagsChange(row.original, tags);
+            }}
+          />
+        ) : row.original.tags.length > 0 ? (
           <div className="flex flex-wrap gap-1">
             {row.original.tags.slice(0, 2).map((tag, index) => (
               <Badge key={`${tag}-${index}`} variant="secondary" className="text-[10px]">
@@ -262,10 +272,7 @@ export function buildCustomerTableColumns(options?: {
             ))}
           </div>
         ) : (
-          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-            <Tag className="size-3" />
-            No tag
-          </span>
+          <span className="text-xs text-muted-foreground">No tag</span>
         ),
     },
     {

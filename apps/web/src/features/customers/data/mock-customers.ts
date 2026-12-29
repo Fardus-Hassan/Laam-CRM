@@ -399,6 +399,13 @@ export function filterMockCustomers(query: CustomerListQuery): CustomerListRespo
         count: store.filter((c) => c.status === 'premium').length,
       },
     ],
+    tags: [...new Set(store.flatMap((c) => c.tags))]
+      .sort((a, b) => a.localeCompare(b))
+      .map((tag) => ({
+        id: tag,
+        label: tag,
+        count: store.filter((c) => c.tags.includes(tag)).length,
+      })),
   };
 }
 

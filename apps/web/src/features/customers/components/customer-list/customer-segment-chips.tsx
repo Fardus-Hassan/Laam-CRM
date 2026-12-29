@@ -8,8 +8,9 @@ import { cn } from '@/lib/utils';
 type CustomerSegmentChipsProps = {
   segments: CustomerSegmentCount[];
   activeId: string;
-  mode?: 'segment' | 'status';
+  mode?: 'segment' | 'status' | 'tag';
   className?: string;
+  onSelect?: (id: string) => void;
 };
 
 export function CustomerSegmentChips({
@@ -17,6 +18,7 @@ export function CustomerSegmentChips({
   activeId,
   mode = 'segment',
   className,
+  onSelect,
 }: CustomerSegmentChipsProps) {
   return (
     <div className={cn('flex flex-wrap gap-1.5', className)}>
@@ -30,27 +32,45 @@ export function CustomerSegmentChips({
             : segment.id === 'all'
               ? '/dashboard/customers'
               : `/dashboard/customers?segment=${encodeURIComponent(segment.id)}`;
+        const chipClass = cn(
+          'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+          isActive
+            ? 'border-primary bg-primary text-primary-foreground'
+            : 'border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground',
+        );
+        const count = (
+          <span
+            className={cn(
+              'rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
+              isActive ? 'bg-primary-foreground/20' : 'bg-muted',
+            )}
+          >
+            {segment.count}
+          </span>
+        );
+
+        if (mode === 'tag' && onSelect) {
+          return (
+            <button
+              key={`${mode}-${segment.id}`}
+              type="button"
+              className={chipClass}
+              onClick={() => onSelect(isActive ? '' : segment.id)}
+            >
+              {segment.label}
+              {count}
+            </button>
+          );
+        }
 
         return (
           <Link
             key={`${mode}-${segment.id}`}
             href={href}
-            className={cn(
-              'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
-              isActive
-                ? 'border-primary bg-primary text-primary-foreground'
-                : 'border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground',
-            )}
+            className={chipClass}
           >
             {segment.label}
-            <span
-              className={cn(
-                'rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
-                isActive ? 'bg-primary-foreground/20' : 'bg-muted',
-              )}
-            >
-              {segment.count}
-            </span>
+            {count}
           </Link>
         );
       })}

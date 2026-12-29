@@ -412,11 +412,20 @@ export class CustomersService {
       where: { organizationId, deletedAt: null, isActive: true },
       orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
     });
+    const tagRows = await this.prisma.orderFormOption.findMany({
+      where: { organizationId, kind: 'customer_tag', isActive: true },
+      orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
+    });
     const statusLabelBySlug = new Map(statusRows.map((s) => [s.slug, s.label]));
 
     const chipWhere = await this.buildListWhere(
       organizationId,
       { ...query, segment: undefined, status: undefined },
+      scope,
+    );
+    const tagChipWhere = await this.buildListWhere(
+      organizationId,
+      { ...query, segment: undefined, status: undefined, customerTag: undefined },
       scope,
     );
     const [total, rows, summaryCounts] = await Promise.all([
@@ -431,7 +440,14 @@ export class CustomersService {
           }),
       part === 'rows'
         ? Promise.resolve(null)
-        : this.countListSummary(where, chipWhere, purchaseRows),
+        : this.countListSummary(
+            organizationId,
+            where,
+            chipWhere,
+            purchaseRows,
+            tagChipWhere,
+            tagRows,
+          ),
     ]);
 
     const phones = rows.map((r) => r.phone);
@@ -489,6 +505,7 @@ export class CustomersService {
             count: counts.purchaseCounts.get(segment.slug) ?? 0,
           })),
       ],
+      tags: counts.tagCounts,
     };
   }
 
@@ -498,6 +515,7 @@ export class CustomersService {
    * so the other chips still show their own sizes.
    */
   private async countListSummary(
+    organizationId: string,
     viewWhere: Prisma.CustomerWhereInput,
     chipWhere: Prisma.CustomerWhereInput,
     purchaseRows: Array<{
@@ -507,6 +525,8 @@ export class CustomersService {
       metric: string;
       displayMode: string | null;
     }>,
+    tagChipWhere: Prisma.CustomerWhereInput,
+    tagRows: Array<{ label: string; value: string }>,
   ) {
     const visiblePurchases = purchaseRows.filter(
       (segment) =>
@@ -578,6 +598,40 @@ export class CustomersService {
       purchaseCounts.set(segment.slug, purchaseTotals[index] ?? 0);
     });
 
+    const tagLabels: string[] = [];
+    const seenTags = new Set<string>();
+    const addTagLabel = (raw: string) => {
+      const label = raw.trim();
+      if (!label) return;
+      const key = label.toLowerCase();
+      if (seenTags.has(key)) return;
+      seenTags.add(key);
+      tagLabels.push(label);
+    };
+    for (const row of tagRows) addTagLabel(row.label);
+    const usedTags = await this.prisma.$queryRaw<Array<{ tag: string }>>`
+      SELECT DISTINCT unnest(tags) AS tag
+      FROM "Customer"
+      WHERE "organizationId" = ${organizationId}
+        AND cardinality(tags) > 0
+      ORDER BY tag
+      LIMIT 100
+    `;
+    for (const row of usedTags) addTagLabel(row.tag);
+
+    const tagTotals = await Promise.all(
+      tagLabels.map((label) =>
+        this.prisma.customer.count({
+          where: { AND: [tagChipWhere, { tags: { has: label } }] },
+        }),
+      ),
+    );
+    const tagCounts = tagLabels.map((label, index) => ({
+      id: label,
+      label,
+      count: tagTotals[index] ?? 0,
+    }));
+
     return {
       totalSpent: money._sum.totalSpent ?? 0,
       avgCourierRate:
@@ -591,6 +645,7 @@ export class CustomersService {
       neverDelivered,
       statusCounts,
       purchaseCounts,
+      tagCounts,
     };
   }
 
@@ -2107,6 +2162,7 @@ function emptyCustomerListCounts() {
     neverDelivered: 0,
     statusCounts: new Map<string, number>(),
     purchaseCounts: new Map<string, number>(),
+    tagCounts: [] as Array<{ id: string; label: string; count: number }>,
   };
 }
 
