@@ -12,12 +12,34 @@ function restDayCheck(rest: RestDays): (date: string) => boolean {
   return (date) => rest.includes(weekdayInTimeZone(date, ATTENDANCE_TIMEZONE));
 }
 
+function dutyDateSet(
+  rosterDutyDates?: Set<string> | string[],
+): Set<string> {
+  if (!rosterDutyDates) return new Set();
+  return rosterDutyDates instanceof Set
+    ? rosterDutyDates
+    : new Set(rosterDutyDates);
+}
+
+/** Roster duty on this date counts as a leave day, even on a weekend or holiday. */
+export function leaveDateIsChargeable(
+  date: string,
+  isRest: (date: string) => boolean,
+  holidays: Set<string>,
+  rosterDutyDates: Set<string>,
+): boolean {
+  if (rosterDutyDates.has(date)) return true;
+  if (holidays.has(date)) return false;
+  return !isRest(date);
+}
+
 /** Count working days in [from, to] excluding rest days and holiday dates. */
 export function countLeaveWorkingDays(
   fromDate: string,
   toDate: string,
   weekendDays: RestDays,
   holidayDates: Set<string> | string[],
+  rosterDutyDates?: Set<string> | string[],
 ): number {
   let total = 0;
   for (const days of countLeaveWorkingDaysByYear(
@@ -25,6 +47,7 @@ export function countLeaveWorkingDays(
     toDate,
     weekendDays,
     holidayDates,
+    rosterDutyDates,
   ).values()) {
     total += days;
   }
@@ -40,13 +63,14 @@ export function countLeaveWorkingDaysByYear(
   toDate: string,
   weekendDays: RestDays,
   holidayDates: Set<string> | string[],
+  rosterDutyDates?: Set<string> | string[],
 ): Map<number, number> {
   const holidays = holidayDates instanceof Set ? holidayDates : new Set(holidayDates);
+  const dutyDates = dutyDateSet(rosterDutyDates);
   const isRest = restDayCheck(weekendDays);
   const byYear = new Map<number, number>();
   for (const date of eachDateInclusive(fromDate, toDate)) {
-    if (holidays.has(date)) continue;
-    if (isRest(date)) continue;
+    if (!leaveDateIsChargeable(date, isRest, holidays, dutyDates)) continue;
     const year = Number(date.slice(0, 4));
     byYear.set(year, (byYear.get(year) ?? 0) + 1);
   }
@@ -192,13 +216,16 @@ export function countSelectedWorkingDaysByYear(
   dates: string[],
   weekendDays: RestDays,
   holidayDates: Set<string> | string[],
+  rosterDutyDates?: Set<string> | string[],
 ): Map<number, number> {
   const holidays =
     holidayDates instanceof Set ? holidayDates : new Set(holidayDates);
+  const dutyDates = dutyDateSet(rosterDutyDates);
   const isRest = restDayCheck(weekendDays);
   const byYear = new Map<number, number>();
   for (const date of dates) {
-    if (!YMD.test(date) || holidays.has(date) || isRest(date)) continue;
+    if (!YMD.test(date)) continue;
+    if (!leaveDateIsChargeable(date, isRest, holidays, dutyDates)) continue;
     const year = Number(date.slice(0, 4));
     byYear.set(year, (byYear.get(year) ?? 0) + 1);
   }
@@ -210,14 +237,15 @@ export function listLeaveWorkingDates(
   toDate: string,
   weekendDays: RestDays,
   holidayDates: Set<string> | string[],
+  rosterDutyDates?: Set<string> | string[],
 ): string[] {
   const holidays =
     holidayDates instanceof Set ? holidayDates : new Set(holidayDates);
+  const dutyDates = dutyDateSet(rosterDutyDates);
   const isRest = restDayCheck(weekendDays);
   const dates: string[] = [];
   for (const date of eachDateInclusive(fromDate, toDate)) {
-    if (holidays.has(date)) continue;
-    if (isRest(date)) continue;
+    if (!leaveDateIsChargeable(date, isRest, holidays, dutyDates)) continue;
     dates.push(date);
   }
   return dates;

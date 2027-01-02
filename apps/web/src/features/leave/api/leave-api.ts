@@ -8,6 +8,7 @@ import type {
   LeaveActivity,
   LeaveActivityListResult,
   LeaveApplicationContext,
+  LeaveDayOptionsResult,
   LeaveBalance,
   LeaveBalanceListResult,
   LeaveCalendarItem,
@@ -139,6 +140,11 @@ export const leaveApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  dayOptions: (from: string, to: string, employeeId?: string) => {
+    const q = new URLSearchParams({ from, to });
+    if (employeeId) q.set('employeeId', employeeId);
+    return apiRequest<LeaveDayOptionsResult>(`${base}/day-options?${q}`);
+  },
   inboxQueue: (init?: RequestInit) =>
     apiRequest<LeaveInboxQueue>(`${base}/inbox/queue`, init),
   offToday: (init?: RequestInit) =>

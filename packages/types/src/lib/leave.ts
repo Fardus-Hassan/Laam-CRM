@@ -310,6 +310,27 @@ export type PreviewLeaveDaysPayload = z.infer<
   typeof previewLeaveDaysPayloadSchema
 >;
 
+export const leaveDayOptionsQuerySchema = z.object({
+  from: ymd,
+  to: ymd,
+  employeeId: z.string().min(1).optional(),
+});
+export type LeaveDayOptionsQuery = z.infer<typeof leaveDayOptionsQuerySchema>;
+
+export const leaveDayOptionSchema = z.object({
+  date: ymd,
+  selectable: z.boolean(),
+  reason: z.enum(['work', 'duty', 'off', 'holiday']),
+});
+export type LeaveDayOption = z.infer<typeof leaveDayOptionSchema>;
+
+export const leaveDayOptionsResultSchema = z.object({
+  from: ymd,
+  to: ymd,
+  days: z.array(leaveDayOptionSchema),
+});
+export type LeaveDayOptionsResult = z.infer<typeof leaveDayOptionsResultSchema>;
+
 export const previewLeaveDaysResultSchema = z.object({
   days: z.number().nonnegative(),
   workingDates: z.array(ymd),

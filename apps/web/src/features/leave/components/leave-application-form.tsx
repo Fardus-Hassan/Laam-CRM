@@ -5,6 +5,7 @@ import type {
   CreateLeaveRequestPayload,
   LeaveApplicationContext,
   LeaveBalance,
+  LeaveDayOption,
   LeaveRequest,
   LeaveType,
 } from '@laam/types';
@@ -118,6 +119,9 @@ export function LeaveApplicationForm({
   const [pickedDates, setPickedDates] = React.useState<string[]>([]);
   const [previewDays, setPreviewDays] = React.useState<number | null>(null);
   const [holidayDates, setHolidayDates] = React.useState<string[]>([]);
+  const [dayOptions, setDayOptions] = React.useState<LeaveDayOption[] | null>(
+    null,
+  );
   const [pickMonth, setPickMonth] = React.useState(
     () => (context?.today ?? '2026-12-10').slice(0, 7),
   );
@@ -167,10 +171,18 @@ export function LeaveApplicationForm({
       .catch(() => {
         if (!cancelled) setHolidayDates([]);
       });
+    void leaveApi
+      .dayOptions(from, to, employee?.id)
+      .then((result) => {
+        if (!cancelled) setDayOptions(result.days);
+      })
+      .catch(() => {
+        if (!cancelled) setDayOptions(null);
+      });
     return () => {
       cancelled = true;
     };
-  }, [pickMonth]);
+  }, [pickMonth, employee?.id]);
 
   React.useEffect(() => {
     if (sortedPicked.length === 0) {
@@ -494,6 +506,7 @@ export function LeaveApplicationForm({
                     dates={sortedPicked}
                     restWeekdays={restWeekdays}
                     holidayDates={holidayDates}
+                    dayOptions={dayOptions}
                     onMonth={setPickMonth}
                     onToggle={(date) => {
                       setPickedDates((current) => {
@@ -754,7 +767,7 @@ export function LeaveApplicationForm({
               <div className="text-xs text-muted-foreground">
                 <p className="inline-flex flex-wrap items-center gap-1">
                   Flow: Manager review → HR balance check → Final approve.
-                  Weekends/holidays excluded. Only paid days reduce balance.
+                  Off days and holidays are excluded, unless roster duty is set for that date. Only paid days reduce balance.
                   <InfoHint
                     label="LWP overview"
                     content={LEAVE_INFO.lwpGeneral}
@@ -854,6 +867,7 @@ export function LeavePickCalendar({
   dates,
   restWeekdays = [5, 6],
   holidayDates = [],
+  dayOptions = null,
   onMonth,
   onToggle,
 }: {
@@ -863,6 +877,8 @@ export function LeavePickCalendar({
   restWeekdays?: number[];
   /** Org holidays (YYYY-MM-DD) — not selectable as leave days. */
   holidayDates?: string[];
+  /** Per-date leave days from the server. When set, this wins over weekly offs. */
+  dayOptions?: LeaveDayOption[] | null;
   onMonth: (month: string) => void;
   onToggle: (date: string) => void;
 }) {
@@ -875,6 +891,9 @@ export function LeavePickCalendar({
   const chosen = new Set(dates);
   const rest = new Set(restWeekdays);
   const holidays = new Set(holidayDates);
+  const optionsByDate = new Map(
+    (dayOptions ?? []).map((day) => [day.date, day]),
+  );
   const label = new Date(`${month}-01T12:00:00+06:00`).toLocaleDateString(
     'en-GB',
     { month: 'long', year: 'numeric', timeZone: 'Asia/Dhaka' },
@@ -899,9 +918,14 @@ export function LeavePickCalendar({
       <div className="grid grid-cols-7 gap-1">
         {cells.map((date, index) => {
           if (!date) return <div key={`empty-${index}`} />;
-          const off = rest.has(weekdayInDhaka(date));
-          const holiday = holidays.has(date);
-          const blocked = off || holiday;
+          const option = optionsByDate.get(date);
+          const off = option
+            ? option.reason === 'off'
+            : rest.has(weekdayInDhaka(date));
+          const holiday = option
+            ? option.reason === 'holiday'
+            : holidays.has(date);
+          const blocked = option ? !option.selectable : off || holiday;
           const selected = chosen.has(date);
           return (
             <button
@@ -909,7 +933,13 @@ export function LeavePickCalendar({
               type="button"
               disabled={blocked && !selected}
               title={
-                holiday ? 'Holiday' : off ? 'Weekly off' : undefined
+                option?.reason === 'duty'
+                  ? 'Roster duty'
+                  : holiday
+                    ? 'Holiday'
+                    : off
+                      ? 'Weekly off'
+                      : undefined
               }
               onClick={() => {
                 if (blocked && !selected) return;

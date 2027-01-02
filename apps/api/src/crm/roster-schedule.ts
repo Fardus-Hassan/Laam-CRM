@@ -26,6 +26,8 @@ export type EffectiveRosterDay = {
   endTime: string | null;
   /** Late grace for this day from the shift template (null = use org policy). */
   bufferMinutes: number | null;
+  /** True when this day comes from a date roster row, not a weekly preference. */
+  fromAssignment: boolean;
 };
 
 export const PREFERENCE_SHIFT_SELECT = {
@@ -162,6 +164,7 @@ export async function loadEffectiveScheduleMap(
         startTime: null,
         endTime: null,
         bufferMinutes: null,
+        fromAssignment: true,
       });
       continue;
     }
@@ -173,6 +176,7 @@ export async function loadEffectiveScheduleMap(
       bufferMinutes: fromTemplate
         ? (row.shiftTemplate?.bufferMinutes ?? 10)
         : null,
+      fromAssignment: true,
     });
   }
   const picked = await loadPreferenceDays(db, organizationId, from, to, {
@@ -189,6 +193,7 @@ export async function loadEffectiveScheduleMap(
             startTime: null,
             endTime: null,
             bufferMinutes: null,
+            fromAssignment: false,
           }
         : {
             isOff: false,
@@ -198,6 +203,7 @@ export async function loadEffectiveScheduleMap(
               day.shift?.bufferMinutes != null
                 ? day.shift.bufferMinutes
                 : null,
+            fromAssignment: false,
           },
     );
   }

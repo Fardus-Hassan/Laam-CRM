@@ -480,6 +480,33 @@ describe('attendance-daily.util', () => {
     expect(row.status).toBe('absent');
   });
 
+  it('marks a holiday as absent when that date is rostered on duty', () => {
+    const row = buildDailyRow({
+      date: '2026-09-10',
+      employeeId: 'e1',
+      employeeName: 'Rafi',
+      devicePin: '1001',
+      punches: [],
+      policy: FALLBACK_ATTENDANCE_POLICY,
+      isHoliday: true,
+      rosteredOnDuty: true,
+    });
+    expect(row.status).toBe('absent');
+  });
+
+  it('keeps holiday status when the holiday is not rostered on duty', () => {
+    const row = buildDailyRow({
+      date: '2026-09-10',
+      employeeId: 'e1',
+      employeeName: 'Rafi',
+      devicePin: '1001',
+      punches: [],
+      policy: FALLBACK_ATTENDANCE_POLICY,
+      isHoliday: true,
+    });
+    expect(row.status).toBe('holiday');
+  });
+
   it('keeps weekend status when not rostered on duty', () => {
     const row = buildDailyRow({
       date: '2026-09-11',

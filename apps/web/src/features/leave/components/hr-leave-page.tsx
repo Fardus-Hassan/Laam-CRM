@@ -7,6 +7,7 @@ import type {
   LeaveActivity,
   LeaveBalance,
   LeaveCalendarItem,
+  LeaveDayOption,
   LeaveRequest,
   LeaveType,
 } from '@laam/types';
@@ -191,6 +192,9 @@ export function HrLeavePage() {
   const [pickedDates, setPickedDates] = React.useState<string[]>([]);
   const [pickMonth, setPickMonth] = React.useState(() => currentYearMonth());
   const [restWeekdays, setRestWeekdays] = React.useState<number[]>([5, 6]);
+  const [dayOptions, setDayOptions] = React.useState<LeaveDayOption[] | null>(
+    null,
+  );
   const [reason, setReason] = React.useState('');
   const [handoverName, setHandoverName] = React.useState('');
   const [handoverDesignation, setHandoverDesignation] = React.useState('');
@@ -583,6 +587,26 @@ export function HrLeavePage() {
     };
   }, [employeeId]);
 
+  React.useEffect(() => {
+    if (!employeeId) {
+      setDayOptions(null);
+      return;
+    }
+    const range = monthRange(pickMonth);
+    let cancelled = false;
+    void leaveApi
+      .dayOptions(range.from, range.to, employeeId)
+      .then((result) => {
+        if (!cancelled) setDayOptions(result.days);
+      })
+      .catch(() => {
+        if (!cancelled) setDayOptions(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [employeeId, pickMonth]);
+
   function startEdit(r: LeaveRequest) {
     setEditingRequestId(r.id);
     setEmployeeId(r.employeeId);
@@ -873,6 +897,7 @@ export function HrLeavePage() {
                           month={pickMonth}
                           dates={pickedDates}
                           restWeekdays={restWeekdays}
+                          dayOptions={dayOptions}
                           onMonth={setPickMonth}
                           onToggle={(date) => {
                             setPickedDates((current) => {

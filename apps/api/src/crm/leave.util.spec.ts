@@ -44,6 +44,17 @@ describe('countLeaveWorkingDays', () => {
     expect(days).toBe(2);
   });
 
+  it('counts a roster duty day even when it is a weekend or holiday', () => {
+    const days = countLeaveWorkingDays(
+      '2026-09-11',
+      '2026-09-12',
+      [5, 6],
+      ['2026-09-12'],
+      ['2026-09-11', '2026-09-12'],
+    );
+    expect(days).toBe(2);
+  });
+
   it('uses a per-date rest check (employee roster / own off days)', () => {
     // Own off day Mon only: Thu, Fri, Sat, Sun count; Mon 14th doesn't → 4
     const days = countLeaveWorkingDays(

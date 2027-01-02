@@ -22,6 +22,7 @@ import {
   createLeaveRequestPayloadSchema,
   createLeaveTypePayloadSchema,
   createOrgHolidayPayloadSchema,
+  leaveDayOptionsQuerySchema,
   previewLeaveDaysPayloadSchema,
   updateLeaveLwpSettingsPayloadSchema,
   updateLeaveRequestPayloadSchema,
@@ -211,6 +212,30 @@ export class LeaveController {
     return this.leave.getApplicationContext(
       user.organizationId!,
       user.userId,
+    );
+  }
+
+  @Get('day-options')
+  @RequirePermissions('leave.self', 'leave.view', 'leave.manage')
+  @ApiOperation({
+    summary:
+      'Leave calendar days for one employee, including roster duty on weekends and holidays',
+  })
+  leaveDayOptions(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('employeeId') employeeId?: string,
+  ) {
+    this.leave.requireOrg(user.organizationId);
+    return this.leave.leaveDayOptions(
+      user.organizationId!,
+      user.userId,
+      parseBody(leaveDayOptionsQuerySchema, {
+        from: from?.trim(),
+        to: to?.trim(),
+        employeeId: employeeId?.trim() || undefined,
+      }),
     );
   }
 

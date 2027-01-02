@@ -49,6 +49,7 @@ import {
   daysByYearFromJson,
   daysByYearToJson,
   leaveDayPartsConflict,
+  leaveDateIsChargeable,
   listLeaveWorkingDates,
   lwpDateSet,
   normalizeSelectedDates,
@@ -808,17 +809,58 @@ export class LeaveService {
     return (date) => isRest(employeeId, date);
   }
 
+  /** Dates with an explicit roster duty row. These stay leave days on weekends and holidays. */
+  private async rosterDutyDates(
+    organizationId: string,
+    employeeId: string,
+    fromDate: string,
+    toDate: string,
+  ): Promise<Set<string>> {
+    const rows = await this.prisma.rosterAssignment.findMany({
+      where: {
+        organizationId,
+        employeeId,
+        isOff: false,
+        date: { gte: fromDate, lte: toDate },
+      },
+      select: { date: true },
+    });
+    return new Set(rows.map((row) => row.date));
+  }
+
+  private async leaveCountInputs(
+    organizationId: string,
+    employeeId: string,
+    fromDate: string,
+    toDate: string,
+  ) {
+    const [restDays, holidays, dutyDates] = await Promise.all([
+      this.employeeRestDays(organizationId, employeeId, fromDate, toDate),
+      this.holidaySet(organizationId, fromDate, toDate),
+      this.rosterDutyDates(organizationId, employeeId, fromDate, toDate),
+    ]);
+    return { restDays, holidays, dutyDates };
+  }
+
   private async workingDaysByYear(
     organizationId: string,
     employeeId: string,
     fromDate: string,
     toDate: string,
   ): Promise<Map<number, number>> {
-    const [restDays, holidays] = await Promise.all([
-      this.employeeRestDays(organizationId, employeeId, fromDate, toDate),
-      this.holidaySet(organizationId, fromDate, toDate),
-    ]);
-    return countLeaveWorkingDaysByYear(fromDate, toDate, restDays, holidays);
+    const { restDays, holidays, dutyDates } = await this.leaveCountInputs(
+      organizationId,
+      employeeId,
+      fromDate,
+      toDate,
+    );
+    return countLeaveWorkingDaysByYear(
+      fromDate,
+      toDate,
+      restDays,
+      holidays,
+      dutyDates,
+    );
   }
 
   /** Dates this request actually covers. Empty selectedDates means the full from–to span. */
@@ -847,20 +889,18 @@ export class LeaveService {
         toDate,
       );
     }
-    const [restDays, holidays] = await Promise.all([
-      this.employeeRestDays(
-        organizationId,
-        employeeId,
-        selectedDates[0]!,
-        selectedDates[selectedDates.length - 1]!,
-      ),
-      this.holidaySet(
-        organizationId,
-        selectedDates[0]!,
-        selectedDates[selectedDates.length - 1]!,
-      ),
-    ]);
-    return countSelectedWorkingDaysByYear(selectedDates, restDays, holidays);
+    const { restDays, holidays, dutyDates } = await this.leaveCountInputs(
+      organizationId,
+      employeeId,
+      selectedDates[0]!,
+      selectedDates[selectedDates.length - 1]!,
+    );
+    return countSelectedWorkingDaysByYear(
+      selectedDates,
+      restDays,
+      holidays,
+      dutyDates,
+    );
   }
 
   private limitToSelected(
@@ -1612,34 +1652,34 @@ export class LeaveService {
     const fromDate = selectedDates[0]!;
     const toDate = selectedDates[selectedDates.length - 1]!;
     const today = formatDateInTimeZone(new Date(), ATTENDANCE_TIMEZONE);
-    const [restDays, holidays, preference, officeWeekend] = await Promise.all([
-      this.employeeRestDays(organizationId, employeeId, fromDate, toDate),
-      this.holidaySet(organizationId, fromDate, toDate),
-      this.prisma.employeeRosterPreference.findFirst({
-        where: {
-          organizationId,
-          employeeId,
-          effectiveFrom: { lte: today },
-        },
-        orderBy: { effectiveFrom: 'desc' },
-        select: { offDays: true },
-      }),
-      loadOfficeWeekend(this.prisma, organizationId),
-    ]);
+    const [{ restDays, holidays, dutyDates }, preference, officeWeekend] =
+      await Promise.all([
+        this.leaveCountInputs(organizationId, employeeId, fromDate, toDate),
+        this.prisma.employeeRosterPreference.findFirst({
+          where: {
+            organizationId,
+            employeeId,
+            effectiveFrom: { lte: today },
+          },
+          orderBy: { effectiveFrom: 'desc' },
+          select: { offDays: true },
+        }),
+        loadOfficeWeekend(this.prisma, organizationId),
+      ]);
 
     const skippedRestDates: string[] = [];
     const skippedHolidayDates: string[] = [];
     const workingDates: string[] = [];
     for (const date of selectedDates) {
-      if (holidays.has(date)) {
+      if (leaveDateIsChargeable(date, restDays, holidays, dutyDates)) {
+        workingDates.push(date);
+        continue;
+      }
+      if (holidays.has(date) && !dutyDates.has(date)) {
         skippedHolidayDates.push(date);
         continue;
       }
-      if (restDays(date)) {
-        skippedRestDates.push(date);
-        continue;
-      }
-      workingDates.push(date);
+      skippedRestDates.push(date);
     }
 
     const dayPart = payload.dayPart ?? 'full';
@@ -1666,6 +1706,79 @@ export class LeaveService {
       skippedRestDates,
       skippedHolidayDates,
       restWeekdays,
+    };
+  }
+
+  /** Which dates this employee can pick for leave in [from, to]. */
+  async leaveDayOptions(
+    organizationId: string,
+    actorUserId: string,
+    query: { from: string; to: string; employeeId?: string },
+  ): Promise<{
+    from: string;
+    to: string;
+    days: Array<{
+      date: string;
+      selectable: boolean;
+      reason: 'work' | 'duty' | 'off' | 'holiday';
+    }>;
+  }> {
+    if (query.from > query.to) {
+      throw new BadRequestException('from must be on or before to');
+    }
+    const span = eachDateInclusive(query.from, query.to);
+    if (span.length === 0 || span.length > 62) {
+      throw new BadRequestException('Pick a date range of at most 62 days');
+    }
+
+    let employeeId = query.employeeId?.trim() || '';
+    if (!employeeId) {
+      const me = await this.prisma.attendanceEmployee.findFirst({
+        where: { organizationId, userId: actorUserId, isActive: true },
+        select: { id: true },
+      });
+      if (!me) {
+        throw new BadRequestException(
+          'Your CRM login is not linked to an attendance employee',
+        );
+      }
+      employeeId = me.id;
+    } else {
+      const scope = await this.resolveLeaveEmployeeScope(
+        organizationId,
+        actorUserId,
+      );
+      if (!scope.unrestricted && !scope.employeeIds.includes(employeeId)) {
+        throw new BadRequestException('Employee is outside your leave scope');
+      }
+      const emp = await this.prisma.attendanceEmployee.findFirst({
+        where: { id: employeeId, organizationId },
+        select: { id: true },
+      });
+      if (!emp) throw new NotFoundException('Employee not found');
+    }
+
+    const { restDays, holidays, dutyDates } = await this.leaveCountInputs(
+      organizationId,
+      employeeId,
+      query.from,
+      query.to,
+    );
+    return {
+      from: query.from,
+      to: query.to,
+      days: span.map((date) => {
+        if (dutyDates.has(date)) {
+          return { date, selectable: true, reason: 'duty' as const };
+        }
+        if (holidays.has(date)) {
+          return { date, selectable: false, reason: 'holiday' as const };
+        }
+        if (restDays(date)) {
+          return { date, selectable: false, reason: 'off' as const };
+        }
+        return { date, selectable: true, reason: 'work' as const };
+      }),
     };
   }
 
@@ -2853,24 +2966,19 @@ export class LeaveService {
       daysByYearFromJson(current.daysByYear) ?? byYear,
       oldUnpaid,
     );
-    const holidays = await this.holidaySet(
+    const { restDays, holidays, dutyDates } = await this.leaveCountInputs(
       organizationId,
+      current.employeeId,
       current.fromDate,
       current.toDate,
-    );
-    const isRest = await loadRestDayCheck(
-      this.prisma,
-      organizationId,
-      current.fromDate,
-      current.toDate,
-      [current.employeeId],
     );
     const workingDates = this.limitToSelected(
       listLeaveWorkingDates(
         current.fromDate,
         current.toDate,
-        (date) => isRest(current.employeeId, date),
+        restDays,
         holidays,
+        dutyDates,
       ),
       current.selectedDates,
     );
@@ -3605,24 +3713,19 @@ export class LeaveService {
       payload,
     );
 
-    const holidays = await this.holidaySet(
+    const { restDays, holidays, dutyDates } = await this.leaveCountInputs(
       organizationId,
+      current.employeeId,
       current.fromDate,
       current.toDate,
-    );
-    const isRest = await loadRestDayCheck(
-      this.prisma,
-      organizationId,
-      current.fromDate,
-      current.toDate,
-      [current.employeeId],
     );
     const workingDates = this.limitToSelected(
       listLeaveWorkingDates(
         current.fromDate,
         current.toDate,
-        (date) => isRest(current.employeeId, date),
+        restDays,
         holidays,
+        dutyDates,
       ),
       current.selectedDates,
     );
@@ -3977,6 +4080,24 @@ export class LeaveService {
             employeeIds,
           )
         : null;
+    const dutyRows =
+      employeeIds.length > 0
+        ? await this.prisma.rosterAssignment.findMany({
+            where: {
+              organizationId,
+              employeeId: { in: employeeIds },
+              isOff: false,
+              date: { gte: from, lte: to },
+            },
+            select: { employeeId: true, date: true },
+          })
+        : [];
+    const dutyByEmployee = new Map<string, Set<string>>();
+    for (const row of dutyRows) {
+      const set = dutyByEmployee.get(row.employeeId) ?? new Set<string>();
+      set.add(row.date);
+      dutyByEmployee.set(row.employeeId, set);
+    }
     for (const leave of leaves) {
       const part = this.normalizeDayPart(leave.dayPart);
       const requestStatus =
@@ -3996,6 +4117,7 @@ export class LeaveService {
                   leave.toDate,
                   restForEmp,
                   holidays,
+                  dutyByEmployee.get(leave.employeeId) ?? new Set<string>(),
                 ),
                 leave.selectedDates,
               ),
