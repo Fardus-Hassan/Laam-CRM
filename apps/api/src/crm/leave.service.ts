@@ -61,7 +61,11 @@ import {
   sumDaysByYear,
 } from './leave.util';
 import { NotificationsService } from './notifications.service';
-import { loadOfficeWeekend, loadRestDayCheck } from './roster-schedule';
+import {
+  loadEffectiveScheduleMap,
+  loadOfficeWeekend,
+  loadRestDayCheck,
+} from './roster-schedule';
 
 type LeaveTx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
 
@@ -809,23 +813,51 @@ export class LeaveService {
     return (date) => isRest(employeeId, date);
   }
 
-  /** Dates with an explicit roster duty row. These stay leave days on weekends and holidays. */
+  /**
+   * Dates the roster board shows as a shift. These stay leave days on
+   * weekends and holidays for that employee.
+   */
   private async rosterDutyDates(
     organizationId: string,
     employeeId: string,
     fromDate: string,
     toDate: string,
   ): Promise<Set<string>> {
-    const rows = await this.prisma.rosterAssignment.findMany({
-      where: {
-        organizationId,
-        employeeId,
-        isOff: false,
-        date: { gte: fromDate, lte: toDate },
-      },
-      select: { date: true },
-    });
-    return new Set(rows.map((row) => row.date));
+    const byEmployee = await this.rosterDutyDatesByEmployee(
+      organizationId,
+      [employeeId],
+      fromDate,
+      toDate,
+    );
+    return byEmployee.get(employeeId) ?? new Set<string>();
+  }
+
+  private async rosterDutyDatesByEmployee(
+    organizationId: string,
+    employeeIds: string[],
+    fromDate: string,
+    toDate: string,
+  ): Promise<Map<string, Set<string>>> {
+    const out = new Map<string, Set<string>>();
+    if (employeeIds.length === 0) return out;
+    const schedule = await loadEffectiveScheduleMap(
+      this.prisma,
+      organizationId,
+      fromDate,
+      toDate,
+      employeeIds,
+    );
+    for (const employeeId of employeeIds) {
+      const dates = new Set<string>();
+      for (const date of eachDateInclusive(fromDate, toDate)) {
+        const day = schedule.get(`${employeeId}:${date}`);
+        if (day && !day.isOff) {
+          dates.add(date);
+        }
+      }
+      out.set(employeeId, dates);
+    }
+    return out;
   }
 
   private async leaveCountInputs(
@@ -1709,7 +1741,7 @@ export class LeaveService {
     };
   }
 
-  /** Which dates this employee can pick for leave in [from, to]. */
+  /** Which dates this employee can pick for leave in [from, to]. A roster-board shift stays selectable on a holiday. */
   async leaveDayOptions(
     organizationId: string,
     actorUserId: string,
@@ -4080,24 +4112,12 @@ export class LeaveService {
             employeeIds,
           )
         : null;
-    const dutyRows =
-      employeeIds.length > 0
-        ? await this.prisma.rosterAssignment.findMany({
-            where: {
-              organizationId,
-              employeeId: { in: employeeIds },
-              isOff: false,
-              date: { gte: from, lte: to },
-            },
-            select: { employeeId: true, date: true },
-          })
-        : [];
-    const dutyByEmployee = new Map<string, Set<string>>();
-    for (const row of dutyRows) {
-      const set = dutyByEmployee.get(row.employeeId) ?? new Set<string>();
-      set.add(row.date);
-      dutyByEmployee.set(row.employeeId, set);
-    }
+    const dutyByEmployee = await this.rosterDutyDatesByEmployee(
+      organizationId,
+      employeeIds,
+      from,
+      to,
+    );
     for (const leave of leaves) {
       const part = this.normalizeDayPart(leave.dayPart);
       const requestStatus =

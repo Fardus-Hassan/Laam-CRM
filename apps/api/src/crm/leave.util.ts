@@ -21,7 +21,7 @@ function dutyDateSet(
     : new Set(rosterDutyDates);
 }
 
-/** Roster duty on this date counts as a leave day, even on a weekend or holiday. */
+/** A roster-board shift on this date counts as a leave day, even on a weekend or holiday. */
 export function leaveDateIsChargeable(
   date: string,
   isRest: (date: string) => boolean,
