@@ -1,0 +1,73 @@
+---
+description: Core ERP engineering standards
+alwaysApply: true
+---
+
+Context: Laam CRM, a large production multi-tenant CRM built with Next.js and NestJS.
+
+Apply these standards to every task.
+
+## Before coding
+- Read related code first. Follow existing structure, patterns, components and libraries.
+- Reuse before creating. Do not add a dependency without asking.
+- For large features or schema changes, share a short plan and wait for approval.
+- If a requirement is unclear, ask. Do not guess business logic.
+- If existing code conflicts with these rules, tell me. Do not refactor unrelated code.
+
+## Performance
+- Keep the existing client feature screens. Do not convert them to Server Components unless asked.
+- Dashboard routes may stay thin server wrappers around those client screens.
+- Avoid request waterfalls and duplicate fetches.
+- Paginate, filter, sort and search on the server. Never load full tables.
+- Select only required fields. Avoid N+1 queries.
+- Suggest indexes for new query patterns.
+- Lazy load heavy components; debounce search inputs.
+- Follow the existing client fetch + short TTL cache pattern (`apps/web/src/lib/ttl-cache.ts` and feature `*-query-cache.ts` files).
+- Cache must not leak across users or organizations. Clear it on logout.
+
+## UI/UX
+- Use the existing design system. Keep layouts consistent across modules.
+- Mobile first: every page must work at 360px width.
+- Tables must be usable on mobile (card view or controlled scroll).
+- Always handle loading, empty, error and success states.
+- Forms: clear labels, inline validation, disabled submit while saving.
+- Confirm destructive actions.
+
+## Roles and permissions
+- Use the central permission system (resource + action). No scattered role checks in new code.
+- Do not add new `systemRole` checks. Leave existing `RolesGuard` / `systemRole` checks as they are.
+- NestJS guards enforce permissions. Next.js checks are for UX only.
+- Enforce permissions on every query, mutation, and API route. Deny by default.
+- Take `organizationId` from the authenticated user, never from client input. Scope every query and mutation by that `organizationId`.
+- Apply assigned-only and status ACL rules for customers and orders.
+- Hiding a button in the UI is not security.
+
+## Code and architecture
+- Strict TypeScript, no `any`.
+- Feature/module based structure; keep UI, business logic and data access separate.
+- In the API, validate every request with class-validator DTOs and ValidationPipe.
+- Use Zod only where the project already uses it (`@laam/types` and existing Zod paths).
+- Use transactions for multi-step writes (stock, accounts, payments).
+- Keep audit logs for important changes.
+- Never hardcode secrets.
+- Never run destructive database commands or migrations without approval.
+
+## Before finishing
+- Run `pnpm typecheck`, `pnpm build`, and API tests (`pnpm --filter @laam/api test`).
+- Verify permissions, mobile layout and query efficiency.
+- Briefly report what changed, why, and anything not verified.
+
+## NestJS backend
+- Keep controllers thin; business logic goes in services.
+
+## Project Context
+- Product: Laam CRM, a multi-tenant order-centric SaaS with inventory, accounting, HR, and courier modules.
+- Monorepo: pnpm + Nx. Apps: `apps/web` (Next.js 16 App Router), `apps/api` (NestJS 11), `apps/worker`. Shared contracts: `packages/types` (`@laam/types`).
+- ORM: Prisma 5 + PostgreSQL. Schema: `apps/api/prisma/schema.prisma`. Client access: `apps/api/src/prisma/prisma.service.ts`.
+- UI: Tailwind CSS 4 + local shadcn-style components in `apps/web/src/components/ui`. Tables use TanStack Table. Toasts use Sonner. Icons use lucide-react.
+- Web structure: routes in `apps/web/src/app`; feature UI, hooks, and API clients in `apps/web/src/features/<module>`. The browser calls the Nest API. There are no Next.js Server Actions.
+- API structure: Nest modules under `apps/api/src` (`auth`, `crm`, `platform`, `common`, `prisma`).
+- Auth: JWT via Passport. Files: `apps/api/src/auth/auth.module.ts`, `auth.service.ts`, `auth.controller.ts`, `jwt.strategy.ts`, `otp.service.ts`. Guards: `apps/api/src/common/guards.ts` (`JwtAuthGuard`, `PermissionsGuard`, `RolesGuard`). Decorators: `apps/api/src/common/decorators.ts`. Tenant host: `apps/api/src/common/tenant.middleware.ts`.
+- Permissions: catalog and helpers in `packages/types/src/lib/permission-catalog.ts` and `packages/types/src/lib/permissions.ts`. API resolution: `apps/api/src/common/permission-resolver.service.ts`, `effective-permissions.ts`, `default-permission-presets.ts`. Record ACL: `apps/api/src/common/customer-access-acl.ts`, `order-access-acl.ts`. Web UX only: `apps/web/src/features/auth/hooks/use-permissions.ts`, `path-permissions.ts`, `permission-route-gate.tsx`. Role admin UI: `apps/web/src/features/rbac`.
+- Validation: global Nest `ValidationPipe` + class-validator DTOs in `apps/api/src/main.ts`. Shared Zod schemas live in `@laam/types`; Zod errors use `apps/api/src/common/zod-exception.filter.ts`.
+- Checks: `pnpm typecheck`, `pnpm build`, `pnpm --filter @laam/api test`. There is no repo `lint` script.

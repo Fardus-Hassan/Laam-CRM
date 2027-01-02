@@ -517,10 +517,66 @@ function dropPreviousCopy(env) {
   log("removed the previous copy");
 }
 
+function pgPassFile() {
+  if (fs.existsSync("/var/lib/pgsql/.pgpass")) return "/var/lib/pgsql/.pgpass";
+  return "/var/lib/postgresql/.pgpass";
+}
+
+function tryRewind(env, startService) {
+  assertSafeDataDir(env);
+  if (!fs.existsSync(env.LAAM_DATA + "/PG_VERSION")) return false;
+  const peer = peerState(env);
+  if (peer.mode !== "writable") return false;
+  log("rewinding only the changed part from " + env.PEER_IP + ":" + env.PEER_PORT);
+  tryRun(["/usr/local/bin/laam-ha-remote.sh", "quiesce"]);
+  tryRun(["systemctl", "stop", env.LAAM_SERVICE], 120000);
+  const source =
+    "host=" + env.PEER_IP + " port=" + env.PEER_PORT + " user=replicator dbname=postgres";
+  const result = tryRun(
+    [
+      "sudo",
+      "-u",
+      "postgres",
+      "env",
+      "PGPASSFILE=" + pgPassFile(),
+      env.PGBIN + "/pg_rewind",
+      "--target-pgdata=" + env.LAAM_DATA,
+      "--source-server=" + source,
+      "--write-recovery-conf",
+    ],
+    20 * 60 * 1000,
+  );
+  if (!result.ok) {
+    log("rewind failed; full copy will run");
+    return false;
+  }
+  try {
+    fixStandbyConfig(env);
+    if (!fs.existsSync(env.LAAM_DATA + "/standby.signal")) {
+      fs.writeFileSync(env.LAAM_DATA + "/standby.signal", "");
+      const ids = postgresIds();
+      fs.chownSync(env.LAAM_DATA + "/standby.signal", ids.uid, ids.gid);
+    }
+    if (startService !== false) startDb(env, 120000);
+  } catch (error) {
+    log("rewind finished but the copy did not start; full copy will run");
+    return false;
+  }
+  if (startService !== false && localState(env).mode !== "recovering") {
+    log("rewind started but the database is not following; full copy will run");
+    return false;
+  }
+  log("rewind finished");
+  return true;
+}
+
 async function rebuildFromPeer(env, startService) {
   assertSafeDataDir(env);
   acquireCopyLock();
   try {
+    if (tryRewind(env, startService)) {
+      return;
+    }
     if (!hasRoomForSecondCopy(env)) {
       throw new Error("not enough disk to keep the old copy while taking a new one");
     }

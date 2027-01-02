@@ -27,6 +27,8 @@ import { InventoryUomService } from './inventory-uom.service';
 import { LeadsController } from './leads.controller';
 import { LeadsService } from './leads.service';
 import { NotificationsController } from './notifications.controller';
+import { PlatformBackupService } from './platform-backup.service';
+import { PlatformHealthService } from './platform-health.service';
 import { GlobalAlertsController } from './global-alerts.controller';
 import { GlobalAlertsService } from './global-alerts.service';
 import { StaffPresenceController } from './staff-presence.controller';
@@ -284,6 +286,8 @@ import { BizmationImportService } from './bizmation-import.service';
     InventoryAdvancedService,
     InventoryUomService,
     ObjectStorageService,
+    PlatformBackupService,
+    PlatformHealthService,
     GlobalAlertsService,
     StaffPresenceService,
   ],

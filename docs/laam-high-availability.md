@@ -78,7 +78,7 @@ Rules:
 
 Rose data that was lost, and must not be “fixed” by restoring the Laam copy over Rose: writes on the afternoon of 30 November 2026, from the Laam cutover until Rose was promoted back to a writable primary. Later Laam drills did not stop Rose Postgres.
 
-Postgres is 18 on both sides (PGDG on the new server, Ubuntu packages on the old). `psql` on the new server is `/usr/pgsql-18/bin/psql`. On the old server it is `/usr/bin/psql`. Data checksums are on, so `pg_rewind` is possible, but failback uses `pg_basebackup` because the replicator role is not a superuser.
+Postgres is 18 on both sides (PGDG on the new server, Ubuntu packages on the old). `psql` on the new server is `/usr/pgsql-18/bin/psql`. On the old server it is `/usr/bin/psql`. Data checksums are on. Failback and a standby that fell behind try `pg_rewind` first, so only the changed blocks are copied. `replicator` may read those blocks, and `pg_hba` allows that role to connect to database `postgres` from the peer IP only. If rewind fails, the old full `pg_basebackup` still runs.
 
 ## Replication
 
@@ -95,6 +95,8 @@ Asynchronous. The standby being down must never block writes on the writer. When
 - `pg_basebackup -C` fails if the slot already exists. `rebuildFromPeer()` retries once without `-C` **only when the error text includes `already exists`**. Timeout and other failures must not be treated as a slot conflict.
 - Full copies write into `LAAM_DATA.incoming` while the previous data directory stays in place. On success the live dir is renamed to `LAAM_DATA.previous`, then incoming becomes live. The previous dir is deleted only after the new replica has been caught up for 2 ticks, or this node is a healthy writer. If the main dies mid-copy, only `.incoming` is discarded and the old copy can be started again.
 - A copy is stopped when its byte count does not grow for 10 minutes, or after 3 hours. The old 30 minute cap killed a healthy copy of this database before it finished, and the standby then stayed writable instead of following. `laam-ha.service` uses `TimeoutStartSec=0` so systemd does not kill that long tick.
+- The live API checks replication every minute. If the copy stops or falls more than 64MB behind, each super admin gets a notification in the panel. A recovery notice is sent when the copy is healthy again.
+- The writer takes an encrypted database dump after 02:00 Asia/Dhaka, stores it in the existing object bucket under `db-backups/`, and keeps 14 days. The encryption key stays on the servers at `/etc/laam-backup.key`. Object names are unguessable because that bucket cannot mark one file private. A failed backup notifies super admins.
 - Only one copy runs at a time (`/var/lock/laam-ha-copy.lock`). Progress is logged about every minute (`copy progress N bytes`). Starting Postgres after a copy uses `systemctl --ignore-dependencies` so `laam-ha-boot` cannot deadlock on the HA flock.
 - A base backup copies `postgresql.auto.conf`, including a `primary_conninfo` that can point at the wrong host. `fixStandbyConfig()` drops `listen_addresses`, `port`, and any `primary_conninfo` whose host is this machine, then sets port, listen address, and hot standby. It must keep the conninfo that points at the peer.
 - The new server’s `auto.conf` must not keep a stale `primary_conninfo` pointing at the old server, or a restart would follow the standby.
