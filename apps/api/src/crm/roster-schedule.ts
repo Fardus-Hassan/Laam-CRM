@@ -210,6 +210,47 @@ export async function loadEffectiveScheduleMap(
   return map;
 }
 
+/**
+ * Dates the roster board paints as a shift. Plain office-hour preference days
+ * stay hidden on the board, so they are not included.
+ */
+export async function loadBoardShiftDates(
+  db: ScheduleDb,
+  organizationId: string,
+  from: string,
+  to: string,
+  employeeIds: string[],
+): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>();
+  if (employeeIds.length === 0) return out;
+  for (const employeeId of employeeIds) out.set(employeeId, new Set());
+
+  const rows = await db.rosterAssignment.findMany({
+    where: {
+      organizationId,
+      employeeId: { in: employeeIds },
+      date: { gte: from, lte: to },
+    },
+    select: { employeeId: true, date: true, isOff: true },
+  });
+  const assigned = new Set<string>();
+  for (const row of rows) {
+    assigned.add(`${row.employeeId}:${row.date}`);
+    if (!row.isOff) out.get(row.employeeId)?.add(row.date);
+  }
+
+  const picked = await loadPreferenceDays(db, organizationId, from, to, {
+    employeeIds,
+  });
+  for (const { employee, date, day, isOfficeWeekend } of picked) {
+    if (assigned.has(`${employee.id}:${date}`)) continue;
+    if (!day.isOff && (day.shift || isOfficeWeekend)) {
+      out.get(employee.id)?.add(date);
+    }
+  }
+  return out;
+}
+
 /** (employeeId, date) → true when that day is a rest day (not a holiday check). */
 export type RestDayCheck = (employeeId: string, date: string) => boolean;
 

@@ -3953,7 +3953,7 @@ export class AttendanceService implements OnModuleInit, OnModuleDestroy {
             department: emp.department,
             punches: dayPunches,
             policy: empPolicy,
-            isHoliday: off.holidays.has(date) && !rosteredOnDuty,
+            isHoliday: off.holidays.has(date),
             leaveDayPart: leavePart,
             leaveMeta,
             isRosterOff: rosterDay?.isOff === true,

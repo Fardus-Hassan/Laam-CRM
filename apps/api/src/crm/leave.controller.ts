@@ -219,7 +219,7 @@ export class LeaveController {
   @RequirePermissions('leave.self', 'leave.view', 'leave.manage')
   @ApiOperation({
     summary:
-      'Leave calendar days for one employee, including roster-board shifts on weekends and holidays',
+      'Leave calendar days for one employee, including roster-board shifts on settings holidays',
   })
   leaveDayOptions(
     @CurrentUser() user: AuthUserPayload,

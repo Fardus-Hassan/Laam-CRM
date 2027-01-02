@@ -44,15 +44,25 @@ describe('countLeaveWorkingDays', () => {
     expect(days).toBe(2);
   });
 
-  it('counts a roster duty day even when it is a weekend or holiday', () => {
+  it('counts a settings holiday only when the roster board shows a shift', () => {
     const days = countLeaveWorkingDays(
       '2026-09-11',
       '2026-09-12',
       [5, 6],
       ['2026-09-12'],
-      ['2026-09-11', '2026-09-12'],
+      ['2026-09-12'],
     );
-    expect(days).toBe(2);
+    expect(days).toBe(1);
+  });
+
+  it('keeps a settings holiday closed when the roster board has no shift', () => {
+    const days = countLeaveWorkingDays(
+      '2026-09-12',
+      '2026-09-12',
+      [5, 6],
+      ['2026-09-12'],
+    );
+    expect(days).toBe(0);
   });
 
   it('uses a per-date rest check (employee roster / own off days)', () => {

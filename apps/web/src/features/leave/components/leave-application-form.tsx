@@ -767,7 +767,7 @@ export function LeaveApplicationForm({
               <div className="text-xs text-muted-foreground">
                 <p className="inline-flex flex-wrap items-center gap-1">
                   Flow: Manager review → HR balance check → Final approve.
-                  Off days and holidays are excluded, unless the roster board shows a shift for that date. Only paid days reduce balance.
+                  Off days and holidays are excluded. A settings holiday can be selected only if the roster board shows a shift that day. Only paid days reduce balance.
                   <InfoHint
                     label="LWP overview"
                     content={LEAVE_INFO.lwpGeneral}

@@ -262,8 +262,7 @@ export function buildDailyRow(input: {
     status = hasMorningPunch ? 'present' : 'leave';
   } else if (sorted.length > 0) {
     status = 'present';
-  } else if (input.isHoliday && !input.rosteredOnDuty) {
-    // Holiday is off unless this date is explicitly rostered on duty.
+  } else if (input.isHoliday) {
     status = 'holiday';
   } else if (input.isRosterOff) {
     status = 'no_shift';
@@ -323,7 +322,7 @@ export function buildDailyRow(input: {
   const leaveDayPartOut = leaveMeta?.dayPart ?? leavePart ?? null;
   const leaveIsUnpaid = leaveMeta?.isUnpaid ?? false;
   const excusedDay =
-    (Boolean(input.isHoliday) && !input.rosteredOnDuty) ||
+    Boolean(input.isHoliday) ||
     Boolean(input.isRosterOff) ||
     (weekend && !input.rosteredOnDuty);
   const halfDayAbsent =
