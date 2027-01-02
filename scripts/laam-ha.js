@@ -418,16 +418,29 @@ async function copyDatabase(env, dir, createSlot) {
   const started = Date.now();
   let peerDown = 0;
   let lastProgressLog = 0;
+  let lastBytes = incomingBytes(dir);
+  let lastGrew = Date.now();
   while (!finished) {
     await sleep(5000);
     if (finished) break;
-    if (Date.now() - started > 30 * 60 * 1000) {
+    const bytes = incomingBytes(dir);
+    if (bytes > lastBytes) {
+      lastBytes = bytes;
+      lastGrew = Date.now();
+    }
+    // A full copy of this database is larger than the old 30 minute cap.
+    // Stop only when the copy stops growing, or after a long hard ceiling.
+    if (Date.now() - started > 3 * 60 * 60 * 1000) {
       tryRunKill(child.pid);
       throw new Error("copy timed out");
     }
+    if (Date.now() - lastGrew > 10 * 60 * 1000) {
+      tryRunKill(child.pid);
+      throw new Error("copy stalled");
+    }
     if (Date.now() - lastProgressLog >= 60 * 1000) {
       lastProgressLog = Date.now();
-      log("copy progress " + incomingBytes(dir) + " bytes; backup running");
+      log("copy progress " + bytes + " bytes; backup running");
     }
     const peer = peerState(env);
     if (peer.mode === "writable") peerDown = 0;
@@ -598,6 +611,58 @@ function mustCopyFromPeer(env, local, peer) {
   return local.mode === "down" || local.mode === "writable";
 }
 
+function rememberPeer(state, peer) {
+  if (peer.timeline > 0) state.lastPeerTimeline = peer.timeline;
+}
+
+function copyIsBehind(state, local) {
+  return Number(state.lastPeerTimeline || 0) > Number(local.timeline || 0);
+}
+
+function copyProcessRunning() {
+  return tryRun(["pgrep", "-x", "pg_basebackup"]).ok;
+}
+
+function clearStaleIncoming(env) {
+  const incoming = env.LAAM_DATA + ".incoming";
+  if (!fs.existsSync(incoming)) return;
+  if (copyLockHeldByOther() || copyProcessRunning()) return;
+  fs.rmSync(incoming, { recursive: true, force: true });
+  log("removed a leftover incomplete copy");
+}
+
+async function dnsPointsHere(env) {
+  const records = await readDnsA(env);
+  return records["laamcrm.io"] === env.MY_IP && records["*.laamcrm.io"] === env.MY_IP;
+}
+
+async function ensureDnsHere(env, reason) {
+  if (await dnsPointsHere(env)) return false;
+  assertPeerNotWritable(env, reason);
+  await pointDns(env, env.MY_IP);
+  return true;
+}
+
+async function rebuildStandbyFromPeer(env, state, summary) {
+  if (copyLockHeldByOther() || copyProcessRunning()) {
+    note(state, "standby copy already running; " + summary);
+    saveState(state);
+    return;
+  }
+  tryRun(["/usr/local/bin/laam-ha-remote.sh", "quiesce"]);
+  state.rebuildTicks = (state.rebuildTicks || 0) + 1;
+  if (state.rebuildTicks < 2) {
+    note(state, "standby is not a replica; waiting " + state.rebuildTicks + "; " + summary);
+    saveState(state);
+    return;
+  }
+  note(state, "standby is not a replica; copying again");
+  await rebuildFromPeer(env);
+  state.rebuildTicks = 0;
+  state.downTicks = 0;
+  saveState(state);
+}
+
 async function main() {
   const env = loadEnv(ENV_PATH);
   const statusOnly = process.argv.includes("--status");
@@ -607,11 +672,14 @@ async function main() {
   const peer = peerState(env);
   const tokenReady = (env.CF_API_TOKEN || "").length >= 20;
   const summary = "local=" + local.mode + "/" + local.timeline + " peer=" + peer.mode + "/" + peer.timeline + " token=" + (tokenReady ? "yes" : "no");
+  rememberPeer(state, peer);
 
   if (statusOnly) {
     printOwnerStatus(env, state, local, peer);
     return;
   }
+
+  clearStaleIncoming(env);
 
   if (mustCopyFromPeer(env, local, peer)) {
     if (copyLockHeldByOther()) {
@@ -637,12 +705,25 @@ async function main() {
   if (local.mode === "writable" && peer.mode === "writable" && peer.timeline > local.timeline) {
     note(state, "this copy is older; stopping laam app");
     tryRun(["/usr/local/bin/laam-ha-remote.sh", "quiesce"]);
-    if (!appHealth() && env.ROLE === "preferred") {
+    if (!appHealth()) {
       await rebuildFromPeer(env);
     }
     saveState(state);
     return;
   }
+
+  // Preferred is healthy, but this standby is writable and not newer.
+  // It must become a replica again, or the next outage cannot fail over.
+  if (
+    env.ROLE === "standby" &&
+    local.mode === "writable" &&
+    peer.mode === "writable" &&
+    peer.timeline >= local.timeline
+  ) {
+    await rebuildStandbyFromPeer(env, state, summary);
+    return;
+  }
+  state.rebuildTicks = 0;
 
   if (env.ROLE === "preferred" && local.mode === "writable") {
     state.failures = 0;
@@ -651,6 +732,9 @@ async function main() {
       return;
     }
     if (appHealth()) dropPreviousCopy(env);
+    if (appHealth() && tokenReady && (peer.mode !== "writable" || peer.timeline <= local.timeline)) {
+      await ensureDnsHere(env, "refusing dns move while preferred is healthy");
+    }
     note(state, "preferred writer healthy; " + summary);
     saveState(state);
     return;
@@ -736,12 +820,21 @@ async function main() {
   }
 
   if (local.mode === "writable" && peer.mode !== "writable") {
-    if (tokenReady && !httpOk(env.MY_IP) && appHealth() && peer.mode !== "writable") {
-      assertPeerNotWritable(env, "refusing dns move while holding");
-      await pointDns(env, env.MY_IP);
+    if (env.ROLE === "standby" && copyIsBehind(state, local)) {
+      tryRun(["/usr/local/bin/laam-ha-remote.sh", "quiesce"]);
+      note(state, "standby copy is behind; refusing to serve old orders; " + summary);
+      saveState(state);
+      return;
     }
-    ensureAppWithGrace(state, summary, "writer holding");
-    if (appHealth()) dropPreviousCopy(env);
+    const healthy = ensureAppWithGrace(state, summary, "writer holding");
+    if (healthy && appHealth()) dropPreviousCopy(env);
+    // Move DNS when this server is the only writer and the public site is
+    // down, or when the A records still point at the other server.
+    // Checking this server's own health is not enough: that check can pass
+    // while Cloudflare still sends visitors to the dead writer.
+    if (healthy && appHealth() && tokenReady && (!httpOk("") || !(await dnsPointsHere(env)))) {
+      await ensureDnsHere(env, "refusing dns move while holding");
+    }
     note(state, "writer holding; " + summary);
   } else {
     note(state, "watching; " + summary);
@@ -756,10 +849,12 @@ function printOwnerStatus(env, state, local, peer) {
   else if (local.mode === "recovering") writer = env.PEER_IP + " (peer, this server is following)";
   const incoming = env.LAAM_DATA + ".incoming";
   let copyLine = "copy_in_progress=no";
-  if (copyLockHeldByOther() || fs.existsSync(incoming)) {
+  if (copyLockHeldByOther() || copyProcessRunning()) {
     copyLine =
       "copy_in_progress=yes bytes=" +
       (fs.existsSync(incoming) ? String(incomingBytes(incoming)) : "?");
+  } else if (fs.existsSync(incoming)) {
+    copyLine = "copy_in_progress=no stale_incoming=yes";
   } else if (local.mode === "recovering") {
     copyLine = caughtUp(env)
       ? "replica=following_and_caught_up"

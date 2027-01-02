@@ -1,6 +1,6 @@
 # Laam CRM — production high availability
 
-Last verified: 27 December 2026 — full power-on of the main server, PM2 boot, HA oneshot must not kill the app.
+Last verified: 2 January 2027 — standby must return to a replica by itself, a long copy must not be killed at 30 minutes, and DNS must move when the spare is the only healthy writer.
 
 This file is the source of truth for how the live site stays up on two servers. Read it before changing DNS, Postgres, deploys, or background jobs.
 
@@ -94,6 +94,7 @@ Asynchronous. The standby being down must never block writes on the writer. When
 - Slots: `laam_standby` is the slot on the new primary, used by port 5433. `laam_preferred` is the slot created on the standby when the main server has to copy itself back. `max_slot_wal_keep_size` is 10GB. `wal_level` is `replica`.
 - `pg_basebackup -C` fails if the slot already exists. `rebuildFromPeer()` retries once without `-C` **only when the error text includes `already exists`**. Timeout and other failures must not be treated as a slot conflict.
 - Full copies write into `LAAM_DATA.incoming` while the previous data directory stays in place. On success the live dir is renamed to `LAAM_DATA.previous`, then incoming becomes live. The previous dir is deleted only after the new replica has been caught up for 2 ticks, or this node is a healthy writer. If the main dies mid-copy, only `.incoming` is discarded and the old copy can be started again.
+- A copy is stopped when its byte count does not grow for 10 minutes, or after 3 hours. The old 30 minute cap killed a healthy copy of this database before it finished, and the standby then stayed writable instead of following. `laam-ha.service` uses `TimeoutStartSec=0` so systemd does not kill that long tick.
 - Only one copy runs at a time (`/var/lock/laam-ha-copy.lock`). Progress is logged about every minute (`copy progress N bytes`). Starting Postgres after a copy uses `systemctl --ignore-dependencies` so `laam-ha-boot` cannot deadlock on the HA flock.
 - A base backup copies `postgresql.auto.conf`, including a `primary_conninfo` that can point at the wrong host. `fixStandbyConfig()` drops `listen_addresses`, `port`, and any `primary_conninfo` whose host is this machine, then sets port, listen address, and hot standby. It must keep the conninfo that points at the peer.
 - The new server’s `auto.conf` must not keep a stale `primary_conninfo` pointing at the old server, or a restart would follow the standby.
@@ -220,6 +221,8 @@ Boot unit, **new server only**:
 1. If its own Laam database is down and the peer is writable: first try to start the existing replica on disk. Only if that does not come back as `recovering`, after 3 ticks copy from the peer (`rebuildFromPeer`). Never start a second full copy while the copy lock is held. This is how the old server becomes a replica again after it was fenced.
 2. If it is a replica and the preferred server is unreachable or its database is down: count a failure only when **both** the public `https://laamcrm.io/api/health` and a direct request to the preferred IP fail. At 3 failures, promote, start the Laam app, and move DNS here. If the public site is still 200, reset the counter. Do not promote while the world can still reach a writer.
 3. Promoting does not try to SSH to the dead peer. The old primary is fenced later, when it comes back and sees that its timeline is behind.
+4. If the preferred server is writable and this standby is writable and not newer, the standby is not a replica. After 2 ticks it copies from the preferred server again. A leftover `.incoming` directory with no copy process is deleted first. Do not leave the standby writable while the preferred server is healthy.
+5. If this standby is already the only writable copy and the preferred server is down, start the app and point both A records here when public health is down or the A records still name the other server. Do not decide that from this server’s own health check alone. If the last seen preferred timeline is newer than this copy, refuse to serve the old orders.
 
 ### Direct health vs public health
 
