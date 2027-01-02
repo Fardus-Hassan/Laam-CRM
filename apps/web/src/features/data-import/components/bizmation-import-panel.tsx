@@ -30,6 +30,7 @@ import {
 import {
   bizmationImportApi,
   type BizmationCatalogOption,
+  type BizmationCustomerSyncJob,
   type BizmationDiscoveredProduct,
   type BizmationImportConfig,
   type BizmationImportJob,
@@ -47,6 +48,8 @@ import type { OrderStatusConfig } from '@laam/types';
 
 /** Matches the API pace: stay under Bizmation's 120/min cap. */
 const PULL_IDS_PER_MINUTE = 110;
+/** 110 calls/min × 50 phones. */
+const CUSTOMER_SYNC_PER_MINUTE = 110 * 50;
 
 function formatPullEta(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return 'Almost done';
@@ -207,6 +210,9 @@ export function BizmationImportPanel() {
   const [toId, setToId] = React.useState('');
   const [jobs, setJobs] = React.useState<BizmationImportJob[]>([]);
   const [activeJob, setActiveJob] = React.useState<BizmationImportJob | null>(null);
+  const [customerSync, setCustomerSync] = React.useState<BizmationCustomerSyncJob | null>(null);
+  const [syncConfirmOpen, setSyncConfirmOpen] = React.useState(false);
+  const [syncBusy, setSyncBusy] = React.useState(false);
   const [staged, setStaged] = React.useState<BizmationStagedItem[]>([]);
   const [stagedPage, setStagedPage] = React.useState(1);
   const [stagedTotal, setStagedTotal] = React.useState(0);
@@ -259,14 +265,16 @@ export function BizmationImportPanel() {
   );
 
   const refresh = React.useCallback(async () => {
-    const [cfg, jobRows, statuses] = await Promise.all([
+    const [cfg, jobRows, statuses, syncJob] = await Promise.all([
       bizmationImportApi.getConfig(),
       bizmationImportApi.listJobs(),
       orderStatusConfigApi.list().catch(() => [] as OrderStatusConfig[]),
+      bizmationImportApi.getCustomerSync().catch(() => null),
     ]);
     setConfig(cfg);
     setMode(cfg.mode);
     setJobs(jobRows);
+    setCustomerSync(syncJob);
     setLaamStatuses(
       [...statuses].sort(
         (a, b) =>
@@ -290,6 +298,45 @@ export function BizmationImportPanel() {
       toast.error(e instanceof Error ? e.message : 'Could not load staged orders'),
     );
   }, [loadStaged, stagedPage]);
+
+  const syncRunning =
+    customerSync?.status === 'queued' || customerSync?.status === 'running';
+
+  React.useEffect(() => {
+    if (!syncRunning || !customerSync) return;
+    const t = setInterval(() => {
+      void bizmationImportApi.getCustomerSync().then((job) => {
+        if (job) setCustomerSync(job);
+      });
+    }, 2000);
+    return () => clearInterval(t);
+  }, [syncRunning, customerSync?.id]);
+
+  async function startCustomerSync() {
+    setSyncBusy(true);
+    try {
+      const job = await bizmationImportApi.startCustomerSync();
+      setCustomerSync(job);
+      setSyncConfirmOpen(false);
+      toast.success('Customer sync started');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not start customer sync');
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
+  async function pauseCustomerSync() {
+    if (!customerSync) return;
+    setSyncBusy(true);
+    try {
+      setCustomerSync(await bizmationImportApi.pauseCustomerSync(customerSync.id));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not pause customer sync');
+    } finally {
+      setSyncBusy(false);
+    }
+  }
 
   const laamStatusSlugs = new Set(laamStatuses.map((s) => s.slug));
   const statusMapExtras = [
@@ -322,6 +369,16 @@ export function BizmationImportPanel() {
       : 0;
   const jobRunning =
     activeJob?.status === 'queued' || activeJob?.status === 'running';
+  const syncPct =
+    customerSync && customerSync.total > 0
+      ? Math.min(100, Math.round((customerSync.processed / customerSync.total) * 100))
+      : 0;
+  const syncEta =
+    syncRunning && customerSync
+      ? formatPullEta(
+          ((customerSync.total - customerSync.processed) / CUSTOMER_SYNC_PER_MINUTE) * 60,
+        )
+      : null;
   const [etaNow, setEtaNow] = React.useState(() => Date.now());
   const paceRef = React.useRef<{
     jobId: string;
@@ -662,6 +719,78 @@ export function BizmationImportPanel() {
         </Button>
       </div>
 
+      <Card className={ORDER_CARD_CLASS}>
+        <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-sm font-medium">Sync customer tags & status</p>
+              <p className="text-[11px] text-muted-foreground">
+                Looks up every customer phone, 50 at a time. Missing tags and
+                statuses are created, then applied. About 1 hr 40 min for 5.5 lakh.
+              </p>
+            </div>
+            {customerSync ? (
+              <Badge variant={jobBadgeVariant(customerSync.status)}>
+                {customerSync.status}
+              </Badge>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              className="h-8"
+              disabled={!connected || syncBusy || syncRunning || jobRunning}
+              onClick={() => setSyncConfirmOpen(true)}
+            >
+              {customerSync?.status === 'paused' ? 'Resume sync' : 'Sync tags & status'}
+            </Button>
+            {syncRunning ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8"
+                disabled={syncBusy}
+                onClick={() => void pauseCustomerSync()}
+              >
+                Pause
+              </Button>
+            ) : null}
+          </div>
+          {customerSync ? (
+            <div className="space-y-2 rounded-md border bg-muted/15 p-2.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <p className="tabular-nums text-muted-foreground">
+                  {customerSync.processed.toLocaleString()}/
+                  {customerSync.total.toLocaleString()} · {syncPct}%
+                </p>
+                {syncEta ? (
+                  <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium tabular-nums text-primary">
+                    {syncEta}
+                  </span>
+                ) : null}
+              </div>
+              <Progress value={syncPct} className="h-1.5" />
+              <div className="flex flex-wrap gap-1.5">
+                <StatChip label="Updated" value={customerSync.updatedCount} tone="ok" />
+                <StatChip label="Unchanged" value={customerSync.unchangedCount} />
+                <StatChip label="Not found" value={customerSync.notFoundCount} tone="warn" />
+                <StatChip label="Failed" value={customerSync.failedCount} tone="bad" />
+                <StatChip label="Skipped" value={customerSync.skippedCount} />
+              </div>
+              {customerSync.lastError ? (
+                <p className="text-[11px] text-destructive">{customerSync.lastError}</p>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-[11px] text-muted-foreground">
+              No customer sync yet.
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
       {/* Pull + progress — primary surface */}
       <Card className={ORDER_CARD_CLASS}>
         <CardContent className={cn(ORDER_SECTION_BODY_CLASS, 'space-y-3')}>
@@ -719,7 +848,7 @@ export function BizmationImportPanel() {
               type="button"
               size="sm"
               className="h-8"
-              disabled={!connected || starting || jobRunning}
+              disabled={!connected || starting || jobRunning || syncRunning}
               onClick={() => void startRange()}
             >
               {starting ? 'Starting…' : jobRunning ? 'Running…' : `Start ${mode}`}
@@ -756,7 +885,7 @@ export function BizmationImportPanel() {
               size="sm"
               variant="outline"
               className="h-8"
-              disabled={!connected || starting || jobRunning}
+              disabled={!connected || starting || jobRunning || syncRunning}
               onClick={() => void startSingleOrder()}
             >
               Import one
@@ -1316,6 +1445,16 @@ export function BizmationImportPanel() {
           )}
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={syncConfirmOpen}
+        onOpenChange={(open) => !open && !syncBusy && setSyncConfirmOpen(false)}
+        title="Sync tags and status from Bizmation?"
+        description="This checks every customer phone in this organization, 50 numbers at a time. Tags and statuses that are not in Laam yet will be created, then applied. Existing tags stay. Name, phone, and address are not changed. For about 5.5 lakh customers this takes around 1 hour 40 minutes."
+        confirmLabel={customerSync?.status === 'paused' ? 'Resume sync' : 'Start sync'}
+        loading={syncBusy}
+        onConfirm={() => startCustomerSync()}
+      />
 
       <ConfirmDialog
         open={clearOpen}

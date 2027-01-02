@@ -79,6 +79,7 @@ model Organization {
   websiteStores            WebsiteStore[]
   bizmationImportConfig    BizmationImportConfig?
   bizmationImportJobs      BizmationImportJob[]
+  bizmationCustomerSyncJobs BizmationCustomerSyncJob[]
   bizmationStagedOrders    BizmationStagedOrder[]
   metaAdsSettings          MetaAdsSettings?
   metaAdsInsights          MetaAdsInsight[]
@@ -3526,7 +3527,31 @@ model BizmationImportJob {
   @@index([status, updatedAt])
 }
 
-/// Raw Bizmation order held before / after merge into CRM.
+/// Pull Bizmation tags and status onto existing CRM customers, 50 phones per call.
+model BizmationCustomerSyncJob {
+  id               String       @id @default(cuid())
+  organizationId   String
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// queued | running | paused | completed | failed
+  status           String       @default("queued")
+  /// Last processed Customer.id. Empty until the first batch finishes.
+  cursor           String       @default("")
+  total            Int          @default(0)
+  processed        Int          @default(0)
+  updatedCount     Int          @default(0)
+  unchangedCount   Int          @default(0)
+  notFoundCount    Int          @default(0)
+  failedCount      Int          @default(0)
+  skippedCount     Int          @default(0)
+  lastError        String?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  finishedAt       DateTime?
+
+  @@index([organizationId, createdAt])
+  @@index([status, updatedAt])
+}
+
 model BizmationStagedOrder {
   id               String       @id @default(cuid())
   organizationId   String

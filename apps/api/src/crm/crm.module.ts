@@ -142,6 +142,7 @@ import { EmployeeAssetService } from './employee-asset.service';
 import { EmployeeSelfServiceController } from './employee-self-service.controller';
 import { EmployeeSelfServiceService } from './employee-self-service.service';
 import { ZktecoAdmsController } from './zkteco-adms.controller';
+import { BizmationCustomerSyncService } from './bizmation-customer-sync.service';
 import { BizmationImportController } from './bizmation-import.controller';
 import { BizmationImportService } from './bizmation-import.service';
 
@@ -277,6 +278,7 @@ import { BizmationImportService } from './bizmation-import.service';
     WooAutoSyncService,
     WebsiteIngestLogService,
     BizmationImportService,
+    BizmationCustomerSyncService,
     CouponsService,
     InventoryCatalogService,
     OrgOrderStatusesService,

@@ -306,6 +306,16 @@ export class BizmationImportService implements OnModuleInit, OnModuleDestroy {
     if (busy) {
       throw new BadRequestException('A range job is already running');
     }
+    const customerSync = await this.prisma.bizmationCustomerSyncJob.findFirst({
+      where: {
+        organizationId,
+        status: { in: ['queued', 'running'] },
+      },
+      select: { id: true },
+    });
+    if (customerSync) {
+      throw new BadRequestException('Pause the customer sync before importing orders');
+    }
     const mode = input.mode ?? (config.mode as BizmationImportMode);
     const job = await this.prisma.bizmationImportJob.create({
       data: {

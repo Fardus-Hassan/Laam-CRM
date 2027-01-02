@@ -16,6 +16,7 @@ import {
   RequirePermissions,
   type AuthUserPayload,
 } from '../common/decorators';
+import { BizmationCustomerSyncService } from './bizmation-customer-sync.service';
 import { BizmationImportService } from './bizmation-import.service';
 
 class SaveBizmationConfigDto {
@@ -97,7 +98,10 @@ class StagedQueryDto {
 
 @Controller('crm/bizmation-import')
 export class BizmationImportController {
-  constructor(private readonly imports: BizmationImportService) {}
+  constructor(
+    private readonly imports: BizmationImportService,
+    private readonly customerSync: BizmationCustomerSyncService,
+  ) {}
 
   private org(user: AuthUserPayload) {
     if (!user.organizationId) {
@@ -149,6 +153,27 @@ export class BizmationImportController {
   @RequirePermissions('settings.manage')
   clearReview(@CurrentUser() user: AuthUserPayload) {
     return this.imports.clearReview(this.org(user));
+  }
+
+  @Get('customer-sync')
+  @RequirePermissions('settings.manage')
+  getCustomerSync(@CurrentUser() user: AuthUserPayload) {
+    return this.customerSync.getLatest(this.org(user));
+  }
+
+  @Post('customer-sync')
+  @RequirePermissions('settings.manage')
+  startCustomerSync(@CurrentUser() user: AuthUserPayload) {
+    return this.customerSync.start(this.org(user));
+  }
+
+  @Post('customer-sync/:id/pause')
+  @RequirePermissions('settings.manage')
+  pauseCustomerSync(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('id') id: string,
+  ) {
+    return this.customerSync.pause(this.org(user), id);
   }
 
   @Get('jobs')

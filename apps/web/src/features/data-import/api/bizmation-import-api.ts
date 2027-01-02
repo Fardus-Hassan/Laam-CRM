@@ -15,6 +15,21 @@ export type BizmationImportConfig = {
   apiTokenMasked: string | null;
 };
 
+export type BizmationCustomerSyncJob = {
+  id: string;
+  status: string;
+  total: number;
+  processed: number;
+  updatedCount: number;
+  unchangedCount: number;
+  notFoundCount: number;
+  failedCount: number;
+  skippedCount: number;
+  lastError: string | null;
+  createdAt?: string;
+  finishedAt?: string | null;
+};
+
 export type BizmationImportJob = {
   id: string;
   fromId: number;
@@ -109,6 +124,17 @@ export const bizmationImportApi = {
   discoverProducts: (jobId?: string) =>
     apiRequest<BizmationDiscoverProductsResponse>(
       `/crm/bizmation-import/products${jobId ? `?jobId=${encodeURIComponent(jobId)}` : ''}`,
+    ),
+  getCustomerSync: () =>
+    apiRequest<BizmationCustomerSyncJob | null>('/crm/bizmation-import/customer-sync'),
+  startCustomerSync: () =>
+    apiRequest<BizmationCustomerSyncJob>('/crm/bizmation-import/customer-sync', {
+      method: 'POST',
+    }),
+  pauseCustomerSync: (id: string) =>
+    apiRequest<BizmationCustomerSyncJob>(
+      `/crm/bizmation-import/customer-sync/${encodeURIComponent(id)}/pause`,
+      { method: 'POST' },
     ),
   listJobs: () => apiRequest<BizmationImportJob[]>('/crm/bizmation-import/jobs'),
   startJob: (body: { fromId: number; toId: number; mode: 'auto' | 'manual' }) =>
