@@ -56,6 +56,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'roles.view',
     'roles.manage',
     'permissions.manage',
+    'notifications.view',
+    'notifications.system',
   ],
   org_admin: [...TENANT_PERMISSIONS],
   ceo: [
@@ -348,6 +350,7 @@ function stripPlatformOnly(permissions: readonly Permission[], role: UserRole): 
  * Platform access is never granted via tenant roles/grants — only super_admin.
  * org_admin always keeps the full tenant catalog so a stale custom-role
  * snapshot cannot drop new permissions (e.g. brand.*).
+ * super_admin always keeps the platform preset, including the notification inbox.
  */
 export function resolveUserPermissions(user: UserPermissionInput): Permission[] {
   const roleBase = getPermissionsForRole(user.role);
@@ -356,7 +359,7 @@ export function resolveUserPermissions(user: UserPermissionInput): Permission[] 
     : [];
 
   const mergedBase =
-    user.role === 'org_admin'
+    user.role === 'org_admin' || user.role === 'super_admin'
       ? [...new Set<Permission>([...roleBase, ...customBase])]
       : customBase.length
         ? customBase

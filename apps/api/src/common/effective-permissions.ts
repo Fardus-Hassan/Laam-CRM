@@ -138,6 +138,8 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'roles.view',
     'roles.manage',
     'permissions.manage',
+    'notifications.view',
+    'notifications.system',
   ],
   org_admin: [...TENANT_PERMISSIONS],
   ceo: [
@@ -467,9 +469,9 @@ export function resolveUserPermissions(user: {
     ? [...user.customRolePermissions]
     : [];
 
-  // org_admin must not lose newly-added catalog permissions via stale custom roles.
+  // org_admin and super_admin must not lose newly-added catalog permissions via stale custom roles.
   const mergedBase =
-    user.role === 'org_admin'
+    user.role === 'org_admin' || user.role === 'super_admin'
       ? [...new Set<Permission>([...roleBase, ...customBase])]
       : customBase.length
         ? customBase

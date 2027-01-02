@@ -1,4 +1,4 @@
-import { replicaProblem } from './platform-health.service';
+import { replicaProblem, replicaStatsHidden } from './platform-health.service';
 
 describe('replicaProblem', () => {
   it('treats a missing replica as stopped', () => {
@@ -7,6 +7,11 @@ describe('replicaProblem', () => {
 
   it('treats a non-streaming replica as stopped', () => {
     expect(replicaProblem([{ state: 'catchup', lag_bytes: 0 }])).toBe('stopped');
+  });
+
+  it('does not treat hidden replica stats as stopped', () => {
+    expect(replicaStatsHidden([{ state: null, lag_bytes: null }])).toBe(true);
+    expect(replicaProblem([{ state: null, lag_bytes: null }])).toBeNull();
   });
 
   it('treats a large lag as behind', () => {

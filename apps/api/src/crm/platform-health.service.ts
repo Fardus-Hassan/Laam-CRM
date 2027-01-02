@@ -1,4 +1,6 @@
+import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { promisify } from 'node:util';
 
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 
@@ -6,17 +8,30 @@ import { databaseIsWritable } from '../prisma/database-role';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from './notifications.service';
 
+const execFileAsync = promisify(execFile);
+
 const CHECK_MS = 60_000;
 const BOOT_GRACE_MS = 3 * 60_000;
 const LAG_BYTES = 64 * 1024 * 1024;
 const BACKUP_STATUS = '/var/lib/laam-backup/status.json';
+const HA_ENV = '/etc/laam-ha.env';
+const PSQL_CANDIDATES = [
+  '/usr/pgsql-18/bin/psql',
+  '/usr/lib/postgresql/18/bin/psql',
+  '/usr/bin/psql',
+];
 
 type ReplicaRow = {
   state: string | null;
   lag_bytes: bigint | number | null;
 };
 
+export function replicaStatsHidden(rows: ReplicaRow[]): boolean {
+  return rows.length > 0 && rows.every((row) => row.state == null);
+}
+
 export function replicaProblem(rows: ReplicaRow[]): 'stopped' | 'behind' | null {
+  if (replicaStatsHidden(rows)) return null;
   if (rows.length === 0) return 'stopped';
   const streaming = rows.some((row) => row.state === 'streaming');
   if (!streaming) return 'stopped';
@@ -37,6 +52,7 @@ export class PlatformHealthService implements OnModuleInit, OnModuleDestroy {
   private pendingReplicaProblem: 'stopped' | 'behind' | null = null;
   private pendingReplicaChecks = 0;
   private lastBackupAlert = '';
+  private warnedHiddenStats = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -69,11 +85,10 @@ export class PlatformHealthService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async checkReplica() {
+    if (!existsSync(HA_ENV)) return;
     if (Date.now() - this.startedAt < BOOT_GRACE_MS) return;
-    const rows = await this.prisma.$queryRaw<ReplicaRow[]>`
-      SELECT state, pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn) AS lag_bytes
-      FROM pg_stat_replication
-    `;
+    const rows = await this.readReplicaRows();
+    if (!rows) return;
     const problem = replicaProblem(rows);
     if (!problem) {
       this.pendingReplicaProblem = null;
@@ -81,8 +96,8 @@ export class PlatformHealthService implements OnModuleInit, OnModuleDestroy {
       if (this.lastReplicaProblem) {
         await this.notifySuperAdmins(
           'replica-ok',
-          'দ্বিতীয় সার্ভারের কপি আবার ঠিক আছে',
-          'কপি আবার মেইনের সাথে মিলছে।',
+          'Spare copy is healthy again',
+          'The spare copy is following the main server again.',
         );
       }
       this.lastReplicaProblem = null;
@@ -98,13 +113,76 @@ export class PlatformHealthService implements OnModuleInit, OnModuleDestroy {
     await this.notifySuperAdmins(
       problem === 'behind' ? 'replica-behind' : 'replica-stopped',
       problem === 'behind'
-        ? 'দ্বিতীয় সার্ভারের কপি পিছিয়ে আছে'
-        : 'দ্বিতীয় সার্ভারের কপি থেমে গেছে',
+        ? 'Spare copy is behind'
+        : 'Spare copy has stopped',
       problem === 'behind'
-        ? 'কপি চলছে, কিন্তু মেইন সার্ভারের চেয়ে পিছিয়ে আছে।'
-        : 'দ্বিতীয় সার্ভার এখন মেইনের নতুন ডাটা নিচ্ছে না।',
+        ? 'The copy is running, but it is behind the main server.'
+        : 'The spare server is not receiving new data from the main server.',
     );
     this.lastReplicaProblem = problem;
+  }
+
+  private async readReplicaRows(): Promise<ReplicaRow[] | null> {
+    const fromFunction = await this.queryReplicaFunction();
+    if (fromFunction && !replicaStatsHidden(fromFunction)) return fromFunction;
+
+    const direct = await this.prisma.$queryRaw<ReplicaRow[]>`
+      SELECT state, pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn) AS lag_bytes
+      FROM pg_stat_replication
+    `;
+    if (!replicaStatsHidden(direct)) return direct;
+
+    const privileged = await this.queryReplicaAsPostgres();
+    if (privileged && !replicaStatsHidden(privileged)) return privileged;
+
+    if (!this.warnedHiddenStats) {
+      this.warnedHiddenStats = true;
+      this.logger.warn('Replica status is hidden from the app database user; skipping copy alerts');
+    }
+    return null;
+  }
+
+  private async queryReplicaFunction(): Promise<ReplicaRow[] | null> {
+    try {
+      return await this.prisma.$queryRaw<ReplicaRow[]>`
+        SELECT state, lag_bytes FROM laam_replica_status()
+      `;
+    } catch {
+      return null;
+    }
+  }
+
+  private async queryReplicaAsPostgres(): Promise<ReplicaRow[] | null> {
+    const psql = PSQL_CANDIDATES.find((path) => existsSync(path));
+    if (!psql) return null;
+    try {
+      const { stdout } = await execFileAsync(
+        'sudo',
+        [
+          '-u',
+          'postgres',
+          psql,
+          '-d',
+          'postgres',
+          '-Atc',
+          "SELECT coalesce(state, ''), coalesce(pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn), 0) FROM pg_stat_replication",
+        ],
+        { timeout: 8000 },
+      );
+      return stdout
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => {
+          const [state, lag] = line.split('|');
+          return {
+            state: state || null,
+            lag_bytes: Number(lag ?? 0),
+          };
+        });
+    } catch {
+      return null;
+    }
   }
 
   private async checkBackup() {
@@ -127,8 +205,8 @@ export class PlatformHealthService implements OnModuleInit, OnModuleDestroy {
     }
     await this.notifySuperAdmins(
       'backup-failed',
-      'রাতের ব্যাকআপ হয়নি',
-      status.message?.trim() || 'ডাটাবেস ব্যাকআপ শেষ হয়নি।',
+      'Nightly backup failed',
+      status.message?.trim() || 'The database backup did not finish.',
     );
     this.lastBackupAlert = stamp;
   }

@@ -59,6 +59,38 @@ database_recovering() {
   sudo -u postgres "$(psql_bin)" -p "$port" -d postgres -tAc "SELECT pg_is_in_recovery();" 2>/dev/null | tr -d '[:space:]' || echo down
 }
 
+install_replica_status_fn() {
+  # Writer only: a replica cannot create functions. The new function then copies to the spare.
+  if [ "$(database_recovering)" != "f" ]; then
+    return 0
+  fi
+  if [ ! -f "$APP/scripts/laam-replica-status.sql" ]; then
+    return 0
+  fi
+  local port=5432
+  if [ -f /etc/laam-ha.env ]; then
+    port="$(awk -F= '/^LAAM_PORT=/{print $2}' /etc/laam-ha.env)"
+  fi
+  local app_role=""
+  if [ -f "$APP/.env" ]; then
+    app_role="$(
+      node -e '
+        const fs = require("fs");
+        const line = fs.readFileSync(process.argv[1], "utf8").split(/\n/).find((l) => l.startsWith("DATABASE_URL="));
+        if (!line) process.exit(0);
+        let url = line.slice("DATABASE_URL=".length).trim();
+        if ((url.startsWith("\"") && url.endsWith("\"")) || (url.startsWith("'\''") && url.endsWith("'\''"))) url = url.slice(1, -1);
+        try { process.stdout.write(decodeURIComponent(new URL(url).username || "")); } catch {}
+      ' "$APP/.env"
+    )"
+  fi
+  sudo -u postgres "$(psql_bin)" -p "$port" -d laam -v ON_ERROR_STOP=1 -f "$APP/scripts/laam-replica-status.sql" >/dev/null
+  if [[ "$app_role" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+    sudo -u postgres "$(psql_bin)" -p "$port" -d laam -v ON_ERROR_STOP=1 \
+      -c "GRANT EXECUTE ON FUNCTION laam_replica_status() TO \"${app_role}\";" >/dev/null
+  fi
+}
+
 install_ha_scripts() {
   if [ -f "$APP/scripts/vps-deploy.sh" ]; then
     install -m 755 "$APP/scripts/vps-deploy.sh" /usr/local/bin/laam-deploy.sh
@@ -78,6 +110,7 @@ install_ha_scripts() {
     systemctl enable --now laam-ha.timer
   fi
   ensure_pm2_boot
+  install_replica_status_fn
   if [ -f "$APP/scripts/laam-cert-renew.sh" ]; then
     install -m 755 "$APP/scripts/laam-cert-renew.sh" /usr/local/bin/laam-cert-renew.sh
   fi
